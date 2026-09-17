@@ -48,12 +48,21 @@ vi.mock('$lib/commands/advanced', () => ({
   openInExternalEditor: vi.fn(),
 }));
 
+vi.mock('$lib/commands/secrets', () => ({
+  scanStagedSecrets: vi.fn(),
+  listSecretRules: vi.fn(),
+  getDisabledSecretRules: vi.fn(),
+  setDisabledSecretRules: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
+import * as secrets from '$lib/commands/secrets';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
 const mockedAdv = vi.mocked(adv);
+const mockedSecrets = vi.mocked(secrets);
 
 function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -110,6 +119,7 @@ describe('RepoStore', () => {
     });
     mockedAdv.getSignatureStatus.mockResolvedValue({ signed: false, kind: null });
     mockedAdv.operationState.mockResolvedValue({ kind: 'clean', conflicted: [] });
+    mockedSecrets.scanStagedSecrets.mockResolvedValue([]);
   });
 
   it('refresh loads status, branches and remotes', async () => {
@@ -166,11 +176,42 @@ describe('RepoStore', () => {
     expect(mocked.discardHunk).toHaveBeenCalledWith('/repo', 'a.txt', 0);
   });
 
-  it('commit calls createCommit and refreshes', async () => {
+  it('commit scans for secrets then creates the commit when clean', async () => {
     const store = new RepoStore('/repo');
-    await store.commit('a message');
+    const committed = await store.commit('a message');
+    expect(committed).toBe(true);
+    expect(mockedSecrets.scanStagedSecrets).toHaveBeenCalledWith('/repo');
     expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'a message');
-    expect(mocked.getStatus).toHaveBeenCalled();
+  });
+
+  it('commit is held when secrets are found', async () => {
+    mockedSecrets.scanStagedSecrets.mockResolvedValue([
+      { ruleId: 'aws', ruleName: 'AWS', confidence: 'high', file: 'a', line: 1, snippet: '••' },
+    ]);
+    const store = new RepoStore('/repo');
+    const committed = await store.commit('msg');
+    expect(committed).toBe(false);
+    expect(store.secretFindings).toHaveLength(1);
+    expect(mocked.createCommit).not.toHaveBeenCalled();
+  });
+
+  it('commit with force bypasses the secret scan', async () => {
+    mockedSecrets.scanStagedSecrets.mockResolvedValue([
+      { ruleId: 'aws', ruleName: 'AWS', confidence: 'high', file: 'a', line: 1, snippet: '••' },
+    ]);
+    const store = new RepoStore('/repo');
+    const committed = await store.commit('msg', true);
+    expect(committed).toBe(true);
+    expect(mockedSecrets.scanStagedSecrets).not.toHaveBeenCalled();
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'msg');
+  });
+
+  it('a scan failure does not block the commit', async () => {
+    mockedSecrets.scanStagedSecrets.mockRejectedValue({ message: 'scan boom' });
+    const store = new RepoStore('/repo');
+    const committed = await store.commit('msg');
+    expect(committed).toBe(true);
+    expect(mocked.createCommit).toHaveBeenCalled();
   });
 
   it('checkout switches branch and clears selection', async () => {

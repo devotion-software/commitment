@@ -10,6 +10,7 @@ import type {
   RebaseTodo,
   RemoteInfo,
   RepoStatus,
+  SecretFinding,
   SigningConfig,
   StashEntry,
   SubmoduleInfo,
@@ -17,6 +18,7 @@ import type {
 } from '$lib/types';
 import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
+import * as secrets from '$lib/commands/secrets';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -94,6 +96,9 @@ export class RepoStore {
   // Conflict-resolution state.
   operation = $state<OperationState>(CLEAN_OP);
   activeConflict = $state<ConflictFile | null>(null);
+
+  // Pre-commit secret findings awaiting user confirmation.
+  secretFindings = $state<SecretFinding[]>([]);
 
   get inConflict(): boolean {
     return this.operation.conflicted.length > 0;
@@ -316,10 +321,60 @@ export class RepoStore {
     return this.mutate(() => git.discardLines(this.path, file, hunk, lines));
   }
 
-  async commit(message: string): Promise<void> {
+  /**
+   * Commit, running the secret scan first. If likely secrets are found they are
+   * surfaced in `secretFindings` and the commit is held — the caller shows them
+   * and re-invokes with `force: true` to proceed (non-blocking, plan §16).
+   * Returns true if the commit was created, false if held on findings.
+   */
+  async commit(message: string, force = false): Promise<boolean> {
+    if (!force) {
+      try {
+        const findings = await secrets.scanStagedSecrets(this.path);
+        if (findings.length > 0) {
+          this.secretFindings = findings;
+          return false;
+        }
+      } catch (e) {
+        // A scan failure must not block committing — log to error and proceed.
+        this.error = errorMessage(e);
+      }
+    }
+    this.secretFindings = [];
     await this.mutate(async () => {
       await git.createCommit(this.path, message);
     });
+    return true;
+  }
+
+  /** Dismiss pending secret findings without committing. */
+  dismissSecretFindings(): void {
+    this.secretFindings = [];
+  }
+
+  // Secret-rule configuration.
+  secretRules = $state<import('$lib/types').RuleInfo[]>([]);
+  disabledSecretRules = $state<Set<string>>(new Set());
+
+  async loadSecretRules(): Promise<void> {
+    try {
+      const [rules, disabled] = await Promise.all([
+        secrets.listSecretRules(),
+        secrets.getDisabledSecretRules(this.path),
+      ]);
+      this.secretRules = rules;
+      this.disabledSecretRules = new Set(disabled);
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
+  }
+
+  async toggleSecretRule(id: string, enabled: boolean): Promise<void> {
+    const next = new Set(this.disabledSecretRules);
+    if (enabled) next.delete(id);
+    else next.add(id);
+    this.disabledSecretRules = next;
+    await secrets.setDisabledSecretRules(this.path, [...next]);
   }
 
   async checkout(name: string): Promise<void> {

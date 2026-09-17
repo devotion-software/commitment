@@ -30,6 +30,11 @@ Milestones **M0–M4** are implemented:
   accounts with per-remote credential resolution (used automatically by
   fetch/pull/push), OAuth device-flow scaffolding for GitHub/GitLab, and SSH key
   detection / ed25519 generation / agent registration / upload-to-forge.
+- **M7 — secret detection**: pre-commit scanning of staged changes (regex rules
+  for AWS/GitHub/GitLab/Slack/Stripe/Google keys, private-key blocks, JWTs,
+  generic assignments, plus a Shannon-entropy heuristic), non-blocking
+  confirm-to-proceed findings in the commit box, and a per-repo toggleable rule
+  set in repository settings.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

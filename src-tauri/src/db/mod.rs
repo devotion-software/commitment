@@ -178,6 +178,33 @@ impl ConfigStore {
         Ok(())
     }
 
+    // ── Secret-detection rule config (per repo) ───────────────────────────────
+
+    fn secrets_key(repo_path: &str) -> String {
+        format!("secrets_disabled:{repo_path}")
+    }
+
+    /// Rule ids disabled for a repo.
+    pub async fn disabled_secret_rules(
+        &self,
+        repo_path: &str,
+    ) -> Result<Vec<String>, CommitmentError> {
+        match self.get_setting(&Self::secrets_key(repo_path)).await? {
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Persist the disabled-rule set for a repo.
+    pub async fn set_disabled_secret_rules(
+        &self,
+        repo_path: &str,
+        rule_ids: &[String],
+    ) -> Result<(), CommitmentError> {
+        let json = serde_json::to_string(rule_ids)?;
+        self.set_setting(&Self::secrets_key(repo_path), &json).await
+    }
+
     // ── Generic settings ──────────────────────────────────────────────────────
 
     pub async fn get_setting(&self, key: &str) -> Result<Option<String>, CommitmentError> {

@@ -6,6 +6,7 @@ mod credentials;
 mod db;
 mod error;
 mod git;
+mod secrets;
 mod watcher;
 
 use db::ConfigStore;
@@ -142,6 +143,11 @@ pub fn run() {
             commands::credentials::list_ssh_keys,
             commands::credentials::generate_ssh_key,
             commands::credentials::upload_ssh_key_to_forge,
+            // Secret detection
+            commands::secrets::list_secret_rules,
+            commands::secrets::get_disabled_secret_rules,
+            commands::secrets::set_disabled_secret_rules,
+            commands::secrets::scan_staged_secrets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

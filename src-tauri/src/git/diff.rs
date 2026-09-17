@@ -157,6 +157,20 @@ pub fn diff_staged(repo: &Repository, rel_path: &str) -> Result<FileDiff, Commit
         .ok_or_else(|| CommitmentError::InvalidPath(format!("no staged changes for {rel_path}")))
 }
 
+/// Diff every staged file against HEAD (used by the pre-commit secret scanner).
+pub fn staged_diffs(repo: &Repository) -> Result<Vec<FileDiff>, CommitmentError> {
+    let head_tree = match repo.head() {
+        Ok(head) => Some(head.peel_to_tree()?),
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
+        Err(e) => return Err(e.into()),
+    };
+    let mut opts = DiffOptions::new();
+    opts.context_lines(0);
+    let index = repo.index()?;
+    let diff = repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
+    build_all_file_diffs(&diff)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

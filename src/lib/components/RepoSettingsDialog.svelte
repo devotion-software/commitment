@@ -14,6 +14,7 @@
       signCommits = repo.signing?.signCommits ?? false;
       signingKey = repo.signing?.signingKey ?? '';
       format = repo.signing?.format ?? '';
+      repo.loadSecretRules();
     }
   });
 
@@ -106,6 +107,27 @@
               >Pull LFS objects</button
             >
           </div>
+        </section>
+
+        <!-- Secret detection -->
+        <section>
+          <h3>Secret Detection</h3>
+          <p class="hint">Rules run against staged changes before each commit.</p>
+          <ul class="rules">
+            {#each repo.secretRules as rule (rule.id)}
+              <li class="rule">
+                <label class="rule-label">
+                  <input
+                    type="checkbox"
+                    checked={!repo.disabledSecretRules.has(rule.id)}
+                    onchange={(e) => repo.toggleSecretRule(rule.id, e.currentTarget.checked)}
+                  />
+                  <span class="rule-name">{rule.name}</span>
+                </label>
+                <span class="rule-conf {rule.confidence}">{rule.confidence}</span>
+              </li>
+            {/each}
+          </ul>
         </section>
       </div>
     </div>
@@ -212,6 +234,45 @@
   }
   .mono {
     font-family: var(--font-family-mono);
+  }
+  .hint {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    margin-bottom: var(--spacing-2);
+  }
+  .rules {
+    list-style: none;
+  }
+  .rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-1) 0;
+  }
+  .rule-label {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+  }
+  .rule-conf {
+    font-size: 9px;
+    text-transform: uppercase;
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+  }
+  .rule-conf.high {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger);
+  }
+  .rule-conf.medium {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning);
+  }
+  .rule-conf.low {
+    background: var(--color-bg-active);
+    color: var(--color-text-muted);
   }
   .primary {
     padding: var(--spacing-1) var(--spacing-4);

@@ -274,6 +274,25 @@ export type PollResult =
   | { status: 'authorized'; accessToken: string; refreshToken: string | null }
   | { status: 'failed'; message: string };
 
+// ── Secret detection (M7) ─────────────────────────────────────────────────────
+
+export type Confidence = 'high' | 'medium' | 'low';
+
+export interface SecretFinding {
+  ruleId: string;
+  ruleName: string;
+  confidence: Confidence;
+  file: string;
+  line: number;
+  snippet: string;
+}
+
+export interface RuleInfo {
+  id: string;
+  name: string;
+  confidence: Confidence;
+}
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

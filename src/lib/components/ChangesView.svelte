@@ -24,11 +24,18 @@
     return repo.selection?.file === entry.path && repo.selection?.staged === stagedSide;
   }
 
-  async function doCommit() {
-    if (!canCommit) return;
-    await repo.commit(message.trim());
-    message = '';
+  async function doCommit(force = false) {
+    if (!canCommit && !force) return;
+    const committed = await repo.commit(message.trim(), force);
+    if (committed) message = '';
   }
+
+  const confidenceOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const sortedFindings = $derived(
+    [...repo.secretFindings].sort(
+      (a, b) => confidenceOrder[a.confidence] - confidenceOrder[b.confidence],
+    ),
+  );
 </script>
 
 <div class="changes">
@@ -89,6 +96,39 @@
   </section>
 
   <section class="commit-box">
+    {#if repo.secretFindings.length > 0}
+      <div class="secret-warning" role="alert">
+        <div class="secret-head">
+          <span class="secret-title">
+            ⚠ {repo.secretFindings.length} potential secret{repo.secretFindings.length === 1
+              ? ''
+              : 's'} detected
+          </span>
+          <button
+            class="secret-dismiss"
+            aria-label="Dismiss"
+            onclick={() => repo.dismissSecretFindings()}>×</button
+          >
+        </div>
+        <ul class="secret-list">
+          {#each sortedFindings as f (f.file + f.line + f.ruleId + f.snippet)}
+            <li class="secret-item">
+              <span class="secret-conf {f.confidence}">{f.confidence}</span>
+              <span class="secret-loc mono">{f.file}:{f.line}</span>
+              <span class="secret-rule">{f.ruleName}</span>
+              <span class="secret-snippet mono">{f.snippet}</span>
+            </li>
+          {/each}
+        </ul>
+        <div class="secret-actions">
+          <button class="ghost" onclick={() => repo.dismissSecretFindings()}>Review</button>
+          <button class="danger" disabled={repo.busy} onclick={() => doCommit(true)}>
+            Commit anyway
+          </button>
+        </div>
+      </div>
+    {/if}
+
     <textarea
       bind:value={message}
       placeholder="Commit message"
@@ -100,7 +140,7 @@
         }
       }}
     ></textarea>
-    <button class="commit-btn" disabled={!canCommit} onclick={doCommit}>
+    <button class="commit-btn" disabled={!canCommit} onclick={() => doCommit()}>
       Commit {staged.length} file{staged.length === 1 ? '' : 's'}
     </button>
   </section>
@@ -112,6 +152,102 @@
     flex-direction: column;
     height: 100%;
     background: var(--color-bg-secondary);
+  }
+
+  .secret-warning {
+    border: 1px solid var(--color-warning);
+    border-radius: var(--radius-md);
+    background: var(--color-warning-subtle);
+    margin-bottom: var(--spacing-2);
+    overflow: hidden;
+  }
+  .secret-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-1) var(--spacing-2);
+  }
+  .secret-title {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-warning);
+  }
+  .secret-dismiss {
+    color: var(--color-text-muted);
+    font-size: 15px;
+  }
+  .secret-list {
+    list-style: none;
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 0 var(--spacing-2);
+  }
+  .secret-item {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: 2px 0;
+    font-size: var(--font-size-xs);
+  }
+  .secret-conf {
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+    text-transform: uppercase;
+    font-size: 9px;
+    font-weight: var(--font-weight-semibold);
+  }
+  .secret-conf.high {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger);
+  }
+  .secret-conf.medium {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning);
+  }
+  .secret-conf.low {
+    background: var(--color-bg-active);
+    color: var(--color-text-muted);
+  }
+  .secret-loc {
+    color: var(--color-text-secondary);
+    flex-shrink: 0;
+  }
+  .secret-rule {
+    color: var(--color-text-muted);
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .secret-snippet {
+    color: var(--color-text-muted);
+  }
+  .secret-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-2);
+    padding: var(--spacing-2);
+  }
+  .secret-actions .ghost {
+    padding: 2px var(--spacing-3);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+  }
+  .secret-actions .ghost:hover {
+    background: var(--color-bg-hover);
+  }
+  .secret-actions .danger {
+    padding: 2px var(--spacing-3);
+    border-radius: var(--radius-sm);
+    background: var(--color-danger);
+    color: var(--color-text-on-accent);
+  }
+  .secret-actions .danger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .mono {
+    font-family: var(--font-family-mono);
   }
 
   .pane {

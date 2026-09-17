@@ -43,6 +43,13 @@ vi.mock('$lib/commands/advanced', () => ({
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
 }));
 
+vi.mock('$lib/commands/secrets', () => ({
+  scanStagedSecrets: vi.fn().mockResolvedValue([]),
+  listSecretRules: vi.fn().mockResolvedValue([]),
+  getDisabledSecretRules: vi.fn().mockResolvedValue([]),
+  setDisabledSecretRules: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import { RepoStore } from '$lib/stores/repo.svelte';
 
