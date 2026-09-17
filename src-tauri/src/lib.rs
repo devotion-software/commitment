@@ -170,6 +170,9 @@ pub fn run() {
             commands::notifications::get_notification_optin,
             commands::notifications::set_notification_optin,
             commands::notifications::poll_now,
+            // Themes
+            commands::themes::list_custom_themes,
+            commands::themes::themes_directory,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

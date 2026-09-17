@@ -45,6 +45,11 @@ Milestones **M0–M4** are implemented:
   background monitoring that polls the forge for PR/CI/comment activity and fires
   native OS notifications on changes (with change detection that stays quiet on
   first observation), independent of any open window.
+- **M10 — theming & keybindings**: a titlebar theme picker with built-in themes
+  plus user custom themes loaded from `~/.config/commitment/themes/*.css`, and a
+  fully remappable keybinding system — every command's chord is user-editable
+  with live conflict detection, persisted overrides, per-command reset, and
+  shortcuts shown in the command palette.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

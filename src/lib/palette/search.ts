@@ -6,6 +6,8 @@ export interface PaletteItem {
   title: string;
   subtitle?: string;
   group: string;
+  /** Current keyboard shortcut, shown on the right (display-formatted). */
+  shortcut?: string;
   /** Extra terms to match against (branch names, aliases…). */
   keywords?: string[];
   run: () => void | Promise<void>;

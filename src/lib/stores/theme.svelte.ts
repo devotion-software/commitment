@@ -1,37 +1,46 @@
-import type { Theme } from '$lib/types';
+import { invoke } from '@tauri-apps/api/core';
 
 const STORAGE_KEY = 'commitment_theme';
-const THEMES: Theme[] = ['system', 'light', 'dark', 'high-contrast'];
+/** Built-in themes that always exist. */
+export const BUILTIN_THEMES = ['system', 'light', 'dark', 'high-contrast'] as const;
 
-function isTheme(value: string | null): value is Theme {
-  return value !== null && (THEMES as string[]).includes(value);
+export interface CustomTheme {
+  name: string;
+  css: string;
 }
 
-/** Read the persisted theme, defaulting to `system`. Safe to call in tests
- *  where localStorage is a jsdom shim. */
-export function loadTheme(): Theme {
+/** Read the persisted theme name, defaulting to `system`. */
+export function loadTheme(): string {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return isTheme(stored) ? stored : 'system';
+    return localStorage.getItem(STORAGE_KEY) ?? 'system';
   } catch {
     return 'system';
   }
 }
 
-/** Reactive theme store. Applies `data-theme` to <html> and persists changes. */
+const STYLE_ID = 'commitment-custom-themes';
+
+/** Reactive theme store. Applies `data-theme` to <html>, persists changes, and
+ *  loads/injects user custom themes from ~/.config/commitment/themes/. */
 export class ThemeStore {
-  current = $state<Theme>(loadTheme());
+  current = $state<string>(loadTheme());
+  customThemes = $state<CustomTheme[]>([]);
 
-  readonly all = THEMES;
+  readonly builtins = BUILTIN_THEMES;
 
-  /** Apply the current theme to the document root (call once on mount). */
+  /** Every selectable theme name (built-ins + custom). */
+  get all(): string[] {
+    return [...this.builtins, ...this.customThemes.map((t) => t.name)];
+  }
+
+  /** Apply the current theme to the document root. */
   apply(): void {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', this.current);
     }
   }
 
-  set(theme: Theme): void {
+  set(theme: string): void {
     this.current = theme;
     try {
       localStorage.setItem(STORAGE_KEY, theme);
@@ -41,10 +50,35 @@ export class ThemeStore {
     this.apply();
   }
 
-  /** Cycle to the next theme in the list — handy for a keyboard shortcut. */
+  /** Cycle through the built-in themes (handy for a keyboard shortcut). */
   cycle(): void {
-    const idx = THEMES.indexOf(this.current);
-    this.set(THEMES[(idx + 1) % THEMES.length]);
+    const list = this.builtins as readonly string[];
+    const idx = list.indexOf(this.current);
+    // If on a custom theme, cycling starts at the first built-in.
+    this.set(list[(idx + 1) % list.length]);
+  }
+
+  /** Load custom themes from disk and inject their CSS. Best-effort. */
+  async loadCustomThemes(): Promise<void> {
+    try {
+      this.customThemes = await invoke<CustomTheme[]>('list_custom_themes');
+      this.injectCss();
+      // Re-apply in case the saved theme is a custom one now available.
+      this.apply();
+    } catch {
+      this.customThemes = [];
+    }
+  }
+
+  private injectCss(): void {
+    if (typeof document === 'undefined') return;
+    let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement('style');
+      style.id = STYLE_ID;
+      document.head.appendChild(style);
+    }
+    style.textContent = this.customThemes.map((t) => t.css).join('\n');
   }
 }
 

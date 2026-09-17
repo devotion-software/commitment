@@ -83,6 +83,7 @@
             >
               <span class="result-title">{item.title}</span>
               {#if item.subtitle}<span class="result-subtitle">{item.subtitle}</span>{/if}
+              {#if item.shortcut}<span class="result-shortcut">{item.shortcut}</span>{/if}
               <span class="result-group">{item.group}</span>
             </button>
           </li>
@@ -160,6 +161,19 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     font-family: var(--font-family-mono);
+  }
+  .result-shortcut {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
+    padding: 0 4px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+  .result-shortcut + .result-group {
+    margin-left: var(--spacing-2);
   }
   .result-group {
     margin-left: auto;

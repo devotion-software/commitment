@@ -9,6 +9,9 @@ export interface PaletteContext {
   onOpenRepo: () => void;
   onToggleTheme: () => void;
   onManageAccounts?: () => void;
+  onEditKeybindings?: () => void;
+  /** Resolve a command id to its display-formatted shortcut, for the palette. */
+  chordFor?: (_commandId: string) => string;
 }
 
 /**
@@ -18,13 +21,15 @@ export interface PaletteContext {
  * palette after invoking one.
  */
 export function buildItems(ctx: PaletteContext): PaletteItem[] {
-  const { tabs, repo, onOpenRepo, onToggleTheme, onManageAccounts } = ctx;
+  const { tabs, repo, onOpenRepo, onToggleTheme, onManageAccounts, onEditKeybindings } = ctx;
+  const chord = ctx.chordFor ?? (() => '');
   const items: PaletteItem[] = [];
 
   items.push({
     id: 'action:open-repo',
     title: 'Open Repository…',
     group: 'Actions',
+    shortcut: chord('open-repo'),
     keywords: ['open', 'add', 'clone'],
     run: onOpenRepo,
   });
@@ -32,6 +37,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     id: 'action:cycle-theme',
     title: 'Cycle Theme',
     group: 'Actions',
+    shortcut: chord('cycle-theme'),
     keywords: ['theme', 'dark', 'light', 'appearance'],
     run: onToggleTheme,
   });
@@ -40,8 +46,18 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       id: 'action:accounts',
       title: 'Manage Accounts & SSH Keys',
       group: 'Actions',
+      shortcut: chord('manage-accounts'),
       keywords: ['account', 'login', 'sign in', 'token', 'ssh', 'credentials'],
       run: onManageAccounts,
+    });
+  }
+  if (onEditKeybindings) {
+    items.push({
+      id: 'action:keybindings',
+      title: 'Keyboard Shortcuts',
+      group: 'Actions',
+      keywords: ['keybinding', 'shortcut', 'keymap', 'hotkey', 'remap'],
+      run: onEditKeybindings,
     });
   }
 
@@ -50,6 +66,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       id: 'action:show-changes',
       title: 'Show Changes',
       group: 'Actions',
+      shortcut: chord('show-changes'),
       keywords: ['status', 'staging', 'diff'],
       run: () => repo.setView('changes'),
     });
@@ -57,6 +74,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       id: 'action:show-history',
       title: 'Show History',
       group: 'Actions',
+      shortcut: chord('show-history'),
       keywords: ['graph', 'log', 'commits'],
       run: () => repo.setView('history'),
     });
@@ -64,6 +82,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       id: 'action:refresh',
       title: 'Refresh',
       group: 'Actions',
+      shortcut: chord('refresh'),
       keywords: ['reload'],
       run: () => repo.refresh(),
     });

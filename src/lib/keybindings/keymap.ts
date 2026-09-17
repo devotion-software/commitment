@@ -1,0 +1,101 @@
+//! Pure keybinding logic: chord normalisation, keymap resolution and conflict
+//! detection. Deliberately framework-free so it is fully unit-testable.
+
+/** A command that can be bound to a key chord. */
+export interface CommandDef {
+  id: string;
+  label: string;
+  category: string;
+  /** Default chord, or null for an unbound command. */
+  defaultChord: string | null;
+}
+
+/** Modifier keys that never form a chord on their own. */
+const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph', 'OS']);
+
+/**
+ * Normalise a keyboard event into a canonical chord string, e.g. `Mod+K`,
+ * `Mod+Alt+ArrowRight`, `Mod+Shift+P`. `Mod` is Cmd on macOS / Ctrl elsewhere
+ * (we treat metaKey and ctrlKey identically). Returns null for a bare modifier
+ * press.
+ */
+export function chordFromEvent(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null;
+  const parts: string[] = [];
+  if (e.metaKey || e.ctrlKey) parts.push('Mod');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  parts.push(key);
+  return parts.join('+');
+}
+
+/** Human-friendly rendering of a chord for display (⌘, ⌥, ⇧ on macOS). */
+export function displayChord(chord: string | null, mac = true): string {
+  if (!chord) return '';
+  return chord
+    .split('+')
+    .map((part) => {
+      if (part === 'Mod') return mac ? '⌘' : 'Ctrl';
+      if (part === 'Alt') return mac ? '⌥' : 'Alt';
+      if (part === 'Shift') return mac ? '⇧' : 'Shift';
+      if (part === 'ArrowRight') return '→';
+      if (part === 'ArrowLeft') return '←';
+      if (part === 'ArrowUp') return '↑';
+      if (part === 'ArrowDown') return '↓';
+      if (part === 'Enter') return '↵';
+      if (part.length === 1) return part.toUpperCase();
+      return part;
+    })
+    .join(mac ? '' : '+');
+}
+
+/**
+ * Resolve the effective bindings: start from each command's default, then apply
+ * user overrides (a map of commandId → chord, where an empty chord unbinds).
+ */
+export function effectiveBindings(
+  commands: CommandDef[],
+  overrides: Record<string, string>,
+): Map<string, string | null> {
+  const map = new Map<string, string | null>();
+  for (const cmd of commands) {
+    if (Object.prototype.hasOwnProperty.call(overrides, cmd.id)) {
+      const chord = overrides[cmd.id];
+      map.set(cmd.id, chord === '' ? null : chord);
+    } else {
+      map.set(cmd.id, cmd.defaultChord);
+    }
+  }
+  return map;
+}
+
+/** Build a reverse chord → commandId lookup from effective bindings. */
+export function chordIndex(bindings: Map<string, string | null>): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const [id, chord] of bindings) {
+    if (chord) index.set(chord, id);
+  }
+  return index;
+}
+
+/**
+ * Find the command currently bound to `chord`, excluding `exceptId` (the
+ * command being edited). Returns the conflicting commandId, or null.
+ */
+export function findConflict(
+  bindings: Map<string, string | null>,
+  chord: string,
+  exceptId: string,
+): string | null {
+  for (const [id, c] of bindings) {
+    if (id !== exceptId && c === chord) return id;
+  }
+  return null;
+}

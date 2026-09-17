@@ -1,11 +1,15 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { ThemeStore, loadTheme, useTheme, __resetThemeStore } from './theme.svelte';
+
+const mockInvoke = vi.mocked(invoke);
 
 describe('ThemeStore', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetThemeStore();
     document.documentElement.removeAttribute('data-theme');
+    mockInvoke.mockReset();
   });
 
   it('defaults to system when nothing is stored', () => {
@@ -13,14 +17,9 @@ describe('ThemeStore', () => {
     expect(new ThemeStore().current).toBe('system');
   });
 
-  it('loads a valid persisted theme', () => {
+  it('loads a persisted theme name', () => {
     localStorage.setItem('commitment_theme', 'dark');
     expect(loadTheme()).toBe('dark');
-  });
-
-  it('ignores an invalid persisted value', () => {
-    localStorage.setItem('commitment_theme', 'neon');
-    expect(loadTheme()).toBe('system');
   });
 
   it('persists and applies on set', () => {
@@ -31,7 +30,7 @@ describe('ThemeStore', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('high-contrast');
   });
 
-  it('cycles through all themes and wraps', () => {
+  it('cycles through the built-in themes and wraps', () => {
     const store = new ThemeStore();
     expect(store.current).toBe('system');
     store.cycle();
@@ -42,6 +41,30 @@ describe('ThemeStore', () => {
     expect(store.current).toBe('high-contrast');
     store.cycle();
     expect(store.current).toBe('system');
+  });
+
+  it('a custom theme cycles back into the built-ins', () => {
+    const store = new ThemeStore();
+    store.set('ocean');
+    store.cycle();
+    // Not found in the built-in list → cycle restarts at the first built-in.
+    expect(store.current).toBe('system');
+  });
+
+  it('loadCustomThemes merges custom names into `all`', async () => {
+    mockInvoke.mockResolvedValue([{ name: 'ocean', css: "[data-theme='ocean'] {}" }]);
+    const store = new ThemeStore();
+    await store.loadCustomThemes();
+    expect(store.customThemes).toHaveLength(1);
+    expect(store.all).toContain('ocean');
+    expect(store.all).toContain('dark');
+  });
+
+  it('loadCustomThemes tolerates a backend failure', async () => {
+    mockInvoke.mockRejectedValue(new Error('no fs'));
+    const store = new ThemeStore();
+    await store.loadCustomThemes();
+    expect(store.customThemes).toHaveLength(0);
   });
 
   it('useTheme returns a stable singleton', () => {

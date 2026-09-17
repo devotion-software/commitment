@@ -5,8 +5,11 @@
   import RepoView from '$lib/components/RepoView.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import AccountsDialog from '$lib/components/AccountsDialog.svelte';
+  import KeybindingsDialog from '$lib/components/KeybindingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import { openRepoDialog, openRepo, closeRepo } from '$lib/commands/repo';
   import { loadSession, saveSession } from '$lib/commands/config';
@@ -15,10 +18,12 @@
 
   const tabs = useTabs();
   const theme = useTheme();
+  const keybindings = useKeybindings();
 
   let openError = $state<string | null>(null);
   let paletteOpen = $state(false);
   let accountsOpen = $state(false);
+  let keybindingsOpen = $state(false);
   let restored = $state(false);
 
   async function handleOpenRepo() {
@@ -51,6 +56,8 @@
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
       onManageAccounts: () => (accountsOpen = true),
+      onEditKeybindings: () => (keybindingsOpen = true),
+      chordFor: (id) => displayChord(keybindings.chordFor(id)),
     });
   }
 
@@ -61,6 +68,10 @@
     let unlistenActivity: (() => void) | undefined;
 
     (async () => {
+      // Load user keybinding overrides before wiring the keymap.
+      await keybindings.load();
+      // Load user custom themes (best-effort).
+      theme.loadCustomThemes();
       // Restore the previous session: re-register each repo in the backend
       // (which also starts its file watcher), dropping any that no longer exist.
       try {
@@ -109,24 +120,30 @@
     saveSession(snapshot).catch(() => {});
   });
 
+  // Action handlers keyed by command id — the keymap resolves an event to a
+  // command id, and this map runs it. Bindings themselves are user-remappable.
+  const actions: Record<string, () => void> = {
+    'command-palette': () => (paletteOpen = !paletteOpen),
+    'open-repo': handleOpenRepo,
+    'manage-accounts': () => (accountsOpen = true),
+    'cycle-theme': () => theme.cycle(),
+    'next-tab': () => tabs.selectRelative(1),
+    'prev-tab': () => tabs.selectRelative(-1),
+    'close-tab': () => {
+      if (tabs.activeId) handleCloseTab(tabs.activeId);
+    },
+    'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
+    'show-history': () => tabs.active && useRepo(tabs.active.path).setView('history'),
+    refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
+  };
+
   function onKeydown(e: KeyboardEvent) {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key === 'k') {
-      e.preventDefault();
-      paletteOpen = !paletteOpen;
-    } else if (mod && e.key === 'o') {
-      e.preventDefault();
-      handleOpenRepo();
-    } else if (mod && e.altKey && e.key === 'ArrowRight') {
-      e.preventDefault();
-      tabs.selectRelative(1);
-    } else if (mod && e.altKey && e.key === 'ArrowLeft') {
-      e.preventDefault();
-      tabs.selectRelative(-1);
-    } else if (mod && e.key === 'w' && tabs.activeId) {
-      e.preventDefault();
-      handleCloseTab(tabs.activeId);
-    }
+    const commandId = keybindings.resolve(e);
+    if (!commandId) return;
+    const run = actions[commandId];
+    if (!run) return;
+    e.preventDefault();
+    run();
   }
 </script>
 
@@ -134,11 +151,39 @@
 
 <CommandPalette bind:open={paletteOpen} items={paletteItems} />
 <AccountsDialog bind:open={accountsOpen} />
+<KeybindingsDialog bind:open={keybindingsOpen} />
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
     <span class="title" data-tauri-drag-region>Commitment</span>
     <div class="titlebar-actions">
+      <select
+        class="theme-select"
+        aria-label="Theme"
+        value={theme.current}
+        onchange={(e) => theme.set(e.currentTarget.value)}
+      >
+        <optgroup label="Built-in">
+          {#each theme.builtins as name (name)}
+            <option value={name}>{name}</option>
+          {/each}
+        </optgroup>
+        {#if theme.customThemes.length > 0}
+          <optgroup label="Custom">
+            {#each theme.customThemes as t (t.name)}
+              <option value={t.name}>{t.name}</option>
+            {/each}
+          </optgroup>
+        {/if}
+      </select>
+      <button
+        class="ghost-btn"
+        title="Keyboard shortcuts"
+        aria-label="Keyboard shortcuts"
+        onclick={() => (keybindingsOpen = true)}
+      >
+        ⌨
+      </button>
       <button
         class="ghost-btn"
         title="Accounts & SSH keys"
@@ -146,14 +191,6 @@
         onclick={() => (accountsOpen = true)}
       >
         ⚿
-      </button>
-      <button
-        class="ghost-btn"
-        title="Cycle theme (current: {theme.current})"
-        aria-label="Cycle theme"
-        onclick={() => theme.cycle()}
-      >
-        ◑
       </button>
     </div>
   </div>
@@ -215,7 +252,23 @@
 
   .titlebar-actions {
     display: flex;
+    align-items: center;
     gap: var(--spacing-1);
+  }
+
+  .theme-select {
+    height: 24px;
+    padding: 0 var(--spacing-1);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    text-transform: capitalize;
+  }
+  .theme-select:focus {
+    outline: none;
+    border-color: var(--color-accent);
   }
 
   .ghost-btn {

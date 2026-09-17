@@ -10,3 +10,4 @@ pub mod git;
 pub mod history;
 pub mod notifications;
 pub mod secrets;
+pub mod themes;
