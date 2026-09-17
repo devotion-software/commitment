@@ -31,6 +31,9 @@ pub fn add_submodule(
     url: &str,
     path: &str,
 ) -> Result<SubmoduleInfo, CommitmentError> {
+    // libgit2 rejects a trailing slash on the submodule path; normalise it so a
+    // directory-style path (natural from a folder picker) works.
+    let path = path.trim_end_matches('/');
     let mut sm = repo.submodule(url, Path::new(path), true)?;
     {
         let mut clone_opts = git2::SubmoduleUpdateOptions::new();

@@ -21,11 +21,21 @@ pub fn cherry_pick(repo: &Repository, oid_str: &str) -> Result<Option<String>, C
 
     let tree_id = index.write_tree()?;
     let tree = repo.find_tree(tree_id)?;
+    let head = repo.head()?.peel_to_commit()?;
+
+    // If the pick is a no-op (its changes are already present), the resulting
+    // tree equals HEAD's. Don't create an empty commit — match `git cherry-pick`
+    // which refuses "nothing to commit". Clean up the in-progress state and
+    // report no new commit.
+    if tree_id == head.tree_id() {
+        repo.cleanup_state()?;
+        return Ok(None);
+    }
+
     let committer = match repo.signature() {
         Ok(s) => s.to_owned(),
         Err(_) => git2::Signature::now("Commitment", "commitment@localhost")?,
     };
-    let head = repo.head()?.peel_to_commit()?;
     let message = commit.message().unwrap_or("cherry-pick");
 
     let new_oid = repo.commit(
@@ -45,6 +55,26 @@ mod tests {
     use super::*;
     use crate::git::branch::{checkout_branch, create_branch};
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn cherry_pick_noop_does_not_create_empty_commit() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "base.txt", "base\n", "base");
+        // A commit that adds feature.txt.
+        let add = commit_file(&repo, "feature.txt", "hello\n", "add feature");
+        let head_before = repo.head().unwrap().target().unwrap();
+
+        // Cherry-picking that same commit onto a tip that already contains it is
+        // a no-op — must NOT create an empty commit.
+        let result = cherry_pick(&repo, &add).unwrap();
+        assert!(result.is_none(), "no-op cherry-pick returns None");
+        assert_eq!(
+            repo.head().unwrap().target().unwrap(),
+            head_before,
+            "HEAD unchanged — no empty commit created"
+        );
+    }
 
     #[test]
     fn cherry_pick_brings_a_commit_onto_head() {

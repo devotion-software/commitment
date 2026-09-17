@@ -59,14 +59,24 @@ pub fn operation_state(repo: &Repository) -> Result<OperationState, CommitmentEr
     })
 }
 
-/// Read a conflicted file from the working tree and parse its markers.
+/// Read a conflicted file from the working tree and parse its markers. A binary
+/// / non-UTF-8 file is returned as `unparseable` (so the UI offers the external
+/// editor) rather than propagating a hard error across the IPC boundary.
 pub fn get_conflict(repo: &Repository, rel_path: &str) -> Result<ConflictFile, CommitmentError> {
     let workdir = repo
         .workdir()
         .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
     let full = workdir.join(rel_path);
-    let content = std::fs::read_to_string(&full).map_err(CommitmentError::Io)?;
-    Ok(parse_conflict(rel_path, &content))
+    let bytes = std::fs::read(&full).map_err(CommitmentError::Io)?;
+    match String::from_utf8(bytes) {
+        Ok(content) => Ok(parse_conflict(rel_path, &content)),
+        Err(_) => Ok(ConflictFile {
+            path: rel_path.to_string(),
+            sections: Vec::new(),
+            trailing_newline: false,
+            unparseable: true,
+        }),
+    }
 }
 
 /// Parse a file's textual conflict markers into ordered sections.

@@ -43,6 +43,10 @@ export class AccountsStore {
     }
   }
 
+  /** True while a one-off mutation (link/generate) is in flight, so its button
+   *  can be disabled to prevent a double-submit. */
+  busy = $state(false);
+
   /** Link via personal access token (works for every provider/host). */
   async linkWithToken(input: {
     provider: Provider;
@@ -51,28 +55,53 @@ export class AccountsStore {
     displayName: string | null;
     token: string;
   }): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
     try {
       await cred.linkAccount({ ...input, authType: 'pat' });
       await this.load();
     } catch (e) {
       this.error = errorMessage(e);
       throw e;
+    } finally {
+      this.busy = false;
     }
   }
 
+  /** Transient status message for one-off actions (unlink/upload) shown in the
+   *  dialog; cleared when null. */
+  notice = $state<string | null>(null);
+
   async unlink(id: string): Promise<void> {
-    await cred.unlinkAccount(id);
-    await this.load();
+    this.error = null;
+    try {
+      await cred.unlinkAccount(id);
+      await this.load();
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
   }
 
   async generateSshKey(name: string, comment: string): Promise<SshKeyInfo> {
-    const key = await cred.generateSshKey(name, comment);
-    await this.load();
-    return key;
+    this.busy = true;
+    try {
+      const key = await cred.generateSshKey(name, comment);
+      await this.load();
+      return key;
+    } finally {
+      this.busy = false;
+    }
   }
 
-  uploadSshKey(accountId: string, title: string, publicKey: string): Promise<void> {
-    return cred.uploadSshKeyToForge(accountId, title, publicKey);
+  async uploadSshKey(accountId: string, title: string, publicKey: string): Promise<void> {
+    this.error = null;
+    this.notice = null;
+    try {
+      await cred.uploadSshKeyToForge(accountId, title, publicKey);
+      this.notice = 'SSH key uploaded to the forge.';
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
   }
 }
 

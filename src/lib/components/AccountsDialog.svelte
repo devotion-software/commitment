@@ -95,6 +95,12 @@
       </header>
 
       <div class="body">
+        {#if store.error}
+          <div class="banner err" role="alert">{store.error}</div>
+        {/if}
+        {#if store.notice}
+          <div class="banner ok" role="status">{store.notice}</div>
+        {/if}
         <!-- Linked accounts -->
         <section>
           <h3>Linked Accounts</h3>
@@ -133,7 +139,9 @@
               <input id="acc-token" class="field" type="password" bind:value={token} />
             </div>
             <div class="form-actions">
-              <button class="primary" disabled={store.loading} onclick={link}>Link account</button>
+              <button class="primary" disabled={store.loading || store.busy} onclick={link}
+                >Link account</button
+              >
             </div>
           </details>
         </section>
@@ -183,7 +191,9 @@
               />
             </div>
             <div class="form-actions">
-              <button class="primary" disabled={store.loading} onclick={generate}>Generate</button>
+              <button class="primary" disabled={store.loading || store.busy} onclick={generate}
+                >Generate</button
+              >
             </div>
           </details>
         </section>
@@ -341,6 +351,20 @@
     border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
     margin: var(--spacing-2) 0;
+  }
+  .banner {
+    padding: var(--spacing-2);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+    margin-bottom: var(--spacing-3);
+  }
+  .banner.err {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger);
+  }
+  .banner.ok {
+    background: var(--color-success-subtle);
+    color: var(--color-success);
   }
   .primary {
     padding: var(--spacing-1) var(--spacing-4);

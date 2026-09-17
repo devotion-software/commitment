@@ -152,6 +152,24 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         run: () => repo.checkout(branch.shorthand),
       });
     }
+
+    // Changed files — selecting one jumps to its diff in the changes view.
+    const changed = new Map<string, boolean>(); // path → staged
+    for (const e of repo.status?.staged ?? []) changed.set(e.path, true);
+    for (const e of repo.status?.unstaged ?? [])
+      if (!changed.has(e.path)) changed.set(e.path, false);
+    for (const [file, staged] of changed) {
+      items.push({
+        id: `file:${file}`,
+        title: file,
+        group: 'Files',
+        keywords: ['file', 'diff'],
+        run: () => {
+          repo.setView('changes');
+          repo.select(file, staged);
+        },
+      });
+    }
   }
 
   for (const tab of tabs.tabs) {

@@ -20,6 +20,11 @@ export async function cloneRepo(url: string, dest: string): Promise<string> {
   return invoke<string>('clone_repo', { url, dest });
 }
 
+/** Initialise a new repository at `path` and register it. */
+export async function initRepo(path: string): Promise<string> {
+  return invoke<string>('init_repo', { path });
+}
+
 /** Release backend resources for a repo when its tab closes. */
 export async function closeRepo(path: string): Promise<void> {
   await invoke('close_repo', { path });

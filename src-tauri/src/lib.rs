@@ -54,6 +54,7 @@ pub fn run() {
             // Repo lifecycle
             commands::git::open_repo,
             commands::git::clone_repo,
+            commands::git::init_repo,
             commands::git::close_repo,
             // Status & staging
             commands::git::get_status,
@@ -87,6 +88,9 @@ pub fn run() {
             commands::history::get_commit_graph,
             commands::history::get_commit,
             commands::history::get_commit_diff,
+            commands::history::search_commits,
+            commands::history::list_tree_files,
+            commands::history::compare_branches,
             // Session / config
             commands::config::load_session,
             commands::config::save_session,
@@ -205,8 +209,9 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
 
     let open_repo = MenuItem::with_id(app, "open-repo", "Open Repository…", true, Some("cmd+o"))?;
+    let init_repo = MenuItem::with_id(app, "init-repo", "New Repository…", true, Some("cmd+n"))?;
     let clone_repo = MenuItem::with_id(app, "clone-repo", "Clone Repository…", true, None::<&str>)?;
-    let file_menu = Submenu::with_items(app, "File", true, &[&open_repo, &clone_repo])?;
+    let file_menu = Submenu::with_items(app, "File", true, &[&open_repo, &init_repo, &clone_repo])?;
 
     let edit_menu = Submenu::with_items(
         app,

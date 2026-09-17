@@ -59,17 +59,28 @@
     <div class="section-title">Local</div>
     <ul class="branch-list">
       {#each localBranches as b (b.name)}
-        <li>
+        <li class="branch-row">
           <button
             class="branch"
             class:head={b.isHead}
             disabled={repo.busy}
             ondblclick={() => repo.checkout(b.shorthand)}
-            title={`Double-click to checkout ${b.shorthand}`}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') repo.checkout(b.shorthand);
+            }}
+            title={`Double-click (or Enter) to checkout ${b.shorthand}`}
           >
             <span class="dot" class:on={b.isHead}></span>
             <span class="branch-name">{b.shorthand}</span>
           </button>
+          {#if !b.isHead}
+            <button
+              class="branch-action"
+              title={`Compare ${b.shorthand} with current branch`}
+              aria-label={`Compare ${b.shorthand} with current branch`}
+              onclick={() => repo.compareWith(b.shorthand)}>⇄</button
+            >
+          {/if}
         </li>
       {:else}
         <li class="empty">No branches</li>
@@ -209,11 +220,36 @@
     list-style: none;
   }
 
+  .branch-row {
+    display: flex;
+    align-items: center;
+  }
+  .branch-row:hover {
+    background: var(--list-row-hover);
+  }
+  .branch-action {
+    opacity: 0;
+    width: 22px;
+    height: 22px;
+    margin-right: var(--spacing-1);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    flex-shrink: 0;
+  }
+  .branch-row:hover .branch-action {
+    opacity: 1;
+  }
+  .branch-action:hover {
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
+  }
+
   .branch {
     display: flex;
     align-items: center;
     gap: var(--spacing-2);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     height: var(--row-height);
     padding: 0 var(--spacing-3);
     text-align: left;

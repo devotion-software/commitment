@@ -3,7 +3,7 @@
 use tauri::State;
 
 use crate::error::AppResult;
-use crate::git::dto::{CommitGraph, CommitInfo, FileDiff};
+use crate::git::dto::{BranchComparison, CommitGraph, CommitInfo, FileDiff};
 use crate::git::{history, RepoRegistry};
 
 /// Default number of commits loaded for the graph view.
@@ -35,4 +35,37 @@ pub fn get_commit_diff(
     oid: String,
 ) -> AppResult<Vec<FileDiff>> {
     Ok(registry.with_repo(&path, |repo| history::get_commit_diff(repo, &oid))?)
+}
+
+#[tauri::command]
+pub fn search_commits(
+    registry: State<RepoRegistry>,
+    path: String,
+    query: String,
+    limit: Option<usize>,
+) -> AppResult<Vec<CommitInfo>> {
+    let limit = limit.unwrap_or(50).clamp(1, 500);
+    Ok(registry.with_repo(&path, |repo| history::search_commits(repo, &query, limit))?)
+}
+
+#[tauri::command]
+pub fn list_tree_files(
+    registry: State<RepoRegistry>,
+    path: String,
+    limit: Option<usize>,
+) -> AppResult<Vec<String>> {
+    let limit = limit.unwrap_or(5000).clamp(1, 50_000);
+    Ok(registry.with_repo(&path, |repo| history::list_tree_files(repo, limit))?)
+}
+
+#[tauri::command]
+pub fn compare_branches(
+    registry: State<RepoRegistry>,
+    path: String,
+    base: String,
+    compare: String,
+) -> AppResult<BranchComparison> {
+    Ok(registry.with_repo(&path, |repo| {
+        history::compare_branches(repo, &base, &compare)
+    })?)
 }

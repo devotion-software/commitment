@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
 
   let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
@@ -9,11 +10,16 @@
   let format = $state('');
   let newPattern = $state('');
 
+  // Seed local fields only on the open transition. `repo.signing` is read via
+  // untrack() so a background refresh (which replaces the signing object) does
+  // NOT re-run this effect and clobber the user's in-progress edits.
   $effect(() => {
     if (open) {
-      signCommits = repo.signing?.signCommits ?? false;
-      signingKey = repo.signing?.signingKey ?? '';
-      format = repo.signing?.format ?? '';
+      untrack(() => {
+        signCommits = repo.signing?.signCommits ?? false;
+        signingKey = repo.signing?.signingKey ?? '';
+        format = repo.signing?.format ?? '';
+      });
       repo.loadSecretRules();
       repo.loadNotificationOptin();
     }

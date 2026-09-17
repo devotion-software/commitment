@@ -47,28 +47,37 @@ pub fn unstage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentE
 }
 
 /// Discard working-tree changes for a path (destructive). Tracked files are
-/// restored from the index/HEAD; untracked files are deleted from disk.
+/// unstaged edits are restored from the index (`git restore <file>`), so staged
+/// content is preserved; purely-untracked files are deleted from disk.
 pub fn discard_changes(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
-    // Is the path tracked (present in HEAD tree or index)?
-    let tracked = repo
-        .status_file(Path::new(rel_path))
-        .map(|s| !s.contains(git2::Status::WT_NEW) || s.contains(git2::Status::INDEX_NEW))
+    let path = Path::new(rel_path);
+    // A purely untracked file (in the working tree but not the index) is deleted.
+    let untracked = repo
+        .status_file(path)
+        .map(|s| s.contains(git2::Status::WT_NEW) && !s.contains(git2::Status::INDEX_NEW))
         .unwrap_or(false);
 
-    if tracked {
-        let mut checkout = CheckoutBuilder::new();
-        checkout
-            .force()
-            .update_index(false)
-            .path(rel_path)
-            .remove_untracked(false);
-        repo.checkout_head(Some(&mut checkout))?;
-    } else if let Some(workdir) = repo.workdir() {
-        let full = workdir.join(rel_path);
-        if full.exists() {
-            std::fs::remove_file(full).map_err(CommitmentError::Io)?;
+    if untracked {
+        if let Some(workdir) = repo.workdir() {
+            let full = workdir.join(rel_path);
+            if full.exists() {
+                std::fs::remove_file(full).map_err(CommitmentError::Io)?;
+            }
         }
+        return Ok(());
     }
+
+    // Tracked: restore the working-tree file from the INDEX, discarding only the
+    // unstaged edits. Reverting to HEAD instead would blow away staged content
+    // and leave the index/worktree inconsistent.
+    let mut index = repo.index()?;
+    let mut checkout = CheckoutBuilder::new();
+    checkout
+        .force()
+        .update_index(false)
+        .path(rel_path)
+        .remove_untracked(false);
+    repo.checkout_index(Some(&mut index), Some(&mut checkout))?;
     Ok(())
 }
 

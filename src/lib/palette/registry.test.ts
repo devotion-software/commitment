@@ -9,16 +9,18 @@ function branch(name: string, isHead = false, isRemote = false): BranchInfo {
 }
 
 /** Minimal RepoStore stand-in for building palette items. */
-function fakeRepo(branches: BranchInfo[]): RepoStore {
+function fakeRepo(branches: BranchInfo[], status: unknown = null): RepoStore {
   return {
     branches,
     stashes: [],
+    status,
     setView: vi.fn(),
     refresh: vi.fn(),
     fetch: vi.fn(),
     pull: vi.fn(),
     push: vi.fn(),
     checkout: vi.fn(),
+    select: vi.fn(),
     stashSave: vi.fn(),
     stashPop: vi.fn(),
   } as unknown as RepoStore;
@@ -62,6 +64,26 @@ describe('buildItems', () => {
     expect(ids).toContain('branch:main');
     expect(ids).toContain('branch:dev');
     expect(ids).not.toContain('branch:origin/main');
+  });
+
+  it('includes changed files as a Files group that jumps to the diff', () => {
+    const status = {
+      staged: [
+        { path: 'staged.ts', origPath: null, status: 'modified', staged: true, unstaged: false },
+      ],
+      unstaged: [
+        { path: 'work.ts', origPath: null, status: 'modified', staged: false, unstaged: true },
+      ],
+    };
+    const repo = fakeRepo([branch('main', true)], status);
+    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const files = items.filter((i) => i.group === 'Files');
+    expect(files.map((f) => f.title).sort()).toEqual(['staged.ts', 'work.ts']);
+
+    // Running a file item switches to changes view and selects it.
+    files.find((f) => f.title === 'work.ts')!.run();
+    expect(repo.setView).toHaveBeenCalledWith('changes');
+    expect(repo.select).toHaveBeenCalledWith('work.ts', false);
   });
 
   it('checkout item invokes repo.checkout with the shorthand', () => {

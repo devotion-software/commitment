@@ -50,7 +50,18 @@ pub fn amend_commit(
     let tree_id = index.write_tree()?;
     let tree = repo.find_tree(tree_id)?;
 
-    let new_oid = commit.amend(Some("HEAD"), None, None, None, message, Some(&tree))?;
+    // Refresh the committer (name + timestamp) on amend, matching
+    // `git commit --amend`; the original author is preserved (committer = None
+    // would keep the stale committer).
+    let committer = signature(repo)?;
+    let new_oid = commit.amend(
+        Some("HEAD"),
+        None,
+        Some(&committer),
+        None,
+        message,
+        Some(&tree),
+    )?;
     let new_commit = repo.find_commit(new_oid)?;
     Ok(commit_info(&new_commit))
 }
@@ -60,10 +71,12 @@ pub fn commit_info(commit: &git2::Commit) -> CommitInfo {
     let author = commit.author();
     let summary = commit.summary().unwrap_or_default().to_string();
     let full = commit.message().unwrap_or_default();
-    // Body = full message minus the summary line.
+    // Body = everything after the first blank line (the subject/body separator),
+    // matching how `summary()` collapses the first paragraph. Splitting on the
+    // first '\n' instead would leak a multi-line subject into the body.
     let body = full
-        .split_once('\n')
-        .map(|(_, rest)| rest.trim_start_matches('\n').to_string())
+        .split_once("\n\n")
+        .map(|(_, rest)| rest.trim_start_matches('\n').trim_end().to_string())
         .unwrap_or_default();
     let oid = commit.id().to_string();
     CommitInfo {
@@ -147,5 +160,47 @@ mod tests {
         let info = create_commit(&repo, "summary line\n\nbody paragraph here").unwrap();
         assert_eq!(info.summary, "summary line");
         assert_eq!(info.body, "body paragraph here");
+    }
+
+    #[test]
+    fn commit_info_multiline_subject_does_not_leak_into_body() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "one");
+        stage_file(&repo, "a.txt").unwrap();
+        // A subject spanning two lines (no blank line before it) then a body.
+        let info = create_commit(&repo, "line1\nline2\n\nreal body").unwrap();
+        // summary() collapses the multi-line subject; body must be only the real
+        // body, not a duplicate of line2.
+        assert_eq!(info.body, "real body");
+        assert!(!info.body.contains("line2"));
+    }
+
+    #[test]
+    fn amend_refreshes_committer_timestamp() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "one");
+        stage_file(&repo, "a.txt").unwrap();
+        // Commit with an explicit old committer timestamp.
+        let old = crate::git::test_support::sig(); // time = 1_600_000_000
+        let tree = {
+            let mut idx = repo.index().unwrap();
+            let id = idx.write_tree().unwrap();
+            repo.find_tree(id).unwrap()
+        };
+        repo.commit(Some("HEAD"), &old, &old, "orig", &tree, &[])
+            .unwrap();
+
+        // Amend — committer should be refreshed via repo.signature()/now().
+        write_file(repo.workdir().unwrap(), "b.txt", "two");
+        stage_file(&repo, "b.txt").unwrap();
+        let amended = amend_commit(&repo, None).unwrap();
+        let c = repo
+            .find_commit(git2::Oid::from_str(&amended.oid).unwrap())
+            .unwrap();
+        // The committer time must differ from the stale 1_600_000_000 stamp
+        // (repo.signature() falls back to `now`).
+        assert_ne!(c.committer().when().seconds(), 1_600_000_000);
     }
 }

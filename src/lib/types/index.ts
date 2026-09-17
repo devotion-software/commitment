@@ -147,6 +147,14 @@ export interface CommitGraph {
   columns: number;
 }
 
+export interface BranchComparison {
+  base: string;
+  compare: string;
+  ahead: number;
+  behind: number;
+  aheadCommits: CommitInfo[];
+}
+
 // ── Advanced operations (M4) ──────────────────────────────────────────────────
 
 export interface StashEntry {

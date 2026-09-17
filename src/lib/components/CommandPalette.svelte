@@ -1,21 +1,50 @@
 <script lang="ts">
   import { searchPalette, type PaletteItem } from '$lib/palette/search';
 
-  let { open = $bindable(false), items }: { open: boolean; items: () => PaletteItem[] } = $props();
+  let {
+    open = $bindable(false),
+    items,
+    dynamic,
+  }: {
+    open: boolean;
+    items: () => PaletteItem[];
+    /** Optional async provider for query-dependent results (e.g. commits). */
+    dynamic?: (_query: string) => Promise<PaletteItem[]>;
+  } = $props();
 
   let query = $state('');
   let activeIndex = $state(0);
   let inputEl = $state<HTMLInputElement | null>(null);
+  let dynamicItems = $state<PaletteItem[]>([]);
 
-  const results = $derived(open ? searchPalette(items(), query) : []);
+  const staticResults = $derived(open ? searchPalette(items(), query) : []);
+  const results = $derived([...staticResults, ...dynamicItems]);
 
   // Reset + focus when opened.
   $effect(() => {
     if (open) {
       query = '';
       activeIndex = 0;
+      dynamicItems = [];
       queueMicrotask(() => inputEl?.focus());
     }
+  });
+
+  // Fetch query-dependent (async) results, e.g. commit search. Guarded against
+  // races: only the latest query's results are applied.
+  $effect(() => {
+    const q = query.trim();
+    if (!open || !dynamic || q.length < 2) {
+      dynamicItems = [];
+      return;
+    }
+    let cancelled = false;
+    dynamic(q).then((r) => {
+      if (!cancelled) dynamicItems = r;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // Keep the active index within bounds as results change.

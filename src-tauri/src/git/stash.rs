@@ -41,17 +41,33 @@ pub fn stash_list(repo: &mut Repository) -> Result<Vec<StashEntry>, CommitmentEr
     Ok(entries)
 }
 
-/// Apply a stash entry without removing it from the stash list.
+/// Apply a stash entry without removing it from the stash list. If the apply
+/// leaves conflicts in the working tree, that is surfaced as an error (the
+/// markers are written and the entry is kept, matching `git stash apply`).
 pub fn stash_apply(repo: &mut Repository, index: usize) -> Result<(), CommitmentError> {
     let mut opts = StashApplyOptions::new();
     repo.stash_apply(index, Some(&mut opts))?;
+    if repo.index()?.has_conflicts() {
+        return Err(CommitmentError::InvalidPath(
+            "stash applied with conflicts — resolve them in the working tree".into(),
+        ));
+    }
     Ok(())
 }
 
-/// Apply a stash entry and remove it from the stash list.
+/// Apply a stash entry and remove it from the list — but only when the apply is
+/// clean. libgit2's `stash_pop` drops the entry even on a conflicting apply
+/// (silent data loss); this instead applies, and drops only if there were no
+/// conflicts, keeping the entry so the user can retry (matching `git stash pop`).
 pub fn stash_pop(repo: &mut Repository, index: usize) -> Result<(), CommitmentError> {
     let mut opts = StashApplyOptions::new();
-    repo.stash_pop(index, Some(&mut opts))?;
+    repo.stash_apply(index, Some(&mut opts))?;
+    if repo.index()?.has_conflicts() {
+        return Err(CommitmentError::InvalidPath(
+            "stash pop left conflicts — the stash was kept; resolve the conflicts".into(),
+        ));
+    }
+    repo.stash_drop(index)?;
     Ok(())
 }
 

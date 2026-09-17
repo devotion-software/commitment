@@ -76,10 +76,22 @@ pub fn run_rebase(
     if todos.is_empty() {
         return Err(CommitmentError::InvalidPath("empty rebase todo".into()));
     }
-    if matches!(todos[0].action, RebaseAction::Squash | RebaseAction::Fixup) {
-        return Err(CommitmentError::InvalidPath(
-            "cannot squash/fixup the first commit — nothing to squash into".into(),
-        ));
+    // The first *effective* (non-drop) action cannot be squash/fixup — there
+    // must be a picked commit to meld into. A leading Drop before a squash/fixup
+    // would otherwise re-parent the squash onto the base's parent, silently
+    // rewriting the rebase base.
+    match todos.iter().find(|t| t.action != RebaseAction::Drop) {
+        Some(t) if matches!(t.action, RebaseAction::Squash | RebaseAction::Fixup) => {
+            return Err(CommitmentError::InvalidPath(
+                "the first kept commit cannot be squash/fixup — nothing to squash into".into(),
+            ));
+        }
+        None => {
+            return Err(CommitmentError::InvalidPath(
+                "rebase todo drops every commit — nothing to do".into(),
+            ));
+        }
+        _ => {}
     }
 
     // Capture the branch to move at the end.
@@ -105,14 +117,23 @@ pub fn run_rebase(
         match todo.action {
             RebaseAction::Drop => continue,
             RebaseAction::Pick | RebaseAction::Reword => {
-                let message = todo
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| commit.message().unwrap_or("").to_string());
+                // A blank/whitespace-only message keeps the original (matching
+                // git, which aborts a reword rather than writing an empty msg).
+                let message = match &todo.message {
+                    Some(m) if !m.trim().is_empty() => m.clone(),
+                    _ => commit.message().unwrap_or("").to_string(),
+                };
                 tip = replay_onto(repo, &tip, &commit, &message, &sig)?;
                 rewritten += 1;
             }
             RebaseAction::Squash | RebaseAction::Fixup => {
+                // Must have a picked commit to meld into (guarded above, but be
+                // defensive: never re-parent the base itself).
+                if rewritten == 0 {
+                    return Err(CommitmentError::InvalidPath(
+                        "nothing to squash into — no commit has been picked yet".into(),
+                    ));
+                }
                 // Meld `commit` into the current tip, replacing it in place.
                 let mut index = repo.cherrypick_commit(&commit, &tip, 0, None)?;
                 if index.has_conflicts() {
@@ -329,6 +350,86 @@ mod tests {
     fn empty_todo_errors() {
         let (_tmp, repo, c1, _c2, _c3) = setup();
         assert!(run_rebase(&repo, &c1, &[]).is_err());
+    }
+
+    #[test]
+    fn drop_before_squash_is_rejected_not_corrupting_base() {
+        let (_tmp, repo, c1, c2, c3) = setup();
+        let head_before = repo.head().unwrap().target().unwrap();
+        // Dropping c2 then squashing c3 would, without the guard, re-parent the
+        // squash onto c1's parent and lose c1. It must be rejected instead.
+        let todos = vec![
+            RebaseTodo {
+                oid: c2,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Squash,
+                message: None,
+            },
+        ];
+        let err = run_rebase(&repo, &c1, &todos).unwrap_err();
+        assert!(matches!(err, CommitmentError::InvalidPath(_)));
+        // HEAD is untouched — no partial corruption.
+        assert_eq!(repo.head().unwrap().target().unwrap(), head_before);
+    }
+
+    #[test]
+    fn all_drops_is_rejected() {
+        let (_tmp, repo, c1, c2, c3) = setup();
+        let todos = vec![
+            RebaseTodo {
+                oid: c2,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+        ];
+        assert!(run_rebase(&repo, &c1, &todos).is_err());
+    }
+
+    #[test]
+    fn drop_then_pick_then_squash_works() {
+        // A valid sequence: drop c2, pick c3 — c3 becomes the first kept commit.
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let c1 = commit_file(&repo, "a.txt", "a\n", "c1 base");
+        let c2 = commit_file(&repo, "b.txt", "b\n", "c2");
+        let c3 = commit_file(&repo, "c.txt", "c\n", "c3");
+        let c4 = commit_file(&repo, "d.txt", "d\n", "c4");
+        let todos = vec![
+            RebaseTodo {
+                oid: c2,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Pick,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c4,
+                action: RebaseAction::Squash,
+                message: None,
+            },
+        ];
+        run_rebase(&repo, &c1, &todos).unwrap();
+        // base c1 is preserved as the parent chain.
+        let mut walk = repo.revwalk().unwrap();
+        walk.push_head().unwrap();
+        walk.hide(git2::Oid::from_str(&c1).unwrap()).unwrap();
+        // One squashed commit (c3+c4), c2 dropped.
+        assert_eq!(walk.count(), 1);
+        assert!(!repo.workdir().unwrap().join("b.txt").exists());
+        assert!(repo.workdir().unwrap().join("c.txt").exists());
+        assert!(repo.workdir().unwrap().join("d.txt").exists());
     }
 
     #[test]

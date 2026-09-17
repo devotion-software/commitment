@@ -1,6 +1,7 @@
 import type {
   AppError,
   BisectState,
+  BranchComparison,
   BranchInfo,
   CommitGraph,
   CommitInfo,
@@ -165,6 +166,11 @@ export class RepoStore {
   }
 
   /** Load status, branches and remotes together. */
+  /** True once a refresh has been attempted (success or failure), so the view's
+   *  auto-load effect fires once rather than retrying a persistent failure in a
+   *  loop. */
+  loadedOnce = $state(false);
+
   async refresh(): Promise<void> {
     this.loading = true;
     this.error = null;
@@ -188,6 +194,7 @@ export class RepoStore {
       this.error = errorMessage(e);
     } finally {
       this.loading = false;
+      this.loadedOnce = true;
     }
   }
 
@@ -409,6 +416,23 @@ export class RepoStore {
     });
   }
 
+  // Branch comparison state.
+  comparison = $state<BranchComparison | null>(null);
+
+  /** Compare `branch` against the current HEAD (HEAD is the base). */
+  async compareWith(branch: string): Promise<void> {
+    try {
+      this.comparison = await git.compareBranches(this.path, 'HEAD', branch);
+    } catch (e) {
+      this.error = errorMessage(e);
+      this.comparison = null;
+    }
+  }
+
+  closeComparison(): void {
+    this.comparison = null;
+  }
+
   fetch(remote = 'origin'): Promise<void> {
     return this.mutate(() => git.fetch(this.path, remote));
   }
@@ -543,6 +567,11 @@ export class RepoStore {
 
   // ── Forge (PR/MR/CI) ──────────────────────────────────────────────────────
 
+  /** True once a PR fetch has been attempted (success or failure), so the UI's
+   *  auto-load effect fires exactly once rather than looping on an empty/failed
+   *  result. */
+  prLoaded = $state(false);
+
   async loadPullRequests(): Promise<void> {
     if (!this.hasForge) return;
     this.prLoading = true;
@@ -552,6 +581,7 @@ export class RepoStore {
       this.error = errorMessage(e);
     } finally {
       this.prLoading = false;
+      this.prLoaded = true;
     }
   }
 
@@ -596,8 +626,14 @@ export class RepoStore {
   async postPrComment(body: string): Promise<void> {
     if (!this.selectedPr) return;
     const number = this.selectedPr.number;
-    await forge.postPrComment(this.path, number, body);
-    this.prComments = await forge.getPrComments(this.path, number);
+    this.error = null;
+    try {
+      await forge.postPrComment(this.path, number, body);
+      this.prComments = await forge.getPrComments(this.path, number);
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    }
   }
 
   async mergePr(method: import('$lib/types').MergeMethod): Promise<void> {

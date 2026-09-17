@@ -12,15 +12,17 @@
   import PrPanel from './PrPanel.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
+  import BranchCompareDialog from './BranchCompareDialog.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
   // One store per repo path; re-derives when the active tab changes.
   const repo = $derived(useRepo(tab.path));
 
-  // Load on first mount / whenever the repo changes and has no data yet.
+  // Load once when the repo is first shown. Gated on `loadedOnce` (not on
+  // `status === null`) so a persistent load failure doesn't retry in a loop.
   $effect(() => {
-    if (repo.status === null && !repo.loading) {
+    if (!repo.loadedOnce && !repo.loading) {
       repo.refresh();
     }
   });
@@ -120,6 +122,7 @@
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
 <BisectDialog {repo} bind:open={repo.bisectDialogOpen} />
+<BranchCompareDialog {repo} />
 
 <style>
   .repo-view {

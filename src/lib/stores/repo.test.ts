@@ -20,6 +20,7 @@ vi.mock('$lib/commands/git', () => ({
   amendCommit: vi.fn(),
   checkoutBranch: vi.fn(),
   createBranch: vi.fn(),
+  compareBranches: vi.fn(),
   fetch: vi.fn(),
   pull: vi.fn(),
   push: vi.fn(),
@@ -359,6 +360,25 @@ describe('RepoStore', () => {
     expect(store.pullRequests).toHaveLength(1);
   });
 
+  it('loadPullRequests sets prLoaded even with zero PRs (no re-fetch loop)', async () => {
+    mockedForge.hasForge.mockResolvedValue(true);
+    mockedForge.listPullRequests.mockResolvedValue([]);
+    const store = new RepoStore('/repo');
+    await store.refresh(); // sets hasForge = true
+    await store.loadPullRequests();
+    expect(store.pullRequests).toHaveLength(0);
+    // The one-shot flag is set so the panel's auto-load effect won't loop.
+    expect(store.prLoaded).toBe(true);
+  });
+
+  it('refresh sets loadedOnce even on failure (no retry loop)', async () => {
+    mocked.getStatus.mockRejectedValue({ code: 'X', message: 'boom', detail: null });
+    const store = new RepoStore('/repo');
+    await store.refresh();
+    expect(store.loadedOnce).toBe(true);
+    expect(store.status).toBeNull();
+  });
+
   it('selectPr loads comments, CI and file diffs', async () => {
     mockedForge.getPrComments.mockResolvedValue([
       { id: '1', author: 'a', body: 'hi', path: null, line: null, createdAt: '' },
@@ -396,6 +416,22 @@ describe('RepoStore', () => {
     await store.setNotifications(true);
     expect(store.notificationsEnabled).toBe(true);
     expect(mockedNotify.setNotificationOptin).toHaveBeenCalledWith('/repo', true);
+  });
+
+  it('compareWith stores the comparison against HEAD', async () => {
+    mocked.compareBranches.mockResolvedValue({
+      base: 'HEAD',
+      compare: 'feature',
+      ahead: 2,
+      behind: 1,
+      aheadCommits: [],
+    });
+    const store = new RepoStore('/repo');
+    await store.compareWith('feature');
+    expect(mocked.compareBranches).toHaveBeenCalledWith('/repo', 'HEAD', 'feature');
+    expect(store.comparison?.ahead).toBe(2);
+    store.closeComparison();
+    expect(store.comparison).toBeNull();
   });
 
   it('useRepo returns a stable per-path instance', () => {

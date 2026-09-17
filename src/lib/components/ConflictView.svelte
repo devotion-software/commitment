@@ -14,10 +14,15 @@
     rebase: 'Rebase',
   };
 
-  // Auto-open the first conflict if none is selected.
+  // Auto-open the first conflict if none is selected. Track the last path we
+  // attempted so a load that fails (leaving activeConflict null) doesn't retry
+  // in a loop; a genuinely new conflict path still triggers a fresh open.
+  let lastOpened = $state<string | null>(null);
   $effect(() => {
-    if (!repo.activeConflict && conflicted.length > 0) {
-      repo.openConflict(conflicted[0]);
+    const first = conflicted[0];
+    if (!repo.activeConflict && first && first !== lastOpened) {
+      lastOpened = first;
+      repo.openConflict(first);
     }
   });
 </script>

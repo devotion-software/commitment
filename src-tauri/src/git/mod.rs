@@ -31,6 +31,11 @@ pub mod status;
 pub mod submodule;
 pub mod worktree;
 
+#[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
+mod flow_tests;
+
 /// Handle to an open repository, shared across commands/threads.
 pub type RepoHandle = Arc<Mutex<Repository>>;
 
@@ -63,6 +68,19 @@ impl RepoRegistry {
         }
         let repo =
             Repository::discover(p).map_err(|_| CommitmentError::RepoNotFound(path.into()))?;
+        let key = Self::canonical_key(&repo)?;
+        let key_str = key.to_string_lossy().into_owned();
+        self.repos
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(repo)));
+        Ok(key_str)
+    }
+
+    /// Initialise a new repository at `path` (creating the directory if needed)
+    /// and register it. Returns its canonical key.
+    pub fn init(&self, path: &str) -> Result<String, CommitmentError> {
+        std::fs::create_dir_all(path).map_err(CommitmentError::Io)?;
+        let repo = Repository::init(path)?;
         let key = Self::canonical_key(&repo)?;
         let key_str = key.to_string_lossy().into_owned();
         self.repos
@@ -167,6 +185,21 @@ mod tests {
         let reg = RepoRegistry::new();
         let err = reg.open("/no/such/path/hopefully").unwrap_err();
         assert!(matches!(err, CommitmentError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn init_creates_and_registers_a_new_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("fresh");
+        let reg = RepoRegistry::new();
+        let key = reg.init(path.to_str().unwrap()).unwrap();
+        assert!(!key.is_empty());
+        assert_eq!(reg.len(), 1);
+        // The new repo is a real, non-bare git repo.
+        let bare = reg
+            .with_repo(path.to_str().unwrap(), |r| Ok(r.is_bare()))
+            .unwrap();
+        assert!(!bare);
     }
 
     #[test]

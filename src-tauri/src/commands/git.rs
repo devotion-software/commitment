@@ -66,6 +66,19 @@ pub async fn clone_repo(
 }
 
 #[tauri::command]
+pub async fn init_repo(
+    app: AppHandle,
+    registry: State<'_, RepoRegistry>,
+    watcher: State<'_, WatcherManager>,
+    config: State<'_, ConfigStore>,
+    path: String,
+) -> AppResult<String> {
+    let canonical = registry.init(&path)?;
+    register_opened(&app, &watcher, &config, &canonical).await;
+    Ok(canonical)
+}
+
+#[tauri::command]
 pub fn close_repo(
     registry: State<RepoRegistry>,
     watcher: State<WatcherManager>,

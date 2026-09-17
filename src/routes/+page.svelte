@@ -11,8 +11,9 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
-  import { openRepoDialog, openRepo, closeRepo } from '$lib/commands/repo';
+  import { openRepoDialog, openRepo, initRepo, closeRepo } from '$lib/commands/repo';
   import { loadSession, saveSession } from '$lib/commands/config';
+  import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
   import type { AppError } from '$lib/types';
@@ -54,6 +55,18 @@
     }
   }
 
+  async function handleInitRepo() {
+    openError = null;
+    const picked = await openRepoDialog();
+    if (!picked) return;
+    try {
+      const canonical = await initRepo(picked);
+      tabs.open(canonical);
+    } catch (e) {
+      openError = (e as AppError)?.message ?? String(e);
+    }
+  }
+
   function handleCloseTab(id: string) {
     const tab = tabs.tabs.find((t) => t.id === id);
     tabs.close(id);
@@ -74,6 +87,43 @@
       onEditKeybindings: () => (keybindingsOpen = true),
       chordFor: (id) => displayChord(keybindings.chordFor(id)),
     });
+  }
+
+  // Query-dependent palette results: search the active repo's commits (by
+  // message/author/hash) and tracked files (plan §8 — the palette searches
+  // commits and files in one place).
+  async function paletteDynamicSearch(query: string) {
+    const active = tabs.active;
+    if (!active) return [];
+    const repo = useRepo(active.path);
+    const q = query.toLowerCase();
+    const [commits, files] = await Promise.all([
+      searchCommits(active.path, query, 15).catch(() => []),
+      listTreeFiles(active.path, 5000).catch(() => []),
+    ]);
+    const commitItems = commits.map((c) => ({
+      id: `commit:${c.oid}`,
+      title: c.summary,
+      subtitle: `${c.shortOid} · ${c.author}`,
+      group: 'Commits',
+      run: () => {
+        repo.setView('history');
+        repo.selectCommit(c.oid);
+      },
+    }));
+    const fileItems = files
+      .filter((f) => f.toLowerCase().includes(q))
+      .slice(0, 15)
+      .map((f) => ({
+        id: `treefile:${f}`,
+        title: f,
+        group: 'Files',
+        run: () => {
+          repo.setView('changes');
+          repo.select(f, false).catch(() => {});
+        },
+      }));
+    return [...commitItems, ...fileItems];
   }
 
   // ── Session restore + persistence + background wiring ──────────────────────
@@ -116,6 +166,7 @@
       });
       unlistenMenu = await listen<string>('menu', (e) => {
         if (e.payload === 'open-repo') handleOpenRepo();
+        else if (e.payload === 'init-repo') handleInitRepo();
         else if (e.payload === 'command-palette') paletteOpen = true;
         else if (e.payload === 'settings') accountsOpen = true;
         else if (e.payload === 'check-updates') handleCheckUpdates();
@@ -165,7 +216,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<CommandPalette bind:open={paletteOpen} items={paletteItems} />
+<CommandPalette bind:open={paletteOpen} items={paletteItems} dynamic={paletteDynamicSearch} />
 <AccountsDialog bind:open={accountsOpen} />
 <KeybindingsDialog bind:open={keybindingsOpen} />
 
@@ -244,7 +295,10 @@
       <section class="empty-state">
         <h1>Commitment</h1>
         <p>A keyboard-first Git client.</p>
-        <button class="primary-btn" onclick={handleOpenRepo}>Open a repository…</button>
+        <div class="empty-actions">
+          <button class="primary-btn" onclick={handleOpenRepo}>Open a repository…</button>
+          <button class="ghost-btn-lg" onclick={handleInitRepo}>Create a new repository…</button>
+        </div>
         <p class="kbd-hint">
           <kbd>⌘O</kbd> to open · <kbd>⌘⌥←/→</kbd> to switch · <kbd>⌘W</kbd> to close
         </p>
@@ -377,6 +431,21 @@
   }
   .primary-btn:hover {
     background: var(--color-accent-hover);
+  }
+  .empty-actions {
+    display: flex;
+    gap: var(--spacing-2);
+  }
+  .ghost-btn-lg {
+    padding: var(--spacing-2) var(--spacing-5);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-secondary);
+    font-weight: var(--font-weight-medium);
+  }
+  .ghost-btn-lg:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
 
   .kbd-hint {

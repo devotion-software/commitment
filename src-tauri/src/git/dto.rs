@@ -235,6 +235,20 @@ pub struct OperationState {
     pub conflicted: Vec<String>,
 }
 
+/// Result of comparing two branches (base..compare).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchComparison {
+    pub base: String,
+    pub compare: String,
+    /// Commits in `compare` not in `base` (ahead).
+    pub ahead: usize,
+    /// Commits in `base` not in `compare` (behind).
+    pub behind: usize,
+    /// The commits `compare` is ahead by (newest first).
+    pub ahead_commits: Vec<CommitInfo>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffLineKind {

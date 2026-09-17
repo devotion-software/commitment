@@ -78,6 +78,32 @@ describe('git command wrappers', () => {
     expect(mockInvoke).toHaveBeenCalledWith('get_commit_graph', { path: '/repo', limit: null });
   });
 
+  it('searchCommits passes the query', async () => {
+    mockInvoke.mockResolvedValue([]);
+    await git.searchCommits('/repo', 'login', 20);
+    expect(mockInvoke).toHaveBeenCalledWith('search_commits', {
+      path: '/repo',
+      query: 'login',
+      limit: 20,
+    });
+  });
+
+  it('compareBranches passes base and compare', async () => {
+    mockInvoke.mockResolvedValue({
+      base: 'HEAD',
+      compare: 'x',
+      ahead: 0,
+      behind: 0,
+      aheadCommits: [],
+    });
+    await git.compareBranches('/repo', 'HEAD', 'feature');
+    expect(mockInvoke).toHaveBeenCalledWith('compare_branches', {
+      path: '/repo',
+      base: 'HEAD',
+      compare: 'feature',
+    });
+  });
+
   it('pull returns the backend outcome', async () => {
     mockInvoke.mockResolvedValue('fastForwarded');
     const outcome = await git.pull('/repo', 'origin');

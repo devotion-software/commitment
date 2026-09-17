@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  BranchComparison,
   BranchInfo,
   CommitGraph,
   CommitInfo,
@@ -151,4 +152,20 @@ export function getCommit(path: string, oid: string): Promise<CommitInfo> {
 
 export function getCommitDiff(path: string, oid: string): Promise<FileDiff[]> {
   return invoke<FileDiff[]>('get_commit_diff', { path, oid });
+}
+
+export function searchCommits(path: string, query: string, limit?: number): Promise<CommitInfo[]> {
+  return invoke<CommitInfo[]>('search_commits', { path, query, limit: limit ?? null });
+}
+
+export function listTreeFiles(path: string, limit?: number): Promise<string[]> {
+  return invoke<string[]>('list_tree_files', { path, limit: limit ?? null });
+}
+
+export function compareBranches(
+  path: string,
+  base: string,
+  compare: string,
+): Promise<BranchComparison> {
+  return invoke<BranchComparison>('compare_branches', { path, base, compare });
 }

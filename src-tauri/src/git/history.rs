@@ -7,7 +7,9 @@ use git2::{Oid, Repository, Sort};
 
 use super::commit::commit_info;
 use super::diff::build_all_file_diffs;
-use super::dto::{CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel};
+use super::dto::{
+    BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
+};
 use crate::error::CommitmentError;
 
 /// Map every commit oid to the refs (branches/tags/HEAD) that point at it.
@@ -175,6 +177,112 @@ fn allocate_lane(lanes: &mut Vec<Option<Oid>>) -> usize {
     }
 }
 
+/// Search commits by a substring of the message, author name/email, or oid
+/// prefix (case-insensitive), newest first, capped at `limit` matches.
+pub fn search_commits(
+    repo: &Repository,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<CommitInfo>, CommitmentError> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TIME)?;
+    if walk.push_head().is_err() {
+        return Ok(Vec::new());
+    }
+    // Include all branch tips so the search spans the whole graph.
+    for reference in repo.references()?.flatten() {
+        if reference.is_branch() || reference.is_remote() {
+            if let Some(oid) = reference.target() {
+                let _ = walk.push(oid);
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    // Bound the scan so huge repos stay responsive.
+    let scan_cap = 20_000usize;
+    for (scanned, oid) in walk.enumerate() {
+        if scanned >= scan_cap || out.len() >= limit {
+            break;
+        }
+        let oid = oid?;
+        let commit = repo.find_commit(oid)?;
+        let author = commit.author();
+        let hay_msg = commit.message().unwrap_or("").to_lowercase();
+        let hay_author = format!(
+            "{} {}",
+            author.name().unwrap_or("").to_lowercase(),
+            author.email().unwrap_or("").to_lowercase()
+        );
+        let hay_oid = oid.to_string();
+        if hay_msg.contains(&needle) || hay_author.contains(&needle) || hay_oid.starts_with(&needle)
+        {
+            out.push(commit_info(&commit));
+        }
+    }
+    Ok(out)
+}
+
+/// List the tracked file paths in the HEAD tree (for the command palette's file
+/// search), capped at `limit`.
+pub fn list_tree_files(repo: &Repository, limit: usize) -> Result<Vec<String>, CommitmentError> {
+    let tree = match repo.head() {
+        Ok(head) => head.peel_to_tree()?,
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut files = Vec::new();
+    tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
+        if files.len() >= limit {
+            return git2::TreeWalkResult::Abort;
+        }
+        if entry.kind() == Some(git2::ObjectType::Blob) {
+            let name = entry.name().unwrap_or("");
+            files.push(format!("{dir}{name}"));
+        }
+        git2::TreeWalkResult::Ok
+    })?;
+    Ok(files)
+}
+
+/// Compare two branches: how many commits `compare` is ahead/behind `base`,
+/// plus the ahead commits.
+pub fn compare_branches(
+    repo: &Repository,
+    base: &str,
+    compare: &str,
+) -> Result<BranchComparison, CommitmentError> {
+    let base_oid = repo.revparse_single(base)?.peel_to_commit()?.id();
+    let compare_oid = repo.revparse_single(compare)?.peel_to_commit()?.id();
+    let (ahead, behind) = repo.graph_ahead_behind(compare_oid, base_oid)?;
+
+    // Collect the ahead commits (compare..base excluded).
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    walk.push(compare_oid)?;
+    walk.hide(base_oid)?;
+    let mut ahead_commits = Vec::new();
+    for oid in walk {
+        let oid = oid?;
+        ahead_commits.push(commit_info(&repo.find_commit(oid)?));
+        if ahead_commits.len() >= 200 {
+            break;
+        }
+    }
+
+    Ok(BranchComparison {
+        base: base.to_string(),
+        compare: compare.to_string(),
+        ahead,
+        behind,
+        ahead_commits,
+    })
+}
+
 /// Full metadata for a single commit.
 pub fn get_commit(repo: &Repository, oid_str: &str) -> Result<CommitInfo, CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
@@ -194,7 +302,10 @@ pub fn get_commit_diff(repo: &Repository, oid_str: &str) -> Result<Vec<FileDiff>
     };
     let mut opts = git2::DiffOptions::new();
     opts.context_lines(3);
-    let diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
+    let mut diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
+    // Detect renames/copies so a moved file shows as a single Renamed entry
+    // (with its old path) rather than an add + delete pair.
+    diff.find_similar(None)?;
     build_all_file_diffs(&diff)
 }
 
@@ -202,6 +313,7 @@ pub fn get_commit_diff(repo: &Repository, oid_str: &str) -> Result<Vec<FileDiff>
 mod tests {
     use super::*;
     use crate::git::branch::{checkout_branch, create_branch};
+    use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
 
     #[test]
@@ -322,6 +434,42 @@ mod tests {
     }
 
     #[test]
+    fn commit_diff_detects_a_rename() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        // Commit a file with enough content that rename detection is confident.
+        let content: String = (1..=30).map(|n| format!("line {n} of content\n")).collect();
+        commit_file(&repo, "original.txt", &content, "add original");
+
+        // Rename it (identical content) and commit the move.
+        let wd = repo.workdir().unwrap();
+        std::fs::rename(wd.join("original.txt"), wd.join("renamed.txt")).unwrap();
+        let mut index = repo.index().unwrap();
+        index
+            .remove_path(std::path::Path::new("original.txt"))
+            .unwrap();
+        index.add_path(std::path::Path::new("renamed.txt")).unwrap();
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let sig = crate::git::test_support::sig();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let oid = repo
+            .commit(Some("HEAD"), &sig, &sig, "rename it", &tree, &[&head])
+            .unwrap();
+
+        let diffs = get_commit_diff(&repo, &oid.to_string()).unwrap();
+        // Rename detection collapses add+delete into a single Renamed entry.
+        let renamed = diffs
+            .iter()
+            .find(|d| d.status == crate::git::dto::FileStatus::Renamed);
+        assert!(renamed.is_some(), "rename should be detected: {diffs:?}");
+        let r = renamed.unwrap();
+        assert_eq!(r.path, "renamed.txt");
+        assert_eq!(r.old_path.as_deref(), Some("original.txt"));
+    }
+
+    #[test]
     fn commit_diff_of_root_lists_added_files() {
         let (_tmp, path) = init_repo();
         let repo = Repository::open(&path).unwrap();
@@ -340,5 +488,60 @@ mod tests {
         }
         let graph = get_commit_graph(&repo, 3).unwrap();
         assert_eq!(graph.commits.len(), 3);
+    }
+
+    #[test]
+    fn search_commits_matches_message_author_and_oid() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a", "1", "add login feature");
+        let oid = commit_file(&repo, "b", "2", "fix bug");
+        commit_file(&repo, "c", "3", "docs update");
+
+        // By message.
+        let by_msg = search_commits(&repo, "login", 50).unwrap();
+        assert_eq!(by_msg.len(), 1);
+        assert_eq!(by_msg[0].summary, "add login feature");
+
+        // By author (the test signature name is "Tester").
+        assert!(!search_commits(&repo, "tester", 50).unwrap().is_empty());
+
+        // By oid prefix.
+        let by_oid = search_commits(&repo, &oid[..6], 50).unwrap();
+        assert!(by_oid.iter().any(|c| c.oid == oid));
+
+        // Empty query returns nothing.
+        assert!(search_commits(&repo, "  ", 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_tree_files_returns_tracked_paths() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "src/main.rs", "x", "c1");
+        commit_file(&repo, "README.md", "y", "c2");
+        let files = list_tree_files(&repo, 100).unwrap();
+        assert!(files.contains(&"src/main.rs".to_string()));
+        assert!(files.contains(&"README.md".to_string()));
+    }
+
+    #[test]
+    fn compare_branches_reports_ahead_behind() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "base.txt", "0", "base");
+        let base_branch = current_branch(&repo).unwrap().0.unwrap();
+
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "f1.txt", "1", "feature 1");
+        commit_file(&repo, "f2.txt", "2", "feature 2");
+
+        let cmp = compare_branches(&repo, &base_branch, "feature").unwrap();
+        assert_eq!(cmp.ahead, 2);
+        assert_eq!(cmp.behind, 0);
+        assert_eq!(cmp.ahead_commits.len(), 2);
+        // Newest first.
+        assert_eq!(cmp.ahead_commits[0].summary, "feature 2");
     }
 }

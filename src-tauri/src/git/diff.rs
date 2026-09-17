@@ -47,12 +47,18 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
         .map(|p| p.to_string_lossy().into_owned());
 
     let status = delta_status(delta.status());
-    let mut binary = delta.flags().contains(git2::DiffFlags::BINARY);
 
+    // NB: libgit2 only populates a delta's BINARY flag once the content has been
+    // loaded, which happens inside `Patch::from_diff`. Reading `delta.flags()`
+    // beforehand always sees `false`, so the binary check must come from the
+    // patch's own delta afterwards (a binary delta yields a patch with zero
+    // hunks, not `None`).
     let patch = Patch::from_diff(diff, idx)?;
     let mut hunks = Vec::new();
+    let binary;
 
     if let Some(patch) = patch {
+        binary = patch.delta().flags().contains(git2::DiffFlags::BINARY);
         let num_hunks = patch.num_hunks();
         for h in 0..num_hunks {
             let (hunk, line_count) = patch.hunk(h)?;
@@ -77,6 +83,7 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
             });
         }
     } else {
+        // No patch at all (e.g. a pure binary delta git couldn't textually diff).
         binary = true;
     }
 
@@ -232,5 +239,43 @@ mod tests {
         commit_file(&repo, "a.txt", "x\n", "init");
         let err = diff_unstaged(&repo, "a.txt").unwrap_err();
         assert!(matches!(err, CommitmentError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn binary_file_is_flagged_binary() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        // Commit a binary blob (contains NUL bytes), then change it.
+        let wd = repo.workdir().unwrap();
+        std::fs::write(wd.join("img.bin"), [0u8, 1, 2, 0, 255, 0, 3]).unwrap();
+        {
+            let mut index = repo.index().unwrap();
+            index.add_path(std::path::Path::new("img.bin")).unwrap();
+            index.write().unwrap();
+            let tree_id = index.write_tree().unwrap();
+            let tree = repo.find_tree(tree_id).unwrap();
+            let sig = crate::git::test_support::sig();
+            repo.commit(Some("HEAD"), &sig, &sig, "add binary", &tree, &[])
+                .unwrap();
+        }
+        std::fs::write(wd.join("img.bin"), [0u8, 9, 9, 0, 1, 0, 2, 7]).unwrap();
+
+        let fd = diff_unstaged(&repo, "img.bin").unwrap();
+        assert!(fd.binary, "modified binary file must be flagged binary");
+        assert!(fd.hunks.is_empty(), "binary file has no textual hunks");
+    }
+
+    #[test]
+    fn untracked_binary_file_is_flagged_binary() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        std::fs::write(
+            repo.workdir().unwrap().join("blob.bin"),
+            [0u8, 1, 0, 2, 0, 3, 255],
+        )
+        .unwrap();
+        let fd = diff_unstaged(&repo, "blob.bin").unwrap();
+        assert!(fd.binary, "untracked binary file must be flagged binary");
     }
 }

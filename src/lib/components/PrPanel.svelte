@@ -12,9 +12,11 @@
   const pr = $derived(repo.selectedPr);
   const ci = $derived(repo.prCiStatus);
 
-  // Load PRs the first time the panel is shown for a forge repo.
+  // Load PRs once the first time the panel is shown for a forge repo. Gated on
+  // `prLoaded` (not list length) so a repo with zero open PRs doesn't re-fetch
+  // in a loop.
   $effect(() => {
-    if (repo.hasForge && repo.pullRequests.length === 0 && !repo.prLoading) {
+    if (repo.hasForge && !repo.prLoaded && !repo.prLoading) {
       repo.loadPullRequests();
     }
   });
@@ -27,8 +29,13 @@
   async function submitComment() {
     const body = commentDraft.trim();
     if (!body) return;
-    await repo.postPrComment(body);
-    commentDraft = '';
+    try {
+      await repo.postPrComment(body);
+      commentDraft = '';
+    } catch {
+      // The store surfaces the error via repo.error / the status bar; keep the
+      // draft so the user can retry.
+    }
   }
 
   async function openExternal(url: string) {

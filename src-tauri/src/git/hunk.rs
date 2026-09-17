@@ -24,17 +24,19 @@ struct Emitted {
 }
 
 /// Classify a git2 diff line origin into a unified-diff prefix.
+///
+/// Only the three real content origins map to a prefix. libgit2's end-of-file
+/// newline markers (`'='` ContextEOFNL, `'>'` AddEOFNL, `'<'` DelEOFNL) are NOT
+/// content — their "content" is the literal `\ No newline at end of file` text —
+/// so they are skipped. The missing trailing newline is instead detected from
+/// the real content line (`!content.ends_with('\n')`).
 fn classify(origin: char) -> Option<char> {
     match origin {
-        ' ' | '=' => Some(' '),
-        '+' | '>' => Some('+'),
-        '-' | '<' => Some('-'),
-        _ => None, // file/hunk headers, binary markers — never line content
+        ' ' => Some(' '),
+        '+' => Some('+'),
+        '-' => Some('-'),
+        _ => None,
     }
-}
-
-fn is_eofnl(origin: char) -> bool {
-    matches!(origin, '=' | '>' | '<')
 }
 
 /// Build the file diff (staged or unstaged) restricted to a single path.
@@ -104,7 +106,7 @@ fn build_patch(
             continue;
         };
         let content = String::from_utf8_lossy(line.content()).into_owned();
-        let no_newline = is_eofnl(line.origin()) || !content.ends_with('\n');
+        let no_newline = !content.ends_with('\n');
 
         if let Some(sel) = selected {
             if prefix != ' ' && !sel.contains(&l) {
@@ -125,6 +127,27 @@ fn build_patch(
     // No actual change left to apply.
     if !emitted.iter().any(|e| e.prefix != ' ') {
         return Ok(None);
+    }
+
+    // A `\ No newline at end of file` marker is only valid after the last line
+    // of a side. Line-selection can downgrade a no-trailing-newline EOF deletion
+    // into a *context* line; if that context line is no longer last, its marker
+    // would be stranded mid-hunk and the applied result would be corrupt
+    // (adjacent lines concatenated). That selection is inherently
+    // unrepresentable — reject it rather than emit a bad patch. (Deletion /
+    // addition EOF lines that aren't last are the legitimate paired-replacement
+    // case and are fine.)
+    let last_idx = emitted.len() - 1;
+    if emitted
+        .iter()
+        .enumerate()
+        .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
+    {
+        return Err(CommitmentError::InvalidPath(
+            "cannot partially stage this change across a missing final newline — \
+             stage or discard the whole hunk instead"
+                .into(),
+        ));
     }
 
     let old_start = hunk.old_start();
@@ -473,5 +496,65 @@ mod tests {
         let status = get_status(&repo).unwrap();
         assert!(status.staged.iter().any(|e| e.path == "new.txt"));
         assert!(!status.unstaged.iter().any(|e| e.path == "new.txt"));
+    }
+
+    #[test]
+    fn stage_hunk_on_file_without_trailing_newline() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        // Committed file has NO trailing newline.
+        commit_file(&repo, "f.txt", "alpha\nbeta", "init");
+        // Modify the first line, still no trailing newline.
+        write_file(repo.workdir().unwrap(), "f.txt", "ALPHA\nbeta");
+
+        // The `\ No newline at end of file` path must not corrupt the apply.
+        stage_hunk(&repo, "f.txt", 0).unwrap();
+
+        let staged = crate::git::diff::diff_staged(&repo, "f.txt").unwrap();
+        assert!(staged
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .any(|l| l.content.contains("ALPHA")));
+        // And unstaging it round-trips cleanly back to a clean tree.
+        unstage_hunk(&repo, "f.txt", 0).unwrap();
+        let status = get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
+    }
+
+    #[test]
+    fn line_select_across_missing_final_newline_errors_not_corrupts() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        // Committed "a\nb" (b has no trailing newline).
+        commit_file(&repo, "f.txt", "a\nb", "init");
+        // Worktree "a\nB" (still no trailing newline) — a single hunk with a
+        // deletion of `b` and addition of `B` at EOF.
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB");
+
+        let fd = crate::git::diff::diff_unstaged(&repo, "f.txt").unwrap();
+        let hunk = &fd.hunks[0];
+        // Select ONLY the "+B" addition (leaving the "-b" deletion unselected,
+        // which would downgrade it to a stranded no-newline context line).
+        let plus_b = hunk
+            .lines
+            .iter()
+            .position(|l| {
+                l.content.trim_end() == "B" && l.kind == crate::git::dto::DiffLineKind::Addition
+            })
+            .unwrap();
+
+        // Must reject cleanly, NOT corrupt the file (the old bug produced "a\nbB").
+        let result = stage_lines(&repo, "f.txt", 0, &[plus_b]);
+        assert!(
+            result.is_err(),
+            "contradictory EOF line-selection must error"
+        );
+
+        // The index/blob is untouched — nothing staged, worktree intact.
+        let status = get_status(&repo).unwrap();
+        assert!(status.staged.is_empty(), "no partial stage happened");
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "a\nB", "working tree not corrupted");
     }
 }
