@@ -58,6 +58,7 @@
   onMount(() => {
     let unlistenChanged: (() => void) | undefined;
     let unlistenMenu: (() => void) | undefined;
+    let unlistenActivity: (() => void) | undefined;
 
     (async () => {
       // Restore the previous session: re-register each repo in the backend
@@ -82,6 +83,11 @@
       unlistenChanged = await listen<string>('repo-changed', (e) => {
         refreshRepoIfOpen(e.payload);
       });
+      unlistenActivity = await listen<string>('forge-activity', (e) => {
+        // Background monitoring saw PR/CI activity — refresh that repo's PRs.
+        const tab = tabs.tabs.find((t) => t.path === e.payload);
+        if (tab) useRepo(tab.path).loadPullRequests();
+      });
       unlistenMenu = await listen<string>('menu', (e) => {
         if (e.payload === 'open-repo') handleOpenRepo();
         else if (e.payload === 'command-palette') paletteOpen = true;
@@ -92,6 +98,7 @@
     return () => {
       unlistenChanged?.();
       unlistenMenu?.();
+      unlistenActivity?.();
     };
   });
 

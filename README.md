@@ -41,6 +41,10 @@ Milestones **M0–M4** are implemented:
   CI status, review comments (view + post), merge (merge/squash/rebase) and
   create-PR — surfaced in a contextual right-hand PR panel that appears whenever
   the repo's remote is a supported forge.
+- **M9 — background & notifications**: a system-tray presence, per-repo opt-in
+  background monitoring that polls the forge for PR/CI/comment activity and fires
+  native OS notifications on changes (with change detection that stays quiet on
+  first observation), independent of any open window.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

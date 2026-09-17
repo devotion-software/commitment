@@ -205,6 +205,46 @@ impl ConfigStore {
         self.set_setting(&Self::secrets_key(repo_path), &json).await
     }
 
+    // ── Background notification opt-in (per repo) ─────────────────────────────
+
+    fn notify_key(repo_path: &str) -> String {
+        format!("notify:{repo_path}")
+    }
+
+    /// Whether background monitoring is enabled for a repo (default off).
+    pub async fn notification_optin(&self, repo_path: &str) -> Result<bool, CommitmentError> {
+        Ok(self
+            .get_setting(&Self::notify_key(repo_path))
+            .await?
+            .map(|v| v == "true")
+            .unwrap_or(false))
+    }
+
+    pub async fn set_notification_optin(
+        &self,
+        repo_path: &str,
+        enabled: bool,
+    ) -> Result<(), CommitmentError> {
+        self.set_setting(
+            &Self::notify_key(repo_path),
+            if enabled { "true" } else { "false" },
+        )
+        .await
+    }
+
+    /// Paths of all repos with background monitoring enabled.
+    pub async fn notification_repos(&self) -> Result<Vec<String>, CommitmentError> {
+        let rows: Vec<(String,)> =
+            sqlx::query_as("SELECT key FROM settings WHERE key LIKE 'notify:%' AND value = 'true'")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(map_sqlx)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(k,)| k.strip_prefix("notify:").map(str::to_string))
+            .collect())
+    }
+
     // ── Generic settings ──────────────────────────────────────────────────────
 
     pub async fn get_setting(&self, key: &str) -> Result<Option<String>, CommitmentError> {

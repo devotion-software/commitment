@@ -61,6 +61,12 @@ vi.mock('$lib/commands/forge', () => ({
   createPr: vi.fn(),
 }));
 
+vi.mock('$lib/commands/notifications', () => ({
+  getNotificationOptin: vi.fn().mockResolvedValue(false),
+  setNotificationOptin: vi.fn(),
+  pollNow: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import { RepoStore } from '$lib/stores/repo.svelte';
 

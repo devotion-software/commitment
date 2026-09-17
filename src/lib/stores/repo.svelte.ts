@@ -23,6 +23,7 @@ import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
+import * as notify from '$lib/commands/notifications';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -611,6 +612,23 @@ export class RepoStore {
 
   createPr(title: string, body: string, source: string, target: string): Promise<PullRequest> {
     return forge.createPr(this.path, title, body, source, target);
+  }
+
+  // ── Background notifications ──────────────────────────────────────────────
+
+  notificationsEnabled = $state(false);
+
+  async loadNotificationOptin(): Promise<void> {
+    try {
+      this.notificationsEnabled = await notify.getNotificationOptin(this.path);
+    } catch {
+      this.notificationsEnabled = false;
+    }
+  }
+
+  async setNotifications(enabled: boolean): Promise<void> {
+    this.notificationsEnabled = enabled;
+    await notify.setNotificationOptin(this.path, enabled);
   }
 }
 

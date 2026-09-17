@@ -1,0 +1,32 @@
+//! Notification opt-in Tauri commands.
+
+use tauri::{AppHandle, State};
+
+use crate::db::ConfigStore;
+use crate::error::AppResult;
+use crate::notifications::poller;
+
+#[tauri::command]
+pub async fn get_notification_optin(
+    config: State<'_, ConfigStore>,
+    path: String,
+) -> AppResult<bool> {
+    Ok(config.notification_optin(&path).await?)
+}
+
+#[tauri::command]
+pub async fn set_notification_optin(
+    config: State<'_, ConfigStore>,
+    path: String,
+    enabled: bool,
+) -> AppResult<()> {
+    config.set_notification_optin(&path, enabled).await?;
+    Ok(())
+}
+
+/// Trigger an immediate background poll (used by a manual "check now" action).
+#[tauri::command]
+pub async fn poll_now(app: AppHandle) -> AppResult<()> {
+    poller::poll_once(&app).await;
+    Ok(())
+}

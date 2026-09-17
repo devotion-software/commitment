@@ -7,13 +7,16 @@ mod db;
 mod error;
 mod forge;
 mod git;
+mod notifications;
 mod secrets;
 mod watcher;
 
 use db::ConfigStore;
 use git::bisect::BisectManager;
 use git::RepoRegistry;
+use notifications::NotificationManager;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 use watcher::WatcherManager;
 
@@ -24,20 +27,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         // NOTE: the updater plugin is intentionally not initialised yet — it
         // requires a `plugins.updater` config (pubkey + endpoints) that is set
         // up in M11 (Distribution). Initialising it now panics on the missing
         // config. Re-enable alongside the release pipeline.
         .setup(|app| {
             build_menu(app)?;
+            build_tray(app)?;
             app.manage(RepoRegistry::new());
             app.manage(WatcherManager::new());
             app.manage(BisectManager::new());
+            app.manage(NotificationManager::new());
             app.manage(credentials::keychain::Keychain::os());
             // Initialise the config/session store synchronously at startup.
             let config = tauri::async_runtime::block_on(ConfigStore::init())
                 .expect("failed to initialise config database");
             app.manage(config);
+            // Start background monitoring for opted-in repos.
+            notifications::poller::spawn(app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -158,6 +166,10 @@ pub fn run() {
             commands::forge::post_pr_comment,
             commands::forge::merge_pr,
             commands::forge::create_pr,
+            // Notifications
+            commands::notifications::get_notification_optin,
+            commands::notifications::set_notification_optin,
+            commands::notifications::poll_now,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");
@@ -246,4 +258,49 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
     app.set_menu(menu)?;
     Ok(())
+}
+
+/// Build the menu bar / system tray icon: a resident presence that reveals the
+/// window and offers a background "check now" + quit, independent of any window.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "tray-show", "Show Commitment", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "tray-check", "Check for Activity", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
+    let tray_menu = Menu::with_items(
+        app,
+        &[&show, &PredefinedMenuItem::separator(app)?, &check, &quit],
+    )?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&tray_menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().0.as_str() {
+            "tray-show" => reveal_main_window(app),
+            "tray-check" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    notifications::poller::poll_once(&handle).await;
+                });
+            }
+            "tray-quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { .. } = event {
+                reveal_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+/// Bring the main window to the foreground (used by the tray).
+fn reveal_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }

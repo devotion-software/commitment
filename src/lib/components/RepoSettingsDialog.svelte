@@ -15,6 +15,7 @@
       signingKey = repo.signing?.signingKey ?? '';
       format = repo.signing?.format ?? '';
       repo.loadSecretRules();
+      repo.loadNotificationOptin();
     }
   });
 
@@ -107,6 +108,24 @@
               >Pull LFS objects</button
             >
           </div>
+        </section>
+
+        <!-- Background notifications -->
+        <section>
+          <h3>Background Notifications</h3>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={repo.notificationsEnabled}
+              onchange={(e) => repo.setNotifications(e.currentTarget.checked)}
+            />
+            Monitor this repo for CI &amp; PR activity
+          </label>
+          <p class="hint">
+            When enabled, Commitment checks the forge in the background and shows native
+            notifications for new pull requests, CI results and comments — even when no window is
+            open.
+          </p>
         </section>
 
         <!-- Secret detection -->

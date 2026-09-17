@@ -66,16 +66,24 @@ vi.mock('$lib/commands/forge', () => ({
   createPr: vi.fn(),
 }));
 
+vi.mock('$lib/commands/notifications', () => ({
+  getNotificationOptin: vi.fn(),
+  setNotificationOptin: vi.fn(),
+  pollNow: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
+import * as notify from '$lib/commands/notifications';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
 const mockedAdv = vi.mocked(adv);
 const mockedSecrets = vi.mocked(secrets);
 const mockedForge = vi.mocked(forge);
+const mockedNotify = vi.mocked(notify);
 
 function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -134,6 +142,7 @@ describe('RepoStore', () => {
     mockedAdv.operationState.mockResolvedValue({ kind: 'clean', conflicted: [] });
     mockedSecrets.scanStagedSecrets.mockResolvedValue([]);
     mockedForge.hasForge.mockResolvedValue(false);
+    mockedNotify.getNotificationOptin.mockResolvedValue(false);
   });
 
   it('refresh loads status, branches and remotes', async () => {
@@ -380,6 +389,13 @@ describe('RepoStore', () => {
     // First file auto-selected.
     expect(store.prSelectedFile).toBe('a.txt');
     expect(store.prCurrentDiff?.path).toBe('a.txt');
+  });
+
+  it('setNotifications persists the opt-in', async () => {
+    const store = new RepoStore('/repo');
+    await store.setNotifications(true);
+    expect(store.notificationsEnabled).toBe(true);
+    expect(mockedNotify.setNotificationOptin).toHaveBeenCalledWith('/repo', true);
   });
 
   it('useRepo returns a stable per-path instance', () => {

@@ -12,6 +12,7 @@
     "dialog:default",
     "shell:default",
     "shell:allow-open",
-    "opener:default"
+    "opener:default",
+    "notification:default"
   ]
 }
