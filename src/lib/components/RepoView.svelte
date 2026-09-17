@@ -7,6 +7,9 @@
   import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
   import StatusBar from './StatusBar.svelte';
+  import BisectBar from './BisectBar.svelte';
+  import RepoSettingsDialog from './RepoSettingsDialog.svelte';
+  import BisectDialog from './BisectDialog.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
@@ -45,6 +48,7 @@
 <div class="repo-view">
   <Sidebar {repo} />
   <div class="center">
+    <BisectBar {repo} />
     <div class="view-tabs" role="tablist" aria-label="Repository view">
       <button
         role="tab"
@@ -62,6 +66,19 @@
       >
         History
       </button>
+      <span class="tabs-spacer"></span>
+      <button
+        class="tool-btn"
+        title="Start bisect"
+        disabled={repo.bisect.inProgress}
+        onclick={() => (repo.bisectDialogOpen = true)}>Bisect</button
+      >
+      <button
+        class="tool-btn"
+        title="Repository settings (signing, LFS)"
+        aria-label="Repository settings"
+        onclick={() => (repo.settingsOpen = true)}>⚙</button
+      >
     </div>
 
     {#if repo.view === 'changes'}
@@ -91,6 +108,9 @@
     <StatusBar {repo} />
   </div>
 </div>
+
+<RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
+<BisectDialog {repo} bind:open={repo.bisectDialogOpen} />
 
 <style>
   .repo-view {
@@ -123,6 +143,25 @@
     background: var(--color-bg-active);
     color: var(--color-text-primary);
     font-weight: var(--font-weight-medium);
+  }
+
+  .tabs-spacer {
+    flex: 1;
+  }
+
+  .tool-btn {
+    padding: var(--spacing-1) var(--spacing-2);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .tool-btn:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .tool-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .split {

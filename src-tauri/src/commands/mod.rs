@@ -2,6 +2,7 @@
 //! managed state, delegate to the `git` module, and map domain errors to the
 //! serialisable `AppError` at the boundary.
 
+pub mod advanced;
 pub mod config;
 pub mod git;
 pub mod history;

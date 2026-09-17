@@ -1,0 +1,147 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  BisectState,
+  CommitInfo,
+  LfsStatus,
+  RebaseResult,
+  RebaseTodo,
+  SignatureStatus,
+  SigningConfig,
+  StashEntry,
+  SubmoduleInfo,
+  WorktreeInfo,
+} from '$lib/types';
+
+// ── Stash ─────────────────────────────────────────────────────────────────────
+
+export function stashSave(
+  path: string,
+  message: string | null,
+  includeUntracked: boolean,
+): Promise<string> {
+  return invoke<string>('stash_save', { path, message, includeUntracked });
+}
+
+export function stashList(path: string): Promise<StashEntry[]> {
+  return invoke<StashEntry[]>('stash_list', { path });
+}
+
+export function stashApply(path: string, index: number): Promise<void> {
+  return invoke('stash_apply', { path, index });
+}
+
+export function stashPop(path: string, index: number): Promise<void> {
+  return invoke('stash_pop', { path, index });
+}
+
+export function stashDrop(path: string, index: number): Promise<void> {
+  return invoke('stash_drop', { path, index });
+}
+
+// ── Cherry-pick ─────────────────────────────────────────────────────────────
+
+/** Returns the new commit oid, or null when the cherry-pick hit conflicts. */
+export function cherryPick(path: string, oid: string): Promise<string | null> {
+  return invoke<string | null>('cherry_pick', { path, oid });
+}
+
+// ── Worktrees ─────────────────────────────────────────────────────────────────
+
+export function listWorktrees(path: string): Promise<WorktreeInfo[]> {
+  return invoke<WorktreeInfo[]>('list_worktrees', { path });
+}
+
+export function addWorktree(
+  path: string,
+  name: string,
+  worktreePath: string,
+): Promise<WorktreeInfo> {
+  return invoke<WorktreeInfo>('add_worktree', { path, name, worktreePath });
+}
+
+export function removeWorktree(path: string, name: string): Promise<void> {
+  return invoke('remove_worktree', { path, name });
+}
+
+// ── Submodules ────────────────────────────────────────────────────────────────
+
+export function listSubmodules(path: string): Promise<SubmoduleInfo[]> {
+  return invoke<SubmoduleInfo[]>('list_submodules', { path });
+}
+
+export function addSubmodule(path: string, url: string, subPath: string): Promise<SubmoduleInfo> {
+  return invoke<SubmoduleInfo>('add_submodule', { path, url, subPath });
+}
+
+export function initSubmodule(path: string, name: string): Promise<void> {
+  return invoke('init_submodule', { path, name });
+}
+
+export function updateSubmodule(path: string, name: string): Promise<void> {
+  return invoke('update_submodule', { path, name });
+}
+
+// ── Signing ───────────────────────────────────────────────────────────────────
+
+export function getSignatureStatus(path: string, oid: string): Promise<SignatureStatus> {
+  return invoke<SignatureStatus>('get_signature_status', { path, oid });
+}
+
+export function getSigningConfig(path: string): Promise<SigningConfig> {
+  return invoke<SigningConfig>('get_signing_config', { path });
+}
+
+export function setSigningConfig(
+  path: string,
+  signCommits: boolean,
+  signingKey: string | null,
+  format: string | null,
+): Promise<void> {
+  return invoke('set_signing_config', { path, signCommits, signingKey, format });
+}
+
+// ── LFS ───────────────────────────────────────────────────────────────────────
+
+export function lfsStatus(path: string): Promise<LfsStatus> {
+  return invoke<LfsStatus>('lfs_status', { path });
+}
+
+export function lfsTrack(path: string, pattern: string): Promise<void> {
+  return invoke('lfs_track', { path, pattern });
+}
+
+export function lfsUntrack(path: string, pattern: string): Promise<void> {
+  return invoke('lfs_untrack', { path, pattern });
+}
+
+export function lfsPull(path: string): Promise<void> {
+  return invoke('lfs_pull', { path });
+}
+
+// ── Interactive rebase ────────────────────────────────────────────────────────
+
+export function rebaseTodo(path: string, base: string): Promise<CommitInfo[]> {
+  return invoke<CommitInfo[]>('rebase_todo', { path, base });
+}
+
+export function runRebase(path: string, base: string, todos: RebaseTodo[]): Promise<RebaseResult> {
+  return invoke<RebaseResult>('run_rebase', { path, base, todos });
+}
+
+// ── Bisect ────────────────────────────────────────────────────────────────────
+
+export function bisectStart(path: string, good: string, bad: string): Promise<BisectState> {
+  return invoke<BisectState>('bisect_start', { path, good, bad });
+}
+
+export function bisectMark(path: string, status: 'good' | 'bad' | 'skip'): Promise<BisectState> {
+  return invoke<BisectState>('bisect_mark', { path, status });
+}
+
+export function bisectReset(path: string): Promise<void> {
+  return invoke('bisect_reset', { path });
+}
+
+export function bisectState(path: string): Promise<BisectState> {
+  return invoke<BisectState>('bisect_state', { path });
+}

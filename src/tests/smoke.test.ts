@@ -26,6 +26,22 @@ vi.mock('$lib/commands/git', () => ({
   push: vi.fn(),
 }));
 
+// The repo store loads advanced state (worktrees/submodules/LFS/signing/bisect)
+// during refresh; stub it so the core-path smoke test stays backend-free.
+vi.mock('$lib/commands/advanced', () => ({
+  stashList: vi.fn().mockResolvedValue([]),
+  listWorktrees: vi.fn().mockResolvedValue([]),
+  listSubmodules: vi.fn().mockResolvedValue([]),
+  lfsStatus: vi.fn().mockResolvedValue({ patterns: [] }),
+  getSigningConfig: vi
+    .fn()
+    .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
+  bisectState: vi
+    .fn()
+    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  getSignatureStatus: vi.fn().mockResolvedValue({ signed: false, kind: null }),
+}));
+
 import * as git from '$lib/commands/git';
 import { RepoStore } from '$lib/stores/repo.svelte';
 

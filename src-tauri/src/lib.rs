@@ -8,6 +8,7 @@ mod git;
 mod watcher;
 
 use db::ConfigStore;
+use git::bisect::BisectManager;
 use git::RepoRegistry;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager};
@@ -28,6 +29,7 @@ pub fn run() {
             build_menu(app)?;
             app.manage(RepoRegistry::new());
             app.manage(WatcherManager::new());
+            app.manage(BisectManager::new());
             // Initialise the config/session store synchronously at startup.
             let config = tauri::async_runtime::block_on(ConfigStore::init())
                 .expect("failed to initialise config database");
@@ -82,6 +84,40 @@ pub fn run() {
             commands::config::remove_recent_repo,
             commands::config::get_setting,
             commands::config::set_setting,
+            // Stash
+            commands::advanced::stash_save,
+            commands::advanced::stash_list,
+            commands::advanced::stash_apply,
+            commands::advanced::stash_pop,
+            commands::advanced::stash_drop,
+            // Cherry-pick
+            commands::advanced::cherry_pick,
+            // Worktrees
+            commands::advanced::list_worktrees,
+            commands::advanced::add_worktree,
+            commands::advanced::remove_worktree,
+            // Submodules
+            commands::advanced::list_submodules,
+            commands::advanced::add_submodule,
+            commands::advanced::init_submodule,
+            commands::advanced::update_submodule,
+            // Signing
+            commands::advanced::get_signature_status,
+            commands::advanced::get_signing_config,
+            commands::advanced::set_signing_config,
+            // LFS
+            commands::advanced::lfs_status,
+            commands::advanced::lfs_track,
+            commands::advanced::lfs_untrack,
+            commands::advanced::lfs_pull,
+            // Interactive rebase
+            commands::advanced::rebase_todo,
+            commands::advanced::run_rebase,
+            // Bisect
+            commands::advanced::bisect_start,
+            commands::advanced::bisect_mark,
+            commands::advanced::bisect_reset,
+            commands::advanced::bisect_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

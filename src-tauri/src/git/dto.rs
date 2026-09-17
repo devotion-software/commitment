@@ -122,6 +122,78 @@ pub struct CommitGraph {
     pub columns: usize,
 }
 
+// ── M4: advanced operations ───────────────────────────────────────────────────
+
+/// A saved stash entry.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashEntry {
+    pub index: usize,
+    pub message: String,
+    pub oid: String,
+}
+
+/// A linked worktree.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeInfo {
+    pub name: String,
+    pub path: String,
+    pub locked: bool,
+}
+
+/// A submodule and its state.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleInfo {
+    pub name: String,
+    pub path: String,
+    pub url: Option<String>,
+    pub head_oid: Option<String>,
+    pub workdir_oid: Option<String>,
+    /// True once the submodule has been initialised & cloned.
+    pub initialized: bool,
+}
+
+/// Signature status for a commit.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureStatus {
+    pub signed: bool,
+    /// "gpg" | "ssh" | "x509" | "unknown" when signed.
+    pub kind: Option<String>,
+}
+
+/// Commit-signing configuration (git config).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SigningConfig {
+    pub sign_commits: bool,
+    pub signing_key: Option<String>,
+    /// "openpgp" | "ssh" | "x509".
+    pub format: Option<String>,
+}
+
+/// Git LFS tracking status (from `.gitattributes`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsStatus {
+    pub patterns: Vec<String>,
+}
+
+/// Snapshot of an in-progress bisect.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectState {
+    pub in_progress: bool,
+    /// The commit currently checked out for testing.
+    pub current: Option<String>,
+    /// Estimated remaining candidates.
+    pub remaining: usize,
+    /// Set once the first bad commit is isolated.
+    pub first_bad: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffLineKind {

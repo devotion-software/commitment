@@ -147,6 +147,64 @@ export interface CommitGraph {
   columns: number;
 }
 
+// ── Advanced operations (M4) ──────────────────────────────────────────────────
+
+export interface StashEntry {
+  index: number;
+  message: string;
+  oid: string;
+}
+
+export interface WorktreeInfo {
+  name: string;
+  path: string;
+  locked: boolean;
+}
+
+export interface SubmoduleInfo {
+  name: string;
+  path: string;
+  url: string | null;
+  headOid: string | null;
+  workdirOid: string | null;
+  initialized: boolean;
+}
+
+export interface SignatureStatus {
+  signed: boolean;
+  kind: string | null;
+}
+
+export interface SigningConfig {
+  signCommits: boolean;
+  signingKey: string | null;
+  format: string | null;
+}
+
+export interface LfsStatus {
+  patterns: string[];
+}
+
+export interface BisectState {
+  inProgress: boolean;
+  current: string | null;
+  remaining: number;
+  firstBad: string | null;
+}
+
+export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop';
+
+export interface RebaseTodo {
+  oid: string;
+  action: RebaseAction;
+  message: string | null;
+}
+
+export interface RebaseResult {
+  newTip: string;
+  rewritten: number;
+}
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

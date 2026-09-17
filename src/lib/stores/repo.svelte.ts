@@ -1,13 +1,27 @@
 import type {
   AppError,
+  BisectState,
   BranchInfo,
   CommitGraph,
   CommitInfo,
   FileDiff,
+  RebaseTodo,
   RemoteInfo,
   RepoStatus,
+  SigningConfig,
+  StashEntry,
+  SubmoduleInfo,
+  WorktreeInfo,
 } from '$lib/types';
 import * as git from '$lib/commands/git';
+import * as adv from '$lib/commands/advanced';
+
+const NO_BISECT: BisectState = {
+  inProgress: false,
+  current: null,
+  remaining: 0,
+  firstBad: null,
+};
 
 /** A selected file in the changes view, plus which side (staged/unstaged). */
 export interface Selection {
@@ -22,6 +36,7 @@ export type ViewMode = 'changes' | 'history';
 export interface CommitDetail {
   info: CommitInfo;
   diffs: FileDiff[];
+  signature: import('$lib/types').SignatureStatus | null;
 }
 
 function errorMessage(e: unknown): string {
@@ -58,6 +73,20 @@ export class RepoStore {
   selectedCommit = $state<string | null>(null);
   commitDetail = $state<CommitDetail | null>(null);
 
+  // Stash state.
+  stashes = $state<StashEntry[]>([]);
+
+  // Advanced-operation state (worktrees, submodules, LFS, signing, bisect).
+  worktrees = $state<WorktreeInfo[]>([]);
+  submodules = $state<SubmoduleInfo[]>([]);
+  lfsPatterns = $state<string[]>([]);
+  signing = $state<SigningConfig | null>(null);
+  bisect = $state<BisectState>(NO_BISECT);
+
+  // Dialog visibility (owned here so the palette can open them too).
+  settingsOpen = $state(false);
+  bisectDialogOpen = $state(false);
+
   constructor(path: string) {
     this.path = path;
   }
@@ -90,11 +119,12 @@ export class RepoStore {
   async selectCommit(oid: string): Promise<void> {
     this.selectedCommit = oid;
     try {
-      const [info, diffs] = await Promise.all([
+      const [info, diffs, signature] = await Promise.all([
         git.getCommit(this.path, oid),
         git.getCommitDiff(this.path, oid),
+        adv.getSignatureStatus(this.path, oid).catch(() => null),
       ]);
-      this.commitDetail = { info, diffs };
+      this.commitDetail = { info, diffs, signature };
     } catch (e) {
       this.error = errorMessage(e);
       this.commitDetail = null;
@@ -106,23 +136,43 @@ export class RepoStore {
     this.loading = true;
     this.error = null;
     try {
-      const [status, branches, remotes] = await Promise.all([
+      const [status, branches, remotes, stashes] = await Promise.all([
         git.getStatus(this.path),
         git.listBranches(this.path),
         git.listRemotes(this.path),
+        adv.stashList(this.path),
       ]);
       this.status = status;
       this.branches = branches;
       this.remotes = remotes;
+      this.stashes = stashes;
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
       // Keep the graph fresh when the history view is active/loaded.
       if (this.graph !== null) await this.loadGraph();
+      await this.loadAdvanced();
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
       this.loading = false;
     }
+  }
+
+  /** Load worktrees, submodules, LFS, signing and bisect state (best-effort —
+   *  a failure in any one does not fail the whole refresh). */
+  async loadAdvanced(): Promise<void> {
+    const results = await Promise.allSettled([
+      adv.listWorktrees(this.path),
+      adv.listSubmodules(this.path),
+      adv.lfsStatus(this.path),
+      adv.getSigningConfig(this.path),
+      adv.bisectState(this.path),
+    ]);
+    if (results[0].status === 'fulfilled') this.worktrees = results[0].value;
+    if (results[1].status === 'fulfilled') this.submodules = results[1].value;
+    if (results[2].status === 'fulfilled') this.lfsPatterns = results[2].value?.patterns ?? [];
+    if (results[3].status === 'fulfilled') this.signing = results[3].value;
+    if (results[4].status === 'fulfilled') this.bisect = results[4].value;
   }
 
   /** Select a file and load its diff (staged or unstaged side). */
@@ -233,6 +283,122 @@ export class RepoStore {
 
   push(remote = 'origin'): Promise<void> {
     return this.mutate(() => git.push(this.path, remote));
+  }
+
+  // ── Stash ────────────────────────────────────────────────────────────────
+
+  stashSave(message: string | null, includeUntracked = false): Promise<void> {
+    return this.mutate(async () => {
+      await adv.stashSave(this.path, message, includeUntracked);
+    });
+  }
+
+  stashApply(index: number): Promise<void> {
+    return this.mutate(() => adv.stashApply(this.path, index));
+  }
+
+  stashPop(index: number): Promise<void> {
+    return this.mutate(() => adv.stashPop(this.path, index));
+  }
+
+  stashDrop(index: number): Promise<void> {
+    return this.mutate(() => adv.stashDrop(this.path, index));
+  }
+
+  // ── Cherry-pick / rebase ──────────────────────────────────────────────────
+
+  /** Cherry-pick a commit onto HEAD. Returns null when it hit conflicts. */
+  async cherryPick(oid: string): Promise<string | null> {
+    let result: string | null = null;
+    await this.mutate(async () => {
+      result = await adv.cherryPick(this.path, oid);
+    });
+    return result;
+  }
+
+  /** Run an interactive rebase; reloads the graph afterwards. */
+  async runRebase(base: string, todos: RebaseTodo[]): Promise<void> {
+    await this.mutate(async () => {
+      await adv.runRebase(this.path, base, todos);
+      this.clearSelection();
+      this.commitDetail = null;
+      this.selectedCommit = null;
+    });
+  }
+
+  // ── Worktrees ─────────────────────────────────────────────────────────────
+
+  addWorktree(name: string, worktreePath: string): Promise<void> {
+    return this.mutate(async () => {
+      await adv.addWorktree(this.path, name, worktreePath);
+    });
+  }
+
+  removeWorktree(name: string): Promise<void> {
+    return this.mutate(() => adv.removeWorktree(this.path, name));
+  }
+
+  // ── Submodules ────────────────────────────────────────────────────────────
+
+  addSubmodule(url: string, subPath: string): Promise<void> {
+    return this.mutate(async () => {
+      await adv.addSubmodule(this.path, url, subPath);
+    });
+  }
+
+  initSubmodule(name: string): Promise<void> {
+    return this.mutate(() => adv.initSubmodule(this.path, name));
+  }
+
+  updateSubmodule(name: string): Promise<void> {
+    return this.mutate(() => adv.updateSubmodule(this.path, name));
+  }
+
+  // ── LFS ────────────────────────────────────────────────────────────────────
+
+  lfsTrack(pattern: string): Promise<void> {
+    return this.mutate(() => adv.lfsTrack(this.path, pattern));
+  }
+
+  lfsUntrack(pattern: string): Promise<void> {
+    return this.mutate(() => adv.lfsUntrack(this.path, pattern));
+  }
+
+  lfsPull(): Promise<void> {
+    return this.mutate(() => adv.lfsPull(this.path));
+  }
+
+  // ── Signing ─────────────────────────────────────────────────────────────────
+
+  async setSigning(
+    signCommits: boolean,
+    signingKey: string | null,
+    format: string | null,
+  ): Promise<void> {
+    await this.mutate(async () => {
+      await adv.setSigningConfig(this.path, signCommits, signingKey, format);
+    });
+  }
+
+  // ── Bisect ────────────────────────────────────────────────────────────────
+
+  async bisectStart(good: string, bad: string): Promise<void> {
+    await this.mutate(async () => {
+      this.bisect = await adv.bisectStart(this.path, good, bad);
+    });
+  }
+
+  async bisectMark(status: 'good' | 'bad' | 'skip'): Promise<void> {
+    await this.mutate(async () => {
+      this.bisect = await adv.bisectMark(this.path, status);
+    });
+  }
+
+  async bisectReset(): Promise<void> {
+    await this.mutate(async () => {
+      await adv.bisectReset(this.path);
+      this.bisect = { inProgress: false, current: null, remaining: 0, firstBad: null };
+    });
   }
 }
 

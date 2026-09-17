@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import WorktreesSection from './WorktreesSection.svelte';
+  import SubmodulesSection from './SubmodulesSection.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -53,36 +55,81 @@
     </div>
   {/if}
 
-  <div class="section-title">Local</div>
-  <ul class="branch-list">
-    {#each localBranches as b (b.name)}
-      <li>
-        <button
-          class="branch"
-          class:head={b.isHead}
-          disabled={repo.busy}
-          ondblclick={() => repo.checkout(b.shorthand)}
-          title={`Double-click to checkout ${b.shorthand}`}
-        >
-          <span class="dot" class:on={b.isHead}></span>
-          <span class="branch-name">{b.shorthand}</span>
-        </button>
-      </li>
-    {:else}
-      <li class="empty">No branches</li>
-    {/each}
-  </ul>
-
-  {#if remoteBranches.length > 0}
-    <div class="section-title">Remote</div>
+  <div class="scroll">
+    <div class="section-title">Local</div>
     <ul class="branch-list">
-      {#each remoteBranches as b (b.name)}
+      {#each localBranches as b (b.name)}
         <li>
-          <span class="branch remote"><span class="branch-name">{b.shorthand}</span></span>
+          <button
+            class="branch"
+            class:head={b.isHead}
+            disabled={repo.busy}
+            ondblclick={() => repo.checkout(b.shorthand)}
+            title={`Double-click to checkout ${b.shorthand}`}
+          >
+            <span class="dot" class:on={b.isHead}></span>
+            <span class="branch-name">{b.shorthand}</span>
+          </button>
         </li>
+      {:else}
+        <li class="empty">No branches</li>
       {/each}
     </ul>
-  {/if}
+
+    {#if remoteBranches.length > 0}
+      <div class="section-title">Remote</div>
+      <ul class="branch-list">
+        {#each remoteBranches as b (b.name)}
+          <li>
+            <span class="branch remote"><span class="branch-name">{b.shorthand}</span></span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <div class="section-title stash-title">
+      <span>Stashes</span>
+      <button
+        class="icon-btn"
+        title="Stash all changes"
+        aria-label="Stash all changes"
+        disabled={repo.busy}
+        onclick={() => repo.stashSave(null, true)}>⬇</button
+      >
+    </div>
+    <ul class="branch-list">
+      {#each repo.stashes as s (s.oid)}
+        <li class="stash-row">
+          <span class="branch-name stash-msg" title={s.message}>{s.message}</span>
+          <span class="stash-actions">
+            <button
+              class="mini"
+              title="Apply"
+              disabled={repo.busy}
+              onclick={() => repo.stashApply(s.index)}>Apply</button
+            >
+            <button
+              class="mini"
+              title="Pop"
+              disabled={repo.busy}
+              onclick={() => repo.stashPop(s.index)}>Pop</button
+            >
+            <button
+              class="mini"
+              title="Drop"
+              disabled={repo.busy}
+              onclick={() => repo.stashDrop(s.index)}>✕</button
+            >
+          </span>
+        </li>
+      {:else}
+        <li class="empty">No stashes</li>
+      {/each}
+    </ul>
+
+    <WorktreesSection {repo} />
+    <SubmodulesSection {repo} />
+  </div>
 
   <div class="sync-bar">
     <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.fetch()}
@@ -152,9 +199,14 @@
     color: var(--color-text-muted);
   }
 
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
   .branch-list {
     list-style: none;
-    overflow-y: auto;
   }
 
   .branch {
@@ -199,6 +251,48 @@
     padding: var(--spacing-2) var(--spacing-3);
     color: var(--color-text-disabled);
     font-size: var(--font-size-sm);
+  }
+
+  .stash-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .stash-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    padding: 0 var(--spacing-2) 0 var(--spacing-3);
+    min-height: var(--row-height);
+  }
+  .stash-msg {
+    flex: 1;
+    font-size: var(--font-size-sm);
+  }
+  .stash-actions {
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+  }
+  .stash-row:hover .stash-actions {
+    opacity: 1;
+  }
+  .mini {
+    padding: 0 var(--spacing-1);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
+  }
+  .mini:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .mini:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .sync-bar {

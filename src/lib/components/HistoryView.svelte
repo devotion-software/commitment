@@ -3,6 +3,7 @@
   import type { FileDiff } from '$lib/types';
   import CommitGraph from './CommitGraph.svelte';
   import DiffViewer from './DiffViewer.svelte';
+  import RebaseDialog from './RebaseDialog.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -10,6 +11,7 @@
 
   let graphMode = $state<'graph' | 'list'>('graph');
   let selectedFile = $state<string | null>(null);
+  let rebaseBase = $state<string | null>(null);
 
   const commits = $derived(repo.graph?.commits ?? []);
   const detail = $derived(repo.commitDetail);
@@ -80,12 +82,33 @@
   <div class="detail-pane">
     {#if detail}
       <div class="detail-header selectable">
-        <div class="detail-summary">{detail.info.summary}</div>
+        <div class="detail-summary">
+          {detail.info.summary}
+          {#if detail.signature?.signed}
+            <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}
+              >🔑 {detail.signature.kind ?? 'signed'}</span
+            >
+          {/if}
+        </div>
         <div class="detail-meta">
           {detail.info.author} &lt;{detail.info.authorEmail}&gt; · {fmtDate(detail.info.timestamp)}
         </div>
         <div class="detail-oid mono">{detail.info.oid}</div>
         {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
+        <div class="detail-ops">
+          <button
+            class="op-btn"
+            disabled={repo.busy}
+            title="Cherry-pick this commit onto the current branch"
+            onclick={() => repo.cherryPick(detail.info.oid)}>Cherry-pick</button
+          >
+          <button
+            class="op-btn"
+            disabled={repo.busy}
+            title="Interactively rebase the commits after this one"
+            onclick={() => (rebaseBase = detail.info.oid)}>Rebase children…</button
+          >
+        </div>
       </div>
       <div class="detail-files">
         {#each detail.diffs as d (d.path)}
@@ -105,6 +128,8 @@
     {/if}
   </div>
 </div>
+
+<RebaseDialog {repo} bind:base={rebaseBase} />
 
 <style>
   .history {
@@ -250,6 +275,15 @@
     font-weight: var(--font-weight-semibold);
     font-size: var(--font-size-md);
   }
+  .sig-badge {
+    margin-left: var(--spacing-2);
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: var(--color-success-subtle);
+    color: var(--color-success);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-normal);
+  }
   .detail-meta {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
@@ -266,6 +300,28 @@
     font-family: var(--font-family-mono);
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
+  }
+
+  .detail-ops {
+    display: flex;
+    gap: var(--spacing-2);
+    margin-top: var(--spacing-3);
+  }
+  .op-btn {
+    padding: var(--spacing-1) var(--spacing-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .op-btn:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .op-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .detail-files {

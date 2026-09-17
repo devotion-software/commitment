@@ -77,6 +77,40 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       group: 'Actions',
       run: () => repo.push(),
     });
+    items.push({
+      id: 'action:stash',
+      title: 'Stash All Changes',
+      group: 'Actions',
+      keywords: ['stash', 'wip', 'shelve'],
+      run: () => repo.stashSave(null, true),
+    });
+    if (repo.stashes.length > 0) {
+      items.push({
+        id: 'action:stash-pop',
+        title: 'Pop Latest Stash',
+        group: 'Actions',
+        keywords: ['stash', 'unstash', 'restore'],
+        run: () => repo.stashPop(0),
+      });
+    }
+    items.push({
+      id: 'action:settings',
+      title: 'Repository Settings',
+      group: 'Actions',
+      keywords: ['signing', 'gpg', 'ssh', 'lfs', 'config'],
+      run: () => {
+        repo.settingsOpen = true;
+      },
+    });
+    items.push({
+      id: 'action:bisect',
+      title: 'Start Bisect',
+      group: 'Actions',
+      keywords: ['bisect', 'debug', 'regression'],
+      run: () => {
+        repo.bisectDialogOpen = true;
+      },
+    });
 
     for (const branch of repo.branches) {
       if (branch.isRemote) continue;

@@ -1,0 +1,252 @@
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+
+  let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
+
+  // Local editable copies of the signing config, seeded when the dialog opens.
+  let signCommits = $state(false);
+  let signingKey = $state('');
+  let format = $state('');
+  let newPattern = $state('');
+
+  $effect(() => {
+    if (open) {
+      signCommits = repo.signing?.signCommits ?? false;
+      signingKey = repo.signing?.signingKey ?? '';
+      format = repo.signing?.format ?? '';
+    }
+  });
+
+  async function saveSigning() {
+    await repo.setSigning(signCommits, signingKey.trim() || null, format || null);
+  }
+
+  async function addPattern() {
+    const p = newPattern.trim();
+    if (!p) return;
+    await repo.lfsTrack(p);
+    newPattern = '';
+  }
+</script>
+
+{#if open}
+  <div
+    class="overlay"
+    role="button"
+    tabindex="-1"
+    aria-label="Close settings"
+    onclick={() => (open = false)}
+    onkeydown={(e) => e.key === 'Escape' && (open = false)}
+  >
+    <div
+      class="dialog"
+      role="dialog"
+      tabindex="-1"
+      aria-label="Repository settings"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => e.stopPropagation()}
+    >
+      <header class="dialog-header">
+        <h2>Repository Settings</h2>
+        <button class="close" aria-label="Close" onclick={() => (open = false)}>×</button>
+      </header>
+
+      <div class="body">
+        <!-- Commit signing -->
+        <section>
+          <h3>Commit Signing</h3>
+          <label class="check">
+            <input type="checkbox" bind:checked={signCommits} />
+            Sign all commits
+          </label>
+          <label class="field-row">
+            <span>Signing key</span>
+            <input class="field" placeholder="key id / path" bind:value={signingKey} />
+          </label>
+          <label class="field-row">
+            <span>Format</span>
+            <select class="field" bind:value={format}>
+              <option value="">(default)</option>
+              <option value="openpgp">openpgp</option>
+              <option value="ssh">ssh</option>
+              <option value="x509">x509</option>
+            </select>
+          </label>
+          <div class="section-actions">
+            <button class="primary" disabled={repo.busy} onclick={saveSigning}>Save signing</button>
+          </div>
+        </section>
+
+        <!-- Git LFS -->
+        <section>
+          <h3>Git LFS</h3>
+          <ul class="patterns">
+            {#each repo.lfsPatterns as pattern (pattern)}
+              <li>
+                <span class="mono">{pattern}</span>
+                <button class="mini" disabled={repo.busy} onclick={() => repo.lfsUntrack(pattern)}
+                  >Untrack</button
+                >
+              </li>
+            {:else}
+              <li class="empty">No tracked patterns</li>
+            {/each}
+          </ul>
+          <div class="field-row">
+            <input
+              class="field"
+              placeholder="Pattern e.g. *.psd"
+              bind:value={newPattern}
+              onkeydown={(e) => e.key === 'Enter' && addPattern()}
+            />
+            <button class="mini" disabled={repo.busy} onclick={addPattern}>Track</button>
+          </div>
+          <div class="section-actions">
+            <button class="ghost" disabled={repo.busy} onclick={() => repo.lfsPull()}
+              >Pull LFS objects</button
+            >
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 10vh;
+    z-index: 1000;
+  }
+  .dialog {
+    width: min(520px, 92vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg-overlay);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+  .dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-3) var(--spacing-4);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .dialog-header h2 {
+    font-size: var(--font-size-lg);
+  }
+  .close {
+    color: var(--color-text-muted);
+    font-size: 18px;
+  }
+  .body {
+    overflow-y: auto;
+    padding: var(--spacing-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-6);
+  }
+  h3 {
+    font-size: var(--font-size-md);
+    margin-bottom: var(--spacing-2);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    margin-bottom: var(--spacing-2);
+    font-size: var(--font-size-sm);
+  }
+  .field-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    margin-bottom: var(--spacing-2);
+    font-size: var(--font-size-sm);
+  }
+  .field-row span {
+    width: 90px;
+    color: var(--color-text-muted);
+  }
+  .field {
+    flex: 1;
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-accent);
+  }
+  .section-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-2);
+    margin-top: var(--spacing-2);
+  }
+  .patterns {
+    list-style: none;
+    margin-bottom: var(--spacing-2);
+  }
+  .patterns li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-1) 0;
+    font-size: var(--font-size-sm);
+  }
+  .empty {
+    color: var(--color-text-disabled);
+  }
+  .mono {
+    font-family: var(--font-family-mono);
+  }
+  .primary {
+    padding: var(--spacing-1) var(--spacing-4);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+    border-radius: var(--radius-md);
+    font-weight: var(--font-weight-medium);
+  }
+  .primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .ghost {
+    padding: var(--spacing-1) var(--spacing-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-secondary);
+  }
+  .ghost:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+  .mini {
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
+  }
+  .mini:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .mini:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+</style>

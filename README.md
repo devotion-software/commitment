@@ -9,16 +9,22 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the full design and phased roadmap.
 
 ## Status
 
-Milestones **M0 (scaffolding)** and **M1 (core git loop)** are implemented:
+Milestones **M0–M4** are implemented:
 
-- Open a repository (validated via the backend) as a workspace tab
-- Working-tree status with whole-file **stage / unstage / discard**
-- **Commit** (and amend) with an empty-message guard
-- **Branches**: list, create, checkout, delete, rename
-- **Remotes**: list/add, and **fetch / pull / push** (fast-forward + merge)
-- **Unified diff** viewer for staged and unstaged changes
-- Multi-tab shell, light/dark/high-contrast themes (core tokens shared with
-  Rowmance)
+- **M1 — core loop**: open a repo as a tab, working-tree status with whole-file
+  stage/unstage/discard, commit + amend, branches (create/checkout/rename/delete),
+  remotes with fetch/pull/push, unified diff viewer.
+- **M2 — multi-repo & history**: multi-tab workspace with session restore, native
+  file-watching (auto-refresh, no polling), a visual commit graph (graph/list
+  toggle), and a `⌘K` command palette.
+- **M3 — staging & diff depth**: hunk- and line-level interactive staging/discard,
+  side-by-side diff mode, and syntax highlighting.
+- **M4 — advanced operations**: interactive rebase (pick/reword/squash/fixup/drop
+  + reorder), stash, cherry-pick, guided bisect, worktrees, submodules, GPG/SSH
+  signing config + status, and Git LFS track/untrack/pull.
+
+Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
+Rowmance) throughout.
 
 ## Development
 

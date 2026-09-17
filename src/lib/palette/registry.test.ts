@@ -12,12 +12,15 @@ function branch(name: string, isHead = false, isRemote = false): BranchInfo {
 function fakeRepo(branches: BranchInfo[]): RepoStore {
   return {
     branches,
+    stashes: [],
     setView: vi.fn(),
     refresh: vi.fn(),
     fetch: vi.fn(),
     pull: vi.fn(),
     push: vi.fn(),
     checkout: vi.fn(),
+    stashSave: vi.fn(),
+    stashPop: vi.fn(),
   } as unknown as RepoStore;
 }
 

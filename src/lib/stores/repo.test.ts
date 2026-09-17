@@ -25,10 +25,28 @@ vi.mock('$lib/commands/git', () => ({
   push: vi.fn(),
 }));
 
+vi.mock('$lib/commands/advanced', () => ({
+  stashList: vi.fn(),
+  stashSave: vi.fn(),
+  stashApply: vi.fn(),
+  stashPop: vi.fn(),
+  stashDrop: vi.fn(),
+  cherryPick: vi.fn(),
+  runRebase: vi.fn(),
+  listWorktrees: vi.fn(),
+  listSubmodules: vi.fn(),
+  lfsStatus: vi.fn(),
+  getSigningConfig: vi.fn(),
+  bisectState: vi.fn(),
+  getSignatureStatus: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
+import * as adv from '$lib/commands/advanced';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
+const mockedAdv = vi.mocked(adv);
 
 function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -68,6 +86,22 @@ describe('RepoStore', () => {
     mocked.listBranches.mockResolvedValue([branch('main', true)]);
     mocked.listRemotes.mockResolvedValue(noRemotes);
     mocked.getFileDiff.mockResolvedValue(diff());
+    mockedAdv.stashList.mockResolvedValue([]);
+    mockedAdv.listWorktrees.mockResolvedValue([]);
+    mockedAdv.listSubmodules.mockResolvedValue([]);
+    mockedAdv.lfsStatus.mockResolvedValue({ patterns: [] });
+    mockedAdv.getSigningConfig.mockResolvedValue({
+      signCommits: false,
+      signingKey: null,
+      format: null,
+    });
+    mockedAdv.bisectState.mockResolvedValue({
+      inProgress: false,
+      current: null,
+      remaining: 0,
+      firstBad: null,
+    });
+    mockedAdv.getSignatureStatus.mockResolvedValue({ signed: false, kind: null });
   });
 
   it('refresh loads status, branches and remotes', async () => {
@@ -153,6 +187,45 @@ describe('RepoStore', () => {
     await expect(store.stage('a.txt')).rejects.toBeTruthy();
     expect(store.error).toBe('nope');
     expect(store.busy).toBe(false);
+  });
+
+  it('refresh loads stashes', async () => {
+    mockedAdv.stashList.mockResolvedValue([{ index: 0, message: 'wip', oid: 'abc' }]);
+    const store = new RepoStore('/repo');
+    await store.refresh();
+    expect(store.stashes).toHaveLength(1);
+    expect(store.stashes[0].message).toBe('wip');
+  });
+
+  it('stashSave calls backend then refreshes', async () => {
+    const store = new RepoStore('/repo');
+    await store.stashSave('my wip', true);
+    expect(mockedAdv.stashSave).toHaveBeenCalledWith('/repo', 'my wip', true);
+    expect(mocked.getStatus).toHaveBeenCalled();
+  });
+
+  it('cherryPick returns the new oid', async () => {
+    mockedAdv.cherryPick.mockResolvedValue('newoid');
+    const store = new RepoStore('/repo');
+    const result = await store.cherryPick('src');
+    expect(mockedAdv.cherryPick).toHaveBeenCalledWith('/repo', 'src');
+    expect(result).toBe('newoid');
+  });
+
+  it('cherryPick returns null on conflict', async () => {
+    mockedAdv.cherryPick.mockResolvedValue(null);
+    const store = new RepoStore('/repo');
+    expect(await store.cherryPick('src')).toBeNull();
+  });
+
+  it('runRebase forwards base and todos and clears selection', async () => {
+    mockedAdv.runRebase.mockResolvedValue({ newTip: 't', rewritten: 2 });
+    const store = new RepoStore('/repo');
+    await store.select('a.txt', false);
+    const todos = [{ oid: 'x', action: 'pick' as const, message: null }];
+    await store.runRebase('base', todos);
+    expect(mockedAdv.runRebase).toHaveBeenCalledWith('/repo', 'base', todos);
+    expect(store.selection).toBeNull();
   });
 
   it('useRepo returns a stable per-path instance', () => {

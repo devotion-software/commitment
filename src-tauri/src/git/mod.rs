@@ -12,15 +12,23 @@ use std::sync::{Arc, Mutex};
 
 use crate::error::CommitmentError;
 
+pub mod bisect;
 pub mod branch;
+pub mod cherrypick;
 pub mod commit;
 pub mod diff;
 pub mod dto;
 pub mod history;
 pub mod hunk;
+pub mod lfs;
+pub mod rebase;
 pub mod remote;
+pub mod signing;
 pub mod stage;
+pub mod stash;
 pub mod status;
+pub mod submodule;
+pub mod worktree;
 
 /// Handle to an open repository, shared across commands/threads.
 pub type RepoHandle = Arc<Mutex<Repository>>;
@@ -121,6 +129,20 @@ impl RepoRegistry {
             .lock()
             .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
         f(&repo)
+    }
+
+    /// Run `f` with a locked mutable reference to the repository at `path`.
+    /// Needed for operations that take `&mut Repository` (stash, rebase).
+    pub fn with_repo_mut<T>(
+        &self,
+        path: &str,
+        f: impl FnOnce(&mut Repository) -> Result<T, CommitmentError>,
+    ) -> Result<T, CommitmentError> {
+        let handle = self.handle(path)?;
+        let mut repo = handle
+            .lock()
+            .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
+        f(&mut repo)
     }
 }
 
