@@ -22,6 +22,10 @@ Milestones **M0–M4** are implemented:
 - **M4 — advanced operations**: interactive rebase (pick/reword/squash/fixup/drop
   + reorder), stash, cherry-pick, guided bisect, worktrees, submodules, GPG/SSH
   signing config + status, and Git LFS track/untrack/pull.
+- **M5 — conflict resolution**: automatic conflict mode with a built-in 3-way
+  merge editor (per-hunk accept ours/theirs/both/base), external-editor escape
+  hatch, cross-file conflict navigation, and continue/abort for the in-progress
+  merge / cherry-pick / revert.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

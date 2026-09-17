@@ -6,11 +6,13 @@ use tauri::State;
 use crate::error::AppResult;
 use crate::git::bisect::BisectManager;
 use crate::git::dto::{
-    BisectState, CommitInfo, LfsStatus, SignatureStatus, SigningConfig, StashEntry, SubmoduleInfo,
-    WorktreeInfo,
+    BisectState, CommitInfo, ConflictFile, LfsStatus, OperationState, SignatureStatus,
+    SigningConfig, StashEntry, SubmoduleInfo, WorktreeInfo,
 };
 use crate::git::rebase::{RebaseResult, RebaseTodo};
-use crate::git::{cherrypick, lfs, rebase, signing, stash, submodule, worktree, RepoRegistry};
+use crate::git::{
+    cherrypick, conflict, lfs, rebase, signing, stash, submodule, worktree, RepoRegistry,
+};
 
 // ── Stash ─────────────────────────────────────────────────────────────────────
 
@@ -230,4 +232,55 @@ pub fn bisect_reset(
 #[tauri::command]
 pub fn bisect_state(bisect: State<BisectManager>, path: String) -> AppResult<BisectState> {
     Ok(bisect.state(&path))
+}
+
+// ── Conflict resolution ───────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn operation_state(registry: State<RepoRegistry>, path: String) -> AppResult<OperationState> {
+    Ok(registry.with_repo(&path, conflict::operation_state)?)
+}
+
+#[tauri::command]
+pub fn get_conflict(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+) -> AppResult<ConflictFile> {
+    Ok(registry.with_repo(&path, |repo| conflict::get_conflict(repo, &file))?)
+}
+
+#[tauri::command]
+pub fn resolve_conflict(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    resolved: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| conflict::resolve_file(repo, &file, &resolved))?)
+}
+
+#[tauri::command]
+pub fn mark_resolved(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| conflict::mark_resolved(repo, &file))?)
+}
+
+#[tauri::command]
+pub fn continue_operation(registry: State<RepoRegistry>, path: String) -> AppResult<String> {
+    Ok(registry.with_repo(&path, conflict::continue_operation)?)
+}
+
+#[tauri::command]
+pub fn abort_operation(registry: State<RepoRegistry>, path: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, conflict::abort_operation)?)
+}
+
+/// Open a working-tree file in the OS-default editor (the external-editor escape
+/// hatch for conflict resolution).
+#[tauri::command]
+pub fn open_in_external_editor(path: String, file: String) -> AppResult<()> {
+    let full = std::path::Path::new(&path).join(&file);
+    tauri_plugin_opener::open_path(full.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| crate::error::AppError::new("OPEN_FAILED", e.to_string()))?;
+    Ok(())
 }

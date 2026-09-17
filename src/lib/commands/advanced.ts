@@ -2,7 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   BisectState,
   CommitInfo,
+  ConflictFile,
   LfsStatus,
+  OperationState,
   RebaseResult,
   RebaseTodo,
   SignatureStatus,
@@ -144,4 +146,34 @@ export function bisectReset(path: string): Promise<void> {
 
 export function bisectState(path: string): Promise<BisectState> {
   return invoke<BisectState>('bisect_state', { path });
+}
+
+// ── Conflict resolution ───────────────────────────────────────────────────────
+
+export function operationState(path: string): Promise<OperationState> {
+  return invoke<OperationState>('operation_state', { path });
+}
+
+export function getConflict(path: string, file: string): Promise<ConflictFile> {
+  return invoke<ConflictFile>('get_conflict', { path, file });
+}
+
+export function resolveConflict(path: string, file: string, resolved: string): Promise<void> {
+  return invoke('resolve_conflict', { path, file, resolved });
+}
+
+export function markResolved(path: string, file: string): Promise<void> {
+  return invoke('mark_resolved', { path, file });
+}
+
+export function continueOperation(path: string): Promise<string> {
+  return invoke<string>('continue_operation', { path });
+}
+
+export function abortOperation(path: string): Promise<void> {
+  return invoke('abort_operation', { path });
+}
+
+export function openInExternalEditor(path: string, file: string): Promise<void> {
+  return invoke('open_in_external_editor', { path, file });
 }

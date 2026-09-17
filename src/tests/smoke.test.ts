@@ -40,6 +40,7 @@ vi.mock('$lib/commands/advanced', () => ({
     .fn()
     .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
   getSignatureStatus: vi.fn().mockResolvedValue({ signed: false, kind: null }),
+  operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
 }));
 
 import * as git from '$lib/commands/git';

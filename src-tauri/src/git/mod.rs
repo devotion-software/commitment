@@ -16,6 +16,7 @@ pub mod bisect;
 pub mod branch;
 pub mod cherrypick;
 pub mod commit;
+pub mod conflict;
 pub mod diff;
 pub mod dto;
 pub mod history;

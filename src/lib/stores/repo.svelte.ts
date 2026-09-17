@@ -4,7 +4,9 @@ import type {
   BranchInfo,
   CommitGraph,
   CommitInfo,
+  ConflictFile,
   FileDiff,
+  OperationState,
   RebaseTodo,
   RemoteInfo,
   RepoStatus,
@@ -22,6 +24,8 @@ const NO_BISECT: BisectState = {
   remaining: 0,
   firstBad: null,
 };
+
+const CLEAN_OP: OperationState = { kind: 'clean', conflicted: [] };
 
 /** A selected file in the changes view, plus which side (staged/unstaged). */
 export interface Selection {
@@ -86,6 +90,14 @@ export class RepoStore {
   // Dialog visibility (owned here so the palette can open them too).
   settingsOpen = $state(false);
   bisectDialogOpen = $state(false);
+
+  // Conflict-resolution state.
+  operation = $state<OperationState>(CLEAN_OP);
+  activeConflict = $state<ConflictFile | null>(null);
+
+  get inConflict(): boolean {
+    return this.operation.conflicted.length > 0;
+  }
 
   constructor(path: string) {
     this.path = path;
@@ -167,12 +179,67 @@ export class RepoStore {
       adv.lfsStatus(this.path),
       adv.getSigningConfig(this.path),
       adv.bisectState(this.path),
+      adv.operationState(this.path),
     ]);
     if (results[0].status === 'fulfilled') this.worktrees = results[0].value;
     if (results[1].status === 'fulfilled') this.submodules = results[1].value;
     if (results[2].status === 'fulfilled') this.lfsPatterns = results[2].value?.patterns ?? [];
     if (results[3].status === 'fulfilled') this.signing = results[3].value;
     if (results[4].status === 'fulfilled') this.bisect = results[4].value;
+    if (results[5].status === 'fulfilled') {
+      this.operation = results[5].value;
+      // If the active conflict file was resolved, drop it.
+      if (this.activeConflict && !this.operation.conflicted.includes(this.activeConflict.path)) {
+        this.activeConflict = null;
+      }
+    }
+  }
+
+  // ── Conflict resolution ────────────────────────────────────────────────────
+
+  /** Load a conflicted file into the merge editor. */
+  async openConflict(file: string): Promise<void> {
+    try {
+      this.activeConflict = await adv.getConflict(this.path, file);
+    } catch (e) {
+      this.error = errorMessage(e);
+      this.activeConflict = null;
+    }
+  }
+
+  /** Write a resolved file and mark it resolved, then refresh. */
+  resolveConflict(file: string, resolved: string): Promise<void> {
+    return this.mutate(async () => {
+      await adv.resolveConflict(this.path, file, resolved);
+      if (this.activeConflict?.path === file) this.activeConflict = null;
+    });
+  }
+
+  /** Mark a file resolved using its current working-tree content (external edit). */
+  markResolved(file: string): Promise<void> {
+    return this.mutate(() => adv.markResolved(this.path, file));
+  }
+
+  openInExternalEditor(file: string): Promise<void> {
+    return adv.openInExternalEditor(this.path, file);
+  }
+
+  /** Finish the in-progress operation (create the merge/pick/revert commit). */
+  continueOperation(): Promise<void> {
+    return this.mutate(async () => {
+      await adv.continueOperation(this.path);
+      this.activeConflict = null;
+      this.clearSelection();
+    });
+  }
+
+  /** Abort the in-progress operation, restoring the pre-op state. */
+  abortOperation(): Promise<void> {
+    return this.mutate(async () => {
+      await adv.abortOperation(this.path);
+      this.activeConflict = null;
+      this.clearSelection();
+    });
   }
 
   /** Select a file and load its diff (staged or unstaged side). */

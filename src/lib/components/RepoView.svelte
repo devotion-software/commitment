@@ -6,6 +6,7 @@
   import DiffViewer from './DiffViewer.svelte';
   import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
+  import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
   import BisectBar from './BisectBar.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
@@ -49,61 +50,65 @@
   <Sidebar {repo} />
   <div class="center">
     <BisectBar {repo} />
-    <div class="view-tabs" role="tablist" aria-label="Repository view">
-      <button
-        role="tab"
-        aria-selected={repo.view === 'changes'}
-        class:active={repo.view === 'changes'}
-        onclick={() => repo.setView('changes')}
-      >
-        Changes
-      </button>
-      <button
-        role="tab"
-        aria-selected={repo.view === 'history'}
-        class:active={repo.view === 'history'}
-        onclick={() => repo.setView('history')}
-      >
-        History
-      </button>
-      <span class="tabs-spacer"></span>
-      <button
-        class="tool-btn"
-        title="Start bisect"
-        disabled={repo.bisect.inProgress}
-        onclick={() => (repo.bisectDialogOpen = true)}>Bisect</button
-      >
-      <button
-        class="tool-btn"
-        title="Repository settings (signing, LFS)"
-        aria-label="Repository settings"
-        onclick={() => (repo.settingsOpen = true)}>⚙</button
-      >
-    </div>
+    {#if repo.inConflict}
+      <div class="split"><ConflictView {repo} /></div>
+    {:else}
+      <div class="view-tabs" role="tablist" aria-label="Repository view">
+        <button
+          role="tab"
+          aria-selected={repo.view === 'changes'}
+          class:active={repo.view === 'changes'}
+          onclick={() => repo.setView('changes')}
+        >
+          Changes
+        </button>
+        <button
+          role="tab"
+          aria-selected={repo.view === 'history'}
+          class:active={repo.view === 'history'}
+          onclick={() => repo.setView('history')}
+        >
+          History
+        </button>
+        <span class="tabs-spacer"></span>
+        <button
+          class="tool-btn"
+          title="Start bisect"
+          disabled={repo.bisect.inProgress}
+          onclick={() => (repo.bisectDialogOpen = true)}>Bisect</button
+        >
+        <button
+          class="tool-btn"
+          title="Repository settings (signing, LFS)"
+          aria-label="Repository settings"
+          onclick={() => (repo.settingsOpen = true)}>⚙</button
+        >
+      </div>
 
-    {#if repo.view === 'changes'}
-      <div class="split">
-        <div class="changes-col"><ChangesView {repo} /></div>
-        <div class="diff-col">
-          <div class="diff-toolbar">
-            <div class="mode-toggle" role="group" aria-label="Diff layout">
-              <button
-                class:active={repo.diffView === 'unified'}
-                onclick={() => (repo.diffView = 'unified')}>Unified</button
-              >
-              <button
-                class:active={repo.diffView === 'split'}
-                onclick={() => (repo.diffView = 'split')}>Split</button
-              >
+      {#if repo.view === 'changes'}
+        <div class="split">
+          <div class="changes-col"><ChangesView {repo} /></div>
+          <div class="diff-col">
+            <div class="diff-toolbar">
+              <div class="mode-toggle" role="group" aria-label="Diff layout">
+                <button
+                  class:active={repo.diffView === 'unified'}
+                  onclick={() => (repo.diffView = 'unified')}>Unified</button
+                >
+                <button
+                  class:active={repo.diffView === 'split'}
+                  onclick={() => (repo.diffView = 'split')}>Split</button
+                >
+              </div>
+            </div>
+            <div class="diff-body">
+              <DiffViewer diff={repo.diff} view={repo.diffView} actions={diffActions} />
             </div>
           </div>
-          <div class="diff-body">
-            <DiffViewer diff={repo.diff} view={repo.diffView} actions={diffActions} />
-          </div>
         </div>
-      </div>
-    {:else}
-      <div class="split"><HistoryView {repo} /></div>
+      {:else}
+        <div class="split"><HistoryView {repo} /></div>
+      {/if}
     {/if}
     <StatusBar {repo} />
   </div>

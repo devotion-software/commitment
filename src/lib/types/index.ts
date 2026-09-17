@@ -205,6 +205,35 @@ export interface RebaseResult {
   rewritten: number;
 }
 
+// ── Conflict resolution (M5) ──────────────────────────────────────────────────
+
+export interface ConflictSection {
+  /** 'clean' | 'conflict' */
+  kind: string;
+  /** Lines for a clean section. */
+  lines: string[];
+  /** Our side of a conflict (current branch). */
+  ours: string[];
+  /** Their side (incoming). */
+  theirs: string[];
+  /** Common ancestor (present only with diff3 conflict style). */
+  base: string[];
+}
+
+export interface ConflictFile {
+  path: string;
+  sections: ConflictSection[];
+  trailingNewline: boolean;
+  /** True when markers couldn't be parsed — fall back to the external editor. */
+  unparseable: boolean;
+}
+
+export interface OperationState {
+  /** 'clean' | 'merge' | 'cherrypick' | 'revert' | 'rebase' | 'bisect' | 'other' */
+  kind: string;
+  conflicted: string[];
+}
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

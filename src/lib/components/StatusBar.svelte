@@ -19,6 +19,12 @@
     </span>
   {/if}
 
+  {#if repo.inConflict}
+    <span class="conflict-tag"
+      >{repo.operation.kind} · {repo.operation.conflicted.length} conflicts</span
+    >
+  {/if}
+
   <span class="spacer"></span>
 
   {#if repo.busy}
@@ -64,6 +70,14 @@
 
   .spacer {
     flex: 1;
+  }
+
+  .conflict-tag {
+    padding: 0 var(--spacing-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-subtle);
+    color: var(--color-warning);
+    text-transform: capitalize;
   }
 
   .working {

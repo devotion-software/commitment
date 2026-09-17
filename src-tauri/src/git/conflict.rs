@@ -1,0 +1,408 @@
+//! Merge-conflict resolution and in-progress operation control.
+//!
+//! Covers the built-in 3-way merge editor (parse a conflicted file's markers
+//! into clean/conflict sections, write a resolution and mark it resolved) and
+//! driving whatever operation produced the conflict (merge / cherry-pick /
+//! revert) to completion or aborting it.
+
+use std::path::Path;
+
+use git2::{Repository, RepositoryState, ResetType};
+
+use super::dto::{ConflictFile, ConflictSection, OperationState};
+use crate::error::CommitmentError;
+
+/// Map libgit2's repository state to a stable string for the frontend.
+fn state_kind(state: RepositoryState) -> &'static str {
+    match state {
+        RepositoryState::Clean => "clean",
+        RepositoryState::Merge => "merge",
+        RepositoryState::Revert | RepositoryState::RevertSequence => "revert",
+        RepositoryState::CherryPick | RepositoryState::CherryPickSequence => "cherrypick",
+        RepositoryState::Bisect => "bisect",
+        RepositoryState::Rebase
+        | RepositoryState::RebaseInteractive
+        | RepositoryState::RebaseMerge => "rebase",
+        _ => "other",
+    }
+}
+
+/// List the paths of files with unresolved conflicts in the index.
+fn conflicted_paths(repo: &Repository) -> Result<Vec<String>, CommitmentError> {
+    let index = repo.index()?;
+    if !index.has_conflicts() {
+        return Ok(Vec::new());
+    }
+    let mut paths = Vec::new();
+    for entry in index.conflicts()? {
+        let entry = entry?;
+        let bytes = entry
+            .our
+            .as_ref()
+            .or(entry.their.as_ref())
+            .or(entry.ancestor.as_ref())
+            .map(|e| e.path.clone());
+        if let Some(bytes) = bytes {
+            paths.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+/// Report the current operation state plus any conflicted files.
+pub fn operation_state(repo: &Repository) -> Result<OperationState, CommitmentError> {
+    Ok(OperationState {
+        kind: state_kind(repo.state()).to_string(),
+        conflicted: conflicted_paths(repo)?,
+    })
+}
+
+/// Read a conflicted file from the working tree and parse its markers.
+pub fn get_conflict(repo: &Repository, rel_path: &str) -> Result<ConflictFile, CommitmentError> {
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
+    let full = workdir.join(rel_path);
+    let content = std::fs::read_to_string(&full).map_err(CommitmentError::Io)?;
+    Ok(parse_conflict(rel_path, &content))
+}
+
+/// Parse a file's textual conflict markers into ordered sections.
+fn parse_conflict(path: &str, content: &str) -> ConflictFile {
+    let trailing_newline = content.ends_with('\n');
+    // Split into lines without the trailing newline artefact.
+    let mut lines: Vec<&str> = content.split('\n').collect();
+    if trailing_newline {
+        lines.pop(); // drop the empty element after the final '\n'
+    }
+
+    let mut sections: Vec<ConflictSection> = Vec::new();
+    let mut clean: Vec<String> = Vec::new();
+    let mut saw_marker = false;
+
+    let flush_clean = |clean: &mut Vec<String>, sections: &mut Vec<ConflictSection>| {
+        if !clean.is_empty() {
+            sections.push(ConflictSection {
+                kind: "clean".into(),
+                lines: std::mem::take(clean),
+                ours: Vec::new(),
+                theirs: Vec::new(),
+                base: Vec::new(),
+            });
+        }
+    };
+
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.starts_with("<<<<<<<") {
+            saw_marker = true;
+            flush_clean(&mut clean, &mut sections);
+            let mut ours: Vec<String> = Vec::new();
+            let mut base: Vec<String> = Vec::new();
+            let mut theirs: Vec<String> = Vec::new();
+            let mut phase = 0; // 0 ours, 1 base (diff3), 2 theirs
+            i += 1;
+            let mut closed = false;
+            while i < lines.len() {
+                let l = lines[i];
+                if l.starts_with("|||||||") {
+                    phase = 1;
+                } else if l.starts_with("=======") {
+                    phase = 2;
+                } else if l.starts_with(">>>>>>>") {
+                    closed = true;
+                    i += 1;
+                    break;
+                } else {
+                    match phase {
+                        0 => ours.push(l.to_string()),
+                        1 => base.push(l.to_string()),
+                        _ => theirs.push(l.to_string()),
+                    }
+                }
+                i += 1;
+            }
+            if !closed {
+                // Malformed markers — treat the whole file as unparseable.
+                return ConflictFile {
+                    path: path.to_string(),
+                    sections: Vec::new(),
+                    trailing_newline,
+                    unparseable: true,
+                };
+            }
+            sections.push(ConflictSection {
+                kind: "conflict".into(),
+                lines: Vec::new(),
+                ours,
+                theirs,
+                base,
+            });
+        } else {
+            clean.push(line.to_string());
+            i += 1;
+        }
+    }
+    flush_clean(&mut clean, &mut sections);
+
+    ConflictFile {
+        path: path.to_string(),
+        sections,
+        trailing_newline,
+        unparseable: !saw_marker,
+    }
+}
+
+/// Write `resolved` content for `rel_path` and mark it resolved (stage it,
+/// clearing the conflict entries).
+pub fn resolve_file(
+    repo: &Repository,
+    rel_path: &str,
+    resolved: &str,
+) -> Result<(), CommitmentError> {
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
+    let full = workdir.join(rel_path);
+    std::fs::write(&full, resolved).map_err(CommitmentError::Io)?;
+
+    let mut index = repo.index()?;
+    // Remove any conflict stages, then add the resolved blob at stage 0.
+    let _ = index.remove_path(Path::new(rel_path));
+    index.add_path(Path::new(rel_path))?;
+    index.write()?;
+    Ok(())
+}
+
+/// Mark a conflicted file resolved using its current working-tree content
+/// verbatim (e.g. after the user edited it in an external editor).
+pub fn mark_resolved(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    let mut index = repo.index()?;
+    let _ = index.remove_path(Path::new(rel_path));
+    index.add_path(Path::new(rel_path))?;
+    index.write()?;
+    Ok(())
+}
+
+/// Read the pending merge heads from `.git/MERGE_HEAD` (one oid per line).
+fn read_merge_heads(repo: &Repository) -> Result<Vec<git2::Oid>, CommitmentError> {
+    let path = repo.path().join("MERGE_HEAD");
+    match std::fs::read_to_string(&path) {
+        Ok(content) => {
+            let mut out = Vec::new();
+            for line in content.lines() {
+                let line = line.trim();
+                if !line.is_empty() {
+                    out.push(git2::Oid::from_str(line)?);
+                }
+            }
+            Ok(out)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(CommitmentError::Io(e)),
+    }
+}
+
+fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
+    match repo.signature() {
+        Ok(s) => Ok(s.to_owned()),
+        Err(_) => Ok(git2::Signature::now("Commitment", "commitment@localhost")?),
+    }
+}
+
+/// Finish the in-progress operation once conflicts are resolved: creates the
+/// merge/cherry-pick/revert commit from the staged index.
+pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> {
+    let mut index = repo.index()?;
+    if index.has_conflicts() {
+        return Err(CommitmentError::InvalidPath(
+            "resolve all conflicts before continuing".into(),
+        ));
+    }
+    let tree_id = index.write_tree()?;
+    let tree = repo.find_tree(tree_id)?;
+    let head = repo.head()?.peel_to_commit()?;
+    let sig = committer(repo)?;
+    let state = repo.state();
+
+    let new_oid = match state {
+        RepositoryState::Merge => {
+            let mut parents = vec![head];
+            for oid in read_merge_heads(repo)? {
+                parents.push(repo.find_commit(oid)?);
+            }
+            let message = repo.message().unwrap_or_else(|_| "Merge".to_string());
+            let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
+            repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &parent_refs)?
+        }
+        RepositoryState::CherryPick | RepositoryState::CherryPickSequence => {
+            let picked = repo
+                .revparse_single("CHERRY_PICK_HEAD")
+                .and_then(|o| o.peel_to_commit());
+            let (author, message) = match &picked {
+                Ok(c) => (
+                    c.author().to_owned(),
+                    repo.message()
+                        .unwrap_or_else(|_| c.message().unwrap_or("cherry-pick").to_string()),
+                ),
+                Err(_) => (
+                    sig.clone(),
+                    repo.message().unwrap_or_else(|_| "cherry-pick".into()),
+                ),
+            };
+            repo.commit(Some("HEAD"), &author, &sig, &message, &tree, &[&head])?
+        }
+        RepositoryState::Revert | RepositoryState::RevertSequence => {
+            let message = repo.message().unwrap_or_else(|_| "Revert".to_string());
+            repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?
+        }
+        _ => {
+            return Err(CommitmentError::InvalidPath(
+                "no continuable operation in progress".into(),
+            ))
+        }
+    };
+
+    repo.cleanup_state()?;
+    Ok(new_oid.to_string())
+}
+
+/// Abort the in-progress operation: hard-reset to HEAD and clear the state.
+pub fn abort_operation(repo: &Repository) -> Result<(), CommitmentError> {
+    let head = repo.head()?.peel_to_commit()?;
+    repo.reset(head.as_object(), ResetType::Hard, None)?;
+    repo.cleanup_state()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::branch::{checkout_branch, create_branch};
+    use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn parse_simple_conflict() {
+        let content = "line1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\nline2\n";
+        let cf = parse_conflict("f.txt", content);
+        assert!(!cf.unparseable);
+        assert!(cf.trailing_newline);
+        assert_eq!(cf.sections.len(), 3);
+        assert_eq!(cf.sections[0].kind, "clean");
+        assert_eq!(cf.sections[0].lines, vec!["line1"]);
+        assert_eq!(cf.sections[1].kind, "conflict");
+        assert_eq!(cf.sections[1].ours, vec!["ours"]);
+        assert_eq!(cf.sections[1].theirs, vec!["theirs"]);
+        assert_eq!(cf.sections[2].lines, vec!["line2"]);
+    }
+
+    #[test]
+    fn parse_diff3_conflict_captures_base() {
+        let content =
+            "<<<<<<< HEAD\nours\n||||||| base\noriginal\n=======\ntheirs\n>>>>>>> other\n";
+        let cf = parse_conflict("f.txt", content);
+        assert_eq!(cf.sections.len(), 1);
+        assert_eq!(cf.sections[0].base, vec!["original"]);
+    }
+
+    #[test]
+    fn parse_file_without_markers_is_unparseable() {
+        let cf = parse_conflict("f.txt", "just\nnormal\ntext\n");
+        assert!(cf.unparseable);
+    }
+
+    /// Build a repo with an active merge conflict on f.txt.
+    fn conflicted_repo() -> (tempfile::TempDir, Repository) {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "base\n", "base");
+
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "f.txt", "feature\n", "feature edit");
+
+        // Back to a branch at base with a conflicting change.
+        {
+            let base_commit = repo
+                .revparse_single("HEAD~1")
+                .unwrap()
+                .peel_to_commit()
+                .unwrap();
+            repo.branch("main2", &base_commit, true).unwrap();
+        }
+        checkout_branch(&repo, "main2").unwrap();
+        commit_file(&repo, "f.txt", "mainline\n", "main edit");
+
+        // Resolve the feature tip oid, ending the branch borrow before merge().
+        let their_oid = {
+            let feature = repo
+                .find_branch("feature", git2::BranchType::Local)
+                .unwrap();
+            feature.get().target().unwrap()
+        };
+        {
+            let their_commit = repo.find_annotated_commit(their_oid).unwrap();
+            repo.merge(&[&their_commit], None, None).unwrap();
+        }
+        assert!(repo.index().unwrap().has_conflicts());
+        (tmp, repo)
+    }
+
+    #[test]
+    fn operation_state_reports_merge_and_conflicts() {
+        let (_tmp, repo) = conflicted_repo();
+        let state = operation_state(&repo).unwrap();
+        assert_eq!(state.kind, "merge");
+        assert_eq!(state.conflicted, vec!["f.txt".to_string()]);
+    }
+
+    #[test]
+    fn resolve_and_continue_completes_merge() {
+        let (_tmp, repo) = conflicted_repo();
+
+        // The working-tree file has conflict markers.
+        let cf = get_conflict(&repo, "f.txt").unwrap();
+        assert!(!cf.unparseable);
+
+        // Resolve by taking "theirs".
+        resolve_file(&repo, "f.txt", "feature\n").unwrap();
+        assert!(!repo.index().unwrap().has_conflicts());
+
+        let new_oid = continue_operation(&repo).unwrap();
+        assert!(!new_oid.is_empty());
+
+        // Merge commit has two parents and state is clean.
+        assert_eq!(repo.state(), RepositoryState::Clean);
+        let merge_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(merge_commit.parent_count(), 2);
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "feature\n");
+    }
+
+    #[test]
+    fn abort_restores_pre_merge_state() {
+        let (_tmp, repo) = conflicted_repo();
+        let head_before = repo.head().unwrap().target().unwrap();
+
+        abort_operation(&repo).unwrap();
+
+        assert_eq!(repo.state(), RepositoryState::Clean);
+        assert_eq!(repo.head().unwrap().target().unwrap(), head_before);
+        assert!(!repo.index().unwrap().has_conflicts());
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "mainline\n");
+    }
+
+    #[test]
+    fn mark_resolved_stages_external_edit() {
+        let (_tmp, repo) = conflicted_repo();
+        // Simulate an external editor writing a clean resolution.
+        std::fs::write(repo.workdir().unwrap().join("f.txt"), "merged by hand\n").unwrap();
+
+        mark_resolved(&repo, "f.txt").unwrap();
+        assert!(!repo.index().unwrap().has_conflicts());
+    }
+}

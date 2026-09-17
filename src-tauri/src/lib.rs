@@ -118,6 +118,14 @@ pub fn run() {
             commands::advanced::bisect_mark,
             commands::advanced::bisect_reset,
             commands::advanced::bisect_state,
+            // Conflict resolution
+            commands::advanced::operation_state,
+            commands::advanced::get_conflict,
+            commands::advanced::resolve_conflict,
+            commands::advanced::mark_resolved,
+            commands::advanced::continue_operation,
+            commands::advanced::abort_operation,
+            commands::advanced::open_in_external_editor,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

@@ -39,6 +39,13 @@ vi.mock('$lib/commands/advanced', () => ({
   getSigningConfig: vi.fn(),
   bisectState: vi.fn(),
   getSignatureStatus: vi.fn(),
+  operationState: vi.fn(),
+  getConflict: vi.fn(),
+  resolveConflict: vi.fn(),
+  markResolved: vi.fn(),
+  continueOperation: vi.fn(),
+  abortOperation: vi.fn(),
+  openInExternalEditor: vi.fn(),
 }));
 
 import * as git from '$lib/commands/git';
@@ -102,6 +109,7 @@ describe('RepoStore', () => {
       firstBad: null,
     });
     mockedAdv.getSignatureStatus.mockResolvedValue({ signed: false, kind: null });
+    mockedAdv.operationState.mockResolvedValue({ kind: 'clean', conflicted: [] });
   });
 
   it('refresh loads status, branches and remotes', async () => {
@@ -226,6 +234,35 @@ describe('RepoStore', () => {
     await store.runRebase('base', todos);
     expect(mockedAdv.runRebase).toHaveBeenCalledWith('/repo', 'base', todos);
     expect(store.selection).toBeNull();
+  });
+
+  it('refresh enters conflict mode when the operation reports conflicts', async () => {
+    mockedAdv.operationState.mockResolvedValue({ kind: 'merge', conflicted: ['a.txt'] });
+    const store = new RepoStore('/repo');
+    await store.refresh();
+    expect(store.inConflict).toBe(true);
+    expect(store.operation.kind).toBe('merge');
+  });
+
+  it('resolveConflict writes and refreshes', async () => {
+    const store = new RepoStore('/repo');
+    await store.resolveConflict('a.txt', 'resolved\n');
+    expect(mockedAdv.resolveConflict).toHaveBeenCalledWith('/repo', 'a.txt', 'resolved\n');
+    expect(mocked.getStatus).toHaveBeenCalled();
+  });
+
+  it('continueOperation calls backend and clears the active conflict', async () => {
+    mockedAdv.continueOperation.mockResolvedValue('newmerge');
+    const store = new RepoStore('/repo');
+    await store.continueOperation();
+    expect(mockedAdv.continueOperation).toHaveBeenCalledWith('/repo');
+    expect(store.activeConflict).toBeNull();
+  });
+
+  it('abortOperation calls backend', async () => {
+    const store = new RepoStore('/repo');
+    await store.abortOperation();
+    expect(mockedAdv.abortOperation).toHaveBeenCalledWith('/repo');
   });
 
   it('useRepo returns a stable per-path instance', () => {

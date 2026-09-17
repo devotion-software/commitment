@@ -194,6 +194,47 @@ pub struct BisectState {
     pub first_bad: Option<String>,
 }
 
+// ── M5: conflict resolution ───────────────────────────────────────────────────
+
+/// One line-region within a conflicted file.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSection {
+    /// "clean" for non-conflicting text, "conflict" for a `<<<<<<<` region.
+    pub kind: String,
+    /// Lines for a clean section.
+    pub lines: Vec<String>,
+    /// Our side of a conflict (current branch).
+    pub ours: Vec<String>,
+    /// Their side of a conflict (incoming).
+    pub theirs: Vec<String>,
+    /// Common ancestor (only present with diff3 conflict style).
+    pub base: Vec<String>,
+}
+
+/// A conflicted file, split into clean and conflict sections in file order.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFile {
+    pub path: String,
+    pub sections: Vec<ConflictSection>,
+    /// True when the file had a trailing newline (preserved on resolve).
+    pub trailing_newline: bool,
+    /// True when markers could not be parsed (binary / already resolved) — the
+    /// UI should fall back to the external editor.
+    pub unparseable: bool,
+}
+
+/// The repository's in-progress operation, if any.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationState {
+    /// "clean" | "merge" | "cherrypick" | "revert" | "rebase" | "bisect" | "other".
+    pub kind: String,
+    /// Paths of files with unresolved conflicts.
+    pub conflicted: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffLineKind {
