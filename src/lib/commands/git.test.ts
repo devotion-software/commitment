@@ -53,6 +53,31 @@ describe('git command wrappers', () => {
     });
   });
 
+  it('stageHunk passes the hunk index', async () => {
+    await git.stageHunk('/repo', 'a.txt', 2);
+    expect(mockInvoke).toHaveBeenCalledWith('stage_hunk', {
+      path: '/repo',
+      file: 'a.txt',
+      hunk: 2,
+    });
+  });
+
+  it('stageLines passes hunk index and selected lines', async () => {
+    await git.stageLines('/repo', 'a.txt', 0, [1, 4, 5]);
+    expect(mockInvoke).toHaveBeenCalledWith('stage_lines', {
+      path: '/repo',
+      file: 'a.txt',
+      hunk: 0,
+      lines: [1, 4, 5],
+    });
+  });
+
+  it('getCommitGraph passes a null limit by default', async () => {
+    mockInvoke.mockResolvedValue({ commits: [], edges: [], columns: 1 });
+    await git.getCommitGraph('/repo');
+    expect(mockInvoke).toHaveBeenCalledWith('get_commit_graph', { path: '/repo', limit: null });
+  });
+
   it('pull returns the backend outcome', async () => {
     mockInvoke.mockResolvedValue('fastForwarded');
     const outcome = await git.pull('/repo', 'origin');

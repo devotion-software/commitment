@@ -6,7 +6,7 @@ use crate::db::ConfigStore;
 use crate::error::AppResult;
 use crate::git::dto::{BranchInfo, FileDiff, RemoteInfo, RepoStatus};
 use crate::git::remote::PullOutcome;
-use crate::git::{branch, commit, diff, remote, stage, status, RepoRegistry};
+use crate::git::{branch, commit, diff, hunk, remote, stage, status, RepoRegistry};
 use crate::watcher::WatcherManager;
 
 fn now_secs() -> i64 {
@@ -96,6 +96,71 @@ pub fn unstage_file(registry: State<RepoRegistry>, path: String, file: String) -
 #[tauri::command]
 pub fn discard_changes(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| stage::discard_changes(repo, &file))?)
+}
+
+// ── Hunk / line-level staging ─────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn stage_hunk(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::stage_hunk(repo, &file, hunk))?)
+}
+
+#[tauri::command]
+pub fn unstage_hunk(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::unstage_hunk(repo, &file, hunk))?)
+}
+
+#[tauri::command]
+pub fn discard_hunk(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::discard_hunk(repo, &file, hunk))?)
+}
+
+#[tauri::command]
+pub fn stage_lines(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+    lines: Vec<usize>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::stage_lines(repo, &file, hunk, &lines))?)
+}
+
+#[tauri::command]
+pub fn unstage_lines(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+    lines: Vec<usize>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::unstage_lines(repo, &file, hunk, &lines))?)
+}
+
+#[tauri::command]
+pub fn discard_lines(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    hunk: usize,
+    lines: Vec<usize>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| hunk::discard_lines(repo, &file, hunk, &lines))?)
 }
 
 // ── Diff ──────────────────────────────────────────────────────────────────────

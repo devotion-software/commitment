@@ -29,6 +29,47 @@ export function discardChanges(path: string, file: string): Promise<void> {
   return invoke('discard_changes', { path, file });
 }
 
+// ── Hunk / line-level staging ─────────────────────────────────────────────────
+
+export function stageHunk(path: string, file: string, hunk: number): Promise<void> {
+  return invoke('stage_hunk', { path, file, hunk });
+}
+
+export function unstageHunk(path: string, file: string, hunk: number): Promise<void> {
+  return invoke('unstage_hunk', { path, file, hunk });
+}
+
+export function discardHunk(path: string, file: string, hunk: number): Promise<void> {
+  return invoke('discard_hunk', { path, file, hunk });
+}
+
+export function stageLines(
+  path: string,
+  file: string,
+  hunk: number,
+  lines: number[],
+): Promise<void> {
+  return invoke('stage_lines', { path, file, hunk, lines });
+}
+
+export function unstageLines(
+  path: string,
+  file: string,
+  hunk: number,
+  lines: number[],
+): Promise<void> {
+  return invoke('unstage_lines', { path, file, hunk, lines });
+}
+
+export function discardLines(
+  path: string,
+  file: string,
+  hunk: number,
+  lines: number[],
+): Promise<void> {
+  return invoke('discard_lines', { path, file, hunk, lines });
+}
+
 // ── Diff ──────────────────────────────────────────────────────────────────────
 
 export function getFileDiff(path: string, file: string, staged: boolean): Promise<FileDiff> {

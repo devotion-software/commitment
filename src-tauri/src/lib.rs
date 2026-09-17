@@ -45,6 +45,12 @@ pub fn run() {
             commands::git::stage_file,
             commands::git::unstage_file,
             commands::git::discard_changes,
+            commands::git::stage_hunk,
+            commands::git::unstage_hunk,
+            commands::git::discard_hunk,
+            commands::git::stage_lines,
+            commands::git::unstage_lines,
+            commands::git::discard_lines,
             // Diff
             commands::git::get_file_diff,
             // Commit

@@ -48,6 +48,9 @@ export class RepoStore {
   busy = $state(false);
   error = $state<string | null>(null);
 
+  // Diff rendering preference (persisted app-wide by the UI layer).
+  diffView = $state<'unified' | 'split'>('unified');
+
   // History view state.
   view = $state<ViewMode>('changes');
   graph = $state<CommitGraph | null>(null);
@@ -170,6 +173,30 @@ export class RepoStore {
 
   discard(file: string): Promise<void> {
     return this.mutate(() => git.discardChanges(this.path, file));
+  }
+
+  stageHunk(file: string, hunk: number): Promise<void> {
+    return this.mutate(() => git.stageHunk(this.path, file, hunk));
+  }
+
+  unstageHunk(file: string, hunk: number): Promise<void> {
+    return this.mutate(() => git.unstageHunk(this.path, file, hunk));
+  }
+
+  discardHunk(file: string, hunk: number): Promise<void> {
+    return this.mutate(() => git.discardHunk(this.path, file, hunk));
+  }
+
+  stageLines(file: string, hunk: number, lines: number[]): Promise<void> {
+    return this.mutate(() => git.stageLines(this.path, file, hunk, lines));
+  }
+
+  unstageLines(file: string, hunk: number, lines: number[]): Promise<void> {
+    return this.mutate(() => git.unstageLines(this.path, file, hunk, lines));
+  }
+
+  discardLines(file: string, hunk: number, lines: number[]): Promise<void> {
+    return this.mutate(() => git.discardLines(this.path, file, hunk, lines));
   }
 
   async commit(message: string): Promise<void> {

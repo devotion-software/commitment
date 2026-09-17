@@ -4,6 +4,7 @@
   import Sidebar from './Sidebar.svelte';
   import ChangesView from './ChangesView.svelte';
   import DiffViewer from './DiffViewer.svelte';
+  import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
   import StatusBar from './StatusBar.svelte';
 
@@ -17,6 +18,27 @@
     if (repo.status === null && !repo.loading) {
       repo.refresh();
     }
+  });
+
+  // Build the hunk/line actions for the currently-selected file & side.
+  const diffActions = $derived.by<DiffViewerActions | null>(() => {
+    const sel = repo.selection;
+    if (!sel) return null;
+    const file = sel.file;
+    if (sel.staged) {
+      return {
+        side: 'staged',
+        onHunk: (h) => repo.unstageHunk(file, h),
+        onLines: (h, lines) => repo.unstageLines(file, h, lines),
+      };
+    }
+    return {
+      side: 'unstaged',
+      onHunk: (h) => repo.stageHunk(file, h),
+      onLines: (h, lines) => repo.stageLines(file, h, lines),
+      onDiscardHunk: (h) => repo.discardHunk(file, h),
+      onDiscardLines: (h, lines) => repo.discardLines(file, h, lines),
+    };
   });
 </script>
 
@@ -45,7 +67,23 @@
     {#if repo.view === 'changes'}
       <div class="split">
         <div class="changes-col"><ChangesView {repo} /></div>
-        <div class="diff-col"><DiffViewer diff={repo.diff} /></div>
+        <div class="diff-col">
+          <div class="diff-toolbar">
+            <div class="mode-toggle" role="group" aria-label="Diff layout">
+              <button
+                class:active={repo.diffView === 'unified'}
+                onclick={() => (repo.diffView = 'unified')}>Unified</button
+              >
+              <button
+                class:active={repo.diffView === 'split'}
+                onclick={() => (repo.diffView = 'split')}>Split</button
+              >
+            </div>
+          </div>
+          <div class="diff-body">
+            <DiffViewer diff={repo.diff} view={repo.diffView} actions={diffActions} />
+          </div>
+        </div>
       </div>
     {:else}
       <div class="split"><HistoryView {repo} /></div>
@@ -102,5 +140,36 @@
   .diff-col {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .diff-toolbar {
+    display: flex;
+    align-items: center;
+    padding: var(--spacing-1) var(--spacing-2);
+    background: var(--color-bg-secondary);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .mode-toggle {
+    display: flex;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .mode-toggle button {
+    padding: 1px var(--spacing-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .mode-toggle button.active {
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+
+  .diff-body {
+    flex: 1;
+    min-height: 0;
   }
 </style>

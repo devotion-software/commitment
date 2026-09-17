@@ -146,3 +146,16 @@ export interface CommitGraph {
   edges: GraphEdge[];
   columns: number;
 }
+
+// ── Diff viewer actions (M3) ──────────────────────────────────────────────────
+
+/** Hunk/line actions wired into the diff viewer in the changes view.
+ *  Absent (null) in the read-only history view. */
+export interface DiffViewerActions {
+  /** 'unstaged' → primary action stages; 'staged' → primary action unstages. */
+  side: 'unstaged' | 'staged';
+  onHunk: (_hunkIndex: number) => void;
+  onLines: (_hunkIndex: number, _lines: number[]) => void;
+  onDiscardHunk?: (_hunkIndex: number) => void;
+  onDiscardLines?: (_hunkIndex: number, _lines: number[]) => void;
+}

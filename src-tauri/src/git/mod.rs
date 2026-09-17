@@ -17,6 +17,7 @@ pub mod commit;
 pub mod diff;
 pub mod dto;
 pub mod history;
+pub mod hunk;
 pub mod remote;
 pub mod stage;
 pub mod status;

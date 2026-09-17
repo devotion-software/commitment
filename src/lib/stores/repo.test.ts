@@ -10,6 +10,12 @@ vi.mock('$lib/commands/git', () => ({
   stageFile: vi.fn(),
   unstageFile: vi.fn(),
   discardChanges: vi.fn(),
+  stageHunk: vi.fn(),
+  unstageHunk: vi.fn(),
+  discardHunk: vi.fn(),
+  stageLines: vi.fn(),
+  unstageLines: vi.fn(),
+  discardLines: vi.fn(),
   createCommit: vi.fn(),
   amendCommit: vi.fn(),
   checkoutBranch: vi.fn(),
@@ -97,6 +103,25 @@ describe('RepoStore', () => {
     // refresh is triggered after the mutation.
     expect(mocked.getStatus).toHaveBeenCalled();
     expect(store.busy).toBe(false);
+  });
+
+  it('stageHunk calls the backend then refreshes', async () => {
+    const store = new RepoStore('/repo');
+    await store.stageHunk('a.txt', 1);
+    expect(mocked.stageHunk).toHaveBeenCalledWith('/repo', 'a.txt', 1);
+    expect(mocked.getStatus).toHaveBeenCalled();
+  });
+
+  it('stageLines forwards the selected line indices', async () => {
+    const store = new RepoStore('/repo');
+    await store.stageLines('a.txt', 0, [2, 3]);
+    expect(mocked.stageLines).toHaveBeenCalledWith('/repo', 'a.txt', 0, [2, 3]);
+  });
+
+  it('discardHunk forwards to the backend', async () => {
+    const store = new RepoStore('/repo');
+    await store.discardHunk('a.txt', 0);
+    expect(mocked.discardHunk).toHaveBeenCalledWith('/repo', 'a.txt', 0);
   });
 
   it('commit calls createCommit and refreshes', async () => {
