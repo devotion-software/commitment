@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: commitment
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        run: bun install
+
+      - name: Inject Apple Team ID into entitlements
+        run: |
+          sed -i '' "s/__APPLE_TEAM_ID__/${{ secrets.APPLE_TEAM_ID }}/" src-tauri/entitlements.plist
+
+      - name: Write embedded provisioning profile
+        run: |
+          echo "${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}" | base64 --decode -o src-tauri/embedded.provisionprofile
+          if [ ! -s src-tauri/embedded.provisionprofile ]; then
+            echo "::error::embedded.provisionprofile is empty. Check that the APPLE_PROVISIONING_PROFILE_BASE64 secret is set correctly."
+            exit 1
+          fi
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_ACCESS_GROUP: ${{ secrets.APPLE_TEAM_ID }}.com.jherbert.commitment
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Commitment ${{ github.ref_name }}
+          releaseBody: |
+            See the assets below to download this version of Commitment.
+          releaseDraft: true
+          prerelease: false
+          args: --target universal-apple-darwin
+          updaterJsonKeepUniversal: true
+
+      - name: Verify signing succeeded
+        run: |
+          COUNT=$(find src-tauri/target -name "*.sig" 2>/dev/null | wc -l)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::No signature files found after build. Check that TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets are correct."
+            exit 1
+          fi
+          echo "Found $COUNT signature file(s) — signing succeeded."
+
+      - name: Verify provisioning profile embedded
+        run: |
+          PROFILE=$(find src-tauri/target -path "*/Commitment.app/Contents/embedded.provisionprofile" | head -n1)
+          if [ -z "$PROFILE" ]; then
+            echo "::error::embedded.provisionprofile not found in Commitment.app bundle. Required for notarized distribution."
+            exit 1
+          fi
+          echo "Found embedded provisioning profile at $PROFILE"

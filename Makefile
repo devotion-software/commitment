@@ -68,6 +68,10 @@ test-frontend:
 test-backend:
 	cargo test --manifest-path src-tauri/Cargo.toml
 
+## Run the end-to-end UI flow tests (rebase, conflicts, auth)
+test-e2e:
+	bun run test:e2e
+
 ## Run frontend tests in watch mode
 test-watch:
 	bun run test:watch

@@ -13,6 +13,7 @@
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import { openRepoDialog, openRepo, closeRepo } from '$lib/commands/repo';
   import { loadSession, saveSession } from '$lib/commands/config';
+  import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
   import type { AppError } from '$lib/types';
 
@@ -25,6 +26,20 @@
   let accountsOpen = $state(false);
   let keybindingsOpen = $state(false);
   let restored = $state(false);
+  let updateBanner = $state<string | null>(null);
+  let updateInstall = $state<(() => Promise<void>) | null>(null);
+
+  async function handleCheckUpdates() {
+    updateBanner = 'Checking for updates…';
+    updateInstall = null;
+    const result = await checkForUpdates();
+    if (result.status === 'upToDate') updateBanner = 'You are on the latest version.';
+    else if (result.status === 'error') updateBanner = `Update check failed: ${result.message}`;
+    else {
+      updateBanner = `Version ${result.version} is available.`;
+      updateInstall = result.install;
+    }
+  }
 
   async function handleOpenRepo() {
     openError = null;
@@ -103,6 +118,7 @@
         if (e.payload === 'open-repo') handleOpenRepo();
         else if (e.payload === 'command-palette') paletteOpen = true;
         else if (e.payload === 'settings') accountsOpen = true;
+        else if (e.payload === 'check-updates') handleCheckUpdates();
       });
     })();
 
@@ -205,6 +221,20 @@
     </div>
   {/if}
 
+  {#if updateBanner}
+    <div class="banner update" role="status">
+      {updateBanner}
+      {#if updateInstall}
+        <button class="update-install" onclick={() => updateInstall?.()}
+          >Install &amp; restart</button
+        >
+      {/if}
+      <button class="banner-close" aria-label="Dismiss" onclick={() => (updateBanner = null)}
+        >×</button
+      >
+    </div>
+  {/if}
+
   <main class="workspace">
     {#if tabs.active}
       {#key tabs.active.id}
@@ -290,6 +320,22 @@
     background: var(--color-danger-subtle);
     color: var(--color-danger);
     font-size: var(--font-size-sm);
+  }
+  .banner.update {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent);
+  }
+  .update-install {
+    margin-left: auto;
+    padding: 1px var(--spacing-3);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+  }
+  .banner.update .banner-close {
+    margin-left: var(--spacing-1);
   }
   .banner-close {
     margin-left: auto;

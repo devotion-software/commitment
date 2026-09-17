@@ -56,12 +56,14 @@
               <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} />
             </div>
           {/if}
-          <ul class="rows" class:with-graph={graphMode === 'graph'}>
+          <ul class="rows" class:with-graph={graphMode === 'graph'} aria-label="Commit history">
             {#each commits as commit (commit.oid)}
               <li>
                 <button
                   class="commit-row"
                   class:selected={repo.selectedCommit === commit.oid}
+                  aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
+                  aria-pressed={repo.selectedCommit === commit.oid}
                   style={`height: ${ROW_HEIGHT}px`}
                   onclick={() => pick(commit.oid)}
                 >

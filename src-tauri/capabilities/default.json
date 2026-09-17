@@ -13,6 +13,8 @@
     "shell:default",
     "shell:allow-open",
     "opener:default",
-    "notification:default"
+    "notification:default",
+    "updater:default",
+    "process:default"
   ]
 }

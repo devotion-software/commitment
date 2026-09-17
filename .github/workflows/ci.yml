@@ -22,7 +22,7 @@ jobs:
       - run: bunx svelte-kit sync
       - name: Checks (svelte-check, tsc, eslint, prettier)
         run: make check
-      - name: Frontend tests
+      - name: Frontend tests (unit + e2e flows)
         run: make test-frontend
 
   backend:

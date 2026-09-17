@@ -32,7 +32,14 @@
   }
 </script>
 
-<svg class="graph" {width} {height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+<svg
+  class="graph"
+  {width}
+  {height}
+  viewBox={`0 0 ${width} ${height}`}
+  role="presentation"
+  aria-hidden="true"
+>
   {#each graph.edges as edge, i (i)}
     <path
       d={edgePath(edge.fromRow, edge.fromColumn, edge.toRow, edge.toColumn)}

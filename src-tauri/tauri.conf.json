@@ -19,14 +19,24 @@
         "minHeight": 480,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 16, "y": 18 }
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 18
+        }
       }
     ],
     "security": {
       "csp": null
     }
   },
-  "plugins": {},
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzQjFERUQ4REI3RUUzRjQKUldUMDQzN2IyTjZ4MDJmVWNRZCtkWjNnUk1DWEM0Qjk2blVpWmIxK0hZUEw2b0hXOVplWVQyS0gK",
+      "endpoints": [
+        "https://github.com/joe-herbert/commitment/releases/latest/download/latest.json"
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

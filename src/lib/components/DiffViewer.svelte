@@ -105,7 +105,11 @@
   }
 </script>
 
-<div class="diff-viewer selectable">
+<div
+  class="diff-viewer selectable"
+  role="region"
+  aria-label={diff ? `Diff for ${diff.path}` : 'Diff viewer'}
+>
   {#if !diff}
     <div class="placeholder">Select a file to view its diff.</div>
   {:else if diff.binary}

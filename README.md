@@ -50,6 +50,13 @@ Milestones **M0–M4** are implemented:
   fully remappable keybinding system — every command's chord is user-editable
   with live conflict detection, persisted overrides, per-command reset, and
   shortcuts shown in the command palette.
+- **M11 — testing, accessibility & distribution**: an end-to-end UI test layer
+  driving real components through the stateful flows (rebase / conflicts / auth),
+  an accessibility pass (ARIA structure for the custom diff/graph/merge views,
+  labelled controls, reduced-motion + high-contrast support), and a signed,
+  notarised macOS release pipeline with in-app auto-update.
+
+**All 11 milestones (M0–M11) are complete.**
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.
@@ -70,6 +77,7 @@ Common targets:
 | ------------------- | -------------------------------------------------- |
 | `make check`        | svelte-check, tsc, eslint, prettier                |
 | `make test`         | frontend (vitest) + backend (cargo test)           |
+| `make test-e2e`     | end-to-end UI flow tests (rebase, conflicts, auth) |
 | `make lint`         | eslint + prettier check                            |
 | `make format`       | prettier --write                                   |
 | `make rust-check`   | rustfmt --check + clippy -D warnings + cargo test  |
@@ -89,19 +97,50 @@ Run `make help` for the full list.
   typed IPC wrappers in `src/lib/commands/` and drives the changes/diff/branch
   UI.
 
-## Local Release Builds (macOS)
+## Releases & auto-update
 
-Signed/notarised builds (M11) will read credentials from `~/.tauri/`, using
-Commitment's **own** Developer ID identity and updater keypair (separate from
-Rowmance's):
+Commitment ships signed, notarised macOS builds via GitHub Releases, with
+in-app auto-update through `tauri-plugin-updater`. It uses Commitment's **own**
+Developer ID identity and updater keypair (entirely separate from Rowmance's).
+
+**Auto-update**: the updater public key lives in `src-tauri/tauri.conf.json`
+and the updater manifest is published to
+`github.com/joe-herbert/commitment/releases/latest/download/latest.json`.
+The "Check for Updates…" menu item checks, prompts, and installs+relaunches.
+
+**Release flow**: push a `vX.Y.Z` tag →
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs
+`tauri-action` on macOS, builds a `universal-apple-darwin` binary, injects the
+signing secrets at CI time, and publishes a **draft** GitHub Release for manual
+review. A [cache-warmup workflow](.github/workflows/cache-warmup.yml) prebuilds
+Rust deps on `main` pushes. Use `scripts/bump-version.sh X.Y.Z --tag` to bump
+every manifest and tag in one step.
+
+**CI secrets** (GitHub Actions, all distinct from Rowmance's):
+`TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`, `APPLE_CERTIFICATE(_PASSWORD)`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID`,
+`APPLE_PROVISIONING_PROFILE_BASE64`.
+
+### Local release builds
+
+`make build` reads credentials from `~/.tauri/`:
 
 - `~/.tauri/commitment.key` / `.password` — Tauri updater signing key
 - `~/.tauri/commitment.team_id` — Apple Team ID
 - `~/.tauri/commitment.signing_identity` — codesign identity
 - `src-tauri/embedded.provisionprofile` — provisioning profile
 
-`make build` injects these and the Team ID into `entitlements.plist` at build
-time (restoring the placeholder afterwards).
+It injects the Team ID into `entitlements.plist` at build time (restoring the
+`__APPLE_TEAM_ID__` placeholder afterwards so the tracked file never stays
+dirty).
+
+## Testing
+
+- `make test` — Rust unit/integration tests (git2 wrappers, forge parsing,
+  secret detection, …) + the frontend Vitest suite.
+- `make test-e2e` — end-to-end UI flow tests that render the real Svelte
+  components (interactive rebase, conflict resolution, account linking) against
+  mocked IPC — the stateful flows most worth exercising through the UI.
 
 ## License
 
