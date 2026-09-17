@@ -1,0 +1,164 @@
+//! Credentials / accounts / SSH Tauri commands.
+
+use tauri::State;
+
+use crate::credentials::accounts::{Account, AuthType, Provider};
+use crate::credentials::keychain::{Keychain, KeyringStore, SecretKind};
+use crate::credentials::oauth::{DeviceCodeResponse, PollResult};
+use crate::credentials::ssh::SshKeyInfo;
+use crate::credentials::{accounts, oauth, ssh, upload};
+use crate::db::ConfigStore;
+use crate::error::{AppError, AppResult};
+
+/// Managed keychain handle.
+pub type AppKeychain = Keychain<KeyringStore>;
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+// ── Accounts ──────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_accounts(config: State<'_, ConfigStore>) -> AppResult<Vec<Account>> {
+    Ok(config.list_accounts().await?)
+}
+
+/// Link an account: persist its metadata and store its token in the keychain.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn link_account(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    provider: String,
+    host: String,
+    username: String,
+    display_name: Option<String>,
+    auth_type: String,
+    token: String,
+) -> AppResult<Account> {
+    let account = Account {
+        id: uuid::Uuid::new_v4().to_string(),
+        provider: Provider::from_str(&provider),
+        host,
+        username,
+        display_name,
+        auth_type: AuthType::from_str(&auth_type),
+        created_at: now_secs(),
+    };
+    config.add_account(&account).await?;
+    if !token.is_empty() {
+        keychain.store(SecretKind::Token, &account.id, &token)?;
+    }
+    Ok(account)
+}
+
+/// Unlink an account: remove its metadata and every stored secret.
+#[tauri::command]
+pub async fn unlink_account(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    id: String,
+) -> AppResult<()> {
+    keychain.delete_all(&id)?;
+    config.remove_account(&id).await?;
+    Ok(())
+}
+
+/// Resolve which linked account applies to a remote URL.
+#[tauri::command]
+pub async fn resolve_account(
+    config: State<'_, ConfigStore>,
+    remote_url: String,
+    preferred_id: Option<String>,
+) -> AppResult<Option<Account>> {
+    let list = config.list_accounts().await?;
+    Ok(accounts::resolve(&list, &remote_url, preferred_id.as_deref()).cloned())
+}
+
+/// Store a personal access token for an existing account.
+#[tauri::command]
+pub fn set_account_token(keychain: State<AppKeychain>, id: String, token: String) -> AppResult<()> {
+    keychain.store(SecretKind::Token, &id, &token)?;
+    Ok(())
+}
+
+/// Whether a token is stored for an account (never returns the token itself).
+#[tauri::command]
+pub fn has_account_token(keychain: State<AppKeychain>, id: String) -> AppResult<bool> {
+    Ok(keychain.get(SecretKind::Token, &id)?.is_some())
+}
+
+// ── OAuth device flow ─────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn oauth_device_flow_start(
+    provider: String,
+    base_url: Option<String>,
+    client_id: String,
+    scope: String,
+) -> AppResult<DeviceCodeResponse> {
+    Ok(oauth::start(
+        Provider::from_str(&provider),
+        base_url.as_deref(),
+        &client_id,
+        &scope,
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn oauth_device_flow_poll(
+    provider: String,
+    base_url: Option<String>,
+    client_id: String,
+    device_code: String,
+) -> AppResult<PollResult> {
+    Ok(oauth::poll(
+        Provider::from_str(&provider),
+        base_url.as_deref(),
+        &client_id,
+        &device_code,
+    )
+    .await?)
+}
+
+// ── SSH keys ──────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn list_ssh_keys() -> AppResult<Vec<SshKeyInfo>> {
+    Ok(ssh::detect_keys()?)
+}
+
+#[tauri::command]
+pub fn generate_ssh_key(name: String, comment: String) -> AppResult<SshKeyInfo> {
+    let dir = ssh::ssh_dir()?;
+    let info = ssh::generate_ed25519(&dir, &name, &comment)?;
+    // Best-effort agent registration; ignore failure (agent may be absent).
+    let _ = ssh::add_to_agent(&info.path);
+    Ok(info)
+}
+
+/// Upload an SSH public key to the forge for the given account.
+#[tauri::command]
+pub async fn upload_ssh_key_to_forge(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    account_id: String,
+    title: String,
+    public_key: String,
+) -> AppResult<()> {
+    let list = config.list_accounts().await?;
+    let account = list
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| AppError::new("ACCOUNT_NOT_FOUND", "no such account"))?;
+    let token = keychain
+        .get(SecretKind::Token, &account_id)?
+        .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
+    upload::upload_key(account.provider, &account.host, &token, &title, &public_key).await?;
+    Ok(())
+}

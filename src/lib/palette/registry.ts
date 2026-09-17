@@ -8,6 +8,7 @@ export interface PaletteContext {
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
+  onManageAccounts?: () => void;
 }
 
 /**
@@ -17,7 +18,7 @@ export interface PaletteContext {
  * palette after invoking one.
  */
 export function buildItems(ctx: PaletteContext): PaletteItem[] {
-  const { tabs, repo, onOpenRepo, onToggleTheme } = ctx;
+  const { tabs, repo, onOpenRepo, onToggleTheme, onManageAccounts } = ctx;
   const items: PaletteItem[] = [];
 
   items.push({
@@ -34,6 +35,15 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     keywords: ['theme', 'dark', 'light', 'appearance'],
     run: onToggleTheme,
   });
+  if (onManageAccounts) {
+    items.push({
+      id: 'action:accounts',
+      title: 'Manage Accounts & SSH Keys',
+      group: 'Actions',
+      keywords: ['account', 'login', 'sign in', 'token', 'ssh', 'credentials'],
+      run: onManageAccounts,
+    });
+  }
 
   if (repo) {
     items.push({

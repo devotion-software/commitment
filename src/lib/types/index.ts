@@ -234,6 +234,46 @@ export interface OperationState {
   conflicted: string[];
 }
 
+// ── Credentials, accounts & SSH (M6) ──────────────────────────────────────────
+
+export type Provider = 'github' | 'gitlab' | 'bitbucket' | 'generic';
+export type AuthType = 'oauth' | 'pat' | 'ssh';
+
+export interface Account {
+  id: string;
+  provider: Provider;
+  host: string;
+  username: string;
+  displayName: string | null;
+  authType: AuthType;
+  createdAt: number;
+}
+
+export interface SshKeyInfo {
+  path: string;
+  publicKeyPath: string;
+  publicKey: string;
+  algorithm: string;
+  comment: string;
+  fingerprint: string;
+}
+
+export interface DeviceCodeResponse {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string | null;
+  expiresIn: number;
+  interval: number;
+}
+
+/** Result of a device-flow poll (mirrors the Rust `PollResult` enum). */
+export type PollResult =
+  | { status: 'pending' }
+  | { status: 'slowDown' }
+  | { status: 'authorized'; accessToken: string; refreshToken: string | null }
+  | { status: 'failed'; message: string };
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

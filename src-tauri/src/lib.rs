@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod credentials;
 mod db;
 mod error;
 mod git;
@@ -30,6 +31,7 @@ pub fn run() {
             app.manage(RepoRegistry::new());
             app.manage(WatcherManager::new());
             app.manage(BisectManager::new());
+            app.manage(credentials::keychain::Keychain::os());
             // Initialise the config/session store synchronously at startup.
             let config = tauri::async_runtime::block_on(ConfigStore::init())
                 .expect("failed to initialise config database");
@@ -126,6 +128,20 @@ pub fn run() {
             commands::advanced::continue_operation,
             commands::advanced::abort_operation,
             commands::advanced::open_in_external_editor,
+            // Accounts / credentials
+            commands::credentials::list_accounts,
+            commands::credentials::link_account,
+            commands::credentials::unlink_account,
+            commands::credentials::resolve_account,
+            commands::credentials::set_account_token,
+            commands::credentials::has_account_token,
+            // OAuth
+            commands::credentials::oauth_device_flow_start,
+            commands::credentials::oauth_device_flow_poll,
+            // SSH
+            commands::credentials::list_ssh_keys,
+            commands::credentials::generate_ssh_key,
+            commands::credentials::upload_ssh_key_to_forge,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

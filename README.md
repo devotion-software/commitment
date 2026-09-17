@@ -26,6 +26,10 @@ Milestones **M0–M4** are implemented:
   merge editor (per-hunk accept ours/theirs/both/base), external-editor escape
   hatch, cross-file conflict navigation, and continue/abort for the in-progress
   merge / cherry-pick / revert.
+- **M6 — credentials, accounts & SSH**: OS-keychain secret storage, linked forge
+  accounts with per-remote credential resolution (used automatically by
+  fetch/pull/push), OAuth device-flow scaffolding for GitHub/GitLab, and SSH key
+  detection / ed25519 generation / agent registration / upload-to-forge.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

@@ -33,6 +33,10 @@ dirs = "5"
 sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio-rustls"] }
 notify = "6"
 notify-debouncer-mini = "0.4"
+keyring = { version = "3", features = ["apple-native", "sync-secret-service", "windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ssh-key = { version = "0.6", features = ["ed25519", "std", "getrandom"] }
+rand = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

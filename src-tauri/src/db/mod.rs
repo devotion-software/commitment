@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
 use std::path::PathBuf;
 
+use crate::credentials::accounts::{Account, AuthType, Provider};
 use crate::error::CommitmentError;
 
 /// A single restored tab.
@@ -37,6 +38,9 @@ pub struct RecentRepo {
 }
 
 const SESSION_KEY: &str = "session";
+
+/// Column tuple for a `linked_accounts` row.
+type AccountRow = (String, String, String, String, Option<String>, String, i64);
 
 /// Return the path to the local config database, creating its parent dir.
 pub fn db_path() -> Result<PathBuf, CommitmentError> {
@@ -95,6 +99,82 @@ impl ConfigStore {
         .execute(&self.pool)
         .await
         .map_err(map_sqlx)?;
+
+        // Linked forge accounts — metadata only; tokens live in the keychain.
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS linked_accounts (
+                id           TEXT PRIMARY KEY,
+                provider     TEXT NOT NULL,
+                host         TEXT NOT NULL,
+                username     TEXT NOT NULL,
+                display_name TEXT,
+                auth_type    TEXT NOT NULL,
+                created_at   INTEGER NOT NULL
+            )",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    // ── Linked accounts ───────────────────────────────────────────────────────
+
+    pub async fn add_account(&self, account: &Account) -> Result<(), CommitmentError> {
+        sqlx::query(
+            "INSERT INTO linked_accounts
+                (id, provider, host, username, display_name, auth_type, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+                provider = excluded.provider,
+                host = excluded.host,
+                username = excluded.username,
+                display_name = excluded.display_name,
+                auth_type = excluded.auth_type",
+        )
+        .bind(&account.id)
+        .bind(account.provider.as_str())
+        .bind(&account.host)
+        .bind(&account.username)
+        .bind(&account.display_name)
+        .bind(account.auth_type.as_str())
+        .bind(account.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    pub async fn list_accounts(&self) -> Result<Vec<Account>, CommitmentError> {
+        let rows: Vec<AccountRow> = sqlx::query_as(
+            "SELECT id, provider, host, username, display_name, auth_type, created_at
+                 FROM linked_accounts ORDER BY created_at ASC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, provider, host, username, display_name, auth_type, created_at)| Account {
+                    id,
+                    provider: Provider::from_str(&provider),
+                    host,
+                    username,
+                    display_name,
+                    auth_type: AuthType::from_str(&auth_type),
+                    created_at,
+                },
+            )
+            .collect())
+    }
+
+    pub async fn remove_account(&self, id: &str) -> Result<(), CommitmentError> {
+        sqlx::query("DELETE FROM linked_accounts WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
         Ok(())
     }
 

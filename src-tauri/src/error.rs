@@ -35,6 +35,18 @@ pub enum CommitmentError {
     #[error("Database error: {0}")]
     Db(String),
 
+    #[error("Keychain error: {0}")]
+    Keychain(String),
+
+    #[error("Authentication error: {0}")]
+    Auth(String),
+
+    #[error("Network error: {0}")]
+    Network(String),
+
+    #[error("SSH error: {0}")]
+    Ssh(String),
+
     #[error("Repository not found: {0}")]
     RepoNotFound(String),
 
@@ -65,6 +77,10 @@ impl From<CommitmentError> for AppError {
                 AppError::new("GIT_ERROR", err.to_string()).with_detail(format!("{e:#}"))
             }
             CommitmentError::Db(ref msg) => AppError::new("DB_ERROR", msg.clone()),
+            CommitmentError::Keychain(ref msg) => AppError::new("KEYCHAIN_ERROR", msg.clone()),
+            CommitmentError::Auth(ref msg) => AppError::new("AUTH_ERROR", msg.clone()),
+            CommitmentError::Network(ref msg) => AppError::new("NETWORK_ERROR", msg.clone()),
+            CommitmentError::Ssh(ref msg) => AppError::new("SSH_ERROR", msg.clone()),
             CommitmentError::RepoNotFound(ref path) => {
                 AppError::new("REPO_NOT_FOUND", format!("No git repository at {path}"))
             }

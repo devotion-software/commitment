@@ -43,10 +43,29 @@ pub fn add_remote(repo: &Repository, name: &str, url: &str) -> Result<(), Commit
     Ok(())
 }
 
-/// Build remote callbacks with best-effort credential resolution.
-fn callbacks() -> RemoteCallbacks<'static> {
+/// The fetch URL of a named remote, if any (used to resolve credentials).
+pub fn remote_url(repo: &Repository, remote_name: &str) -> Option<String> {
+    repo.find_remote(remote_name)
+        .ok()
+        .and_then(|r| r.url().map(str::to_string))
+}
+
+/// A resolved credential to use for an authenticated remote operation:
+/// (username, token/password). Passed down from a linked account (M6).
+pub type RemoteCreds = Option<(String, String)>;
+
+/// Build remote callbacks with credential resolution. When `creds` is provided
+/// (a linked account's token), it is offered for HTTPS user/pass auth; SSH keys
+/// come from the agent, and the git credential helper / default are the
+/// fallbacks.
+fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
     let mut cb = RemoteCallbacks::new();
-    cb.credentials(|url, username, allowed| {
+    cb.credentials(move |url, username, allowed| {
+        if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+            if let Some((user, token)) = &creds {
+                return Cred::userpass_plaintext(user, token);
+            }
+        }
         if allowed.contains(CredentialType::SSH_KEY) {
             if let Some(user) = username {
                 return Cred::ssh_key_from_agent(user);
@@ -68,10 +87,14 @@ fn callbacks() -> RemoteCallbacks<'static> {
 }
 
 /// Fetch from a remote, updating remote-tracking refs.
-pub fn fetch(repo: &Repository, remote_name: &str) -> Result<(), CommitmentError> {
+pub fn fetch(
+    repo: &Repository,
+    remote_name: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
     let mut remote = repo.find_remote(remote_name)?;
     let mut opts = FetchOptions::new();
-    opts.remote_callbacks(callbacks());
+    opts.remote_callbacks(callbacks(creds));
     opts.download_tags(AutotagOption::All);
     let refspecs: Vec<String> = remote
         .fetch_refspecs()?
@@ -85,7 +108,11 @@ pub fn fetch(repo: &Repository, remote_name: &str) -> Result<(), CommitmentError
 
 /// Push the current branch to `remote_name`. Creates the upstream branch if it
 /// does not yet exist (refs/heads/<branch>:refs/heads/<branch>).
-pub fn push(repo: &Repository, remote_name: &str) -> Result<(), CommitmentError> {
+pub fn push(
+    repo: &Repository,
+    remote_name: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
     let head = repo.head()?;
     if !head.is_branch() {
         return Err(CommitmentError::DetachedHead);
@@ -97,15 +124,19 @@ pub fn push(repo: &Repository, remote_name: &str) -> Result<(), CommitmentError>
 
     let mut remote = repo.find_remote(remote_name)?;
     let mut opts = PushOptions::new();
-    opts.remote_callbacks(callbacks());
+    opts.remote_callbacks(callbacks(creds));
     remote.push(&[refspec.as_str()], Some(&mut opts))?;
     Ok(())
 }
 
 /// Pull = fetch + integrate. Fast-forwards when possible; otherwise attempts a
 /// merge, leaving conflicts in the working tree for the M5 resolver.
-pub fn pull(repo: &Repository, remote_name: &str) -> Result<PullOutcome, CommitmentError> {
-    fetch(repo, remote_name)?;
+pub fn pull(
+    repo: &Repository,
+    remote_name: &str,
+    creds: RemoteCreds,
+) -> Result<PullOutcome, CommitmentError> {
+    fetch(repo, remote_name, creds)?;
 
     let head = repo.head()?;
     if !head.is_branch() {
@@ -224,11 +255,11 @@ mod tests {
         let repo = Repository::clone(&url, clone_tmp.path()).unwrap();
 
         // 2. Up-to-date pull right after clone.
-        assert_eq!(pull(&repo, "origin").unwrap(), PullOutcome::UpToDate);
+        assert_eq!(pull(&repo, "origin", None).unwrap(), PullOutcome::UpToDate);
 
         // 3. New commit upstream, then fetch + fast-forward pull in the clone.
         commit_file(&up, "b.txt", "two\n", "second");
-        let outcome = pull(&repo, "origin").unwrap();
+        let outcome = pull(&repo, "origin", None).unwrap();
         assert_eq!(outcome, PullOutcome::FastForwarded);
         assert!(repo.workdir().unwrap().join("b.txt").exists());
 
@@ -244,7 +275,7 @@ mod tests {
         )
         .unwrap();
         commit_file(&repo, "c.txt", "three\n", "third");
-        push(&repo, "backup").unwrap();
+        push(&repo, "backup", None).unwrap();
 
         let bare = Repository::open_bare(bare_tmp.path()).unwrap();
         assert!(

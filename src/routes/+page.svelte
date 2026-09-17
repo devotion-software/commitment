@@ -4,6 +4,7 @@
   import TabBar from '$lib/components/TabBar.svelte';
   import RepoView from '$lib/components/RepoView.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
+  import AccountsDialog from '$lib/components/AccountsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
@@ -17,6 +18,7 @@
 
   let openError = $state<string | null>(null);
   let paletteOpen = $state(false);
+  let accountsOpen = $state(false);
   let restored = $state(false);
 
   async function handleOpenRepo() {
@@ -48,6 +50,7 @@
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
+      onManageAccounts: () => (accountsOpen = true),
     });
   }
 
@@ -82,6 +85,7 @@
       unlistenMenu = await listen<string>('menu', (e) => {
         if (e.payload === 'open-repo') handleOpenRepo();
         else if (e.payload === 'command-palette') paletteOpen = true;
+        else if (e.payload === 'settings') accountsOpen = true;
       });
     })();
 
@@ -122,11 +126,20 @@
 <svelte:window onkeydown={onKeydown} />
 
 <CommandPalette bind:open={paletteOpen} items={paletteItems} />
+<AccountsDialog bind:open={accountsOpen} />
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
     <span class="title" data-tauri-drag-region>Commitment</span>
     <div class="titlebar-actions">
+      <button
+        class="ghost-btn"
+        title="Accounts & SSH keys"
+        aria-label="Accounts and SSH keys"
+        onclick={() => (accountsOpen = true)}
+      >
+        ⚿
+      </button>
       <button
         class="ghost-btn"
         title="Cycle theme (current: {theme.current})"

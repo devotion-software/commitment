@@ -258,17 +258,58 @@ pub fn add_remote(
     Ok(registry.with_repo(&path, |repo| remote::add_remote(repo, &name, &url))?)
 }
 
-#[tauri::command]
-pub fn fetch(registry: State<RepoRegistry>, path: String, remote: String) -> AppResult<()> {
-    Ok(registry.with_repo(&path, |repo| remote::fetch(repo, &remote))?)
+/// Resolve HTTPS credentials for `remote` from a linked account, if any. SSH
+/// remotes need no lookup (the agent handles them).
+async fn resolve_creds(
+    registry: &RepoRegistry,
+    config: &ConfigStore,
+    keychain: &crate::commands::credentials::AppKeychain,
+    path: &str,
+    remote: &str,
+) -> remote::RemoteCreds {
+    let url = registry
+        .with_repo(path, |repo| Ok(remote::remote_url(repo, remote)))
+        .ok()??;
+    let accounts = config.list_accounts().await.ok()?;
+    let account = crate::credentials::accounts::resolve(&accounts, &url, None)?;
+    let token = keychain
+        .get(crate::credentials::keychain::SecretKind::Token, &account.id)
+        .ok()??;
+    Some((account.username.clone(), token))
 }
 
 #[tauri::command]
-pub fn pull(registry: State<RepoRegistry>, path: String, remote: String) -> AppResult<PullOutcome> {
-    Ok(registry.with_repo(&path, |repo| remote::pull(repo, &remote))?)
+pub async fn fetch(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry.with_repo(&path, |repo| remote::fetch(repo, &remote, creds))?)
 }
 
 #[tauri::command]
-pub fn push(registry: State<RepoRegistry>, path: String, remote: String) -> AppResult<()> {
-    Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote))?)
+pub async fn pull(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+) -> AppResult<PullOutcome> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry.with_repo(&path, |repo| remote::pull(repo, &remote, creds))?)
+}
+
+#[tauri::command]
+pub async fn push(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds))?)
 }
