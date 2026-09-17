@@ -1,5 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { BranchInfo, CommitInfo, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
+import type {
+  BranchInfo,
+  CommitGraph,
+  CommitInfo,
+  FileDiff,
+  RemoteInfo,
+  RepoStatus,
+} from '$lib/types';
 
 /** Outcome of a pull operation (mirrors the Rust `PullOutcome`). */
 export type PullOutcome = 'upToDate' | 'fastForwarded' | 'merged' | 'conflicts';
@@ -89,4 +96,18 @@ export function pull(path: string, remote: string): Promise<PullOutcome> {
 
 export function push(path: string, remote: string): Promise<void> {
   return invoke('push', { path, remote });
+}
+
+// ── History / graph ─────────────────────────────────────────────────────────
+
+export function getCommitGraph(path: string, limit?: number): Promise<CommitGraph> {
+  return invoke<CommitGraph>('get_commit_graph', { path, limit: limit ?? null });
+}
+
+export function getCommit(path: string, oid: string): Promise<CommitInfo> {
+  return invoke<CommitInfo>('get_commit', { path, oid });
+}
+
+export function getCommitDiff(path: string, oid: string): Promise<FileDiff[]> {
+  return invoke<FileDiff[]>('get_commit_diff', { path, oid });
 }

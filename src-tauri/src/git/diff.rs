@@ -32,6 +32,66 @@ fn line_kind(origin: char) -> DiffLineKind {
     }
 }
 
+/// Build the `FileDiff` for delta `idx` within `diff`.
+fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
+    let delta = diff
+        .get_delta(idx)
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("no delta at index {idx}")))?;
+    let new_path = delta
+        .new_file()
+        .path()
+        .map(|p| p.to_string_lossy().into_owned());
+    let old_path = delta
+        .old_file()
+        .path()
+        .map(|p| p.to_string_lossy().into_owned());
+
+    let status = delta_status(delta.status());
+    let mut binary = delta.flags().contains(git2::DiffFlags::BINARY);
+
+    let patch = Patch::from_diff(diff, idx)?;
+    let mut hunks = Vec::new();
+
+    if let Some(patch) = patch {
+        let num_hunks = patch.num_hunks();
+        for h in 0..num_hunks {
+            let (hunk, line_count) = patch.hunk(h)?;
+            let mut lines = Vec::with_capacity(line_count);
+            for l in 0..line_count {
+                let line = patch.line_in_hunk(h, l)?;
+                let content = String::from_utf8_lossy(line.content()).into_owned();
+                lines.push(DiffLine {
+                    kind: line_kind(line.origin()),
+                    old_lineno: line.old_lineno(),
+                    new_lineno: line.new_lineno(),
+                    content,
+                });
+            }
+            hunks.push(DiffHunk {
+                header: String::from_utf8_lossy(hunk.header()).into_owned(),
+                old_start: hunk.old_start(),
+                old_lines: hunk.old_lines(),
+                new_start: hunk.new_start(),
+                new_lines: hunk.new_lines(),
+                lines,
+            });
+        }
+    } else {
+        binary = true;
+    }
+
+    let path = new_path
+        .clone()
+        .unwrap_or_else(|| old_path.clone().unwrap_or_default());
+    Ok(FileDiff {
+        path,
+        old_path: old_path.filter(|op| Some(op.as_str()) != new_path.as_deref()),
+        status,
+        binary,
+        hunks,
+    })
+}
+
 /// Build the `FileDiff` for `rel_path` out of an existing `Diff`, or `None` if
 /// the path is not part of the diff.
 fn build_file_diff(diff: &Diff, rel_path: &str) -> Result<Option<FileDiff>, CommitmentError> {
@@ -49,51 +109,19 @@ fn build_file_diff(diff: &Diff, rel_path: &str) -> Result<Option<FileDiff>, Comm
         if !matches {
             continue;
         }
-
-        let status = delta_status(delta.status());
-        let is_binary = delta.flags().contains(git2::DiffFlags::BINARY);
-
-        let patch = Patch::from_diff(diff, idx)?;
-        let mut hunks = Vec::new();
-        let mut binary = is_binary;
-
-        if let Some(patch) = patch {
-            let num_hunks = patch.num_hunks();
-            for h in 0..num_hunks {
-                let (hunk, line_count) = patch.hunk(h)?;
-                let mut lines = Vec::with_capacity(line_count);
-                for l in 0..line_count {
-                    let line = patch.line_in_hunk(h, l)?;
-                    let content = String::from_utf8_lossy(line.content()).into_owned();
-                    lines.push(DiffLine {
-                        kind: line_kind(line.origin()),
-                        old_lineno: line.old_lineno(),
-                        new_lineno: line.new_lineno(),
-                        content,
-                    });
-                }
-                hunks.push(DiffHunk {
-                    header: String::from_utf8_lossy(hunk.header()).into_owned(),
-                    old_start: hunk.old_start(),
-                    old_lines: hunk.old_lines(),
-                    new_start: hunk.new_start(),
-                    new_lines: hunk.new_lines(),
-                    lines,
-                });
-            }
-        } else {
-            binary = true;
-        }
-
-        return Ok(Some(FileDiff {
-            path: new_path.clone().unwrap_or_else(|| rel_path.to_string()),
-            old_path: old_path.filter(|op| Some(op.as_str()) != new_path.as_deref()),
-            status,
-            binary,
-            hunks,
-        }));
+        return Ok(Some(file_diff_at(diff, idx)?));
     }
     Ok(None)
+}
+
+/// Build `FileDiff`s for every delta in `diff` (used for whole-commit diffs).
+pub fn build_all_file_diffs(diff: &Diff) -> Result<Vec<FileDiff>, CommitmentError> {
+    let count = diff.deltas().count();
+    let mut out = Vec::with_capacity(count);
+    for idx in 0..count {
+        out.push(file_diff_at(diff, idx)?);
+    }
+    Ok(out)
 }
 
 fn diff_options(rel_path: &str) -> DiffOptions {

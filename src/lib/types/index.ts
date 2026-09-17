@@ -111,3 +111,38 @@ export interface FileDiff {
   binary: boolean;
   hunks: DiffHunk[];
 }
+
+// ── Commit graph (M2) ─────────────────────────────────────────────────────────
+
+export type RefKind = 'head' | 'localBranch' | 'remoteBranch' | 'tag';
+
+export interface RefLabel {
+  name: string;
+  kind: RefKind;
+}
+
+export interface GraphCommit {
+  oid: string;
+  shortOid: string;
+  summary: string;
+  author: string;
+  authorEmail: string;
+  timestamp: number;
+  parents: string[];
+  /** Column (lane) this commit occupies. */
+  column: number;
+  refs: RefLabel[];
+}
+
+export interface GraphEdge {
+  fromRow: number;
+  fromColumn: number;
+  toRow: number;
+  toColumn: number;
+}
+
+export interface CommitGraph {
+  commits: GraphCommit[];
+  edges: GraphEdge[];
+  columns: number;
+}

@@ -32,6 +32,9 @@ pub enum CommitmentError {
     #[error("Git error: {0}")]
     Git(#[from] git2::Error),
 
+    #[error("Database error: {0}")]
+    Db(String),
+
     #[error("Repository not found: {0}")]
     RepoNotFound(String),
 
@@ -61,6 +64,7 @@ impl From<CommitmentError> for AppError {
             CommitmentError::Git(ref e) => {
                 AppError::new("GIT_ERROR", err.to_string()).with_detail(format!("{e:#}"))
             }
+            CommitmentError::Db(ref msg) => AppError::new("DB_ERROR", msg.clone()),
             CommitmentError::RepoNotFound(ref path) => {
                 AppError::new("REPO_NOT_FOUND", format!("No git repository at {path}"))
             }

@@ -1,16 +1,23 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { listen } from '@tauri-apps/api/event';
   import TabBar from '$lib/components/TabBar.svelte';
   import RepoView from '$lib/components/RepoView.svelte';
+  import CommandPalette from '$lib/components/CommandPalette.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
-  import { disposeRepo } from '$lib/stores/repo.svelte';
+  import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import { openRepoDialog, openRepo, closeRepo } from '$lib/commands/repo';
+  import { loadSession, saveSession } from '$lib/commands/config';
+  import { buildItems } from '$lib/palette/registry';
   import type { AppError } from '$lib/types';
 
   const tabs = useTabs();
   const theme = useTheme();
 
   let openError = $state<string | null>(null);
+  let paletteOpen = $state(false);
+  let restored = $state(false);
 
   async function handleOpenRepo() {
     openError = null;
@@ -34,9 +41,69 @@
     }
   }
 
+  function paletteItems() {
+    const active = tabs.active;
+    return buildItems({
+      tabs,
+      repo: active ? useRepo(active.path) : null,
+      onOpenRepo: handleOpenRepo,
+      onToggleTheme: () => theme.cycle(),
+    });
+  }
+
+  // ── Session restore + persistence + background wiring ──────────────────────
+  onMount(() => {
+    let unlistenChanged: (() => void) | undefined;
+    let unlistenMenu: (() => void) | undefined;
+
+    (async () => {
+      // Restore the previous session: re-register each repo in the backend
+      // (which also starts its file watcher), dropping any that no longer exist.
+      try {
+        const session = await loadSession();
+        const valid: { path: string; name: string }[] = [];
+        for (const t of session.tabs) {
+          try {
+            const canonical = await openRepo(t.path);
+            valid.push({ path: canonical, name: t.name });
+          } catch {
+            // Repo moved/deleted since last run — skip it.
+          }
+        }
+        tabs.restore(valid, session.activePath);
+      } catch {
+        // No session or backend unavailable — start empty.
+      }
+      restored = true;
+
+      unlistenChanged = await listen<string>('repo-changed', (e) => {
+        refreshRepoIfOpen(e.payload);
+      });
+      unlistenMenu = await listen<string>('menu', (e) => {
+        if (e.payload === 'open-repo') handleOpenRepo();
+        else if (e.payload === 'command-palette') paletteOpen = true;
+      });
+    })();
+
+    return () => {
+      unlistenChanged?.();
+      unlistenMenu?.();
+    };
+  });
+
+  // Persist the session whenever tabs change (after the initial restore).
+  $effect(() => {
+    const snapshot = tabs.snapshot();
+    if (!restored) return;
+    saveSession(snapshot).catch(() => {});
+  });
+
   function onKeydown(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key === 'o') {
+    if (mod && e.key === 'k') {
+      e.preventDefault();
+      paletteOpen = !paletteOpen;
+    } else if (mod && e.key === 'o') {
       e.preventDefault();
       handleOpenRepo();
     } else if (mod && e.altKey && e.key === 'ArrowRight') {
@@ -53,6 +120,8 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
+
+<CommandPalette bind:open={paletteOpen} items={paletteItems} />
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>

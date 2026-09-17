@@ -60,6 +60,21 @@ export class TabsStore {
     this.activeId = this.tabs[next].id;
   }
 
+  /** Snapshot the workspace for session persistence. */
+  snapshot(): { tabs: { path: string; name: string }[]; activePath: string | null } {
+    return {
+      tabs: this.tabs.map((t) => ({ path: t.path, name: t.name })),
+      activePath: this.active?.path ?? null,
+    };
+  }
+
+  /** Restore tabs from a persisted session. Replaces any current tabs. */
+  restore(entries: { path: string; name: string }[], activePath: string | null): void {
+    this.tabs = entries.map((e) => ({ id: nextId(), path: e.path, name: e.name }));
+    const activeTab = this.tabs.find((t) => t.path === activePath);
+    this.activeId = activeTab?.id ?? this.tabs[0]?.id ?? null;
+  }
+
   /** Move a tab from one index to another (drag-to-reorder). */
   reorder(from: number, to: number): void {
     if (from === to) return;

@@ -93,4 +93,37 @@ describe('TabsStore', () => {
   it('useTabs returns a stable singleton', () => {
     expect(useTabs()).toBe(useTabs());
   });
+
+  it('snapshot captures paths, names and the active path', () => {
+    store.open('/repos/alpha');
+    const beta = store.open('/repos/beta');
+    store.select(beta.id);
+    const snap = store.snapshot();
+    expect(snap.tabs).toEqual([
+      { path: '/repos/alpha', name: 'alpha' },
+      { path: '/repos/beta', name: 'beta' },
+    ]);
+    expect(snap.activePath).toBe('/repos/beta');
+  });
+
+  it('restore rebuilds tabs and focuses the active path', () => {
+    store.restore(
+      [
+        { path: '/repos/x', name: 'x' },
+        { path: '/repos/y', name: 'y' },
+      ],
+      '/repos/y',
+    );
+    expect(store.tabs.map((t) => t.name)).toEqual(['x', 'y']);
+    expect(store.active?.path).toBe('/repos/y');
+  });
+
+  it('restore falls back to the first tab when active path is missing', () => {
+    store.restore([{ path: '/repos/x', name: 'x' }], '/repos/gone');
+    expect(store.active?.path).toBe('/repos/x');
+  });
+
+  it('snapshot of an empty workspace has a null active path', () => {
+    expect(store.snapshot()).toEqual({ tabs: [], activePath: null });
+  });
 });

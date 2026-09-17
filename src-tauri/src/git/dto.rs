@@ -70,6 +70,59 @@ pub struct RemoteInfo {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RefKind {
+    Head,
+    LocalBranch,
+    RemoteBranch,
+    Tag,
+}
+
+/// A ref label pointing at a commit (branch/tag/HEAD), for graph badges.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefLabel {
+    pub name: String,
+    pub kind: RefKind,
+}
+
+/// One node in the commit graph: a commit plus its assigned column.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphCommit {
+    pub oid: String,
+    pub short_oid: String,
+    pub summary: String,
+    pub author: String,
+    pub author_email: String,
+    pub timestamp: i64,
+    pub parents: Vec<String>,
+    /// Column (lane) this commit occupies.
+    pub column: usize,
+    pub refs: Vec<RefLabel>,
+}
+
+/// An edge between a commit and one of its parents (by row index into the
+/// `commits` array), for drawing graph lines.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphEdge {
+    pub from_row: usize,
+    pub from_column: usize,
+    pub to_row: usize,
+    pub to_column: usize,
+}
+
+/// A computed commit graph: ordered commits, edges, and total lane count.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitGraph {
+    pub commits: Vec<GraphCommit>,
+    pub edges: Vec<GraphEdge>,
+    pub columns: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffLineKind {
     Context,

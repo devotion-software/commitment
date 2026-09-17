@@ -16,6 +16,7 @@ pub mod branch;
 pub mod commit;
 pub mod diff;
 pub mod dto;
+pub mod history;
 pub mod remote;
 pub mod stage;
 pub mod status;

@@ -2,12 +2,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod db;
 mod error;
 mod git;
+mod watcher;
 
+use db::ConfigStore;
 use git::RepoRegistry;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager};
+use watcher::WatcherManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,6 +24,11 @@ pub fn run() {
         .setup(|app| {
             build_menu(app)?;
             app.manage(RepoRegistry::new());
+            app.manage(WatcherManager::new());
+            // Initialise the config/session store synchronously at startup.
+            let config = tauri::async_runtime::block_on(ConfigStore::init())
+                .expect("failed to initialise config database");
+            app.manage(config);
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -53,6 +62,17 @@ pub fn run() {
             commands::git::fetch,
             commands::git::pull,
             commands::git::push,
+            // History / graph
+            commands::history::get_commit_graph,
+            commands::history::get_commit,
+            commands::history::get_commit_diff,
+            // Session / config
+            commands::config::load_session,
+            commands::config::save_session,
+            commands::config::list_recent_repos,
+            commands::config::remove_recent_repo,
+            commands::config::get_setting,
+            commands::config::set_setting,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

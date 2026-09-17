@@ -1,10 +1,27 @@
-import type { AppError, BranchInfo, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
+import type {
+  AppError,
+  BranchInfo,
+  CommitGraph,
+  CommitInfo,
+  FileDiff,
+  RemoteInfo,
+  RepoStatus,
+} from '$lib/types';
 import * as git from '$lib/commands/git';
 
 /** A selected file in the changes view, plus which side (staged/unstaged). */
 export interface Selection {
   file: string;
   staged: boolean;
+}
+
+/** Center-panel mode. */
+export type ViewMode = 'changes' | 'history';
+
+/** The currently-inspected commit in the history view. */
+export interface CommitDetail {
+  info: CommitInfo;
+  diffs: FileDiff[];
 }
 
 function errorMessage(e: unknown): string {
@@ -31,12 +48,54 @@ export class RepoStore {
   busy = $state(false);
   error = $state<string | null>(null);
 
+  // History view state.
+  view = $state<ViewMode>('changes');
+  graph = $state<CommitGraph | null>(null);
+  graphLoading = $state(false);
+  selectedCommit = $state<string | null>(null);
+  commitDetail = $state<CommitDetail | null>(null);
+
   constructor(path: string) {
     this.path = path;
   }
 
   get currentBranch(): string | null {
     return this.status?.branch ?? null;
+  }
+
+  /** Switch the center panel between changes and history. Loads the graph
+   *  lazily the first time history is shown. */
+  async setView(mode: ViewMode): Promise<void> {
+    this.view = mode;
+    if (mode === 'history' && this.graph === null && !this.graphLoading) {
+      await this.loadGraph();
+    }
+  }
+
+  async loadGraph(): Promise<void> {
+    this.graphLoading = true;
+    try {
+      this.graph = await git.getCommitGraph(this.path);
+    } catch (e) {
+      this.error = errorMessage(e);
+    } finally {
+      this.graphLoading = false;
+    }
+  }
+
+  /** Select a commit in the history view and load its full diff. */
+  async selectCommit(oid: string): Promise<void> {
+    this.selectedCommit = oid;
+    try {
+      const [info, diffs] = await Promise.all([
+        git.getCommit(this.path, oid),
+        git.getCommitDiff(this.path, oid),
+      ]);
+      this.commitDetail = { info, diffs };
+    } catch (e) {
+      this.error = errorMessage(e);
+      this.commitDetail = null;
+    }
   }
 
   /** Load status, branches and remotes together. */
@@ -54,6 +113,8 @@ export class RepoStore {
       this.remotes = remotes;
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
+      // Keep the graph fresh when the history view is active/loaded.
+      if (this.graph !== null) await this.loadGraph();
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
@@ -165,6 +226,13 @@ export function useRepo(path: string): RepoStore {
 /** Drop a repo's store when its tab closes. */
 export function disposeRepo(path: string): void {
   stores.delete(path);
+}
+
+/** Refresh an already-open repo's store (no-op if not open). Used by the
+ *  file-watcher `repo-changed` event so background changes update the tab. */
+export function refreshRepoIfOpen(path: string): void {
+  const store = stores.get(path);
+  if (store && !store.loading) store.refresh();
 }
 
 /** Test-only: clear all cached stores. */

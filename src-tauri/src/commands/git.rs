@@ -1,27 +1,78 @@
 //! Git-domain Tauri commands (M1 surface).
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use crate::db::ConfigStore;
 use crate::error::AppResult;
 use crate::git::dto::{BranchInfo, FileDiff, RemoteInfo, RepoStatus};
 use crate::git::remote::PullOutcome;
 use crate::git::{branch, commit, diff, remote, stage, status, RepoRegistry};
+use crate::watcher::WatcherManager;
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn repo_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string())
+}
+
+/// Register an opened repo: start watching it and record it in recent repos.
+async fn register_opened(
+    app: &AppHandle,
+    watcher: &WatcherManager,
+    config: &ConfigStore,
+    canonical: &str,
+) {
+    let _ = watcher.watch(app, canonical);
+    let _ = config
+        .add_recent_repo(canonical, &repo_name(canonical), now_secs())
+        .await;
+}
 
 // ── Repo lifecycle ────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn open_repo(registry: State<RepoRegistry>, path: String) -> AppResult<String> {
-    Ok(registry.open(&path)?)
+pub async fn open_repo(
+    app: AppHandle,
+    registry: State<'_, RepoRegistry>,
+    watcher: State<'_, WatcherManager>,
+    config: State<'_, ConfigStore>,
+    path: String,
+) -> AppResult<String> {
+    let canonical = registry.open(&path)?;
+    register_opened(&app, &watcher, &config, &canonical).await;
+    Ok(canonical)
 }
 
 #[tauri::command]
-pub fn clone_repo(registry: State<RepoRegistry>, url: String, dest: String) -> AppResult<String> {
-    Ok(registry.inner().clone(&url, &dest)?)
+pub async fn clone_repo(
+    app: AppHandle,
+    registry: State<'_, RepoRegistry>,
+    watcher: State<'_, WatcherManager>,
+    config: State<'_, ConfigStore>,
+    url: String,
+    dest: String,
+) -> AppResult<String> {
+    let canonical = registry.inner().clone(&url, &dest)?;
+    register_opened(&app, &watcher, &config, &canonical).await;
+    Ok(canonical)
 }
 
 #[tauri::command]
-pub fn close_repo(registry: State<RepoRegistry>, path: String) -> AppResult<()> {
+pub fn close_repo(
+    registry: State<RepoRegistry>,
+    watcher: State<WatcherManager>,
+    path: String,
+) -> AppResult<()> {
     registry.close(&path);
+    watcher.unwatch(&path);
     Ok(())
 }
 

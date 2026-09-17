@@ -4,6 +4,7 @@
   import Sidebar from './Sidebar.svelte';
   import ChangesView from './ChangesView.svelte';
   import DiffViewer from './DiffViewer.svelte';
+  import HistoryView from './HistoryView.svelte';
   import StatusBar from './StatusBar.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
@@ -22,10 +23,33 @@
 <div class="repo-view">
   <Sidebar {repo} />
   <div class="center">
-    <div class="split">
-      <div class="changes-col"><ChangesView {repo} /></div>
-      <div class="diff-col"><DiffViewer diff={repo.diff} /></div>
+    <div class="view-tabs" role="tablist" aria-label="Repository view">
+      <button
+        role="tab"
+        aria-selected={repo.view === 'changes'}
+        class:active={repo.view === 'changes'}
+        onclick={() => repo.setView('changes')}
+      >
+        Changes
+      </button>
+      <button
+        role="tab"
+        aria-selected={repo.view === 'history'}
+        class:active={repo.view === 'history'}
+        onclick={() => repo.setView('history')}
+      >
+        History
+      </button>
     </div>
+
+    {#if repo.view === 'changes'}
+      <div class="split">
+        <div class="changes-col"><ChangesView {repo} /></div>
+        <div class="diff-col"><DiffViewer diff={repo.diff} /></div>
+      </div>
+    {:else}
+      <div class="split"><HistoryView {repo} /></div>
+    {/if}
     <StatusBar {repo} />
   </div>
 </div>
@@ -42,6 +66,25 @@
     flex-direction: column;
     flex: 1;
     min-width: 0;
+  }
+
+  .view-tabs {
+    display: flex;
+    gap: var(--spacing-1);
+    padding: var(--spacing-1) var(--spacing-2);
+    background: var(--color-bg-secondary);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .view-tabs button {
+    padding: var(--spacing-1) var(--spacing-3);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .view-tabs button.active {
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-medium);
   }
 
   .split {
