@@ -1,0 +1,35 @@
+[package]
+name = "commitment"
+version = "0.1.0"
+description = "A native, keyboard-first desktop Git client."
+authors = []
+edition = "2021"
+
+[lib]
+# The `_lib` suffix avoids a name conflict with the binary on Windows.
+# See https://github.com/rust-lang/cargo/issues/8519
+name = "commitment_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
+git2 = "0.19"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1"
+thiserror = "2"
+dashmap = "6"
+dirs = "5"
+
+[dev-dependencies]
+tempfile = "3"

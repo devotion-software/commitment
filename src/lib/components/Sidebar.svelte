@@ -1,0 +1,227 @@
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+
+  let { repo }: { repo: RepoStore } = $props();
+
+  let filter = $state('');
+  let creating = $state(false);
+  let newBranchName = $state('');
+
+  const localBranches = $derived(
+    repo.branches
+      .filter((b) => !b.isRemote)
+      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase())),
+  );
+  const remoteBranches = $derived(
+    repo.branches
+      .filter((b) => b.isRemote)
+      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase())),
+  );
+  const hasRemote = $derived(repo.remotes.length > 0);
+
+  async function confirmCreate() {
+    const name = newBranchName.trim();
+    if (!name) return;
+    await repo.createBranch(name);
+    newBranchName = '';
+    creating = false;
+  }
+</script>
+
+<aside class="sidebar">
+  <div class="filter-row">
+    <input class="filter" placeholder="Filter branches" bind:value={filter} />
+    <button
+      class="icon-btn"
+      title="New branch"
+      aria-label="New branch"
+      onclick={() => (creating = !creating)}>＋</button
+    >
+  </div>
+
+  {#if creating}
+    <div class="new-branch">
+      <input
+        class="filter"
+        placeholder="New branch name"
+        bind:value={newBranchName}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') confirmCreate();
+          if (e.key === 'Escape') creating = false;
+        }}
+      />
+    </div>
+  {/if}
+
+  <div class="section-title">Local</div>
+  <ul class="branch-list">
+    {#each localBranches as b (b.name)}
+      <li>
+        <button
+          class="branch"
+          class:head={b.isHead}
+          disabled={repo.busy}
+          ondblclick={() => repo.checkout(b.shorthand)}
+          title={`Double-click to checkout ${b.shorthand}`}
+        >
+          <span class="dot" class:on={b.isHead}></span>
+          <span class="branch-name">{b.shorthand}</span>
+        </button>
+      </li>
+    {:else}
+      <li class="empty">No branches</li>
+    {/each}
+  </ul>
+
+  {#if remoteBranches.length > 0}
+    <div class="section-title">Remote</div>
+    <ul class="branch-list">
+      {#each remoteBranches as b (b.name)}
+        <li>
+          <span class="branch remote"><span class="branch-name">{b.shorthand}</span></span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <div class="sync-bar">
+    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.fetch()}
+      >Fetch</button
+    >
+    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.pull()}
+      >Pull</button
+    >
+    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.push()}
+      >Push</button
+    >
+  </div>
+</aside>
+
+<style>
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    width: var(--sidebar-width);
+    min-width: var(--sidebar-min-width);
+    background: var(--color-bg-secondary);
+    border-right: 1px solid var(--color-border);
+    overflow: hidden;
+  }
+
+  .filter-row {
+    display: flex;
+    gap: var(--spacing-1);
+    padding: var(--spacing-2);
+  }
+
+  .filter {
+    flex: 1;
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    font-size: var(--font-size-sm);
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .filter:focus {
+    outline: none;
+    border-color: var(--color-accent);
+  }
+
+  .icon-btn {
+    width: 26px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+  }
+  .icon-btn:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+
+  .new-branch {
+    padding: 0 var(--spacing-2) var(--spacing-2);
+  }
+
+  .section-title {
+    padding: var(--spacing-2) var(--spacing-3) var(--spacing-1);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+  }
+
+  .branch-list {
+    list-style: none;
+    overflow-y: auto;
+  }
+
+  .branch {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    width: 100%;
+    height: var(--row-height);
+    padding: 0 var(--spacing-3);
+    text-align: left;
+    font-size: var(--font-size-sm);
+  }
+  .branch:hover:not(:disabled) {
+    background: var(--list-row-hover);
+  }
+  .branch.head {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-accent);
+  }
+  .branch.remote {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: transparent;
+  }
+  .dot.on {
+    background: var(--color-success);
+  }
+
+  .branch-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty {
+    padding: var(--spacing-2) var(--spacing-3);
+    color: var(--color-text-disabled);
+    font-size: var(--font-size-sm);
+  }
+
+  .sync-bar {
+    display: flex;
+    gap: var(--spacing-1);
+    margin-top: auto;
+    padding: var(--spacing-2);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .sync-btn {
+    flex: 1;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+  }
+  .sync-btn:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+  .sync-btn:disabled {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+</style>

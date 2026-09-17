@@ -1,0 +1,127 @@
+/**
+ * End-to-end smoke test for the core M1 path:
+ *   open repo → status → stage → commit → create branch → checkout
+ *
+ * All Tauri invoke() calls are mocked via the git command layer — no real
+ * backend required.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { RepoStatus, StatusEntry } from '$lib/types';
+
+vi.mock('$lib/commands/git', () => ({
+  getStatus: vi.fn(),
+  listBranches: vi.fn(),
+  listRemotes: vi.fn(),
+  getFileDiff: vi.fn(),
+  stageFile: vi.fn(),
+  unstageFile: vi.fn(),
+  discardChanges: vi.fn(),
+  createCommit: vi.fn(),
+  amendCommit: vi.fn(),
+  checkoutBranch: vi.fn(),
+  createBranch: vi.fn(),
+  fetch: vi.fn(),
+  pull: vi.fn(),
+  push: vi.fn(),
+}));
+
+import * as git from '$lib/commands/git';
+import { RepoStore } from '$lib/stores/repo.svelte';
+
+const mocked = vi.mocked(git);
+
+function entry(path: string, staged: boolean): StatusEntry {
+  return { path, origPath: null, status: 'modified', staged, unstaged: !staged };
+}
+
+function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
+  return {
+    branch: 'main',
+    upstream: 'origin/main',
+    ahead: 0,
+    behind: 0,
+    detached: false,
+    staged: [],
+    unstaged: [],
+    ...overrides,
+  };
+}
+
+describe('Smoke: open → stage → commit → branch → checkout', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocked.listBranches.mockResolvedValue([
+      {
+        name: 'main',
+        shorthand: 'main',
+        isHead: true,
+        isRemote: false,
+        upstream: null,
+        targetOid: 'a',
+      },
+    ]);
+    mocked.listRemotes.mockResolvedValue([{ name: 'origin', url: 'git@host:me/x.git' }]);
+    mocked.getFileDiff.mockResolvedValue({
+      path: 'a.txt',
+      oldPath: null,
+      status: 'modified',
+      binary: false,
+      hunks: [],
+    });
+  });
+
+  it('walks the full core loop without errors', async () => {
+    const repo = new RepoStore('/repo');
+
+    // 1. Initial status: one unstaged change.
+    mocked.getStatus.mockResolvedValue(status({ unstaged: [entry('a.txt', false)] }));
+    await repo.refresh();
+    expect(repo.status?.unstaged).toHaveLength(1);
+    expect(repo.remotes[0].name).toBe('origin');
+
+    // 2. Select the file → diff loads.
+    await repo.select('a.txt', false);
+    expect(mocked.getFileDiff).toHaveBeenCalledWith('/repo', 'a.txt', false);
+    expect(repo.diff?.path).toBe('a.txt');
+
+    // 3. Stage it → now appears staged.
+    mocked.getStatus.mockResolvedValue(status({ staged: [entry('a.txt', true)] }));
+    await repo.stage('a.txt');
+    expect(mocked.stageFile).toHaveBeenCalledWith('/repo', 'a.txt');
+    expect(repo.status?.staged).toHaveLength(1);
+
+    // 4. Commit → tree clean afterwards.
+    mocked.createCommit.mockResolvedValue({
+      oid: 'deadbeef',
+      shortOid: 'deadbee',
+      summary: 'do the thing',
+      body: '',
+      author: 'Me',
+      authorEmail: 'me@x',
+      timestamp: 0,
+      parents: [],
+    });
+    mocked.getStatus.mockResolvedValue(status());
+    await repo.commit('do the thing');
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'do the thing');
+    expect(repo.status?.staged).toHaveLength(0);
+
+    // 5. Create + checkout a branch.
+    await repo.createBranch('feature');
+    expect(mocked.createBranch).toHaveBeenCalledWith('/repo', 'feature');
+    expect(mocked.checkoutBranch).toHaveBeenCalledWith('/repo', 'feature');
+    expect(repo.error).toBeNull();
+  });
+
+  it('surfaces a backend error into the store', async () => {
+    mocked.getStatus.mockRejectedValue({
+      code: 'GIT_ERROR',
+      message: 'index locked',
+      detail: null,
+    });
+    const repo = new RepoStore('/repo');
+    await repo.refresh();
+    expect(repo.error).toBe('index locked');
+  });
+});

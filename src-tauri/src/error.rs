@@ -1,0 +1,134 @@
+use serde::Serialize;
+use thiserror::Error;
+
+/// Structured error returned to the frontend via Tauri IPC.
+/// Every error has a stable `code` string so the frontend can branch
+/// without parsing the human-readable `message`.
+#[derive(Debug, Serialize, Clone)]
+pub struct AppError {
+    pub code: &'static str,
+    pub message: String,
+    pub detail: Option<String>,
+}
+
+impl AppError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            detail: None,
+        }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// Internal domain errors that are converted to `AppError` at command boundaries.
+#[derive(Debug, Error)]
+pub enum CommitmentError {
+    #[error("Git error: {0}")]
+    Git(#[from] git2::Error),
+
+    #[error("Repository not found: {0}")]
+    RepoNotFound(String),
+
+    #[error("Repository not open: {0}")]
+    RepoNotOpen(String),
+
+    #[error("Invalid path: {0}")]
+    InvalidPath(String),
+
+    #[error("Not on a branch (detached HEAD)")]
+    DetachedHead,
+
+    #[allow(dead_code)]
+    #[error("Authentication required for {0}")]
+    AuthRequired(String),
+
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[error("Serialisation error: {0}")]
+    Serialisation(#[from] serde_json::Error),
+}
+
+impl From<CommitmentError> for AppError {
+    fn from(err: CommitmentError) -> Self {
+        match err {
+            CommitmentError::Git(ref e) => {
+                AppError::new("GIT_ERROR", err.to_string()).with_detail(format!("{e:#}"))
+            }
+            CommitmentError::RepoNotFound(ref path) => {
+                AppError::new("REPO_NOT_FOUND", format!("No git repository at {path}"))
+            }
+            CommitmentError::RepoNotOpen(ref path) => {
+                AppError::new("REPO_NOT_OPEN", format!("Repository {path} is not open"))
+            }
+            CommitmentError::InvalidPath(ref path) => {
+                AppError::new("INVALID_PATH", format!("Invalid path: {path}"))
+            }
+            CommitmentError::DetachedHead => {
+                AppError::new("DETACHED_HEAD", "HEAD is not on a branch")
+            }
+            CommitmentError::AuthRequired(ref remote) => AppError::new(
+                "AUTH_REQUIRED",
+                format!("Authentication required for {remote}"),
+            ),
+            CommitmentError::Io(ref e) => AppError::new("IO_ERROR", e.to_string()),
+            CommitmentError::Serialisation(ref e) => {
+                AppError::new("SERIALISATION_ERROR", e.to_string())
+            }
+        }
+    }
+}
+
+/// Convenience alias for command results returned across the IPC boundary.
+pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_error_new_sets_fields() {
+        let err = AppError::new("TEST_CODE", "something went wrong");
+        assert_eq!(err.code, "TEST_CODE");
+        assert_eq!(err.message, "something went wrong");
+        assert!(err.detail.is_none());
+    }
+
+    #[test]
+    fn app_error_with_detail_sets_detail() {
+        let err = AppError::new("E", "msg").with_detail("context here");
+        assert_eq!(err.detail.as_deref(), Some("context here"));
+    }
+
+    #[test]
+    fn repo_not_found_maps_to_code() {
+        let err: AppError = CommitmentError::RepoNotFound("/tmp/x".into()).into();
+        assert_eq!(err.code, "REPO_NOT_FOUND");
+        assert!(err.message.contains("/tmp/x"));
+    }
+
+    #[test]
+    fn repo_not_open_maps_to_code() {
+        let err: AppError = CommitmentError::RepoNotOpen("/tmp/y".into()).into();
+        assert_eq!(err.code, "REPO_NOT_OPEN");
+    }
+
+    #[test]
+    fn detached_head_maps_to_code() {
+        let err: AppError = CommitmentError::DetachedHead.into();
+        assert_eq!(err.code, "DETACHED_HEAD");
+    }
+
+    #[test]
+    fn io_error_maps_to_code() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        let err: AppError = CommitmentError::Io(io).into();
+        assert_eq!(err.code, "IO_ERROR");
+    }
+}

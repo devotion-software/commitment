@@ -1,0 +1,5 @@
+//! Tauri command handlers. These are thin: they resolve the repo registry from
+//! managed state, delegate to the `git` module, and map domain errors to the
+//! serialisable `AppError` at the boundary.
+
+pub mod git;

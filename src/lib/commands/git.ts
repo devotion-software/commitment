@@ -1,0 +1,92 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { BranchInfo, CommitInfo, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
+
+/** Outcome of a pull operation (mirrors the Rust `PullOutcome`). */
+export type PullOutcome = 'upToDate' | 'fastForwarded' | 'merged' | 'conflicts';
+
+// ── Status & staging ──────────────────────────────────────────────────────────
+
+export function getStatus(path: string): Promise<RepoStatus> {
+  return invoke<RepoStatus>('get_status', { path });
+}
+
+export function stageFile(path: string, file: string): Promise<void> {
+  return invoke('stage_file', { path, file });
+}
+
+export function unstageFile(path: string, file: string): Promise<void> {
+  return invoke('unstage_file', { path, file });
+}
+
+export function discardChanges(path: string, file: string): Promise<void> {
+  return invoke('discard_changes', { path, file });
+}
+
+// ── Diff ──────────────────────────────────────────────────────────────────────
+
+export function getFileDiff(path: string, file: string, staged: boolean): Promise<FileDiff> {
+  return invoke<FileDiff>('get_file_diff', { path, file, staged });
+}
+
+// ── Commit ────────────────────────────────────────────────────────────────────
+
+export function createCommit(path: string, message: string): Promise<CommitInfo> {
+  return invoke<CommitInfo>('create_commit', { path, message });
+}
+
+export function amendCommit(path: string, message: string | null): Promise<CommitInfo> {
+  return invoke<CommitInfo>('amend_commit', { path, message });
+}
+
+// ── Branches ──────────────────────────────────────────────────────────────────
+
+export function listBranches(path: string): Promise<BranchInfo[]> {
+  return invoke<BranchInfo[]>('list_branches', { path });
+}
+
+export function createBranch(
+  path: string,
+  name: string,
+  startPoint: string | null = null,
+): Promise<BranchInfo> {
+  return invoke<BranchInfo>('create_branch', { path, name, startPoint });
+}
+
+export function checkoutBranch(path: string, name: string): Promise<void> {
+  return invoke('checkout_branch', { path, name });
+}
+
+export function deleteBranch(path: string, name: string): Promise<void> {
+  return invoke('delete_branch', { path, name });
+}
+
+export function renameBranch(
+  path: string,
+  oldName: string,
+  newName: string,
+  force = false,
+): Promise<void> {
+  return invoke('rename_branch', { path, old: oldName, new: newName, force });
+}
+
+// ── Remotes ───────────────────────────────────────────────────────────────────
+
+export function listRemotes(path: string): Promise<RemoteInfo[]> {
+  return invoke<RemoteInfo[]>('list_remotes', { path });
+}
+
+export function addRemote(path: string, name: string, url: string): Promise<void> {
+  return invoke('add_remote', { path, name, url });
+}
+
+export function fetch(path: string, remote: string): Promise<void> {
+  return invoke('fetch', { path, remote });
+}
+
+export function pull(path: string, remote: string): Promise<PullOutcome> {
+  return invoke<PullOutcome>('pull', { path, remote });
+}
+
+export function push(path: string, remote: string): Promise<void> {
+  return invoke('push', { path, remote });
+}

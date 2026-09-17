@@ -1,0 +1,194 @@
+//! Diff computation for the changes/staging view.
+//!
+//! Two diff surfaces back the M1 changes view:
+//!
+//!   * unstaged — working tree vs index
+//!   * staged   — index vs HEAD
+//!
+//! Both return the structured [`FileDiff`] for a single path.
+
+use git2::{Diff, DiffOptions, Patch, Repository};
+
+use super::dto::{DiffHunk, DiffLine, DiffLineKind, FileDiff, FileStatus};
+use crate::error::CommitmentError;
+
+fn delta_status(status: git2::Delta) -> FileStatus {
+    match status {
+        git2::Delta::Added | git2::Delta::Untracked => FileStatus::New,
+        git2::Delta::Deleted => FileStatus::Deleted,
+        git2::Delta::Renamed => FileStatus::Renamed,
+        git2::Delta::Typechange => FileStatus::Typechange,
+        git2::Delta::Conflicted => FileStatus::Conflicted,
+        git2::Delta::Ignored => FileStatus::Ignored,
+        _ => FileStatus::Modified,
+    }
+}
+
+fn line_kind(origin: char) -> DiffLineKind {
+    match origin {
+        '+' => DiffLineKind::Addition,
+        '-' => DiffLineKind::Deletion,
+        _ => DiffLineKind::Context,
+    }
+}
+
+/// Build the `FileDiff` for `rel_path` out of an existing `Diff`, or `None` if
+/// the path is not part of the diff.
+fn build_file_diff(diff: &Diff, rel_path: &str) -> Result<Option<FileDiff>, CommitmentError> {
+    for (idx, delta) in diff.deltas().enumerate() {
+        let new_path = delta
+            .new_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let old_path = delta
+            .old_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let matches =
+            new_path.as_deref() == Some(rel_path) || old_path.as_deref() == Some(rel_path);
+        if !matches {
+            continue;
+        }
+
+        let status = delta_status(delta.status());
+        let is_binary = delta.flags().contains(git2::DiffFlags::BINARY);
+
+        let patch = Patch::from_diff(diff, idx)?;
+        let mut hunks = Vec::new();
+        let mut binary = is_binary;
+
+        if let Some(patch) = patch {
+            let num_hunks = patch.num_hunks();
+            for h in 0..num_hunks {
+                let (hunk, line_count) = patch.hunk(h)?;
+                let mut lines = Vec::with_capacity(line_count);
+                for l in 0..line_count {
+                    let line = patch.line_in_hunk(h, l)?;
+                    let content = String::from_utf8_lossy(line.content()).into_owned();
+                    lines.push(DiffLine {
+                        kind: line_kind(line.origin()),
+                        old_lineno: line.old_lineno(),
+                        new_lineno: line.new_lineno(),
+                        content,
+                    });
+                }
+                hunks.push(DiffHunk {
+                    header: String::from_utf8_lossy(hunk.header()).into_owned(),
+                    old_start: hunk.old_start(),
+                    old_lines: hunk.old_lines(),
+                    new_start: hunk.new_start(),
+                    new_lines: hunk.new_lines(),
+                    lines,
+                });
+            }
+        } else {
+            binary = true;
+        }
+
+        return Ok(Some(FileDiff {
+            path: new_path.clone().unwrap_or_else(|| rel_path.to_string()),
+            old_path: old_path.filter(|op| Some(op.as_str()) != new_path.as_deref()),
+            status,
+            binary,
+            hunks,
+        }));
+    }
+    Ok(None)
+}
+
+fn diff_options(rel_path: &str) -> DiffOptions {
+    let mut opts = DiffOptions::new();
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true)
+        .pathspec(rel_path)
+        .context_lines(3);
+    opts
+}
+
+/// Diff the working tree against the index for a single path (unstaged changes).
+pub fn diff_unstaged(repo: &Repository, rel_path: &str) -> Result<FileDiff, CommitmentError> {
+    let mut opts = diff_options(rel_path);
+    let diff = repo.diff_index_to_workdir(None, Some(&mut opts))?;
+    build_file_diff(&diff, rel_path)?
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("no unstaged changes for {rel_path}")))
+}
+
+/// Diff the index against HEAD for a single path (staged changes). On an unborn
+/// branch, everything in the index is shown as added.
+pub fn diff_staged(repo: &Repository, rel_path: &str) -> Result<FileDiff, CommitmentError> {
+    let mut opts = diff_options(rel_path);
+    let head_tree = match repo.head() {
+        Ok(head) => Some(head.peel_to_tree()?),
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
+        Err(e) => return Err(e.into()),
+    };
+    let index = repo.index()?;
+    let diff = repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
+    build_file_diff(&diff, rel_path)?
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("no staged changes for {rel_path}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::stage::stage_file;
+    use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    #[test]
+    fn unstaged_diff_reports_added_lines() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "line1\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "line1\nline2\n");
+
+        let diff = diff_unstaged(&repo, "a.txt").unwrap();
+        assert!(!diff.binary);
+        assert_eq!(diff.hunks.len(), 1);
+        let additions: Vec<_> = diff.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .collect();
+        assert_eq!(additions.len(), 1);
+        assert_eq!(additions[0].content, "line2\n");
+    }
+
+    #[test]
+    fn staged_diff_reports_new_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "new.txt", "hello\nworld\n");
+        stage_file(&repo, "new.txt").unwrap();
+
+        let diff = diff_staged(&repo, "new.txt").unwrap();
+        assert_eq!(diff.status, FileStatus::New);
+        let additions = diff.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .count();
+        assert_eq!(additions, 2);
+    }
+
+    #[test]
+    fn untracked_file_diffs_as_unstaged() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "u.txt", "fresh\n");
+
+        let diff = diff_unstaged(&repo, "u.txt").unwrap();
+        assert_eq!(diff.status, FileStatus::New);
+    }
+
+    #[test]
+    fn missing_path_errors() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "x\n", "init");
+        let err = diff_unstaged(&repo, "a.txt").unwrap_err();
+        assert!(matches!(err, CommitmentError::InvalidPath(_)));
+    }
+}

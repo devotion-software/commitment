@@ -1,0 +1,49 @@
+{
+  "name": "commitment",
+  "version": "0.1.0",
+  "description": "A native, keyboard-first desktop Git client.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "bunx svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "bunx svelte-check --tsconfig ./tsconfig.json --watch",
+    "lint": "eslint src/ && prettier --check src/",
+    "format": "prettier --write src/",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-fs": "^2",
+    "@tauri-apps/plugin-shell": "^2",
+    "fuse.js": "^7",
+    "svelte": "^5.0.0"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^3",
+    "@sveltejs/kit": "^2",
+    "@sveltejs/vite-plugin-svelte": "^5",
+    "@tauri-apps/cli": "^2",
+    "@testing-library/jest-dom": "^6",
+    "@testing-library/svelte": "^5",
+    "@typescript-eslint/eslint-plugin": "^8",
+    "@typescript-eslint/parser": "^8",
+    "@vitest/coverage-v8": "^2",
+    "eslint": "^9",
+    "eslint-plugin-svelte": "^2",
+    "globals": "^15",
+    "jsdom": "^25",
+    "prettier": "^3",
+    "prettier-plugin-svelte": "^3",
+    "svelte-check": "^4",
+    "svelte-eslint-parser": "^0.43",
+    "typescript": "~5.6.2",
+    "vite": "^6",
+    "vitest": "^2"
+  }
+}

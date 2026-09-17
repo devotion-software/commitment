@@ -1,0 +1,113 @@
+/** Shared frontend types for Commitment. Mirrors the serialisable DTOs returned
+ *  by the Rust backend over Tauri IPC. */
+
+/** Structured error surfaced from the backend (see src-tauri/src/error.rs). */
+export interface AppError {
+  code: string;
+  message: string;
+  detail: string | null;
+}
+
+/** Selectable UI theme. `system` follows the OS preference. */
+export type Theme = 'system' | 'light' | 'dark' | 'high-contrast';
+
+/** A single open repository, rendered as a tab in the workspace. */
+export interface RepoTab {
+  /** Stable per-session id. */
+  id: string;
+  /** Absolute path to the repository working directory. */
+  path: string;
+  /** Display name (usually the directory basename). */
+  name: string;
+}
+
+// ── Git DTOs (M1) ───────────────────────────────────────────────────────────
+
+export type FileStatus =
+  'new' | 'modified' | 'deleted' | 'renamed' | 'typechange' | 'conflicted' | 'ignored';
+
+/** One entry in the working-tree / index status. */
+export interface StatusEntry {
+  path: string;
+  /** Original path for renames. */
+  origPath: string | null;
+  status: FileStatus;
+  /** Present in the staging area (index). */
+  staged: boolean;
+  /** Present as an unstaged working-tree change. */
+  unstaged: boolean;
+}
+
+/** Full repository status snapshot. */
+export interface RepoStatus {
+  /** Current branch shorthand, or null when detached / unborn. */
+  branch: string | null;
+  /** Upstream tracking branch shorthand, if any. */
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  /** True when HEAD points at a commit with no branch. */
+  detached: boolean;
+  staged: StatusEntry[];
+  unstaged: StatusEntry[];
+}
+
+/** A branch (local or remote-tracking). */
+export interface BranchInfo {
+  name: string;
+  /** Short name without refs/heads/ or refs/remotes/ prefix. */
+  shorthand: string;
+  isHead: boolean;
+  isRemote: boolean;
+  upstream: string | null;
+  targetOid: string | null;
+}
+
+/** A single commit summary for history views. */
+export interface CommitInfo {
+  oid: string;
+  shortOid: string;
+  summary: string;
+  body: string;
+  author: string;
+  authorEmail: string;
+  /** Unix seconds. */
+  timestamp: number;
+  parents: string[];
+}
+
+/** A named remote. */
+export interface RemoteInfo {
+  name: string;
+  url: string;
+}
+
+/** One line within a diff hunk. */
+export type DiffLineKind = 'context' | 'addition' | 'deletion';
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  /** Line number in the old file, or null for additions. */
+  oldLineno: number | null;
+  /** Line number in the new file, or null for deletions. */
+  newLineno: number | null;
+  content: string;
+}
+
+export interface DiffHunk {
+  header: string;
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: DiffLine[];
+}
+
+export interface FileDiff {
+  path: string;
+  oldPath: string | null;
+  status: FileStatus;
+  /** True when the diff was suppressed because the file is binary. */
+  binary: boolean;
+  hunks: DiffHunk[];
+}

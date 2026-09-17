@@ -1,0 +1,155 @@
+//! Whole-file staging, unstaging and discard.
+//!
+//! Hunk/line-level staging lands in M3; this module covers the M1 whole-file
+//! operations that back `stage_file`, `unstage_file` and `discard_changes`.
+
+use git2::build::CheckoutBuilder;
+use git2::Repository;
+use std::path::Path;
+
+use crate::error::CommitmentError;
+
+/// Stage a path: add it to the index, or record its deletion if it no longer
+/// exists in the working tree (matching `git add` semantics).
+pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    let mut index = repo.index()?;
+    let path = Path::new(rel_path);
+    let workdir_file = repo.workdir().map(|w| w.join(rel_path));
+    let exists = workdir_file.as_ref().map(|p| p.exists()).unwrap_or(false);
+
+    if exists {
+        index.add_path(path)?;
+    } else {
+        // Deleted from the working tree — stage the deletion.
+        index.remove_path(path)?;
+    }
+    index.write()?;
+    Ok(())
+}
+
+/// Unstage a path: reset its index entry back to the HEAD version. On an unborn
+/// branch (no HEAD commit) this simply removes it from the index.
+pub fn unstage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    let path = Path::new(rel_path);
+    match repo.head() {
+        Ok(head) => {
+            let head_commit = head.peel_to_commit()?;
+            repo.reset_default(Some(head_commit.as_object()), [path])?;
+        }
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
+            let mut index = repo.index()?;
+            index.remove_path(path)?;
+            index.write()?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+/// Discard working-tree changes for a path (destructive). Tracked files are
+/// restored from the index/HEAD; untracked files are deleted from disk.
+pub fn discard_changes(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    // Is the path tracked (present in HEAD tree or index)?
+    let tracked = repo
+        .status_file(Path::new(rel_path))
+        .map(|s| !s.contains(git2::Status::WT_NEW) || s.contains(git2::Status::INDEX_NEW))
+        .unwrap_or(false);
+
+    if tracked {
+        let mut checkout = CheckoutBuilder::new();
+        checkout
+            .force()
+            .update_index(false)
+            .path(rel_path)
+            .remove_untracked(false);
+        repo.checkout_head(Some(&mut checkout))?;
+    } else if let Some(workdir) = repo.workdir() {
+        let full = workdir.join(rel_path);
+        if full.exists() {
+            std::fs::remove_file(full).map_err(CommitmentError::Io)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::status::get_status;
+    use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    #[test]
+    fn stage_file_moves_new_file_to_index() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "a.txt", "hi");
+
+        stage_file(&repo, "a.txt").unwrap();
+
+        let status = get_status(&repo).unwrap();
+        assert_eq!(status.staged.len(), 1);
+        assert_eq!(status.staged[0].path, "a.txt");
+        assert!(status.unstaged.is_empty());
+    }
+
+    #[test]
+    fn unstage_file_moves_back_to_worktree() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "a.txt", "hi");
+        stage_file(&repo, "a.txt").unwrap();
+
+        unstage_file(&repo, "a.txt").unwrap();
+
+        let status = get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
+        assert_eq!(status.unstaged.len(), 1);
+        assert_eq!(status.unstaged[0].path, "a.txt");
+    }
+
+    #[test]
+    fn stage_deleted_file_records_deletion() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "content", "add a");
+        std::fs::remove_file(repo.workdir().unwrap().join("a.txt")).unwrap();
+
+        stage_file(&repo, "a.txt").unwrap();
+
+        let status = get_status(&repo).unwrap();
+        assert_eq!(status.staged.len(), 1);
+        assert_eq!(
+            status.staged[0].status,
+            crate::git::dto::FileStatus::Deleted
+        );
+    }
+
+    #[test]
+    fn discard_restores_modified_tracked_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "original\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "tampered\n");
+
+        discard_changes(&repo, "a.txt").unwrap();
+
+        let restored = std::fs::read_to_string(repo.workdir().unwrap().join("a.txt")).unwrap();
+        assert_eq!(restored, "original\n");
+        let status = get_status(&repo).unwrap();
+        assert!(status.unstaged.is_empty());
+    }
+
+    #[test]
+    fn discard_deletes_untracked_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "junk.txt", "temp");
+
+        discard_changes(&repo, "junk.txt").unwrap();
+
+        assert!(!repo.workdir().unwrap().join("junk.txt").exists());
+    }
+}

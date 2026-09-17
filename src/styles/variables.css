@@ -1,0 +1,76 @@
+/**
+ * Commitment-specific design token extensions.
+ *
+ * The shared core vocabulary lives in core-tokens.css (kept in sync with
+ * Rowmance). This file adds Commitment's own domain tokens — diff, commit graph,
+ * conflict, and PR/CI status colours — plus layout dimensions. Theme files may
+ * override any of these per `[data-theme='...']`; a theme that omits them simply
+ * inherits these defaults.
+ */
+
+@import './core-tokens.css';
+
+:root {
+  /* ── Diff colours ───────────────────────────────────────────────────────── */
+  --color-diff-added-bg: rgba(22, 163, 74, 0.14);
+  --color-diff-added-text: #15803d;
+  --color-diff-added-gutter: rgba(22, 163, 74, 0.22);
+  --color-diff-removed-bg: rgba(220, 38, 38, 0.12);
+  --color-diff-removed-text: #b91c1c;
+  --color-diff-removed-gutter: rgba(220, 38, 38, 0.2);
+  --color-diff-modified: #d97706;
+  --color-diff-hunk-header-bg: rgba(67, 97, 238, 0.08);
+  --color-diff-hunk-header-text: var(--color-text-muted);
+  --color-diff-context-text: var(--color-text-secondary);
+
+  /* ── Conflict colours (3-way merge editor) ──────────────────────────────── */
+  --color-conflict-ours-bg: rgba(67, 97, 238, 0.12);
+  --color-conflict-ours-border: rgba(67, 97, 238, 0.4);
+  --color-conflict-theirs-bg: rgba(147, 51, 234, 0.12);
+  --color-conflict-theirs-border: rgba(147, 51, 234, 0.4);
+  --color-conflict-base-bg: rgba(0, 0, 0, 0.04);
+  --color-conflict-marker: var(--color-warning);
+
+  /* ── Commit graph ───────────────────────────────────────────────────────── */
+  --color-commit-graph-node: var(--color-accent);
+  --color-commit-graph-node-head: var(--color-success);
+  --color-graph-line-1: #4361ee;
+  --color-graph-line-2: #16a34a;
+  --color-graph-line-3: #d97706;
+  --color-graph-line-4: #dc2626;
+  --color-graph-line-5: #9333ea;
+  --color-graph-line-6: #0891b2;
+  --color-graph-line-7: #db2777;
+  --color-graph-line-8: #65a30d;
+
+  /* ── PR / CI status ─────────────────────────────────────────────────────── */
+  --color-pr-status-success: var(--color-success);
+  --color-pr-status-failure: var(--color-danger);
+  --color-pr-status-pending: var(--color-warning);
+
+  /* ── Ref badges ─────────────────────────────────────────────────────────── */
+  --color-ref-branch-bg: var(--color-accent-subtle);
+  --color-ref-branch-text: var(--color-accent);
+  --color-ref-tag-bg: var(--color-warning-subtle);
+  --color-ref-tag-text: var(--color-warning);
+  --color-ref-remote-bg: rgba(147, 51, 234, 0.12);
+  --color-ref-remote-text: #9333ea;
+
+  /* ── Layout dimensions ──────────────────────────────────────────────────── */
+  --sidebar-width: 240px;
+  --sidebar-min-width: 160px;
+  --sidebar-max-width: 500px;
+  --right-sidebar-width: 300px;
+  --right-sidebar-min-width: 220px;
+  --right-sidebar-max-width: 520px;
+  --titlebar-height: 36px;
+  --tabbar-height: 38px;
+  --toolbar-height: 46px;
+  --statusbar-height: 28px;
+  --resize-handle-size: 4px;
+
+  /* ── Diff / list rows ───────────────────────────────────────────────────── */
+  --row-height: 28px;
+  --list-row-hover: var(--color-bg-hover);
+  --list-row-selected: var(--color-accent-subtle);
+}

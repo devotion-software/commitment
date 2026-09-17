@@ -1,0 +1,87 @@
+/* Dark theme. Applied both when the OS prefers dark under `data-theme='system'`
+   and explicitly under `data-theme='dark'`. */
+
+:root[data-theme='dark'],
+:root[data-theme='dark'] * {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] {
+    --color-bg-primary: #1b1d22;
+    --color-bg-secondary: #16181c;
+    --color-bg-tertiary: #222530;
+    --color-bg-overlay: #24262e;
+    --color-bg-opaque: #131418;
+    --color-bg-hover: rgba(255, 255, 255, 0.06);
+    --color-bg-active: rgba(255, 255, 255, 0.1);
+
+    --color-border: rgba(255, 255, 255, 0.1);
+    --color-border-strong: rgba(255, 255, 255, 0.18);
+
+    --color-text-primary: #e8eaf0;
+    --color-text-secondary: rgba(232, 234, 240, 0.8);
+    --color-text-muted: rgba(232, 234, 240, 0.55);
+    --color-text-disabled: rgba(232, 234, 240, 0.28);
+
+    --color-accent: #6a85f1;
+    --color-accent-hover: #8399f4;
+    --color-accent-subtle: rgba(106, 133, 241, 0.2);
+
+    --color-danger-subtle: rgba(220, 38, 38, 0.2);
+    --color-warning-subtle: rgba(217, 119, 6, 0.2);
+    --color-success-subtle: rgba(22, 163, 74, 0.2);
+
+    --color-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+    --color-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+    --color-diff-added-bg: rgba(22, 163, 74, 0.2);
+    --color-diff-added-text: #4ade80;
+    --color-diff-removed-bg: rgba(220, 38, 38, 0.18);
+    --color-diff-removed-text: #f87171;
+    --color-diff-hunk-header-bg: rgba(106, 133, 241, 0.12);
+
+    --color-conflict-ours-bg: rgba(106, 133, 241, 0.18);
+    --color-conflict-theirs-bg: rgba(168, 85, 247, 0.18);
+    --color-conflict-base-bg: rgba(255, 255, 255, 0.05);
+  }
+}
+
+[data-theme='dark'] {
+  --color-bg-primary: #1b1d22;
+  --color-bg-secondary: #16181c;
+  --color-bg-tertiary: #222530;
+  --color-bg-overlay: #24262e;
+  --color-bg-opaque: #131418;
+  --color-bg-hover: rgba(255, 255, 255, 0.06);
+  --color-bg-active: rgba(255, 255, 255, 0.1);
+
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  --color-text-primary: #e8eaf0;
+  --color-text-secondary: rgba(232, 234, 240, 0.8);
+  --color-text-muted: rgba(232, 234, 240, 0.55);
+  --color-text-disabled: rgba(232, 234, 240, 0.28);
+
+  --color-accent: #6a85f1;
+  --color-accent-hover: #8399f4;
+  --color-accent-subtle: rgba(106, 133, 241, 0.2);
+
+  --color-danger-subtle: rgba(220, 38, 38, 0.2);
+  --color-warning-subtle: rgba(217, 119, 6, 0.2);
+  --color-success-subtle: rgba(22, 163, 74, 0.2);
+
+  --color-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --color-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+  --color-diff-added-bg: rgba(22, 163, 74, 0.2);
+  --color-diff-added-text: #4ade80;
+  --color-diff-removed-bg: rgba(220, 38, 38, 0.18);
+  --color-diff-removed-text: #f87171;
+  --color-diff-hunk-header-bg: rgba(106, 133, 241, 0.12);
+
+  --color-conflict-ours-bg: rgba(106, 133, 241, 0.18);
+  --color-conflict-theirs-bg: rgba(168, 85, 247, 0.18);
+  --color-conflict-base-bg: rgba(255, 255, 255, 0.05);
+}

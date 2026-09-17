@@ -1,0 +1,79 @@
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+
+  let { repo }: { repo: RepoStore } = $props();
+
+  const status = $derived(repo.status);
+</script>
+
+<div class="status-bar">
+  <span class="branch">
+    <span class="glyph">⎇</span>
+    {status?.branch ?? (status?.detached ? 'detached HEAD' : '—')}
+  </span>
+  {#if status?.upstream}
+    <span class="divergence" title={`Upstream: ${status.upstream}`}>
+      {#if status.ahead > 0}<span class="ahead">↑{status.ahead}</span>{/if}
+      {#if status.behind > 0}<span class="behind">↓{status.behind}</span>{/if}
+      {#if status.ahead === 0 && status.behind === 0}<span class="synced">in sync</span>{/if}
+    </span>
+  {/if}
+
+  <span class="spacer"></span>
+
+  {#if repo.busy}
+    <span class="working">Working…</span>
+  {:else if repo.error}
+    <span class="err" title={repo.error}>{repo.error}</span>
+  {/if}
+</div>
+
+<style>
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+    height: var(--statusbar-height);
+    padding: 0 var(--spacing-3);
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-border);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .branch {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    color: var(--color-text-secondary);
+  }
+  .glyph {
+    opacity: 0.7;
+  }
+
+  .divergence {
+    display: flex;
+    gap: var(--spacing-1);
+  }
+  .ahead {
+    color: var(--color-success);
+  }
+  .behind {
+    color: var(--color-warning);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .working {
+    color: var(--color-accent);
+  }
+  .err {
+    color: var(--color-danger);
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>

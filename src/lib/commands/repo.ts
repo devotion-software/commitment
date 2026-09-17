@@ -1,0 +1,26 @@
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+
+/** Prompt the user to pick a repository directory. Returns the chosen path,
+ *  or null if cancelled. */
+export async function openRepoDialog(): Promise<string | null> {
+  const selected = await open({ directory: true, multiple: false, title: 'Open Repository' });
+  if (typeof selected === 'string') return selected;
+  return null;
+}
+
+/** Validate + register a repository at `path`, returning its canonical path.
+ *  Delegates to the Rust `open_repo` command (see src-tauri git module). */
+export async function openRepo(path: string): Promise<string> {
+  return invoke<string>('open_repo', { path });
+}
+
+/** Clone `url` into `dest` and register it, returning the working-dir path. */
+export async function cloneRepo(url: string, dest: string): Promise<string> {
+  return invoke<string>('clone_repo', { url, dest });
+}
+
+/** Release backend resources for a repo when its tab closes. */
+export async function closeRepo(path: string): Promise<void> {
+  await invoke('close_repo', { path });
+}

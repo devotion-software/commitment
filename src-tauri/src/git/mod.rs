@@ -1,0 +1,241 @@
+//! Git engine — thin, well-tested wrappers around `git2`.
+//!
+//! All `git2` interaction lives here. Commands look repositories up in the
+//! [`RepoRegistry`] (keyed by canonical working-directory path) and run
+//! operations under a per-repo mutex, since `git2::Repository` is `Send` but
+//! not `Sync`.
+
+use dashmap::DashMap;
+use git2::Repository;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::error::CommitmentError;
+
+pub mod branch;
+pub mod commit;
+pub mod diff;
+pub mod dto;
+pub mod remote;
+pub mod stage;
+pub mod status;
+
+/// Handle to an open repository, shared across commands/threads.
+pub type RepoHandle = Arc<Mutex<Repository>>;
+
+/// Concurrent registry of open repository handles across all tabs.
+#[derive(Default)]
+pub struct RepoRegistry {
+    repos: DashMap<PathBuf, RepoHandle>,
+}
+
+impl RepoRegistry {
+    pub fn new() -> Self {
+        Self {
+            repos: DashMap::new(),
+        }
+    }
+
+    /// Canonical key for a repository: the canonicalised working directory
+    /// (or the git dir for bare repos).
+    fn canonical_key(repo: &Repository) -> Result<PathBuf, CommitmentError> {
+        let path = repo.workdir().unwrap_or_else(|| repo.path());
+        std::fs::canonicalize(path).map_err(CommitmentError::Io)
+    }
+
+    /// Discover and register the repository containing `path`. Returns its
+    /// canonical key as a string (the identity used by every other command).
+    pub fn open(&self, path: &str) -> Result<String, CommitmentError> {
+        let p = Path::new(path);
+        if !p.exists() {
+            return Err(CommitmentError::InvalidPath(path.to_string()));
+        }
+        let repo =
+            Repository::discover(p).map_err(|_| CommitmentError::RepoNotFound(path.into()))?;
+        let key = Self::canonical_key(&repo)?;
+        let key_str = key.to_string_lossy().into_owned();
+        self.repos
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(repo)));
+        Ok(key_str)
+    }
+
+    /// Clone `url` into `dest` and register the result. Returns its canonical key.
+    pub fn clone(&self, url: &str, dest: &str) -> Result<String, CommitmentError> {
+        let repo = Repository::clone(url, dest)?;
+        let key = Self::canonical_key(&repo)?;
+        let key_str = key.to_string_lossy().into_owned();
+        self.repos
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(repo)));
+        Ok(key_str)
+    }
+
+    /// Drop the handle for `path` (called when a tab closes). Idempotent.
+    pub fn close(&self, path: &str) {
+        // Try the canonical form first, then the raw path, so callers can pass
+        // either the key returned by `open` or the original path.
+        if let Ok(canon) = std::fs::canonicalize(path) {
+            self.repos.remove(&canon);
+        }
+        self.repos.remove(&PathBuf::from(path));
+    }
+
+    /// Number of currently-open repositories (used in tests / diagnostics).
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.repos.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.repos.is_empty()
+    }
+
+    /// Look up an open repository handle, opening it on demand if the registry
+    /// was evicted or the tab predates this process.
+    fn handle(&self, path: &str) -> Result<RepoHandle, CommitmentError> {
+        let canon = std::fs::canonicalize(path)
+            .map_err(|_| CommitmentError::RepoNotFound(path.to_string()))?;
+        if let Some(h) = self.repos.get(&canon) {
+            return Ok(h.clone());
+        }
+        // Not present — discover and insert.
+        self.open(path)?;
+        self.repos
+            .get(&canon)
+            .map(|h| h.clone())
+            .ok_or_else(|| CommitmentError::RepoNotOpen(path.to_string()))
+    }
+
+    /// Run `f` with a locked reference to the repository at `path`.
+    pub fn with_repo<T>(
+        &self,
+        path: &str,
+        f: impl FnOnce(&Repository) -> Result<T, CommitmentError>,
+    ) -> Result<T, CommitmentError> {
+        let handle = self.handle(path)?;
+        let repo = handle
+            .lock()
+            .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
+        f(&repo)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_support::init_repo;
+
+    #[test]
+    fn open_registers_repo_and_is_idempotent() {
+        let (_tmp, path) = init_repo();
+        let reg = RepoRegistry::new();
+        let key1 = reg.open(&path).unwrap();
+        let key2 = reg.open(&path).unwrap();
+        assert_eq!(key1, key2);
+        assert_eq!(reg.len(), 1);
+    }
+
+    #[test]
+    fn open_nonexistent_path_errors() {
+        let reg = RepoRegistry::new();
+        let err = reg.open("/no/such/path/hopefully").unwrap_err();
+        assert!(matches!(err, CommitmentError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn open_non_repo_dir_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = RepoRegistry::new();
+        let err = reg.open(tmp.path().to_str().unwrap()).unwrap_err();
+        assert!(matches!(err, CommitmentError::RepoNotFound(_)));
+    }
+
+    #[test]
+    fn close_removes_handle() {
+        let (_tmp, path) = init_repo();
+        let reg = RepoRegistry::new();
+        reg.open(&path).unwrap();
+        assert_eq!(reg.len(), 1);
+        reg.close(&path);
+        assert!(reg.is_empty());
+    }
+
+    #[test]
+    fn with_repo_reopens_after_close() {
+        let (_tmp, path) = init_repo();
+        let reg = RepoRegistry::new();
+        reg.open(&path).unwrap();
+        reg.close(&path);
+        // with_repo transparently reopens.
+        let is_bare = reg.with_repo(&path, |r| Ok(r.is_bare())).unwrap();
+        assert!(!is_bare);
+        assert_eq!(reg.len(), 1);
+    }
+}
+
+/// Shared test helpers for constructing throwaway repositories.
+#[cfg(test)]
+pub mod test_support {
+    use git2::{Repository, Signature};
+    use std::fs;
+    use std::path::Path;
+    use tempfile::TempDir;
+
+    /// Create an empty initialised repo in a fresh temp dir.
+    /// Returns the TempDir guard (keep it alive) and its path string.
+    pub fn init_repo() -> (TempDir, String) {
+        let tmp = tempfile::tempdir().unwrap();
+        Repository::init(tmp.path()).unwrap();
+        let path = tmp.path().to_str().unwrap().to_string();
+        (tmp, path)
+    }
+
+    /// A deterministic signature for test commits.
+    pub fn sig() -> Signature<'static> {
+        Signature::new(
+            "Tester",
+            "tester@example.com",
+            &git2::Time::new(1_600_000_000, 0),
+        )
+        .unwrap()
+    }
+
+    /// Write a file (creating parent dirs) inside the repo working tree.
+    pub fn write_file(root: &Path, rel: &str, contents: &str) {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(full, contents).unwrap();
+    }
+
+    /// Stage `rel` and create a commit, returning the new commit oid string.
+    pub fn commit_file(repo: &Repository, rel: &str, contents: &str, message: &str) -> String {
+        let root = repo.workdir().unwrap();
+        write_file(root, rel, contents);
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(rel)).unwrap();
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let signature = sig();
+        let parents: Vec<git2::Commit> = match repo.head().ok().and_then(|h| h.target()) {
+            Some(oid) => vec![repo.find_commit(oid).unwrap()],
+            None => vec![],
+        };
+        let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
+        let oid = repo
+            .commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                message,
+                &tree,
+                &parent_refs,
+            )
+            .unwrap();
+        oid.to_string()
+    }
+}
