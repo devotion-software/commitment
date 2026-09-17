@@ -55,14 +55,27 @@ vi.mock('$lib/commands/secrets', () => ({
   setDisabledSecretRules: vi.fn(),
 }));
 
+vi.mock('$lib/commands/forge', () => ({
+  hasForge: vi.fn(),
+  listPullRequests: vi.fn(),
+  getPrDiff: vi.fn(),
+  getCiStatus: vi.fn(),
+  getPrComments: vi.fn(),
+  postPrComment: vi.fn(),
+  mergePr: vi.fn(),
+  createPr: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
+import * as forge from '$lib/commands/forge';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
 const mockedAdv = vi.mocked(adv);
 const mockedSecrets = vi.mocked(secrets);
+const mockedForge = vi.mocked(forge);
 
 function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -120,6 +133,7 @@ describe('RepoStore', () => {
     mockedAdv.getSignatureStatus.mockResolvedValue({ signed: false, kind: null });
     mockedAdv.operationState.mockResolvedValue({ kind: 'clean', conflicted: [] });
     mockedSecrets.scanStagedSecrets.mockResolvedValue([]);
+    mockedForge.hasForge.mockResolvedValue(false);
   });
 
   it('refresh loads status, branches and remotes', async () => {
@@ -304,6 +318,68 @@ describe('RepoStore', () => {
     const store = new RepoStore('/repo');
     await store.abortOperation();
     expect(mockedAdv.abortOperation).toHaveBeenCalledWith('/repo');
+  });
+
+  it('detects a forge on refresh', async () => {
+    mockedForge.hasForge.mockResolvedValue(true);
+    const store = new RepoStore('/repo');
+    await store.refresh();
+    expect(store.hasForge).toBe(true);
+  });
+
+  it('loadPullRequests populates PRs when a forge is present', async () => {
+    mockedForge.hasForge.mockResolvedValue(true);
+    mockedForge.listPullRequests.mockResolvedValue([
+      {
+        number: 1,
+        title: 'PR',
+        state: 'open',
+        author: 'me',
+        sourceBranch: 'feat',
+        targetBranch: 'main',
+        webUrl: 'u',
+        draft: false,
+        body: '',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]);
+    const store = new RepoStore('/repo');
+    await store.refresh();
+    await store.loadPullRequests();
+    expect(store.pullRequests).toHaveLength(1);
+  });
+
+  it('selectPr loads comments, CI and file diffs', async () => {
+    mockedForge.getPrComments.mockResolvedValue([
+      { id: '1', author: 'a', body: 'hi', path: null, line: null, createdAt: '' },
+    ]);
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [] });
+    mockedForge.getPrDiff.mockResolvedValue([
+      { path: 'a.txt', oldPath: null, status: 'modified', binary: false, hunks: [] },
+    ]);
+    const store = new RepoStore('/repo');
+    const pr = {
+      number: 2,
+      title: 'T',
+      state: 'open',
+      author: 'me',
+      sourceBranch: 'feat',
+      targetBranch: 'main',
+      webUrl: 'u',
+      draft: false,
+      body: '',
+      createdAt: '',
+      updatedAt: '',
+    };
+    await store.selectPr(pr);
+    expect(store.selectedPr?.number).toBe(2);
+    expect(store.prComments).toHaveLength(1);
+    expect(store.prCiStatus?.state).toBe('success');
+    expect(store.prDiffs).toHaveLength(1);
+    // First file auto-selected.
+    expect(store.prSelectedFile).toBe('a.txt');
+    expect(store.prCurrentDiff?.path).toBe('a.txt');
   });
 
   it('useRepo returns a stable per-path instance', () => {

@@ -9,6 +9,7 @@
   import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
   import BisectBar from './BisectBar.svelte';
+  import PrPanel from './PrPanel.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
 
@@ -112,6 +113,9 @@
     {/if}
     <StatusBar {repo} />
   </div>
+  {#if repo.hasForge}
+    <PrPanel {repo} />
+  {/if}
 </div>
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />

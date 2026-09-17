@@ -50,6 +50,17 @@ vi.mock('$lib/commands/secrets', () => ({
   setDisabledSecretRules: vi.fn(),
 }));
 
+vi.mock('$lib/commands/forge', () => ({
+  hasForge: vi.fn().mockResolvedValue(false),
+  listPullRequests: vi.fn().mockResolvedValue([]),
+  getPrDiff: vi.fn().mockResolvedValue([]),
+  getCiStatus: vi.fn(),
+  getPrComments: vi.fn(),
+  postPrComment: vi.fn(),
+  mergePr: vi.fn(),
+  createPr: vi.fn(),
+}));
+
 import * as git from '$lib/commands/git';
 import { RepoStore } from '$lib/stores/repo.svelte';
 

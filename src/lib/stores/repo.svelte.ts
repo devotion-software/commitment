@@ -9,7 +9,10 @@ import type {
   OperationState,
   RebaseTodo,
   RemoteInfo,
+  CiStatus,
+  PullRequest,
   RepoStatus,
+  ReviewComment,
   SecretFinding,
   SigningConfig,
   StashEntry,
@@ -19,6 +22,7 @@ import type {
 import * as git from '$lib/commands/git';
 import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
+import * as forge from '$lib/commands/forge';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -99,6 +103,17 @@ export class RepoStore {
 
   // Pre-commit secret findings awaiting user confirmation.
   secretFindings = $state<SecretFinding[]>([]);
+
+  // Forge (PR/MR/CI) state.
+  hasForge = $state(false);
+  pullRequests = $state<PullRequest[]>([]);
+  prLoading = $state(false);
+  selectedPr = $state<PullRequest | null>(null);
+  prComments = $state<ReviewComment[]>([]);
+  prCiStatus = $state<CiStatus | null>(null);
+  prDiffs = $state<FileDiff[]>([]);
+  prDiffLoading = $state(false);
+  prSelectedFile = $state<string | null>(null);
 
   get inConflict(): boolean {
     return this.operation.conflicted.length > 0;
@@ -185,12 +200,14 @@ export class RepoStore {
       adv.getSigningConfig(this.path),
       adv.bisectState(this.path),
       adv.operationState(this.path),
+      forge.hasForge(this.path),
     ]);
     if (results[0].status === 'fulfilled') this.worktrees = results[0].value;
     if (results[1].status === 'fulfilled') this.submodules = results[1].value;
     if (results[2].status === 'fulfilled') this.lfsPatterns = results[2].value?.patterns ?? [];
     if (results[3].status === 'fulfilled') this.signing = results[3].value;
     if (results[4].status === 'fulfilled') this.bisect = results[4].value;
+    if (results[6].status === 'fulfilled') this.hasForge = results[6].value;
     if (results[5].status === 'fulfilled') {
       this.operation = results[5].value;
       // If the active conflict file was resolved, drop it.
@@ -521,6 +538,79 @@ export class RepoStore {
       await adv.bisectReset(this.path);
       this.bisect = { inProgress: false, current: null, remaining: 0, firstBad: null };
     });
+  }
+
+  // ── Forge (PR/MR/CI) ──────────────────────────────────────────────────────
+
+  async loadPullRequests(): Promise<void> {
+    if (!this.hasForge) return;
+    this.prLoading = true;
+    try {
+      this.pullRequests = await forge.listPullRequests(this.path);
+    } catch (e) {
+      this.error = errorMessage(e);
+    } finally {
+      this.prLoading = false;
+    }
+  }
+
+  /** Select a PR and load its comments, CI status and file diff. */
+  async selectPr(pr: PullRequest): Promise<void> {
+    this.selectedPr = pr;
+    this.prComments = [];
+    this.prCiStatus = null;
+    this.prDiffs = [];
+    this.prSelectedFile = null;
+    this.prDiffLoading = true;
+    try {
+      const [comments, ci, diffs] = await Promise.all([
+        forge.getPrComments(this.path, pr.number),
+        forge.getCiStatus(this.path, pr.sourceBranch).catch(() => null),
+        forge.getPrDiff(this.path, pr.number).catch(() => []),
+      ]);
+      this.prComments = comments;
+      this.prCiStatus = ci;
+      this.prDiffs = diffs;
+      this.prSelectedFile = diffs[0]?.path ?? null;
+    } catch (e) {
+      this.error = errorMessage(e);
+    } finally {
+      this.prDiffLoading = false;
+    }
+  }
+
+  /** The currently-selected PR file's diff. */
+  get prCurrentDiff(): FileDiff | null {
+    return this.prDiffs.find((d) => d.path === this.prSelectedFile) ?? null;
+  }
+
+  closePr(): void {
+    this.selectedPr = null;
+    this.prComments = [];
+    this.prCiStatus = null;
+    this.prDiffs = [];
+    this.prSelectedFile = null;
+  }
+
+  async postPrComment(body: string): Promise<void> {
+    if (!this.selectedPr) return;
+    const number = this.selectedPr.number;
+    await forge.postPrComment(this.path, number, body);
+    this.prComments = await forge.getPrComments(this.path, number);
+  }
+
+  async mergePr(method: import('$lib/types').MergeMethod): Promise<void> {
+    if (!this.selectedPr) return;
+    const number = this.selectedPr.number;
+    await this.mutate(async () => {
+      await forge.mergePr(this.path, number, method);
+      this.closePr();
+      await this.loadPullRequests();
+    });
+  }
+
+  createPr(title: string, body: string, source: string, target: string): Promise<PullRequest> {
+    return forge.createPr(this.path, title, body, source, target);
   }
 }
 

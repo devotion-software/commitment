@@ -1,0 +1,265 @@
+//! Forge integration: a `ForgeProvider` abstraction over GitHub, GitLab and
+//! Bitbucket (including self-hosted/Enterprise via configurable base URLs).
+//!
+//! Repos whose remote matches no provider simply get `None` — core git still
+//! works fully. Provider detection, repo-slug parsing, endpoint building and
+//! response parsing are all pure and unit-tested; the HTTP round-trips need a
+//! live forge + token.
+
+pub mod bitbucket;
+pub mod diff;
+pub mod github;
+pub mod gitlab;
+
+use async_trait::async_trait;
+use serde::Serialize;
+
+use crate::credentials::accounts::{parse_host, Provider};
+use crate::error::CommitmentError;
+use crate::git::dto::FileDiff;
+
+/// A pull request / merge request.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+    /// PR/MR number as shown in the UI.
+    pub number: u64,
+    pub title: String,
+    /// "open" | "closed" | "merged" | "draft".
+    pub state: String,
+    pub author: String,
+    pub source_branch: String,
+    pub target_branch: String,
+    pub web_url: String,
+    pub draft: bool,
+    pub body: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// A single CI check / status.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiCheck {
+    pub name: String,
+    /// "success" | "failure" | "pending" | "skipped".
+    pub status: String,
+    pub url: Option<String>,
+}
+
+/// Aggregate CI status for a ref/PR.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiStatus {
+    /// "success" | "failure" | "pending" | "none".
+    pub state: String,
+    pub checks: Vec<CiCheck>,
+}
+
+/// A review comment on a PR/MR.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewComment {
+    pub id: String,
+    pub author: String,
+    pub body: String,
+    pub path: Option<String>,
+    pub line: Option<u64>,
+    pub created_at: String,
+}
+
+/// Merge strategy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+impl MergeMethod {
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "squash" => MergeMethod::Squash,
+            "rebase" => MergeMethod::Rebase,
+            _ => MergeMethod::Merge,
+        }
+    }
+}
+
+/// The provider-agnostic forge interface.
+#[async_trait]
+pub trait ForgeProvider: Send + Sync {
+    async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError>;
+    async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError>;
+    async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError>;
+    async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError>;
+    async fn post_comment(&self, number: u64, body: &str) -> Result<(), CommitmentError>;
+    async fn merge_pr(&self, number: u64, method: MergeMethod) -> Result<(), CommitmentError>;
+    async fn create_pr(
+        &self,
+        title: &str,
+        body: &str,
+        source: &str,
+        target: &str,
+    ) -> Result<PullRequest, CommitmentError>;
+}
+
+/// Owner + repo name parsed from a remote URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSlug {
+    pub owner: String,
+    pub repo: String,
+}
+
+/// Parse the owner/repo (or group/subgroup/repo) from a git remote URL.
+/// GitLab supports nested groups, so `owner` may contain slashes.
+pub fn parse_slug(url: &str) -> Option<RepoSlug> {
+    let url = url.trim();
+    // Get the path after the host.
+    let path = if let Some((_, rest)) = url.split_once("://") {
+        // scheme://[user@]host[:port]/owner/repo
+        let after_authority = rest.split_once('/').map(|(_, p)| p)?;
+        after_authority.to_string()
+    } else if let Some((_, rest)) = url.split_once('@') {
+        // scp-like: git@host:owner/repo(.git)
+        rest.split_once(':').map(|(_, p)| p)?.to_string()
+    } else {
+        return None;
+    };
+
+    let path = path.trim_start_matches('/').trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let repo = parts.pop().unwrap().to_string();
+    let owner = parts.join("/");
+    if owner.is_empty() || repo.is_empty() {
+        None
+    } else {
+        Some(RepoSlug { owner, repo })
+    }
+}
+
+/// Detect the forge provider from a remote URL's host.
+pub fn detect_provider(url: &str) -> Provider {
+    let host = parse_host(url).unwrap_or_default();
+    if host == "github.com" || host.starts_with("github.") || host.contains("github") {
+        Provider::Github
+    } else if host == "gitlab.com" || host.starts_with("gitlab.") || host.contains("gitlab") {
+        Provider::Gitlab
+    } else if host == "bitbucket.org" || host.contains("bitbucket") {
+        Provider::Bitbucket
+    } else {
+        Provider::Generic
+    }
+}
+
+/// Configuration for building a provider instance.
+pub struct ForgeConfig {
+    pub provider: Provider,
+    pub host: String,
+    pub owner: String,
+    pub repo: String,
+    pub token: String,
+}
+
+/// Build a boxed provider for a repo, or `None` for generic/unknown remotes.
+pub fn build_provider(cfg: ForgeConfig) -> Option<Box<dyn ForgeProvider>> {
+    match cfg.provider {
+        Provider::Github => Some(Box::new(github::GithubProvider::new(
+            &cfg.host, &cfg.owner, &cfg.repo, &cfg.token,
+        ))),
+        Provider::Gitlab => Some(Box::new(gitlab::GitlabProvider::new(
+            &cfg.host, &cfg.owner, &cfg.repo, &cfg.token,
+        ))),
+        Provider::Bitbucket => Some(Box::new(bitbucket::BitbucketProvider::new(
+            &cfg.host, &cfg.owner, &cfg.repo, &cfg.token,
+        ))),
+        Provider::Generic => None,
+    }
+}
+
+/// Shared reqwest client builder.
+pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
+    reqwest::Client::builder()
+        .user_agent("commitment")
+        .build()
+        .map_err(|e| CommitmentError::Network(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_slug_https() {
+        let s = parse_slug("https://github.com/octocat/Hello-World.git").unwrap();
+        assert_eq!(s.owner, "octocat");
+        assert_eq!(s.repo, "Hello-World");
+    }
+
+    #[test]
+    fn parse_slug_scp() {
+        let s = parse_slug("git@github.com:octocat/Hello-World.git").unwrap();
+        assert_eq!(s.owner, "octocat");
+        assert_eq!(s.repo, "Hello-World");
+    }
+
+    #[test]
+    fn parse_slug_gitlab_nested_group() {
+        let s = parse_slug("https://gitlab.com/group/subgroup/project.git").unwrap();
+        assert_eq!(s.owner, "group/subgroup");
+        assert_eq!(s.repo, "project");
+    }
+
+    #[test]
+    fn parse_slug_without_git_suffix() {
+        let s = parse_slug("https://github.com/a/b").unwrap();
+        assert_eq!(s.repo, "b");
+    }
+
+    #[test]
+    fn parse_slug_rejects_incomplete() {
+        assert!(parse_slug("https://github.com/onlyowner").is_none());
+        assert!(parse_slug("not a url").is_none());
+    }
+
+    #[test]
+    fn detect_providers() {
+        assert_eq!(detect_provider("https://github.com/a/b"), Provider::Github);
+        assert_eq!(detect_provider("git@gitlab.com:a/b.git"), Provider::Gitlab);
+        assert_eq!(
+            detect_provider("https://gitlab.corp.io/a/b"),
+            Provider::Gitlab
+        );
+        assert_eq!(
+            detect_provider("https://bitbucket.org/a/b"),
+            Provider::Bitbucket
+        );
+        assert_eq!(
+            detect_provider("https://git.example.com/a/b"),
+            Provider::Generic
+        );
+    }
+
+    #[test]
+    fn generic_remote_has_no_provider() {
+        let cfg = ForgeConfig {
+            provider: Provider::Generic,
+            host: "git.example.com".into(),
+            owner: "a".into(),
+            repo: "b".into(),
+            token: "t".into(),
+        };
+        assert!(build_provider(cfg).is_none());
+    }
+
+    #[test]
+    fn merge_method_parsing() {
+        assert_eq!(MergeMethod::from_str("squash"), MergeMethod::Squash);
+        assert_eq!(MergeMethod::from_str("rebase"), MergeMethod::Rebase);
+        assert_eq!(MergeMethod::from_str("anything"), MergeMethod::Merge);
+    }
+}

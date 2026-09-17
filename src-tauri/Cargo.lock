@@ -551,6 +551,7 @@ name = "commitment"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "dashmap",
  "dirs 5.0.1",
  "git2",

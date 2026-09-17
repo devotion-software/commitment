@@ -293,6 +293,47 @@ export interface RuleInfo {
   confidence: Confidence;
 }
 
+// ── Forge integration (M8) ────────────────────────────────────────────────────
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  /** 'open' | 'closed' | 'merged' | 'draft' */
+  state: string;
+  author: string;
+  sourceBranch: string;
+  targetBranch: string;
+  webUrl: string;
+  draft: boolean;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CiCheck {
+  name: string;
+  /** 'success' | 'failure' | 'pending' | 'skipped' */
+  status: string;
+  url: string | null;
+}
+
+export interface CiStatus {
+  /** 'success' | 'failure' | 'pending' | 'none' */
+  state: string;
+  checks: CiCheck[];
+}
+
+export interface ReviewComment {
+  id: string;
+  author: string;
+  body: string;
+  path: string | null;
+  line: number | null;
+  createdAt: string;
+}
+
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

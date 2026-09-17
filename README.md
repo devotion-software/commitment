@@ -35,6 +35,12 @@ Milestones **M0–M4** are implemented:
   generic assignments, plus a Shannon-entropy heuristic), non-blocking
   confirm-to-proceed findings in the commit box, and a per-repo toggleable rule
   set in repository settings.
+- **M8 — forge integration**: a `ForgeProvider` abstraction with GitHub
+  (+ Enterprise), GitLab (+ self-managed) and Bitbucket implementations —
+  PR/MR listing, **in-app PR diff review** (per-file, syntax-highlighted),
+  CI status, review comments (view + post), merge (merge/squash/rebase) and
+  create-PR — surfaced in a contextual right-hand PR panel that appears whenever
+  the repo's remote is a supported forge.
 
 Multi-tab shell with light/dark/high-contrast themes (core tokens shared with
 Rowmance) throughout.

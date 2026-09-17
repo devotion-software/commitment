@@ -5,6 +5,7 @@ mod commands;
 mod credentials;
 mod db;
 mod error;
+mod forge;
 mod git;
 mod secrets;
 mod watcher;
@@ -148,6 +149,15 @@ pub fn run() {
             commands::secrets::get_disabled_secret_rules,
             commands::secrets::set_disabled_secret_rules,
             commands::secrets::scan_staged_secrets,
+            // Forge (PR/MR/CI)
+            commands::forge::has_forge,
+            commands::forge::list_pull_requests,
+            commands::forge::get_pr_diff,
+            commands::forge::get_ci_status,
+            commands::forge::get_pr_comments,
+            commands::forge::post_pr_comment,
+            commands::forge::merge_pr,
+            commands::forge::create_pr,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Commitment");

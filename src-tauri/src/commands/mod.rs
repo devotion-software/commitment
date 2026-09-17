@@ -5,6 +5,7 @@
 pub mod advanced;
 pub mod config;
 pub mod credentials;
+pub mod forge;
 pub mod git;
 pub mod history;
 pub mod secrets;
