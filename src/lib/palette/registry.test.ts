@@ -1,0 +1,82 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { buildItems } from './registry';
+import { TabsStore } from '$lib/stores/tabs.svelte';
+import type { RepoStore } from '$lib/stores/repo.svelte';
+import type { BranchInfo } from '$lib/types';
+
+function branch(name: string, isHead = false, isRemote = false): BranchInfo {
+  return { name, shorthand: name, isHead, isRemote, upstream: null, targetOid: 'x' };
+}
+
+/** Minimal RepoStore stand-in for building palette items. */
+function fakeRepo(branches: BranchInfo[]): RepoStore {
+  return {
+    branches,
+    setView: vi.fn(),
+    refresh: vi.fn(),
+    fetch: vi.fn(),
+    pull: vi.fn(),
+    push: vi.fn(),
+    checkout: vi.fn(),
+  } as unknown as RepoStore;
+}
+
+describe('buildItems', () => {
+  let tabs: TabsStore;
+  const onOpenRepo = vi.fn();
+  const onToggleTheme = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tabs = new TabsStore();
+  });
+
+  it('always includes global actions', () => {
+    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    const ids = items.map((i) => i.id);
+    expect(ids).toContain('action:open-repo');
+    expect(ids).toContain('action:cycle-theme');
+  });
+
+  it('omits repo-specific items when no repo is active', () => {
+    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    expect(items.every((i) => i.group !== 'Branches')).toBe(true);
+    expect(items.find((i) => i.id === 'action:pull')).toBeUndefined();
+  });
+
+  it('adds sync actions and local branches for the active repo', () => {
+    const repo = fakeRepo([
+      branch('main', true),
+      branch('dev'),
+      branch('origin/main', false, true),
+    ]);
+    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const ids = items.map((i) => i.id);
+    expect(ids).toContain('action:fetch');
+    expect(ids).toContain('action:pull');
+    expect(ids).toContain('action:push');
+    // Local branches become checkout items; remote branches are excluded.
+    expect(ids).toContain('branch:main');
+    expect(ids).toContain('branch:dev');
+    expect(ids).not.toContain('branch:origin/main');
+  });
+
+  it('checkout item invokes repo.checkout with the shorthand', () => {
+    const repo = fakeRepo([branch('dev')]);
+    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const devItem = items.find((i) => i.id === 'branch:dev')!;
+    devItem.run();
+    expect(repo.checkout).toHaveBeenCalledWith('dev');
+  });
+
+  it('lists other open repos to switch to, excluding the active one', () => {
+    const a = tabs.open('/repos/alpha');
+    tabs.open('/repos/beta'); // beta becomes active
+    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    const repoItems = items.filter((i) => i.group === 'Repositories');
+    expect(repoItems).toHaveLength(1);
+    expect(repoItems[0].title).toBe('Switch to alpha');
+    repoItems[0].run();
+    expect(tabs.activeId).toBe(a.id);
+  });
+});
