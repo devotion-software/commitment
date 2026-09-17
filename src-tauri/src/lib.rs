@@ -20,7 +20,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // NOTE: the updater plugin is intentionally not initialised yet — it
+        // requires a `plugins.updater` config (pubkey + endpoints) that is set
+        // up in M11 (Distribution). Initialising it now panics on the missing
+        // config. Re-enable alongside the release pipeline.
         .setup(|app| {
             build_menu(app)?;
             app.manage(RepoRegistry::new());
