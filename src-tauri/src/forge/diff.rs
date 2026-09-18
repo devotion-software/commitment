@@ -82,6 +82,7 @@ pub fn parse_hunks(body: &str) -> Vec<DiffHunk> {
             old_lineno,
             new_lineno,
             content: content.to_string(),
+            staged: false,
         });
     }
     hunks

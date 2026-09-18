@@ -92,6 +92,9 @@ export interface DiffLine {
   /** Line number in the new file, or null for deletions. */
   newLineno: number | null;
   content: string;
+  /** Whether this changed line is currently staged. Only populated by the
+   *  combined diff (`getFileDiffFull`); false elsewhere. */
+  staged: boolean;
 }
 
 export interface DiffHunk {
@@ -359,13 +362,13 @@ export interface ThemeData {
 
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
-/** Hunk/line actions wired into the diff viewer in the changes view.
- *  Absent (null) in the read-only history view. */
+/** Staging actions wired into the diff viewer in the changes view (GitHub
+ *  Desktop-style per-line checkboxes). Absent (null) in the read-only history
+ *  view. */
 export interface DiffViewerActions {
-  /** 'unstaged' → primary action stages; 'staged' → primary action unstages. */
-  side: 'unstaged' | 'staged';
-  onHunk: (_hunkIndex: number) => void;
-  onLines: (_hunkIndex: number, _lines: number[]) => void;
-  onDiscardHunk?: (_hunkIndex: number) => void;
-  onDiscardLines?: (_hunkIndex: number, _lines: number[]) => void;
+  /** Apply the exact set of staged changed-lines for the file. The viewer sends
+   *  the full desired selection; the backend rebuilds the index as HEAD + it. */
+  setStaged: (_selections: { hunk: number; lines: number[] }[]) => void;
+  /** Discard the given changed-lines, reverting them to HEAD. */
+  discardLines: (_selections: { hunk: number; lines: number[] }[]) => void;
 }

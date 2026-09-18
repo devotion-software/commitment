@@ -264,6 +264,10 @@ pub struct DiffLine {
     pub old_lineno: Option<u32>,
     pub new_lineno: Option<u32>,
     pub content: String,
+    /// Whether this changed line is currently part of the index (staged). Only
+    /// meaningful for the combined diff (`diff_file_full`); the one-sided staged/
+    /// unstaged and commit diffs leave it `false`.
+    pub staged: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

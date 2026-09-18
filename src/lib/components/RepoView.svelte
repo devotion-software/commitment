@@ -36,24 +36,15 @@
     }
   });
 
-  // Build the hunk/line actions for the currently-selected file & side.
+  // GitHub Desktop-style per-line staging for the currently-selected file. The
+  // viewer sends the full desired selection; the backend rebuilds the index.
   const diffActions = $derived.by<DiffViewerActions | null>(() => {
     const sel = repo.selection;
     if (!sel) return null;
     const file = sel.file;
-    if (sel.staged) {
-      return {
-        side: 'staged',
-        onHunk: (h) => repo.unstageHunk(file, h),
-        onLines: (h, lines) => repo.unstageLines(file, h, lines),
-      };
-    }
     return {
-      side: 'unstaged',
-      onHunk: (h) => repo.stageHunk(file, h),
-      onLines: (h, lines) => repo.stageLines(file, h, lines),
-      onDiscardHunk: (h) => repo.discardHunk(file, h),
-      onDiscardLines: (h, lines) => repo.discardLines(file, h, lines),
+      setStaged: (selections) => repo.setStagedLines(file, selections),
+      discardLines: (selections) => repo.discardSelectedLines(file, selections),
     };
   });
 </script>
@@ -147,7 +138,12 @@
               />
             </div>
             <div class="diff-body">
-              <DiffViewer diff={repo.diff} view={repo.diffView} actions={diffActions} />
+              <DiffViewer
+                diff={repo.diff}
+                view={repo.diffView}
+                actions={diffActions}
+                busy={repo.busy}
+              />
             </div>
           </div>
         </div>

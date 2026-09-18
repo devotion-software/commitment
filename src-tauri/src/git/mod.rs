@@ -15,6 +15,7 @@ use crate::error::CommitmentError;
 pub mod bisect;
 pub mod branch;
 pub mod cherrypick;
+pub mod combined;
 pub mod commit;
 pub mod conflict;
 pub mod diff;

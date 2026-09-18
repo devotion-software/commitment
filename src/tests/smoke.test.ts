@@ -14,6 +14,8 @@ vi.mock('$lib/commands/git', () => ({
   listBranches: vi.fn(),
   listRemotes: vi.fn(),
   getFileDiff: vi.fn(),
+  getFileDiffFull: vi.fn(),
+  setStagedLines: vi.fn(),
   stageFile: vi.fn(),
   unstageFile: vi.fn(),
   discardChanges: vi.fn(),
@@ -103,7 +105,7 @@ describe('Smoke: open → stage → commit → branch → checkout', () => {
       },
     ]);
     mocked.listRemotes.mockResolvedValue([{ name: 'origin', url: 'git@host:me/x.git' }]);
-    mocked.getFileDiff.mockResolvedValue({
+    mocked.getFileDiffFull.mockResolvedValue({
       path: 'a.txt',
       oldPath: null,
       status: 'modified',
@@ -123,7 +125,7 @@ describe('Smoke: open → stage → commit → branch → checkout', () => {
 
     // 2. Select the file → diff loads.
     await repo.select('a.txt', false);
-    expect(mocked.getFileDiff).toHaveBeenCalledWith('/repo', 'a.txt', false);
+    expect(mocked.getFileDiffFull).toHaveBeenCalledWith('/repo', 'a.txt');
     expect(repo.diff?.path).toBe('a.txt');
 
     // 3. Stage it → now appears staged.

@@ -92,6 +92,7 @@
     prefs.isDefault('showTabs') &&
       prefs.isDefault('restoreSession') &&
       prefs.isDefault('confirmBeforeDiscard') &&
+      prefs.isDefault('separateStagingSections') &&
       prefs.isDefault('autoUpdateCheck'),
   );
   const appearanceIsDefault = $derived(
@@ -105,6 +106,7 @@
     await prefs.reset('showTabs');
     await prefs.reset('restoreSession');
     await prefs.reset('confirmBeforeDiscard');
+    await prefs.reset('separateStagingSections');
     await prefs.reset('autoUpdateCheck');
   }
 
@@ -288,6 +290,21 @@
                   aria-label="Confirm Before Discarding"
                   checked={prefs.current.confirmBeforeDiscard}
                   onchange={(c) => prefs.set('confirmBeforeDiscard', c)}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Separate Staging Sections</span>
+                  <span class="label-hint"
+                    >Split the changes view into separate "Staged" and "Changes" panes. When off,
+                    files appear in one list with checkboxes to stage them inline.</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Separate Staging Sections"
+                  checked={prefs.current.separateStagingSections}
+                  onchange={(c) => prefs.set('separateStagingSections', c)}
                 />
               </div>
             </div>

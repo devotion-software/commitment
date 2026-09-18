@@ -8,6 +8,9 @@
 
   interface Props {
     checked?: boolean;
+    /** Renders a "mixed" state (a dash) — e.g. a partially-staged file. Visually
+     *  overrides the check mark; the box still reports `checked` to the caller. */
+    indeterminate?: boolean;
     id?: string;
     'aria-label'?: string;
     disabled?: boolean;
@@ -18,6 +21,7 @@
 
   let {
     checked = $bindable(false),
+    indeterminate = false,
     id,
     'aria-label': ariaLabel,
     disabled = false,
@@ -28,6 +32,13 @@
 
   const internalId = `checkbox-${Math.random().toString(36).slice(2)}`;
   const inputId = untrack(() => id ?? internalId);
+
+  // Keep the native input's DOM `indeterminate` flag in sync (it is a property,
+  // not an attribute, so it must be set imperatively for assistive tech).
+  let inputEl = $state<HTMLInputElement | null>(null);
+  $effect(() => {
+    if (inputEl) inputEl.indeterminate = indeterminate;
+  });
 
   function handleChange(e: Event) {
     const c = (e.currentTarget as HTMLInputElement).checked;
@@ -41,16 +52,27 @@
   class:checkbox-wrapper--disabled={disabled}
 >
   <input
+    bind:this={inputEl}
     id={inputId}
     type="checkbox"
     class="checkbox-input"
     {checked}
     {disabled}
     aria-label={ariaLabel}
+    aria-checked={indeterminate ? 'mixed' : checked}
     onchange={handleChange}
   />
-  <span class="checkbox-box" class:checkbox-box--checked={checked} aria-hidden="true">
-    <CheckboxCheckIcon class="checkbox-check" />
+  <span
+    class="checkbox-box"
+    class:checkbox-box--checked={checked || indeterminate}
+    class:checkbox-box--mixed={indeterminate}
+    aria-hidden="true"
+  >
+    {#if indeterminate}
+      <span class="checkbox-dash"></span>
+    {:else}
+      <CheckboxCheckIcon class="checkbox-check" />
+    {/if}
   </span>
 </label>
 
@@ -140,5 +162,15 @@
   .checkbox-box--checked :global(.checkbox-check) {
     opacity: 1;
     transform: scale(1);
+  }
+
+  .checkbox-dash {
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: white;
+  }
+  .checkbox-wrapper--sm .checkbox-dash {
+    width: 6px;
   }
 </style>

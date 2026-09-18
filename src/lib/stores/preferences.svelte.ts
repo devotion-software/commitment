@@ -17,6 +17,10 @@ export interface AppPreferences {
   autoUpdateCheck: boolean;
   /** Ask for confirmation before discarding a file's changes. */
   confirmBeforeDiscard: boolean;
+  /** Split the changes view into separate "Staged" and "Changes" panes. When
+   *  off (default), files are shown in one list with checkboxes to stage them
+   *  inline, GitHub-Desktop style. */
+  separateStagingSections: boolean;
 }
 
 /** The out-of-the-box preference values. */
@@ -27,6 +31,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   showTabs: false,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
+  separateStagingSections: false,
 };
 
 /**

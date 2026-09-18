@@ -4,6 +4,7 @@ use tauri::{AppHandle, State};
 
 use crate::db::ConfigStore;
 use crate::error::AppResult;
+use crate::git::combined::{self, LineSelection};
 use crate::git::dto::{BranchInfo, FileDiff, RemoteInfo, RepoStatus};
 use crate::git::remote::PullOutcome;
 use crate::git::{branch, commit, diff, hunk, remote, stage, status, RepoRegistry};
@@ -191,6 +192,42 @@ pub fn get_file_diff(
         } else {
             diff::diff_unstaged(repo, &file)
         }
+    })?)
+}
+
+/// Combined HEAD→worktree diff for a file, each changed line flagged staged or
+/// not (GitHub Desktop-style per-line staging).
+#[tauri::command]
+pub fn get_file_diff_full(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+) -> AppResult<FileDiff> {
+    Ok(registry.with_repo(&path, |repo| combined::diff_file_full(repo, &file))?)
+}
+
+/// Rebuild a file's staged content to exactly HEAD + the checked lines.
+#[tauri::command]
+pub fn set_staged_lines(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    selections: Vec<LineSelection>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| combined::set_staged(repo, &file, &selections))?)
+}
+
+/// Discard the selected combined-diff lines, reverting them to HEAD in both the
+/// working tree and the index.
+#[tauri::command]
+pub fn discard_selected_lines(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    selections: Vec<LineSelection>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        combined::discard_lines(repo, &file, &selections)
     })?)
 }
 

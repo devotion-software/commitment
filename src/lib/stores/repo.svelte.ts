@@ -295,11 +295,23 @@ export class RepoStore {
       return;
     }
     try {
-      this.diff = await git.getFileDiff(this.path, this.selection.file, this.selection.staged);
+      // The changes view shows the combined HEAD→worktree diff with per-line
+      // staged flags (GitHub Desktop-style); staging is driven by the checkboxes.
+      this.diff = await git.getFileDiffFull(this.path, this.selection.file);
     } catch {
-      // The file may no longer differ (e.g. after staging the last hunk).
+      // The file may no longer differ (e.g. after committing or discarding).
       this.diff = null;
     }
+  }
+
+  /** Set the exact set of staged lines for a file (index := HEAD + checked). */
+  setStagedLines(file: string, selections: git.LineSelection[]): Promise<void> {
+    return this.mutate(() => git.setStagedLines(this.path, file, selections));
+  }
+
+  /** Discard the given combined-diff lines, reverting them to HEAD. */
+  discardSelectedLines(file: string, selections: git.LineSelection[]): Promise<void> {
+    return this.mutate(() => git.discardSelectedLines(this.path, file, selections));
   }
 
   private async mutate(fn: () => Promise<void>): Promise<void> {
@@ -322,6 +334,20 @@ export class RepoStore {
 
   unstage(file: string): Promise<void> {
     return this.mutate(() => git.unstageFile(this.path, file));
+  }
+
+  /** Stage every given file, refreshing once after the batch. */
+  stageAll(files: string[]): Promise<void> {
+    return this.mutate(async () => {
+      for (const f of files) await git.stageFile(this.path, f);
+    });
+  }
+
+  /** Unstage every given file, refreshing once after the batch. */
+  unstageAll(files: string[]): Promise<void> {
+    return this.mutate(async () => {
+      for (const f of files) await git.unstageFile(this.path, f);
+    });
   }
 
   discard(file: string): Promise<void> {

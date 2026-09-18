@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { StatusEntry } from '$lib/types';
+  import type { StatusEntry, FileStatus } from '$lib/types';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
@@ -8,6 +8,7 @@
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
 
@@ -17,11 +18,25 @@
 
   let message = $state('');
   let pendingDiscard = $state<string | null>(null);
-  let fileMenu = $state<{ x: number; y: number; path: string; staged: boolean } | null>(null);
+  let fileMenu = $state<{
+    x: number;
+    y: number;
+    path: string;
+    inStaged: boolean;
+    inUnstaged: boolean;
+  } | null>(null);
 
-  function openFileMenu(e: MouseEvent, path: string, stagedSide: boolean) {
+  /** A file in the unified list, collapsing its staged/unstaged entries into one row. */
+  interface UnifiedEntry {
+    path: string;
+    status: FileStatus;
+    inStaged: boolean;
+    inUnstaged: boolean;
+  }
+
+  function openFileMenu(e: MouseEvent, path: string, inStaged: boolean, inUnstaged: boolean) {
     e.preventDefault();
-    fileMenu = { x: e.clientX, y: e.clientY, path, staged: stagedSide };
+    fileMenu = { x: e.clientX, y: e.clientY, path, inStaged, inUnstaged };
   }
 
   /** Discard a file, prompting for confirmation unless the user opted out. */
@@ -44,8 +59,54 @@
   const unstaged = $derived(repo.status?.unstaged ?? []);
   const canCommit = $derived(staged.length > 0 && message.trim().length > 0 && !repo.busy);
 
+  const separateSections = $derived(prefs.current.separateStagingSections);
+
   function isSelected(entry: StatusEntry, stagedSide: boolean): boolean {
     return repo.selection?.file === entry.path && repo.selection?.staged === stagedSide;
+  }
+
+  // ── Unified (GitHub-Desktop-style) list ─────────────────────────────────────
+  // A file can appear in both `staged` and `unstaged` (partial staging), so
+  // collapse by path: fully staged → checked, partially staged → indeterminate,
+  // not staged → unchecked. Working-tree status wins for the glyph.
+  const unified = $derived.by<UnifiedEntry[]>(() => {
+    const map = new Map<string, UnifiedEntry>();
+    for (const e of unstaged) {
+      map.set(e.path, { path: e.path, status: e.status, inStaged: false, inUnstaged: true });
+    }
+    for (const e of staged) {
+      const existing = map.get(e.path);
+      if (existing) existing.inStaged = true;
+      else map.set(e.path, { path: e.path, status: e.status, inStaged: true, inUnstaged: false });
+    }
+    return [...map.values()].sort((a, b) => a.path.localeCompare(b.path));
+  });
+
+  const allStaged = $derived(
+    unified.length > 0 && unified.every((u) => u.inStaged && !u.inUnstaged),
+  );
+  const anyStaged = $derived(unified.some((u) => u.inStaged));
+
+  /** Toggle a single file's staged state (partial files stage the remainder). */
+  function toggleFile(u: UnifiedEntry) {
+    if (u.inStaged && !u.inUnstaged) repo.unstage(u.path);
+    else repo.stage(u.path);
+  }
+
+  /** Master checkbox: stage everything with pending changes, else unstage all. */
+  function toggleAll() {
+    const pending = unified.filter((u) => u.inUnstaged).map((u) => u.path);
+    if (pending.length > 0) repo.stageAll(pending);
+    else repo.unstageAll(unified.map((u) => u.path));
+  }
+
+  function isSelectedPath(path: string): boolean {
+    return repo.selection?.file === path;
+  }
+
+  /** Select a unified row's diff — prefer the working-tree side when present. */
+  function selectUnified(u: UnifiedEntry) {
+    repo.select(u.path, !u.inUnstaged);
   }
 
   async function doCommit(force = false) {
@@ -63,70 +124,124 @@
 </script>
 
 <div class="changes">
-  <section class="pane">
-    <header class="pane-header">
-      <span>Staged</span>
-      <span class="count">{staged.length}</span>
-    </header>
-    <ul class="file-list">
-      {#each staged as entry (entry.path)}
-        <li
-          class="file-row"
-          class:selected={isSelected(entry, true)}
-          oncontextmenu={(e) => openFileMenu(e, entry.path, true)}
-        >
-          <button class="file-main" onclick={() => repo.select(entry.path, true)}>
-            <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
-            <span class="file-name">{entry.path}</span>
-          </button>
-          <button
-            class="row-action"
-            title="Unstage"
-            aria-label={`Unstage ${entry.path}`}
-            onclick={() => repo.unstage(entry.path)}>−</button
+  {#if separateSections}
+    <section class="pane">
+      <header class="pane-header">
+        <span>Staged</span>
+        <span class="count">{staged.length}</span>
+      </header>
+      <ul class="file-list">
+        {#each staged as entry (entry.path)}
+          <li
+            class="file-row"
+            class:selected={isSelected(entry, true)}
+            oncontextmenu={(e) => openFileMenu(e, entry.path, true, false)}
           >
-        </li>
-      {:else}
-        <li class="empty">Nothing staged</li>
-      {/each}
-    </ul>
-  </section>
+            <button class="file-main" onclick={() => repo.select(entry.path, true)}>
+              <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
+              <span class="file-name">{entry.path}</span>
+            </button>
+            <button
+              class="row-action"
+              title="Unstage"
+              aria-label={`Unstage ${entry.path}`}
+              onclick={() => repo.unstage(entry.path)}>−</button
+            >
+          </li>
+        {:else}
+          <li class="empty">Nothing staged</li>
+        {/each}
+      </ul>
+    </section>
 
-  <section class="pane">
-    <header class="pane-header">
-      <span>Changes</span>
-      <span class="count">{unstaged.length}</span>
-    </header>
-    <ul class="file-list">
-      {#each unstaged as entry (entry.path)}
-        <li
-          class="file-row"
-          class:selected={isSelected(entry, false)}
-          oncontextmenu={(e) => openFileMenu(e, entry.path, false)}
-        >
-          <button class="file-main" onclick={() => repo.select(entry.path, false)}>
-            <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
-            <span class="file-name">{entry.path}</span>
-          </button>
-          <button
-            class="row-action"
-            title="Discard changes"
-            aria-label={`Discard ${entry.path}`}
-            onclick={() => requestDiscard(entry.path)}
-            ><TrashSmIcon width={13} height={13} /></button
+    <section class="pane">
+      <header class="pane-header">
+        <span>Changes</span>
+        <span class="count">{unstaged.length}</span>
+      </header>
+      <ul class="file-list">
+        {#each unstaged as entry (entry.path)}
+          <li
+            class="file-row"
+            class:selected={isSelected(entry, false)}
+            oncontextmenu={(e) => openFileMenu(e, entry.path, false, true)}
           >
-          <button
-            class="row-action"
-            title="Stage"
-            aria-label={`Stage ${entry.path}`}
-            onclick={() => repo.stage(entry.path)}>+</button
+            <button class="file-main" onclick={() => repo.select(entry.path, false)}>
+              <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
+              <span class="file-name">{entry.path}</span>
+            </button>
+            <button
+              class="row-action"
+              title="Discard changes"
+              aria-label={`Discard ${entry.path}`}
+              onclick={() => requestDiscard(entry.path)}
+              ><TrashSmIcon width={13} height={13} /></button
+            >
+            <button
+              class="row-action"
+              title="Stage"
+              aria-label={`Stage ${entry.path}`}
+              onclick={() => repo.stage(entry.path)}>+</button
+            >
+          </li>
+        {:else}
+          <li class="empty">No changes</li>
+        {/each}
+      </ul>
+    </section>
+  {:else}
+    <section class="pane">
+      <header class="pane-header">
+        <span class="select-all">
+          <Checkbox
+            size="sm"
+            checked={allStaged}
+            indeterminate={anyStaged && !allStaged}
+            disabled={unified.length === 0 || repo.busy}
+            aria-label={allStaged ? 'Unstage all files' : 'Stage all files'}
+            onchange={toggleAll}
+          />
+          <span>Changes</span>
+        </span>
+        <span class="count">{staged.length}/{unified.length}</span>
+      </header>
+      <ul class="file-list">
+        {#each unified as u (u.path)}
+          <li
+            class="file-row"
+            class:selected={isSelectedPath(u.path)}
+            oncontextmenu={(e) => openFileMenu(e, u.path, u.inStaged, u.inUnstaged)}
           >
-        </li>
-      {:else}
-        <li class="empty">No changes</li>
-      {/each}
-    </ul>
-  </section>
+            <span class="row-check">
+              <Checkbox
+                size="sm"
+                checked={u.inStaged}
+                indeterminate={u.inStaged && u.inUnstaged}
+                disabled={repo.busy}
+                aria-label={`${u.inStaged && !u.inUnstaged ? 'Unstage' : 'Stage'} ${u.path}`}
+                onchange={() => toggleFile(u)}
+              />
+            </span>
+            <button class="file-main" onclick={() => selectUnified(u)}>
+              <span class="glyph {u.status}">{statusGlyph[u.status] ?? '?'}</span>
+              <span class="file-name">{u.path}</span>
+            </button>
+            {#if u.inUnstaged}
+              <button
+                class="row-action"
+                title="Discard changes"
+                aria-label={`Discard ${u.path}`}
+                onclick={() => requestDiscard(u.path)}
+                ><TrashSmIcon width={13} height={13} /></button
+              >
+            {/if}
+          </li>
+        {:else}
+          <li class="empty">No changes</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   <section class="commit-box">
     {#if repo.secretFindings.length > 0}
@@ -184,15 +299,7 @@
 {#if fileMenu}
   {@const m = fileMenu}
   <ContextMenu x={m.x} y={m.y} open onclose={() => (fileMenu = null)}>
-    {#if m.staged}
-      <CtxItem
-        disabled={repo.busy}
-        onclick={() => {
-          repo.unstage(m.path);
-          fileMenu = null;
-        }}>Unstage</CtxItem
-      >
-    {:else}
+    {#if m.inUnstaged}
       <CtxItem
         disabled={repo.busy}
         onclick={() => {
@@ -200,6 +307,17 @@
           fileMenu = null;
         }}>Stage</CtxItem
       >
+    {/if}
+    {#if m.inStaged}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          repo.unstage(m.path);
+          fileMenu = null;
+        }}>Unstage</CtxItem
+      >
+    {/if}
+    {#if m.inUnstaged}
       <CtxItem
         danger
         disabled={repo.busy}
@@ -362,6 +480,7 @@
 
   .pane-header {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     padding: var(--spacing-2) var(--spacing-3);
     font-size: var(--font-size-xs);
@@ -369,6 +488,12 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--color-text-muted);
+  }
+
+  .select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-2);
   }
 
   .count {
@@ -395,6 +520,12 @@
     background: var(--list-row-selected);
   }
 
+  .row-check {
+    display: inline-flex;
+    align-items: center;
+    padding-left: var(--spacing-3);
+  }
+
   .file-main {
     display: flex;
     align-items: center;
@@ -404,6 +535,10 @@
     height: 100%;
     padding-left: var(--spacing-3);
     text-align: left;
+  }
+  /* When a checkbox precedes the filename, the checkbox owns the left inset. */
+  .row-check + .file-main {
+    padding-left: var(--spacing-2);
   }
 
   .glyph {

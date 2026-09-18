@@ -71,6 +71,7 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
                     old_lineno: line.old_lineno(),
                     new_lineno: line.new_lineno(),
                     content,
+                    staged: false,
                 });
             }
             hunks.push(DiffHunk {
@@ -101,7 +102,10 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
 
 /// Build the `FileDiff` for `rel_path` out of an existing `Diff`, or `None` if
 /// the path is not part of the diff.
-fn build_file_diff(diff: &Diff, rel_path: &str) -> Result<Option<FileDiff>, CommitmentError> {
+pub(crate) fn build_file_diff(
+    diff: &Diff,
+    rel_path: &str,
+) -> Result<Option<FileDiff>, CommitmentError> {
     for (idx, delta) in diff.deltas().enumerate() {
         let new_path = delta
             .new_file()
@@ -131,7 +135,7 @@ pub fn build_all_file_diffs(diff: &Diff) -> Result<Vec<FileDiff>, CommitmentErro
     Ok(out)
 }
 
-fn diff_options(rel_path: &str) -> DiffOptions {
+pub(crate) fn diff_options(rel_path: &str) -> DiffOptions {
     let mut opts = DiffOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)

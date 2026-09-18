@@ -1,0 +1,701 @@
+//! Combined "GitHub Desktop-style" diff and per-line staging.
+//!
+//! Where [`super::diff`] exposes two one-sided surfaces (unstaged = workdir vs
+//! index, staged = index vs HEAD), this module exposes a single combined surface
+//! per file — HEAD vs working tree, i.e. *every* change since the last commit —
+//! with each changed line annotated by whether it is currently staged.
+//!
+//! Staging is then absolute rather than incremental: [`set_staged`] rebuilds the
+//! file's index entry as `HEAD + the checked lines`, so a line's row never moves
+//! as it is toggled and the checkbox always reflects the true index state.
+//!
+//! ## How the staged flag is computed (exactly, no heuristics)
+//!
+//! The combined diff and both one-sided diffs share an anchor tree, so line
+//! numbers line up:
+//!   * A **deletion** (a HEAD line removed in the worktree) is staged iff the
+//!     HEAD→index diff also deletes that HEAD line — matched by `old_lineno`,
+//!     which both diffs anchor on HEAD.
+//!   * An **addition** (a worktree line not in HEAD) is staged iff the
+//!     index→workdir diff does *not* re-add that worktree line — matched by
+//!     `new_lineno`, which both diffs anchor on the working tree.
+
+use std::collections::{HashMap, HashSet};
+
+use git2::{ApplyLocation, Diff, DiffOptions, Patch, Repository, Tree};
+
+use super::diff::{build_file_diff, diff_options};
+use super::dto::{DiffLineKind, FileDiff};
+use super::stage;
+use crate::error::CommitmentError;
+
+/// A hunk's selected (checked) line ordinals, as sent from the UI.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineSelection {
+    pub hunk: usize,
+    pub lines: Vec<usize>,
+}
+
+/// Resolve HEAD's tree, or `None` on an unborn branch.
+fn head_tree(repo: &Repository) -> Result<Option<Tree<'_>>, CommitmentError> {
+    match repo.head() {
+        Ok(head) => Ok(Some(head.peel_to_tree()?)),
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The combined HEAD→workdir diff for a single path (all changes since HEAD).
+fn full_diff<'a>(repo: &'a Repository, file: &str) -> Result<Diff<'a>, CommitmentError> {
+    let mut opts = diff_options(file);
+    let tree = head_tree(repo)?;
+    let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts))?;
+    Ok(diff)
+}
+
+/// HEAD line numbers deleted by the current index (the staged deletions).
+fn staged_deleted_head_lines(
+    repo: &Repository,
+    file: &str,
+) -> Result<HashSet<u32>, CommitmentError> {
+    let mut opts = DiffOptions::new();
+    opts.pathspec(file).context_lines(0);
+    let tree = head_tree(repo)?;
+    let index = repo.index()?;
+    let diff = repo.diff_tree_to_index(tree.as_ref(), Some(&index), Some(&mut opts))?;
+    collect_linenos(&diff, file, DiffLineKind::Deletion, true)
+}
+
+/// Working-tree line numbers still added by the index→workdir diff (the
+/// unstaged additions).
+fn unstaged_added_workdir_lines(
+    repo: &Repository,
+    file: &str,
+) -> Result<HashSet<u32>, CommitmentError> {
+    let mut opts = DiffOptions::new();
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true)
+        .pathspec(file)
+        .context_lines(0);
+    let diff = repo.diff_index_to_workdir(None, Some(&mut opts))?;
+    collect_linenos(&diff, file, DiffLineKind::Addition, false)
+}
+
+/// Collect the old/new line numbers of lines of a given kind for `file`.
+fn collect_linenos(
+    diff: &Diff,
+    file: &str,
+    want: DiffLineKind,
+    old_side: bool,
+) -> Result<HashSet<u32>, CommitmentError> {
+    let mut out = HashSet::new();
+    let Some((idx, _)) = find_delta(diff, file) else {
+        return Ok(out);
+    };
+    let Some(patch) = Patch::from_diff(diff, idx)? else {
+        return Ok(out);
+    };
+    for h in 0..patch.num_hunks() {
+        let (_, line_count) = patch.hunk(h)?;
+        for l in 0..line_count {
+            let line = patch.line_in_hunk(h, l)?;
+            let kind = match line.origin() {
+                '+' => DiffLineKind::Addition,
+                '-' => DiffLineKind::Deletion,
+                _ => DiffLineKind::Context,
+            };
+            if kind != want {
+                continue;
+            }
+            let lineno = if old_side {
+                line.old_lineno()
+            } else {
+                line.new_lineno()
+            };
+            if let Some(n) = lineno {
+                out.insert(n);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Locate the delta index for `file` within `diff`, plus its status.
+fn find_delta(diff: &Diff, file: &str) -> Option<(usize, git2::Delta)> {
+    for (idx, delta) in diff.deltas().enumerate() {
+        let new = delta
+            .new_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let old = delta
+            .old_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        if new.as_deref() == Some(file) || old.as_deref() == Some(file) {
+            return Some((idx, delta.status()));
+        }
+    }
+    None
+}
+
+/// Build the combined diff for `file`, annotating each changed line with its
+/// current staged state.
+pub fn diff_file_full(repo: &Repository, file: &str) -> Result<FileDiff, CommitmentError> {
+    let diff = full_diff(repo, file)?;
+    let mut file_diff = build_file_diff(&diff, file)?
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("no changes for {file}")))?;
+
+    let deleted = staged_deleted_head_lines(repo, file)?;
+    let added_unstaged = unstaged_added_workdir_lines(repo, file)?;
+
+    for hunk in &mut file_diff.hunks {
+        for line in &mut hunk.lines {
+            line.staged = match line.kind {
+                DiffLineKind::Deletion => line
+                    .old_lineno
+                    .map(|n| deleted.contains(&n))
+                    .unwrap_or(false),
+                DiffLineKind::Addition => line
+                    .new_lineno
+                    .map(|n| !added_unstaged.contains(&n))
+                    .unwrap_or(false),
+                DiffLineKind::Context => false,
+            };
+        }
+    }
+    Ok(file_diff)
+}
+
+/// One reconstructed patch line.
+struct Emitted {
+    prefix: char,
+    content: String,
+    no_newline: bool,
+}
+
+/// Build a forward unified-diff patch (across all hunks) containing only the
+/// checked changed lines of the combined diff. Unchecked additions are dropped;
+/// unchecked deletions are downgraded to context (kept in the index). Returns
+/// `None` when nothing is checked.
+fn build_checked_patch(
+    patch: &Patch,
+    file: &str,
+    checked: &HashMap<usize, HashSet<usize>>,
+) -> Result<Option<String>, CommitmentError> {
+    let mut out = String::new();
+    out.push_str(&format!("diff --git a/{file} b/{file}\n"));
+    out.push_str(&format!("--- a/{file}\n"));
+    out.push_str(&format!("+++ b/{file}\n"));
+    let mut any_hunk = false;
+
+    for h in 0..patch.num_hunks() {
+        let (hunk, line_count) = patch.hunk(h)?;
+        let sel = checked.get(&h);
+
+        let mut emitted: Vec<Emitted> = Vec::new();
+        for l in 0..line_count {
+            let line = patch.line_in_hunk(h, l)?;
+            let mut prefix = match line.origin() {
+                ' ' => ' ',
+                '+' => '+',
+                '-' => '-',
+                _ => continue,
+            };
+            let content = String::from_utf8_lossy(line.content()).into_owned();
+            let no_newline = !content.ends_with('\n');
+
+            if prefix != ' ' {
+                let is_checked = sel.map(|s| s.contains(&l)).unwrap_or(false);
+                if !is_checked {
+                    match prefix {
+                        '+' => continue,     // unchecked addition: drop
+                        '-' => prefix = ' ', // unchecked deletion: keep as context
+                        _ => {}
+                    }
+                }
+            }
+            emitted.push(Emitted {
+                prefix,
+                content,
+                no_newline,
+            });
+        }
+
+        // Nothing changed in this hunk — omit it.
+        if !emitted.iter().any(|e| e.prefix != ' ') {
+            continue;
+        }
+
+        // A `\ No newline at end of file` marker is only valid after the last
+        // line of a side. A downgraded deletion that carried the marker but is
+        // no longer last would be stranded mid-hunk and corrupt the apply; that
+        // selection is unrepresentable, so reject it. (See hunk.rs for the
+        // original discussion.)
+        let last_idx = emitted.len() - 1;
+        if emitted
+            .iter()
+            .enumerate()
+            .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
+        {
+            return Err(CommitmentError::InvalidPath(
+                "cannot partially stage this change across a missing final newline — \
+                 stage or discard the whole hunk instead"
+                    .into(),
+            ));
+        }
+
+        let old_count = emitted
+            .iter()
+            .filter(|e| e.prefix == ' ' || e.prefix == '-')
+            .count();
+        let new_count = emitted
+            .iter()
+            .filter(|e| e.prefix == ' ' || e.prefix == '+')
+            .count();
+        out.push_str(&format!(
+            "@@ -{},{} +{},{} @@\n",
+            hunk.old_start(),
+            old_count,
+            hunk.new_start(),
+            new_count
+        ));
+        for e in &emitted {
+            out.push(e.prefix);
+            out.push_str(&e.content);
+            if !e.content.ends_with('\n') {
+                out.push('\n');
+            }
+            if e.no_newline {
+                out.push_str("\\ No newline at end of file\n");
+            }
+        }
+        any_hunk = true;
+    }
+
+    Ok(if any_hunk { Some(out) } else { None })
+}
+
+/// Set the exact set of staged lines for `file`: the index entry is rebuilt as
+/// HEAD plus the checked changes, so the operation is idempotent and order-free.
+pub fn set_staged(
+    repo: &Repository,
+    file: &str,
+    selections: &[LineSelection],
+) -> Result<(), CommitmentError> {
+    let any_checked = selections.iter().any(|s| !s.lines.is_empty());
+
+    // New / deleted files have no sub-file granularity — treat any checked line
+    // as "stage the whole file", none as "unstage it".
+    let diff = full_diff(repo, file)?;
+    let status = find_delta(&diff, file).map(|(_, s)| s);
+    if matches!(
+        status,
+        Some(git2::Delta::Added | git2::Delta::Untracked | git2::Delta::Deleted)
+    ) {
+        drop(diff);
+        return if any_checked {
+            stage::stage_file(repo, file)
+        } else {
+            stage::unstage_file(repo, file)
+        };
+    }
+
+    // Build the forward patch for the checked lines *before* mutating the index.
+    let checked: HashMap<usize, HashSet<usize>> = selections
+        .iter()
+        .map(|s| (s.hunk, s.lines.iter().copied().collect()))
+        .collect();
+    let patch_text = match find_delta(&diff, file) {
+        Some((idx, _)) => match Patch::from_diff(&diff, idx)? {
+            Some(patch) => build_checked_patch(&patch, file, &checked)?,
+            None => None,
+        },
+        None => None,
+    };
+    drop(diff);
+
+    // Reset the file's index entry to HEAD, then apply the checked changes so the
+    // index becomes exactly HEAD + checked.
+    stage::unstage_file(repo, file)?;
+    if let Some(text) = patch_text {
+        let diff = Diff::from_buffer(text.as_bytes())?;
+        repo.apply(&diff, ApplyLocation::Index, None)?;
+    }
+    Ok(())
+}
+
+/// Build a working-tree revert patch for the selected changed lines of the
+/// combined diff. The patch's *old* side is the current working tree, so applying
+/// it to the workdir reverts exactly those lines back to HEAD, leaving every
+/// other change in place.
+///
+/// Walking the forward (HEAD→workdir) lines: a selected addition (present in the
+/// workdir) becomes a deletion; a selected deletion (a HEAD line absent from the
+/// workdir) becomes an addition that restores it; unselected additions stay as
+/// context (kept in the workdir); unselected deletions are dropped (they are not
+/// in the workdir to begin with).
+fn build_revert_patch(
+    patch: &Patch,
+    file: &str,
+    selected: &HashMap<usize, HashSet<usize>>,
+) -> Result<Option<String>, CommitmentError> {
+    let mut out = String::new();
+    out.push_str(&format!("diff --git a/{file} b/{file}\n"));
+    out.push_str(&format!("--- a/{file}\n"));
+    out.push_str(&format!("+++ b/{file}\n"));
+    let mut any_hunk = false;
+
+    for h in 0..patch.num_hunks() {
+        let (hunk, line_count) = patch.hunk(h)?;
+        let sel = selected.get(&h);
+
+        let mut emitted: Vec<Emitted> = Vec::new();
+        for l in 0..line_count {
+            let line = patch.line_in_hunk(h, l)?;
+            let origin = line.origin();
+            let is_change = origin == '+' || origin == '-';
+            if !is_change && origin != ' ' {
+                continue; // skip EOF markers
+            }
+            let is_selected = is_change && sel.map(|s| s.contains(&l)).unwrap_or(false);
+            let content = String::from_utf8_lossy(line.content()).into_owned();
+            let no_newline = !content.ends_with('\n');
+
+            let prefix = match origin {
+                ' ' => ' ',
+                '+' if is_selected => '-', // discard an added line: remove it
+                '+' => ' ',                // keep this addition in the worktree
+                '-' if is_selected => '+', // restore a deleted line
+                '-' => continue,           // deletion we are not restoring: not in worktree
+                _ => continue,
+            };
+            emitted.push(Emitted {
+                prefix,
+                content,
+                no_newline,
+            });
+        }
+
+        if !emitted.iter().any(|e| e.prefix != ' ') {
+            continue;
+        }
+
+        let last_idx = emitted.len() - 1;
+        if emitted
+            .iter()
+            .enumerate()
+            .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
+        {
+            return Err(CommitmentError::InvalidPath(
+                "cannot partially discard this change across a missing final newline — \
+                 discard the whole hunk instead"
+                    .into(),
+            ));
+        }
+
+        // Old side is the working tree, anchored at the hunk's new (workdir) start.
+        let old_count = emitted
+            .iter()
+            .filter(|e| e.prefix == ' ' || e.prefix == '-')
+            .count();
+        let new_count = emitted
+            .iter()
+            .filter(|e| e.prefix == ' ' || e.prefix == '+')
+            .count();
+        out.push_str(&format!(
+            "@@ -{},{} +{},{} @@\n",
+            hunk.new_start(),
+            old_count,
+            hunk.old_start(),
+            new_count
+        ));
+        for e in &emitted {
+            out.push(e.prefix);
+            out.push_str(&e.content);
+            if !e.content.ends_with('\n') {
+                out.push('\n');
+            }
+            if e.no_newline {
+                out.push_str("\\ No newline at end of file\n");
+            }
+        }
+        any_hunk = true;
+    }
+
+    Ok(if any_hunk { Some(out) } else { None })
+}
+
+/// Discard the selected changed lines: revert them to HEAD in both the working
+/// tree and the index, so the change disappears entirely (GitHub Desktop-style),
+/// leaving all other changes untouched.
+pub fn discard_lines(
+    repo: &Repository,
+    file: &str,
+    selections: &[LineSelection],
+) -> Result<(), CommitmentError> {
+    // New / deleted files: no sub-file granularity — discard the whole file.
+    let diff = full_diff(repo, file)?;
+    let status = find_delta(&diff, file).map(|(_, s)| s);
+    if matches!(
+        status,
+        Some(git2::Delta::Added | git2::Delta::Untracked | git2::Delta::Deleted)
+    ) {
+        drop(diff);
+        return stage::discard_changes(repo, file);
+    }
+
+    let selected: HashMap<usize, HashSet<usize>> = selections
+        .iter()
+        .map(|s| (s.hunk, s.lines.iter().copied().collect()))
+        .collect();
+
+    // Build the working-tree revert patch now, while the combined diff still
+    // matches the caller's line indices.
+    let revert_text = match find_delta(&diff, file) {
+        Some((idx, _)) => match Patch::from_diff(&diff, idx)? {
+            Some(patch) => build_revert_patch(&patch, file, &selected)?,
+            None => None,
+        },
+        None => None,
+    };
+    drop(diff);
+
+    // Drop the discarded lines from the index (keep the rest of the staged set),
+    // then revert them in the working tree. Editing the index does not change the
+    // HEAD→workdir line structure, so the pre-built patch still applies.
+    let annotated = diff_file_full(repo, file)?;
+    let remaining: Vec<LineSelection> = annotated
+        .hunks
+        .iter()
+        .enumerate()
+        .filter_map(|(hi, hunk)| {
+            let discarded = selected.get(&hi);
+            let lines: Vec<usize> = hunk
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(li, line)| {
+                    line.staged && !discarded.map(|d| d.contains(li)).unwrap_or(false)
+                })
+                .map(|(li, _)| li)
+                .collect();
+            (!lines.is_empty()).then_some(LineSelection { hunk: hi, lines })
+        })
+        .collect();
+    set_staged(repo, file, &remaining)?;
+
+    if let Some(text) = revert_text {
+        let diff = Diff::from_buffer(text.as_bytes())?;
+        repo.apply(&diff, ApplyLocation::WorkDir, None)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::diff::diff_staged;
+    use crate::git::status::get_status;
+    use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    fn sel(hunk: usize, lines: &[usize]) -> LineSelection {
+        LineSelection {
+            hunk,
+            lines: lines.to_vec(),
+        }
+    }
+
+    fn ordinal(
+        fd: &FileDiff,
+        hunk: usize,
+        pred: impl Fn(&super::super::dto::DiffLine) -> bool,
+    ) -> usize {
+        fd.hunks[hunk].lines.iter().position(pred).unwrap()
+    }
+
+    #[test]
+    fn full_diff_shows_all_changes_unstaged_by_default() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB\nc\nD\n");
+
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let changes: Vec<_> = fd.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Context)
+            .collect();
+        // -b, +B, +D
+        assert_eq!(changes.len(), 3);
+        assert!(changes.iter().all(|l| !l.staged), "nothing staged yet");
+    }
+
+    #[test]
+    fn set_staged_stages_only_checked_lines_and_flags_reflect_it() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB\nc\nD\n");
+
+        // Stage the b→B replacement only (its deletion + addition).
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let del_b = ordinal(&fd, 0, |l| l.content.trim_end() == "b");
+        let add_b = ordinal(&fd, 0, |l| {
+            l.content.trim_end() == "B" && l.kind == DiffLineKind::Addition
+        });
+        set_staged(&repo, "f.txt", &[sel(0, &[del_b, add_b])]).unwrap();
+
+        // Index now contains B but not D.
+        let staged = diff_staged(&repo, "f.txt").unwrap();
+        let text: String = staged
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .map(|l| l.content.clone())
+            .collect();
+        assert!(text.contains("B"));
+        assert!(!text.contains("D"));
+
+        // The combined diff now flags the B change staged, the D change not.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        for line in fd.hunks.iter().flat_map(|h| &h.lines) {
+            match line.content.trim_end() {
+                "B" if line.kind == DiffLineKind::Addition => assert!(line.staged),
+                "b" => assert!(line.staged),
+                "D" => assert!(!line.staged),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn set_staged_is_absolute_unchecking_unstages() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB\nc\nD\n");
+
+        // Stage everything, then re-run with an empty selection → fully unstaged.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let all: Vec<usize> = fd.hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind != DiffLineKind::Context)
+            .map(|(i, _)| i)
+            .collect();
+        set_staged(&repo, "f.txt", &[sel(0, &all)]).unwrap();
+        assert!(get_status(&repo)
+            .unwrap()
+            .staged
+            .iter()
+            .any(|e| e.path == "f.txt"));
+
+        set_staged(&repo, "f.txt", &[]).unwrap();
+        let status = get_status(&repo).unwrap();
+        assert!(
+            !status.staged.iter().any(|e| e.path == "f.txt"),
+            "all unstaged"
+        );
+        assert!(status.unstaged.iter().any(|e| e.path == "f.txt"));
+    }
+
+    #[test]
+    fn new_file_stages_whole_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "new.txt", "one\ntwo\n");
+
+        let fd = diff_file_full(&repo, "new.txt").unwrap();
+        let all: Vec<usize> = (0..fd.hunks[0].lines.len()).collect();
+        set_staged(&repo, "new.txt", &[sel(0, &all)]).unwrap();
+        assert!(get_status(&repo)
+            .unwrap()
+            .staged
+            .iter()
+            .any(|e| e.path == "new.txt"));
+
+        set_staged(&repo, "new.txt", &[]).unwrap();
+        assert!(!get_status(&repo)
+            .unwrap()
+            .staged
+            .iter()
+            .any(|e| e.path == "new.txt"));
+    }
+
+    #[test]
+    fn discard_reverts_an_unstaged_added_line_only() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nb\nc\nD\nE\n");
+
+        // Discard only the "+D" addition; "+E" must remain.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let add_d = ordinal(&fd, 0, |l| {
+            l.content.trim_end() == "D" && l.kind == DiffLineKind::Addition
+        });
+        discard_lines(&repo, "f.txt", &[sel(0, &[add_d])]).unwrap();
+
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "a\nb\nc\nE\n");
+    }
+
+    #[test]
+    fn discard_restores_a_deleted_line() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nc\n");
+
+        // Discard the deletion of "b" → it comes back.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let del_b = ordinal(&fd, 0, |l| l.content.trim_end() == "b");
+        discard_lines(&repo, "f.txt", &[sel(0, &[del_b])]).unwrap();
+
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn discard_of_a_staged_line_clears_it_from_index_and_worktree() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB\nc\nD\n");
+
+        // Stage everything, then discard just the "+D" addition.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let all: Vec<usize> = fd.hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind != DiffLineKind::Context)
+            .map(|(i, _)| i)
+            .collect();
+        set_staged(&repo, "f.txt", &[sel(0, &all)]).unwrap();
+
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let add_d = ordinal(&fd, 0, |l| {
+            l.content.trim_end() == "D" && l.kind == DiffLineKind::Addition
+        });
+        discard_lines(&repo, "f.txt", &[sel(0, &[add_d])]).unwrap();
+
+        // D gone from the worktree; the B change survives and stays staged.
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(content, "a\nB\nc\n");
+        let staged = diff_staged(&repo, "f.txt").unwrap();
+        let text: String = staged
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .map(|l| l.content.clone())
+            .collect();
+        assert!(text.contains("B"));
+        assert!(!text.contains("D"));
+    }
+}

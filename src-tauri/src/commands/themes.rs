@@ -230,7 +230,10 @@ mod tests {
         let read_back = read_in_dir(&dir, "my-theme").unwrap();
         assert_eq!(read_back.name, "my-theme");
         assert_eq!(read_back.extends, "dark");
-        assert_eq!(read_back.variables.get("--color-accent").unwrap(), "#ff0000");
+        assert_eq!(
+            read_back.variables.get("--color-accent").unwrap(),
+            "#ff0000"
+        );
     }
 
     #[test]

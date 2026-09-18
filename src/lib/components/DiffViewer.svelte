@@ -1,51 +1,50 @@
 <script lang="ts">
-  import type { DiffLine, DiffViewerActions, FileDiff } from '$lib/types';
+  import type { DiffHunk, DiffLine, DiffViewerActions, FileDiff } from '$lib/types';
   import { languageForPath, highlightLine } from '$lib/highlight';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
 
-  let lineMenu = $state<{ x: number; y: number; content: string } | null>(null);
-
-  function openLineMenu(e: MouseEvent, line: DiffLine) {
-    e.preventDefault();
-    lineMenu = { x: e.clientX, y: e.clientY, content: line.content.replace(/\n$/, '') };
-  }
+  const prefs = usePreferences();
 
   let {
     diff,
     view = 'unified',
     actions = null,
+    busy = false,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
     actions?: DiffViewerActions | null;
+    busy?: boolean;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
-  const primaryLabel = $derived(actions?.side === 'staged' ? 'Unstage' : 'Stage');
 
-  // Selected changed lines, keyed `${hunkIndex}:${lineIndex}`.
-  let selected = $state<Set<string>>(new Set());
-
-  // Reset selection whenever the shown file/side changes.
-  $effect(() => {
-    // Touch the identifying fields so the effect re-runs on change.
-    void diff?.path;
-    void actions?.side;
-    selected = new Set();
-  });
-
-  const key = (h: number, l: number) => `${h}:${l}`;
-
-  const selectedCount = $derived(selected.size);
+  let lineMenu = $state<{ x: number; y: number; content: string } | null>(null);
 
   function isChange(line: DiffLine): boolean {
     return line.kind === 'addition' || line.kind === 'deletion';
   }
 
-  function toggleLine(h: number, l: number, line: DiffLine) {
+  // ── Line selection (for context-menu discard) ────────────────────────────────
+  // Independent of the staging checkboxes: click changed lines to select a range,
+  // then right-click → Discard. Keyed `${hunkIndex}:${lineIndex}`.
+  let selected = $state<Set<string>>(new Set());
+  const key = (h: number, l: number) => `${h}:${l}`;
+  const selectedCount = $derived(selected.size);
+
+  // Clear the selection whenever the shown file changes.
+  $effect(() => {
+    void diff?.path;
+    selected = new Set();
+  });
+
+  function toggleSelect(h: number, l: number, line: DiffLine) {
     if (!actions || !isChange(line)) return;
     const k = key(h, l);
     const next = new Set(selected);
@@ -54,30 +53,97 @@
     selected = next;
   }
 
-  /** Group the current selection into { hunkIndex → lineIndices[] }. */
-  function selectionByHunk(): Map<number, number[]> {
-    const map = new Map<number, number[]>();
-    for (const k of selected) {
-      const [h, l] = k.split(':').map(Number);
-      const arr = map.get(h) ?? [];
-      arr.push(l);
-      map.set(h, arr);
+  function openLineMenu(e: MouseEvent, h: number, l: number, line: DiffLine) {
+    e.preventDefault();
+    // Right-clicking a changed line that isn't part of the selection targets just
+    // that line (GitHub Desktop-style); an existing selection is kept otherwise.
+    if (isChange(line) && !selected.has(key(h, l))) {
+      selected = new Set([key(h, l)]);
     }
-    return map;
+    lineMenu = { x: e.clientX, y: e.clientY, content: line.content.replace(/\n$/, '') };
   }
 
-  function applySelected(discard: boolean) {
-    if (!actions) return;
-    const byHunk = selectionByHunk();
-    for (const [h, lines] of byHunk) {
-      if (discard) actions.onDiscardLines?.(h, lines);
-      else actions.onLines(h, lines);
+  /** Group the current line selection into per-hunk ordinals. */
+  function selectionByHunk(): { hunk: number; lines: number[] }[] {
+    const byHunk = new Map<number, number[]>();
+    for (const k of selected) {
+      const [h, l] = k.split(':').map(Number);
+      const arr = byHunk.get(h) ?? [];
+      arr.push(l);
+      byHunk.set(h, arr);
     }
+    return [...byHunk].map(([hunk, lines]) => ({ hunk, lines }));
+  }
+
+  // A snapshot of the selection awaiting discard confirmation.
+  let pendingDiscard = $state<{ hunk: number; lines: number[] }[] | null>(null);
+  const pendingDiscardCount = $derived(
+    pendingDiscard?.reduce((n, s) => n + s.lines.length, 0) ?? 0,
+  );
+
+  function discardSelected() {
+    if (!actions || busy || selected.size === 0) return;
+    const sels = selectionByHunk();
+    lineMenu = null;
+    if (prefs.current.confirmBeforeDiscard) pendingDiscard = sels;
+    else applyDiscard(sels);
+  }
+
+  function applyDiscard(sels: { hunk: number; lines: number[] }[]) {
+    actions?.discardLines(sels);
     selected = new Set();
+    pendingDiscard = null;
   }
 
   function sign(kind: string): string {
     return kind === 'addition' ? '+' : kind === 'deletion' ? '-' : ' ';
+  }
+
+  // ── GitHub Desktop-style per-line staging ────────────────────────────────────
+  // The checkbox state is the line's `staged` flag from the combined diff; there
+  // is no separate local selection. Toggling sends the full desired selection and
+  // the backend rebuilds the index as HEAD + checked, so rows never move.
+
+  /** Build the full staged selection, deciding each changed line via `want`. */
+  function buildSelections(
+    want: (_hi: number, _li: number, _line: DiffLine) => boolean,
+  ): { hunk: number; lines: number[] }[] {
+    const out: { hunk: number; lines: number[] }[] = [];
+    if (!diff) return out;
+    diff.hunks.forEach((hunk, hi) => {
+      const lines: number[] = [];
+      hunk.lines.forEach((line, li) => {
+        if (isChange(line) && want(hi, li, line)) lines.push(li);
+      });
+      if (lines.length) out.push({ hunk: hi, lines });
+    });
+    return out;
+  }
+
+  function toggleLineStaged(thi: number, tli: number, line: DiffLine) {
+    if (!actions || busy || !isChange(line)) return;
+    const sels = buildSelections((hi, li, l) => (hi === thi && li === tli ? !l.staged : l.staged));
+    actions.setStaged(sels);
+  }
+
+  function changedLines(hunk: DiffHunk): DiffLine[] {
+    return hunk.lines.filter(isChange);
+  }
+  function hunkChecked(hunk: DiffHunk): boolean {
+    const c = changedLines(hunk);
+    return c.length > 0 && c.every((l) => l.staged);
+  }
+  function hunkIndeterminate(hunk: DiffHunk): boolean {
+    const c = changedLines(hunk);
+    const n = c.filter((l) => l.staged).length;
+    return n > 0 && n < c.length;
+  }
+
+  function toggleHunkStaged(thi: number, hunk: DiffHunk) {
+    if (!actions || busy) return;
+    const target = !hunkChecked(hunk);
+    const sels = buildSelections((hi, li, l) => (hi === thi ? target : l.staged));
+    actions.setStaged(sels);
   }
 
   interface SplitRow {
@@ -139,17 +205,19 @@
     {#each diff.hunks as hunk, hi (hi)}
       <div class="hunk">
         <div class="hunk-bar">
-          <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
           {#if actions}
-            <span class="hunk-actions">
-              <button class="mini" onclick={() => actions.onHunk(hi)}>{primaryLabel} hunk</button>
-              {#if actions.onDiscardHunk}
-                <button class="mini danger" onclick={() => actions.onDiscardHunk?.(hi)}
-                  >Discard hunk</button
-                >
-              {/if}
+            <span class="hunk-check">
+              <Checkbox
+                size="sm"
+                checked={hunkChecked(hunk)}
+                indeterminate={hunkIndeterminate(hunk)}
+                disabled={busy}
+                aria-label={`Stage all changes in hunk ${hi + 1}`}
+                onchange={() => toggleHunkStaged(hi, hunk)}
+              />
             </span>
           {/if}
+          <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
         </div>
 
         {#if view === 'split'}
@@ -157,25 +225,55 @@
             <tbody>
               {#each splitRows(hunk.lines) as row, ri (ri)}
                 <tr>
+                  {#if actions}
+                    <td class="check-cell">
+                      {#if row.left && isChange(row.left.line)}
+                        <Checkbox
+                          size="sm"
+                          checked={row.left.line.staged}
+                          disabled={busy}
+                          aria-label={`Stage line ${row.left.line.oldLineno ?? ''}`}
+                          onchange={() =>
+                            row.left && toggleLineStaged(hi, row.left.index, row.left.line)}
+                        />
+                      {/if}
+                    </td>
+                  {/if}
                   <td class="lineno">{row.left?.line.oldLineno ?? ''}</td>
                   <td
                     class="line {row.left?.line.kind ?? 'empty'}"
                     class:selected={row.left && selected.has(key(hi, row.left.index))}
-                    class:selectable-line={row.left && isChange(row.left.line)}
-                    onclick={() => row.left && toggleLine(hi, row.left.index, row.left.line)}
-                    oncontextmenu={(e) => row.left && openLineMenu(e, row.left.line)}
+                    class:selectable-line={actions && row.left && isChange(row.left.line)}
+                    onclick={() => row.left && toggleSelect(hi, row.left.index, row.left.line)}
+                    oncontextmenu={(e) =>
+                      row.left && openLineMenu(e, hi, row.left.index, row.left.line)}
                     >{#if row.left}{@html highlightLine(
                         row.left.line.content.replace(/\n$/, ''),
                         language,
                       )}{/if}</td
                   >
+                  {#if actions}
+                    <td class="check-cell">
+                      {#if row.right && isChange(row.right.line)}
+                        <Checkbox
+                          size="sm"
+                          checked={row.right.line.staged}
+                          disabled={busy}
+                          aria-label={`Stage line ${row.right.line.newLineno ?? ''}`}
+                          onchange={() =>
+                            row.right && toggleLineStaged(hi, row.right.index, row.right.line)}
+                        />
+                      {/if}
+                    </td>
+                  {/if}
                   <td class="lineno">{row.right?.line.newLineno ?? ''}</td>
                   <td
                     class="line {row.right?.line.kind ?? 'empty'}"
                     class:selected={row.right && selected.has(key(hi, row.right.index))}
-                    class:selectable-line={row.right && isChange(row.right.line)}
-                    onclick={() => row.right && toggleLine(hi, row.right.index, row.right.line)}
-                    oncontextmenu={(e) => row.right && openLineMenu(e, row.right.line)}
+                    class:selectable-line={actions && row.right && isChange(row.right.line)}
+                    onclick={() => row.right && toggleSelect(hi, row.right.index, row.right.line)}
+                    oncontextmenu={(e) =>
+                      row.right && openLineMenu(e, hi, row.right.index, row.right.line)}
                     >{#if row.right}{@html highlightLine(
                         row.right.line.content.replace(/\n$/, ''),
                         language,
@@ -193,9 +291,22 @@
                   class="line-row {line.kind}"
                   class:selected={selected.has(key(hi, li))}
                   class:selectable-line={actions && isChange(line)}
-                  onclick={() => toggleLine(hi, li, line)}
-                  oncontextmenu={(e) => openLineMenu(e, line)}
+                  onclick={() => toggleSelect(hi, li, line)}
+                  oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                 >
+                  {#if actions}
+                    <td class="check-cell" onclick={(e) => e.stopPropagation()}>
+                      {#if isChange(line)}
+                        <Checkbox
+                          size="sm"
+                          checked={line.staged}
+                          disabled={busy}
+                          aria-label={`Stage line ${line.newLineno ?? line.oldLineno ?? ''}`}
+                          onchange={() => toggleLineStaged(hi, li, line)}
+                        />
+                      {/if}
+                    </td>
+                  {/if}
                   <td class="lineno">{line.oldLineno ?? ''}</td>
                   <td class="lineno">{line.newLineno ?? ''}</td>
                   <td class="line"
@@ -216,6 +327,12 @@
   {#if lineMenu}
     {@const m = lineMenu}
     <ContextMenu x={m.x} y={m.y} open onclose={() => (lineMenu = null)}>
+      {#if actions && selectedCount > 0}
+        <CtxItem danger disabled={busy} onclick={discardSelected}>
+          Discard {selectedCount} line{selectedCount === 1 ? '' : 's'}
+        </CtxItem>
+        <CtxSep />
+      {/if}
       <CtxItem
         onclick={() => {
           copyText(m.content, 'Line copied');
@@ -234,15 +351,18 @@
     </ContextMenu>
   {/if}
 
-  {#if actions && selectedCount > 0}
-    <div class="selection-bar">
-      <span>{selectedCount} line{selectedCount === 1 ? '' : 's'} selected</span>
-      <button class="mini" onclick={() => applySelected(false)}>{primaryLabel} lines</button>
-      {#if actions.onDiscardLines}
-        <button class="mini danger" onclick={() => applySelected(true)}>Discard lines</button>
-      {/if}
-      <button class="mini" onclick={() => (selected = new Set())}>Clear</button>
-    </div>
+  {#if pendingDiscard}
+    {@const sels = pendingDiscard}
+    <ConfirmDialog
+      title="Discard lines"
+      message={`Discard ${pendingDiscardCount} selected line${
+        pendingDiscardCount === 1 ? '' : 's'
+      }? This reverts them to their last committed state and cannot be undone.`}
+      confirmText="Discard"
+      danger
+      onconfirm={() => applyDiscard(sels)}
+      oncancel={() => (pendingDiscard = null)}
+    />
   {/if}
 </div>
 
@@ -280,38 +400,29 @@
     background: var(--color-diff-hunk-header-bg);
     color: var(--color-diff-hunk-header-text);
   }
+  .hunk-check {
+    display: inline-flex;
+    align-items: center;
+  }
   .hunk-title {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .hunk-actions {
-    display: flex;
-    gap: var(--spacing-1);
-  }
-
-  .mini {
-    padding: 1px var(--spacing-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    font-family: var(--font-family-ui);
-  }
-  .mini:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .mini.danger:hover {
-    color: var(--color-danger);
-    border-color: var(--color-danger);
-  }
 
   .diff-table {
     width: 100%;
     border-collapse: collapse;
+  }
+
+  .check-cell {
+    width: 26px;
+    min-width: 26px;
+    padding: 1px 0 0 var(--spacing-2);
+    text-align: center;
+    vertical-align: top;
+    user-select: none;
   }
 
   .lineno {
@@ -375,20 +486,6 @@
 
   .line.empty {
     background: var(--color-bg-secondary);
-  }
-
-  .selection-bar {
-    position: sticky;
-    bottom: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3);
-    background: var(--color-bg-overlay);
-    border-top: 1px solid var(--color-border-strong);
-    font-family: var(--font-family-ui);
-    font-size: var(--font-size-sm);
-    z-index: 2;
   }
 
   .mono {

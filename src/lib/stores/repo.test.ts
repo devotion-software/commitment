@@ -7,6 +7,8 @@ vi.mock('$lib/commands/git', () => ({
   listBranches: vi.fn(),
   listRemotes: vi.fn(),
   getFileDiff: vi.fn(),
+  getFileDiffFull: vi.fn(),
+  setStagedLines: vi.fn(),
   stageFile: vi.fn(),
   unstageFile: vi.fn(),
   discardChanges: vi.fn(),
@@ -124,6 +126,7 @@ describe('RepoStore', () => {
     mocked.listBranches.mockResolvedValue([branch('main', true)]);
     mocked.listRemotes.mockResolvedValue(noRemotes);
     mocked.getFileDiff.mockResolvedValue(diff());
+    mocked.getFileDiffFull.mockResolvedValue(diff());
     mockedAdv.stashList.mockResolvedValue([]);
     mockedAdv.listWorktrees.mockResolvedValue([]);
     mockedAdv.listSubmodules.mockResolvedValue([]);
@@ -167,7 +170,7 @@ describe('RepoStore', () => {
   it('select loads a diff for the file', async () => {
     const store = new RepoStore('/repo');
     await store.select('a.txt', false);
-    expect(mocked.getFileDiff).toHaveBeenCalledWith('/repo', 'a.txt', false);
+    expect(mocked.getFileDiffFull).toHaveBeenCalledWith('/repo', 'a.txt');
     expect(store.diff?.path).toBe('a.txt');
     expect(store.selection).toEqual({ file: 'a.txt', staged: false });
   });

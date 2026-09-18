@@ -43,9 +43,9 @@ function fileDiff(): FileDiff {
         newStart: 1,
         newLines: 2,
         lines: [
-          { kind: 'context', oldLineno: 1, newLineno: 1, content: 'a\n' },
-          { kind: 'deletion', oldLineno: 2, newLineno: null, content: 'b\n' },
-          { kind: 'addition', oldLineno: null, newLineno: 2, content: 'c\n' },
+          { kind: 'context', oldLineno: 1, newLineno: 1, content: 'a\n', staged: false },
+          { kind: 'deletion', oldLineno: 2, newLineno: null, content: 'b\n', staged: false },
+          { kind: 'addition', oldLineno: null, newLineno: 2, content: 'c\n', staged: false },
         ],
       },
     ],

@@ -73,6 +73,35 @@ export function discardLines(
 
 // ── Diff ──────────────────────────────────────────────────────────────────────
 
+/** One hunk's checked (staged) changed-line ordinals, for GHD-style staging. */
+export interface LineSelection {
+  hunk: number;
+  lines: number[];
+}
+
+/** Combined HEAD→worktree diff with each changed line flagged staged or not. */
+export function getFileDiffFull(path: string, file: string): Promise<FileDiff> {
+  return invoke<FileDiff>('get_file_diff_full', { path, file });
+}
+
+/** Rebuild a file's staged content to exactly HEAD + the checked lines. */
+export function setStagedLines(
+  path: string,
+  file: string,
+  selections: LineSelection[],
+): Promise<void> {
+  return invoke('set_staged_lines', { path, file, selections });
+}
+
+/** Discard the selected combined-diff lines, reverting them to HEAD. */
+export function discardSelectedLines(
+  path: string,
+  file: string,
+  selections: LineSelection[],
+): Promise<void> {
+  return invoke('discard_selected_lines', { path, file, selections });
+}
+
 export function getFileDiff(path: string, file: string, staged: boolean): Promise<FileDiff> {
   return invoke<FileDiff>('get_file_diff', { path, file, staged });
 }
