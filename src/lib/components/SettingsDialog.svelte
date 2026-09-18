@@ -10,10 +10,12 @@
   import Select from '$lib/components/ui/Select.svelte';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import KeybindingsPanel from '$lib/components/settings/KeybindingsPanel.svelte';
+  import ThemeEditor from '$lib/components/settings/ThemeEditor.svelte';
   import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
-  import { useTheme } from '$lib/stores/theme.svelte';
+  import { open as openDialog } from '@tauri-apps/plugin-dialog';
+  import { useTheme, THEME_BASES } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
@@ -42,6 +44,14 @@
 
   let appVersion = $state<string | null>(null);
   let checking = $state(false);
+
+  // Theme creation state.
+  let creatingTheme = $state(false);
+  let newThemeName = $state('');
+  let newThemeBase = $state<string>('dark');
+  let themeError = $state<string | null>(null);
+
+  const isCustomTheme = $derived(!theme.isBuiltin(theme.current));
   // Bound from the keyboard panel so Escape doesn't close the dialog mid-capture.
   let capturingId = $state<string | null>(null);
 
@@ -102,6 +112,71 @@
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
     theme.set('system');
+  }
+
+  const themeBaseOptions = $derived([
+    {
+      group: 'Built-in',
+      options: THEME_BASES.map((name) => ({ value: name, label: name })),
+    },
+    ...(theme.customThemes.length > 0
+      ? [
+          {
+            group: 'Custom',
+            options: theme.customThemes.map((t) => ({ value: t.name, label: t.name })),
+          },
+        ]
+      : []),
+  ]);
+
+  function startCreatingTheme() {
+    newThemeName = '';
+    // Seed the base with the current theme (or its base if a custom is active).
+    const current = theme.current;
+    newThemeBase = theme.isBuiltin(current)
+      ? current === 'system'
+        ? 'dark'
+        : current
+      : (theme.activeCustom?.extends ?? 'dark');
+    themeError = null;
+    creatingTheme = true;
+  }
+
+  function cancelCreatingTheme() {
+    creatingTheme = false;
+    newThemeName = '';
+    themeError = null;
+  }
+
+  async function confirmCreateTheme() {
+    const name = newThemeName.trim();
+    if (!name) return;
+    if (theme.all.includes(name)) {
+      themeError = `A theme named "${name}" already exists.`;
+      return;
+    }
+    try {
+      await theme.create(name, newThemeBase);
+      creatingTheme = false;
+      newThemeName = '';
+      themeError = null;
+    } catch (err) {
+      themeError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function importTheme() {
+    try {
+      const chosen = await openDialog({
+        multiple: false,
+        filters: [{ name: 'Theme', extensions: ['json'] }],
+      });
+      if (!chosen || typeof chosen !== 'string') return;
+      const name = await theme.import(chosen);
+      toast.addToast(`Imported theme "${name}".`, 'success');
+    } catch (err) {
+      toast.addToast(err instanceof Error ? err.message : String(err), 'error', 0);
+    }
   }
 
   function close() {
@@ -252,18 +327,57 @@
                     aria-label="Theme"
                     onchange={(v) => theme.set(v)}
                   />
-                  <button
-                    class="action-btn"
-                    title="Reload custom themes from ~/.config/commitment/themes"
-                    onclick={() => theme.loadCustomThemes()}>Reload</button
-                  >
+                  <button class="action-btn" onclick={startCreatingTheme}>New theme…</button>
+                  <button class="action-btn" onclick={importTheme}>Import…</button>
                 </div>
               </div>
             </div>
-            <p class="section-note">
-              Drop custom <code>.css</code> theme files into
-              <code>~/.config/commitment/themes/</code> and click Reload to pick them up.
-            </p>
+
+            {#if creatingTheme}
+              <div class="create-theme">
+                <div class="create-theme-row">
+                  <input
+                    class="theme-input"
+                    type="text"
+                    placeholder="Theme name"
+                    bind:value={newThemeName}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') confirmCreateTheme();
+                      if (e.key === 'Escape') cancelCreatingTheme();
+                    }}
+                    aria-label="New theme name"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                  />
+                  <span class="based-on">based on</span>
+                  <Select
+                    value={newThemeBase}
+                    options={themeBaseOptions}
+                    aria-label="Base theme"
+                    onchange={(v) => (newThemeBase = v)}
+                  />
+                  <button class="action-btn action-btn--primary" onclick={confirmCreateTheme}
+                    >Create</button
+                  >
+                  <button class="action-btn" onclick={cancelCreatingTheme}>Cancel</button>
+                </div>
+                {#if themeError}
+                  <p class="create-theme-error">{themeError}</p>
+                {/if}
+              </div>
+            {/if}
+
+            {#if isCustomTheme}
+              <ThemeEditor themeName={theme.current} ondeleted={() => {}} />
+            {:else}
+              <p class="section-note">
+                Pick a built-in theme, or create a new one from it to customise every colour and
+                token. Custom themes are saved as portable JSON in
+                <code>~/.config/commitment/themes/</code>.
+              </p>
+            {/if}
 
             <h4 class="subsection-title">Defaults</h4>
             <div class="setting-group">
@@ -513,6 +627,55 @@
   .action-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+  .action-btn--primary {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+  .action-btn--primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
+    color: var(--color-text-on-accent);
+  }
+
+  .create-theme {
+    margin-top: var(--spacing-3);
+    padding: var(--spacing-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-secondary);
+  }
+  .create-theme-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+  .theme-input {
+    height: 28px;
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+    outline: none;
+    flex: 1;
+    min-width: 140px;
+  }
+  .theme-input:focus {
+    border-color: var(--color-accent);
+  }
+  .based-on {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    flex-shrink: 0;
+  }
+  .create-theme-error {
+    margin-top: var(--spacing-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-danger);
   }
 
   .about {

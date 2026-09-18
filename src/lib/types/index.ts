@@ -342,6 +342,21 @@ export interface ReviewComment {
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
+// ── Themes ─────────────────────────────────────────────────────────────────────
+
+/** A user theme descriptor (no variables) — what `themes_list` returns. */
+export interface ThemeMeta {
+  name: string;
+  extends: string;
+}
+
+/** A complete user theme: its base (`extends`) and CSS variable overrides. */
+export interface ThemeData {
+  name: string;
+  extends: string;
+  variables: Record<string, string>;
+}
+
 // ── Diff viewer actions (M3) ──────────────────────────────────────────────────
 
 /** Hunk/line actions wired into the diff viewer in the changes view.

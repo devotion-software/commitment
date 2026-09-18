@@ -52,12 +52,34 @@ describe('ThemeStore', () => {
   });
 
   it('loadCustomThemes merges custom names into `all`', async () => {
-    mockInvoke.mockResolvedValue([{ name: 'ocean', css: "[data-theme='ocean'] {}" }]);
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'themes_list') return [{ name: 'ocean', extends: 'dark' }];
+      if (cmd === 'themes_read')
+        return { name: 'ocean', extends: 'dark', variables: { '--color-accent': '#0af' } };
+      return undefined;
+    });
     const store = new ThemeStore();
     await store.loadCustomThemes();
     expect(store.customThemes).toHaveLength(1);
+    expect(store.customThemes[0].variables['--color-accent']).toBe('#0af');
     expect(store.all).toContain('ocean');
     expect(store.all).toContain('dark');
+  });
+
+  it('applying a custom theme sets its base and inline variables', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'themes_list') return [{ name: 'ocean', extends: 'dark' }];
+      if (cmd === 'themes_read')
+        return { name: 'ocean', extends: 'dark', variables: { '--color-accent': '#00aaff' } };
+      return undefined;
+    });
+    const store = new ThemeStore();
+    store.set('ocean');
+    await store.loadCustomThemes();
+    // data-theme resolves to the base built-in so color-scheme stays correct...
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    // ...and the theme's variables are written inline.
+    expect(document.documentElement.style.getPropertyValue('--color-accent')).toBe('#00aaff');
   });
 
   it('loadCustomThemes tolerates a backend failure', async () => {
