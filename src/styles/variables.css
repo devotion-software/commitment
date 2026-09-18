@@ -11,6 +11,10 @@
 @import './core-tokens.css';
 
 :root {
+  /* ── Glass / overlay effects (shared with Rowmance components) ───────────── */
+  --glass-blur: blur(22px) saturate(160%);
+  --modal-backdrop-blur: 4px;
+
   /* ── Diff colours ───────────────────────────────────────────────────────── */
   --color-diff-added-bg: rgba(22, 163, 74, 0.14);
   --color-diff-added-text: #15803d;

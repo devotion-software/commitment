@@ -2,6 +2,11 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { RebaseAction, RebaseTodo } from '$lib/types';
   import { rebaseTodo } from '$lib/commands/advanced';
+  import Modal from '$lib/components/Modal.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import Spinner from '$lib/components/ui/Spinner.svelte';
+  import ErrorMessage from '$lib/components/ErrorMessage.svelte';
+  import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
 
   let { repo, base = $bindable(null) }: { repo: RepoStore; base: string | null } = $props();
 
@@ -76,15 +81,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => base && e.key === 'Escape' && close()} />
+
 {#if base}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close rebase dialog"
-    onclick={close}
-    onkeydown={(e) => e.key === 'Escape' && close()}
-  >
+  <Modal label="Interactive rebase" onbackdropclick={close}>
     <div
       class="dialog"
       role="dialog"
@@ -98,10 +98,10 @@
         <span class="onto mono">onto {base.slice(0, 7)}</span>
       </header>
 
-      {#if error}<div class="error">{error}</div>{/if}
+      {#if error}<div class="error-wrap"><ErrorMessage message={error} /></div>{/if}
 
       {#if loading}
-        <div class="loading">Loading commits…</div>
+        <div class="loading"><Spinner size={16} /> Loading commits…</div>
       {:else if rows.length === 0}
         <div class="loading">No commits to rebase.</div>
       {:else}
@@ -109,20 +109,24 @@
           {#each rows as row, i (row.oid)}
             <li class="todo-row" class:drop={row.action === 'drop'}>
               <span class="reorder">
-                <button aria-label="Move up" disabled={i === 0} onclick={() => move(i, -1)}
-                  >↑</button
-                >
+                <button aria-label="Move up" disabled={i === 0} onclick={() => move(i, -1)}>
+                  <ArrowIcon direction="up" width={11} height={11} />
+                </button>
                 <button
                   aria-label="Move down"
                   disabled={i === rows.length - 1}
-                  onclick={() => move(i, 1)}>↓</button
+                  onclick={() => move(i, 1)}
                 >
+                  <ArrowIcon direction="down" width={11} height={11} />
+                </button>
               </span>
-              <select bind:value={row.action} aria-label="Action for {row.shortOid}">
-                {#each actions as a (a)}
-                  <option value={a}>{a}</option>
-                {/each}
-              </select>
+              <Select
+                size="xs"
+                value={row.action}
+                onchange={(v) => (row.action = v as RebaseAction)}
+                options={actions.map((a) => ({ value: a, label: a }))}
+                aria-label="Action for {row.shortOid}"
+              />
               <span class="short mono">{row.shortOid}</span>
               {#if row.action === 'reword' || row.action === 'squash'}
                 <input class="msg" bind:value={row.message} placeholder="message" />
@@ -141,20 +145,10 @@
         </button>
       </footer>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 8vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(760px, 92vw);
     max-height: 80vh;
@@ -180,16 +174,16 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
   }
-  .error {
+  .error-wrap {
     padding: var(--spacing-2) var(--spacing-4);
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
-    font-size: var(--font-size-sm);
   }
   .loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-2);
     padding: var(--spacing-6);
     color: var(--color-text-muted);
-    text-align: center;
   }
   .todo {
     list-style: none;
@@ -212,21 +206,15 @@
     flex-direction: column;
   }
   .reorder button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 18px;
     height: 12px;
-    line-height: 1;
     color: var(--color-text-muted);
-    font-size: 10px;
   }
   .reorder button:disabled {
     opacity: 0.3;
-  }
-  select {
-    padding: 1px var(--spacing-1);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    font-size: var(--font-size-xs);
   }
   .short {
     color: var(--color-text-muted);

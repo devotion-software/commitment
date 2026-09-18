@@ -1,6 +1,10 @@
 <script lang="ts">
   import type { Provider } from '$lib/types';
   import { useAccounts } from '$lib/stores/accounts.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import ErrorMessage from '$lib/components/ErrorMessage.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -72,15 +76,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+
 {#if open}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close accounts"
-    onclick={() => (open = false)}
-    onkeydown={(e) => e.key === 'Escape' && (open = false)}
-  >
+  <Modal label="Accounts and SSH keys" onbackdropclick={() => (open = false)}>
     <div
       class="dialog"
       role="dialog"
@@ -91,12 +90,14 @@
     >
       <header class="dialog-header">
         <h2>Accounts &amp; SSH Keys</h2>
-        <button class="close" aria-label="Close" onclick={() => (open = false)}>×</button>
+        <button class="close" aria-label="Close" onclick={() => (open = false)}>
+          <CloseIcon width={16} height={16} />
+        </button>
       </header>
 
       <div class="body">
         {#if store.error}
-          <div class="banner err" role="alert">{store.error}</div>
+          <ErrorMessage message={store.error} />
         {/if}
         {#if store.notice}
           <div class="banner ok" role="status">{store.notice}</div>
@@ -122,15 +123,26 @@
 
           <details class="add-account">
             <summary>Add account (personal access token)</summary>
-            {#if linkError}<div class="error">{linkError}</div>{/if}
+            {#if linkError}<ErrorMessage message={linkError} />{/if}
             <div class="form-grid">
-              <label for="acc-provider">Provider</label>
-              <select id="acc-provider" bind:value={provider} onchange={onProviderChange}>
-                <option value="github">GitHub</option>
-                <option value="gitlab">GitLab</option>
-                <option value="bitbucket">Bitbucket</option>
-                <option value="generic">Generic</option>
-              </select>
+              <span class="grid-label">Provider</span>
+              <Select
+                id="acc-provider"
+                aria-label="Provider"
+                size="sm"
+                value={provider}
+                onchange={(v) => {
+                  provider = v as Provider;
+                  onProviderChange();
+                }}
+                options={[
+                  { value: 'github', label: 'GitHub' },
+                  { value: 'gitlab', label: 'GitLab' },
+                  { value: 'bitbucket', label: 'Bitbucket' },
+                  { value: 'generic', label: 'Generic' },
+                ]}
+                style="width:100%"
+              />
               <label for="acc-host">Host</label>
               <input id="acc-host" class="field" bind:value={host} placeholder="github.com" />
               <label for="acc-username">Username</label>
@@ -178,7 +190,7 @@
 
           <details class="gen-key">
             <summary>Generate a new ed25519 key</summary>
-            {#if genError}<div class="error">{genError}</div>{/if}
+            {#if genError}<ErrorMessage message={genError} />{/if}
             <div class="form-grid">
               <label for="key-name">File name</label>
               <input id="key-name" class="field" bind:value={keyName} />
@@ -199,20 +211,10 @@
         </section>
       </div>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 8vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(560px, 94vw);
     max-height: 82vh;
@@ -235,8 +237,16 @@
     font-size: var(--font-size-lg);
   }
   .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: 18px;
+  }
+  .close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .body {
     overflow-y: auto;
@@ -321,12 +331,12 @@
     align-items: center;
     margin: var(--spacing-2) 0;
   }
-  .form-grid label {
+  .form-grid label,
+  .form-grid .grid-label {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
-  .field,
-  select {
+  .field {
     padding: var(--spacing-1) var(--spacing-2);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
@@ -335,8 +345,7 @@
     -webkit-user-select: text;
     user-select: text;
   }
-  .field:focus,
-  select:focus {
+  .field:focus {
     outline: none;
     border-color: var(--color-accent);
   }
@@ -344,23 +353,11 @@
     display: flex;
     justify-content: flex-end;
   }
-  .error {
-    padding: var(--spacing-1) var(--spacing-2);
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-    margin: var(--spacing-2) 0;
-  }
   .banner {
     padding: var(--spacing-2);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
     margin-bottom: var(--spacing-3);
-  }
-  .banner.err {
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
   }
   .banner.ok {
     background: var(--color-success-subtle);

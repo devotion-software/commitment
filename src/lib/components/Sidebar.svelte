@@ -2,12 +2,17 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import WorktreesSection from './WorktreesSection.svelte';
   import SubmodulesSection from './SubmodulesSection.svelte';
+  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import DownloadIcon from '$lib/components/icons/DownloadIcon.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   let filter = $state('');
   let creating = $state(false);
   let newBranchName = $state('');
+  let pendingStashDrop = $state<{ index: number; message: string } | null>(null);
 
   const localBranches = $derived(
     repo.branches
@@ -37,7 +42,7 @@
       class="icon-btn"
       title="New branch"
       aria-label="New branch"
-      onclick={() => (creating = !creating)}>＋</button
+      onclick={() => (creating = !creating)}><PlusIcon width={14} height={14} /></button
     >
   </div>
 
@@ -105,7 +110,7 @@
         title="Stash all changes"
         aria-label="Stash all changes"
         disabled={repo.busy}
-        onclick={() => repo.stashSave(null, true)}>⬇</button
+        onclick={() => repo.stashSave(null, true)}><DownloadIcon width={13} height={13} /></button
       >
     </div>
     <ul class="branch-list">
@@ -126,10 +131,12 @@
               onclick={() => repo.stashPop(s.index)}>Pop</button
             >
             <button
-              class="mini"
+              class="mini icon-only"
               title="Drop"
+              aria-label="Drop stash"
               disabled={repo.busy}
-              onclick={() => repo.stashDrop(s.index)}>✕</button
+              onclick={() => (pendingStashDrop = { index: s.index, message: s.message })}
+              ><CloseIcon width={11} height={11} /></button
             >
           </span>
         </li>
@@ -154,6 +161,21 @@
     >
   </div>
 </aside>
+
+{#if pendingStashDrop}
+  <ConfirmDialog
+    title="Drop stash"
+    message={`Drop the stash “${pendingStashDrop.message}”? This permanently discards it and cannot be undone.`}
+    confirmText="Drop"
+    danger
+    onconfirm={async () => {
+      const idx = pendingStashDrop?.index;
+      pendingStashDrop = null;
+      if (idx !== undefined) await repo.stashDrop(idx);
+    }}
+    oncancel={() => (pendingStashDrop = null)}
+  />
+{/if}
 
 <style>
   .sidebar {
@@ -188,7 +210,11 @@
   }
 
   .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 26px;
+    height: 24px;
     border-radius: var(--radius-sm);
     color: var(--color-text-muted);
   }
@@ -325,6 +351,13 @@
   .mini:hover:not(:disabled) {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
+  }
+  .mini.icon-only {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--spacing-1);
+    min-height: 20px;
   }
   .mini:disabled {
     opacity: 0.5;

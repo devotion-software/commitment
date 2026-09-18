@@ -1,6 +1,9 @@
 <script lang="ts">
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { chordFromEvent, displayChord } from '$lib/keybindings/keymap';
+  import Modal from '$lib/components/Modal.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import RotateCcwIcon from '$lib/components/icons/RotateCcwIcon.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -50,15 +53,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => open && e.key === 'Escape' && !capturingId && (open = false)} />
+
 {#if open}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close keyboard shortcuts"
-    onclick={() => (open = false)}
-    onkeydown={(e) => e.key === 'Escape' && !capturingId && (open = false)}
-  >
+  <Modal label="Keyboard shortcuts" onbackdropclick={() => (open = false)}>
     <div
       class="dialog"
       role="dialog"
@@ -71,7 +69,9 @@
         <h2>Keyboard Shortcuts</h2>
         <div class="head-actions">
           <button class="ghost" onclick={() => kb.resetAll()}>Reset all</button>
-          <button class="close" aria-label="Close" onclick={() => (open = false)}>×</button>
+          <button class="close" aria-label="Close" onclick={() => (open = false)}>
+            <CloseIcon width={16} height={16} />
+          </button>
         </div>
       </header>
 
@@ -97,8 +97,10 @@
                     class="reset"
                     title="Reset to default"
                     aria-label={`Reset ${cmd.label}`}
-                    onclick={() => kb.reset(cmd.id)}>↺</button
+                    onclick={() => kb.reset(cmd.id)}
                   >
+                    <RotateCcwIcon width={13} height={13} />
+                  </button>
                 </span>
               {/if}
             </div>
@@ -106,20 +108,10 @@
         {/each}
       </div>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 8vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(560px, 94vw);
     max-height: 82vh;
@@ -157,8 +149,16 @@
     background: var(--color-bg-hover);
   }
   .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: 18px;
+  }
+  .close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .conflict {
     padding: var(--spacing-2) var(--spacing-4);
@@ -212,10 +212,15 @@
     font-family: var(--font-family-ui);
   }
   .reset {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: var(--font-size-md);
   }
   .reset:hover {
     color: var(--color-text-primary);
+    background: var(--color-bg-hover);
   }
 </style>

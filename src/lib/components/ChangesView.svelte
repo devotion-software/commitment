@@ -1,10 +1,15 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { StatusEntry } from '$lib/types';
+  import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
+  import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   let message = $state('');
+  let pendingDiscard = $state<string | null>(null);
 
   const statusGlyph: Record<string, string> = {
     new: 'A',
@@ -80,7 +85,8 @@
             class="row-action"
             title="Discard changes"
             aria-label={`Discard ${entry.path}`}
-            onclick={() => repo.discard(entry.path)}>⌫</button
+            onclick={() => (pendingDiscard = entry.path)}
+            ><TrashSmIcon width={13} height={13} /></button
           >
           <button
             class="row-action"
@@ -100,14 +106,16 @@
       <div class="secret-warning" role="alert">
         <div class="secret-head">
           <span class="secret-title">
-            ⚠ {repo.secretFindings.length} potential secret{repo.secretFindings.length === 1
+            <WarningIcon width={13} height={13} />
+            {repo.secretFindings.length} potential secret{repo.secretFindings.length === 1
               ? ''
               : 's'} detected
           </span>
           <button
             class="secret-dismiss"
             aria-label="Dismiss"
-            onclick={() => repo.dismissSecretFindings()}>×</button
+            onclick={() => repo.dismissSecretFindings()}
+            ><CloseIcon width={14} height={14} /></button
           >
         </div>
         <ul class="secret-list">
@@ -146,6 +154,21 @@
   </section>
 </div>
 
+{#if pendingDiscard}
+  <ConfirmDialog
+    title="Discard changes"
+    message={`Discard all changes to “${pendingDiscard}”? This reverts the file to its last committed state and cannot be undone.`}
+    confirmText="Discard"
+    danger
+    onconfirm={async () => {
+      const p = pendingDiscard;
+      pendingDiscard = null;
+      if (p) await repo.discard(p);
+    }}
+    oncancel={() => (pendingDiscard = null)}
+  />
+{/if}
+
 <style>
   .changes {
     display: flex;
@@ -168,13 +191,21 @@
     padding: var(--spacing-1) var(--spacing-2);
   }
   .secret-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     color: var(--color-warning);
   }
   .secret-dismiss {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--color-text-muted);
-    font-size: 15px;
+  }
+  .secret-dismiss:hover {
+    color: var(--color-text-primary);
   }
   .secret-list {
     list-style: none;
@@ -332,6 +363,9 @@
   }
 
   .row-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 22px;
     height: 22px;
     border-radius: var(--radius-sm);

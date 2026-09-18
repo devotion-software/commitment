@@ -16,34 +16,38 @@
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
+  import { useToast } from '$lib/stores/toast.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
   import type { AppError } from '$lib/types';
 
   const tabs = useTabs();
   const theme = useTheme();
   const keybindings = useKeybindings();
+  const toast = useToast();
 
-  let openError = $state<string | null>(null);
   let paletteOpen = $state(false);
   let accountsOpen = $state(false);
   let keybindingsOpen = $state(false);
   let restored = $state(false);
-  let updateBanner = $state<string | null>(null);
-  let updateInstall = $state<(() => Promise<void>) | null>(null);
 
   async function handleCheckUpdates() {
-    updateBanner = 'Checking for updates…';
-    updateInstall = null;
+    toast.addToast('Checking for updates…', 'info', 2500);
     const result = await checkForUpdates();
-    if (result.status === 'upToDate') updateBanner = 'You are on the latest version.';
-    else if (result.status === 'error') updateBanner = `Update check failed: ${result.message}`;
+    if (result.status === 'upToDate') toast.addToast('You are on the latest version.', 'success');
+    else if (result.status === 'error')
+      toast.addToast(`Update check failed: ${result.message}`, 'error');
     else {
-      updateBanner = `Version ${result.version} is available.`;
-      updateInstall = result.install;
+      toast.addToast(`Version ${result.version} is available.`, 'info', 0, {
+        label: 'Install & restart',
+        onClick: () => {
+          result.install();
+        },
+      });
     }
   }
 
   async function handleOpenRepo() {
-    openError = null;
     const picked = await openRepoDialog();
     if (!picked) return;
     try {
@@ -51,19 +55,18 @@
       const canonical = await openRepo(picked);
       tabs.open(canonical);
     } catch (e) {
-      openError = (e as AppError)?.message ?? String(e);
+      toast.addToast((e as AppError)?.message ?? String(e), 'error');
     }
   }
 
   async function handleInitRepo() {
-    openError = null;
     const picked = await openRepoDialog();
     if (!picked) return;
     try {
       const canonical = await initRepo(picked);
       tabs.open(canonical);
     } catch (e) {
-      openError = (e as AppError)?.message ?? String(e);
+      toast.addToast((e as AppError)?.message ?? String(e), 'error');
     }
   }
 
@@ -224,25 +227,26 @@
   <div class="titlebar" data-tauri-drag-region>
     <span class="title" data-tauri-drag-region>Commitment</span>
     <div class="titlebar-actions">
-      <select
-        class="theme-select"
+      <Select
         aria-label="Theme"
+        size="xs"
         value={theme.current}
-        onchange={(e) => theme.set(e.currentTarget.value)}
-      >
-        <optgroup label="Built-in">
-          {#each theme.builtins as name (name)}
-            <option value={name}>{name}</option>
-          {/each}
-        </optgroup>
-        {#if theme.customThemes.length > 0}
-          <optgroup label="Custom">
-            {#each theme.customThemes as t (t.name)}
-              <option value={t.name}>{t.name}</option>
-            {/each}
-          </optgroup>
-        {/if}
-      </select>
+        onchange={(v) => theme.set(v)}
+        options={[
+          {
+            group: 'Built-in',
+            options: theme.builtins.map((name) => ({ value: name, label: name })),
+          },
+          ...(theme.customThemes.length > 0
+            ? [
+                {
+                  group: 'Custom',
+                  options: theme.customThemes.map((t) => ({ value: t.name, label: t.name })),
+                },
+              ]
+            : []),
+        ]}
+      />
       <button
         class="ghost-btn"
         title="Keyboard shortcuts"
@@ -257,34 +261,12 @@
         aria-label="Accounts and SSH keys"
         onclick={() => (accountsOpen = true)}
       >
-        ⚿
+        <KeyIcon width={15} height={15} />
       </button>
     </div>
   </div>
 
   <TabBar {tabs} onOpenRepo={handleOpenRepo} onCloseTab={handleCloseTab} />
-
-  {#if openError}
-    <div class="banner" role="alert">
-      {openError}
-      <button class="banner-close" aria-label="Dismiss" onclick={() => (openError = null)}>×</button
-      >
-    </div>
-  {/if}
-
-  {#if updateBanner}
-    <div class="banner update" role="status">
-      {updateBanner}
-      {#if updateInstall}
-        <button class="update-install" onclick={() => updateInstall?.()}
-          >Install &amp; restart</button
-        >
-      {/if}
-      <button class="banner-close" aria-label="Dismiss" onclick={() => (updateBanner = null)}
-        >×</button
-      >
-    </div>
-  {/if}
 
   <main class="workspace">
     {#if tabs.active}
@@ -340,22 +322,10 @@
     gap: var(--spacing-1);
   }
 
-  .theme-select {
-    height: 24px;
-    padding: 0 var(--spacing-1);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
-    text-transform: capitalize;
-  }
-  .theme-select:focus {
-    outline: none;
-    border-color: var(--color-accent);
-  }
-
   .ghost-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 26px;
     height: 26px;
     border-radius: var(--radius-sm);
@@ -364,36 +334,6 @@
   .ghost-btn:hover {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
-  }
-
-  .banner {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3);
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
-    font-size: var(--font-size-sm);
-  }
-  .banner.update {
-    background: var(--color-accent-subtle);
-    color: var(--color-accent);
-  }
-  .update-install {
-    margin-left: auto;
-    padding: 1px var(--spacing-3);
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-  }
-  .banner.update .banner-close {
-    margin-left: var(--spacing-1);
-  }
-  .banner-close {
-    margin-left: auto;
-    color: inherit;
   }
 
   .workspace {

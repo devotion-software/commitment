@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -13,8 +14,12 @@
   </span>
   {#if status?.upstream}
     <span class="divergence" title={`Upstream: ${status.upstream}`}>
-      {#if status.ahead > 0}<span class="ahead">↑{status.ahead}</span>{/if}
-      {#if status.behind > 0}<span class="behind">↓{status.behind}</span>{/if}
+      {#if status.ahead > 0}<span class="ahead"
+          ><ArrowIcon direction="up" width={10} height={10} />{status.ahead}</span
+        >{/if}
+      {#if status.behind > 0}<span class="behind"
+          ><ArrowIcon direction="down" width={10} height={10} />{status.behind}</span
+        >{/if}
       {#if status.ahead === 0 && status.behind === 0}<span class="synced">in sync</span>{/if}
     </span>
   {/if}
@@ -62,9 +67,15 @@
     gap: var(--spacing-1);
   }
   .ahead {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
     color: var(--color-success);
   }
   .behind {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
     color: var(--color-warning);
   }
 

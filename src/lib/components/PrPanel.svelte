@@ -3,6 +3,11 @@
   import type { MergeMethod } from '$lib/types';
   import { open as openShell } from '@tauri-apps/plugin-shell';
   import DiffViewer from './DiffViewer.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import Spinner from '$lib/components/ui/Spinner.svelte';
+  import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
+  import ExternalLinkIcon from '$lib/components/icons/ExternalLinkIcon.svelte';
+  import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -51,7 +56,9 @@
   {#if pr}
     <!-- PR detail -->
     <header class="pr-detail-head">
-      <button class="back" onclick={() => repo.closePr()}>← PRs</button>
+      <button class="back" onclick={() => repo.closePr()}>
+        <ArrowIcon direction="left" width={13} height={13} /> PRs
+      </button>
       <span class="pr-num">#{pr.number}</span>
     </header>
     <div class="pr-detail selectable">
@@ -61,7 +68,9 @@
         {pr.author} · <span class="mono">{pr.sourceBranch} → {pr.targetBranch}</span>
       </div>
       {#if pr.body}<p class="pr-body">{pr.body}</p>{/if}
-      <button class="link" onclick={() => openExternal(pr.webUrl)}>Open in browser ↗</button>
+      <button class="link" onclick={() => openExternal(pr.webUrl)}>
+        Open in browser <ExternalLinkIcon width={12} height={12} />
+      </button>
 
       {#if ci}
         <div class="ci">
@@ -73,7 +82,13 @@
               <span class="ci-dot {check.status}"></span>
               <span class="ci-name">{check.name}</span>
               {#if check.url}
-                <button class="ci-link" onclick={() => openExternal(check.url ?? '')}>↗</button>
+                <button
+                  class="ci-link"
+                  aria-label="Open check in browser"
+                  onclick={() => openExternal(check.url ?? '')}
+                >
+                  <ExternalLinkIcon width={11} height={11} />
+                </button>
               {/if}
             </div>
           {/each}
@@ -86,7 +101,7 @@
           {#if repo.prDiffs.length > 0}<span class="files-count">{repo.prDiffs.length}</span>{/if}
         </div>
         {#if repo.prDiffLoading}
-          <div class="empty">Loading diff…</div>
+          <div class="empty loading-row"><Spinner size={14} /> Loading diff…</div>
         {:else if repo.prDiffs.length === 0}
           <div class="empty">No file changes</div>
         {:else}
@@ -133,11 +148,18 @@
 
       {#if pr.state === 'open' || pr.state === 'draft'}
         <div class="merge-bar">
-          <select bind:value={mergeMethod} aria-label="Merge method">
-            <option value="merge">Merge commit</option>
-            <option value="squash">Squash</option>
-            <option value="rebase">Rebase</option>
-          </select>
+          <Select
+            size="sm"
+            aria-label="Merge method"
+            value={mergeMethod}
+            onchange={(v) => (mergeMethod = v as MergeMethod)}
+            options={[
+              { value: 'merge', label: 'Merge commit' },
+              { value: 'squash', label: 'Squash' },
+              { value: 'rebase', label: 'Rebase' },
+            ]}
+            style="flex:1"
+          />
           <button class="merge-btn" disabled={repo.busy} onclick={() => repo.mergePr(mergeMethod)}>
             Merge
           </button>
@@ -152,11 +174,11 @@
         class="refresh"
         title="Refresh"
         aria-label="Refresh pull requests"
-        onclick={() => repo.loadPullRequests()}>⟳</button
+        onclick={() => repo.loadPullRequests()}><RefreshIcon width={14} height={14} /></button
       >
     </header>
     {#if repo.prLoading}
-      <div class="empty">Loading…</div>
+      <div class="empty loading-row"><Spinner size={14} /> Loading…</div>
     {:else}
       <ul class="pr-list">
         {#each repo.pullRequests as p (p.number)}
@@ -201,6 +223,9 @@
   }
   .refresh,
   .back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
   }
@@ -296,6 +321,9 @@
   }
   .link,
   .ci-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
     color: var(--color-accent);
     font-size: var(--font-size-sm);
   }
@@ -475,14 +503,6 @@
     gap: var(--spacing-2);
     margin-top: var(--spacing-3);
   }
-  select {
-    flex: 1;
-    padding: var(--spacing-1);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    font-size: var(--font-size-sm);
-  }
   .merge-btn {
     padding: var(--spacing-1) var(--spacing-4);
     background: var(--color-success);
@@ -510,6 +530,12 @@
     padding: var(--spacing-3);
     color: var(--color-text-disabled);
     font-size: var(--font-size-sm);
+  }
+  .loading-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    color: var(--color-text-muted);
   }
   .mono {
     font-family: var(--font-family-mono);

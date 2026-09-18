@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -22,7 +23,7 @@
     class="icon-btn"
     title="Add submodule"
     aria-label="Add submodule"
-    onclick={() => (adding = !adding)}>＋</button
+    onclick={() => (adding = !adding)}><PlusIcon width={14} height={14} /></button
   >
 </div>
 
@@ -75,7 +76,11 @@
     justify-content: space-between;
   }
   .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 26px;
+    height: 22px;
     border-radius: var(--radius-sm);
     color: var(--color-text-muted);
   }

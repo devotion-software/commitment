@@ -1,11 +1,16 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
+  import LockIcon from '$lib/components/icons/LockIcon.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   let adding = $state(false);
   let name = $state('');
   let path = $state('');
+  let pendingRemove = $state<string | null>(null);
 
   async function confirm() {
     if (!name.trim() || !path.trim()) return;
@@ -22,7 +27,7 @@
     class="icon-btn"
     title="Add worktree"
     aria-label="Add worktree"
-    onclick={() => (adding = !adding)}>＋</button
+    onclick={() => (adding = !adding)}><PlusIcon width={14} height={14} /></button
   >
 </div>
 
@@ -40,18 +45,37 @@
 <ul class="list">
   {#each repo.worktrees as wt (wt.name)}
     <li class="row-item">
-      <span class="item-name" title={wt.path}>{wt.name}{wt.locked ? ' 🔒' : ''}</span>
+      <span class="item-name" title={wt.path}>
+        <span class="wt-name">{wt.name}</span>
+        {#if wt.locked}<LockIcon width={11} height={11} />{/if}
+      </span>
       <button
-        class="mini"
+        class="mini icon-only"
         title="Remove worktree"
+        aria-label="Remove worktree"
         disabled={repo.busy}
-        onclick={() => repo.removeWorktree(wt.name)}>✕</button
+        onclick={() => (pendingRemove = wt.name)}><TrashSmIcon width={12} height={12} /></button
       >
     </li>
   {:else}
     <li class="empty">No worktrees</li>
   {/each}
 </ul>
+
+{#if pendingRemove}
+  <ConfirmDialog
+    title="Remove worktree"
+    message={`Remove the worktree “${pendingRemove}”? This deletes its working directory and cannot be undone.`}
+    confirmText="Remove"
+    danger
+    onconfirm={async () => {
+      const n = pendingRemove;
+      pendingRemove = null;
+      if (n) await repo.removeWorktree(n);
+    }}
+    oncancel={() => (pendingRemove = null)}
+  />
+{/if}
 
 <style>
   .section-title {
@@ -68,7 +92,11 @@
     justify-content: space-between;
   }
   .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 26px;
+    height: 22px;
     border-radius: var(--radius-sm);
     color: var(--color-text-muted);
   }
@@ -112,10 +140,18 @@
   }
   .item-name {
     flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    min-width: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
+  .wt-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-sm);
+    color: var(--color-text-primary);
   }
   .empty {
     padding: var(--spacing-2) var(--spacing-3);
@@ -133,6 +169,17 @@
   .mini:hover:not(:disabled) {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
+  }
+  .mini.icon-only {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--spacing-1);
+    min-height: 20px;
+  }
+  .mini.icon-only:hover:not(:disabled) {
+    color: var(--color-danger);
+    border-color: var(--color-danger);
   }
   .mini.primary {
     background: var(--color-accent);

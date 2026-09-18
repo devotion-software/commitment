@@ -4,6 +4,9 @@
   import CommitGraph from './CommitGraph.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import RebaseDialog from './RebaseDialog.svelte';
+  import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
+  import Spinner from '$lib/components/ui/Spinner.svelte';
+  import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -35,15 +38,17 @@
 <div class="history">
   <div class="commit-pane">
     <div class="history-toolbar">
-      <div class="mode-toggle" role="group" aria-label="History layout">
-        <button class:active={graphMode === 'graph'} onclick={() => (graphMode = 'graph')}>
-          Graph
-        </button>
-        <button class:active={graphMode === 'list'} onclick={() => (graphMode = 'list')}>
-          List
-        </button>
-      </div>
-      {#if repo.graphLoading}<span class="loading">Loading…</span>{/if}
+      <SegmentedControl
+        options={[
+          { value: 'graph', label: 'Graph' },
+          { value: 'list', label: 'List' },
+        ]}
+        value={graphMode}
+        onchange={(v) => (graphMode = v as 'graph' | 'list')}
+      />
+      {#if repo.graphLoading}
+        <span class="loading"><Spinner size={12} /> Loading…</span>
+      {/if}
     </div>
 
     <div class="commit-scroll">
@@ -87,9 +92,10 @@
         <div class="detail-summary">
           {detail.info.summary}
           {#if detail.signature?.signed}
-            <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}
-              >🔑 {detail.signature.kind ?? 'signed'}</span
-            >
+            <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
+              <KeyIcon width={11} height={11} />
+              {detail.signature.kind ?? 'signed'}
+            </span>
           {/if}
         </div>
         <div class="detail-meta">
@@ -156,23 +162,10 @@
     border-bottom: 1px solid var(--color-border);
   }
 
-  .mode-toggle {
-    display: flex;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-  }
-  .mode-toggle button {
-    padding: 2px var(--spacing-3);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  .mode-toggle button.active {
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
-  }
-
   .loading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
@@ -278,6 +271,9 @@
     font-size: var(--font-size-md);
   }
   .sig-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     margin-left: var(--spacing-2);
     padding: 0 6px;
     border-radius: var(--radius-sm);

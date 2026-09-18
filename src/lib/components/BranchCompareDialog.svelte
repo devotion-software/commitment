@@ -1,20 +1,18 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   const cmp = $derived(repo.comparison);
 </script>
 
+<svelte:window onkeydown={(e) => cmp && e.key === 'Escape' && repo.closeComparison()} />
+
 {#if cmp}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close comparison"
-    onclick={() => repo.closeComparison()}
-    onkeydown={(e) => e.key === 'Escape' && repo.closeComparison()}
-  >
+  <Modal label="Branch comparison" onbackdropclick={() => repo.closeComparison()}>
     <div
       class="dialog"
       role="dialog"
@@ -26,11 +24,17 @@
       <header class="dialog-header">
         <h2>Compare</h2>
         <span class="pair mono">{cmp.compare} → {cmp.base}</span>
-        <button class="close" aria-label="Close" onclick={() => repo.closeComparison()}>×</button>
+        <button class="close" aria-label="Close" onclick={() => repo.closeComparison()}>
+          <CloseIcon width={16} height={16} />
+        </button>
       </header>
       <div class="counts">
-        <span class="ahead">↑ {cmp.ahead} ahead</span>
-        <span class="behind">↓ {cmp.behind} behind</span>
+        <span class="ahead"
+          ><ArrowIcon direction="up" width={12} height={12} /> {cmp.ahead} ahead</span
+        >
+        <span class="behind"
+          ><ArrowIcon direction="down" width={12} height={12} /> {cmp.behind} behind</span
+        >
         <span class="hint">(relative to {cmp.base})</span>
       </div>
       <div class="commits">
@@ -46,20 +50,10 @@
         {/each}
       </div>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 10vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(600px, 92vw);
     max-height: 78vh;
@@ -87,8 +81,16 @@
   }
   .close {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: 18px;
+  }
+  .close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .counts {
     display: flex;
@@ -99,10 +101,16 @@
     font-size: var(--font-size-sm);
   }
   .ahead {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     color: var(--color-success);
     font-weight: var(--font-weight-medium);
   }
   .behind {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     color: var(--color-warning);
     font-weight: var(--font-weight-medium);
   }

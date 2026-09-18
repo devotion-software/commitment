@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 
   let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
 
@@ -29,15 +31,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+
 {#if open}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close bisect dialog"
-    onclick={() => (open = false)}
-    onkeydown={(e) => e.key === 'Escape' && (open = false)}
-  >
+  <Modal label="Start bisect" onbackdropclick={() => (open = false)}>
     <div
       class="dialog"
       role="dialog"
@@ -51,7 +48,7 @@
         Bisect checks out commits between a known-good and known-bad revision so you can find where
         a change was introduced.
       </p>
-      {#if error}<div class="error">{error}</div>{/if}
+      {#if error}<ErrorMessage message={error} />{/if}
       <label class="field-row">
         <span>Good</span>
         <input class="field" placeholder="commit / tag / branch" bind:value={good} />
@@ -65,20 +62,10 @@
         <button class="primary" disabled={repo.busy} onclick={start}>Start</button>
       </footer>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 14vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(460px, 92vw);
     background: var(--color-bg-overlay);
@@ -95,13 +82,6 @@
   }
   .hint {
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-  }
-  .error {
-    padding: var(--spacing-2);
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
-    border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
   }
   .field-row {

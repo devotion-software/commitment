@@ -13,6 +13,9 @@
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
+  import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
+  import GearIcon from '$lib/components/icons/GearIcon.svelte';
+  import type { ViewMode } from '$lib/stores/repo.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
@@ -56,23 +59,15 @@
     {#if repo.inConflict}
       <div class="split"><ConflictView {repo} /></div>
     {:else}
-      <div class="view-tabs" role="tablist" aria-label="Repository view">
-        <button
-          role="tab"
-          aria-selected={repo.view === 'changes'}
-          class:active={repo.view === 'changes'}
-          onclick={() => repo.setView('changes')}
-        >
-          Changes
-        </button>
-        <button
-          role="tab"
-          aria-selected={repo.view === 'history'}
-          class:active={repo.view === 'history'}
-          onclick={() => repo.setView('history')}
-        >
-          History
-        </button>
+      <div class="view-tabs">
+        <SegmentedControl
+          value={repo.view}
+          onchange={(v) => repo.setView(v as ViewMode)}
+          options={[
+            { value: 'changes', label: 'Changes' },
+            { value: 'history', label: 'History' },
+          ]}
+        />
         <span class="tabs-spacer"></span>
         <button
           class="tool-btn"
@@ -84,7 +79,7 @@
           class="tool-btn"
           title="Repository settings (signing, LFS)"
           aria-label="Repository settings"
-          onclick={() => (repo.settingsOpen = true)}>⚙</button
+          onclick={() => (repo.settingsOpen = true)}><GearIcon width={15} height={15} /></button
         >
       </div>
 
@@ -93,16 +88,14 @@
           <div class="changes-col"><ChangesView {repo} /></div>
           <div class="diff-col">
             <div class="diff-toolbar">
-              <div class="mode-toggle" role="group" aria-label="Diff layout">
-                <button
-                  class:active={repo.diffView === 'unified'}
-                  onclick={() => (repo.diffView = 'unified')}>Unified</button
-                >
-                <button
-                  class:active={repo.diffView === 'split'}
-                  onclick={() => (repo.diffView = 'split')}>Split</button
-                >
-              </div>
+              <SegmentedControl
+                value={repo.diffView}
+                onchange={(v) => (repo.diffView = v as 'unified' | 'split')}
+                options={[
+                  { value: 'unified', label: 'Unified' },
+                  { value: 'split', label: 'Split' },
+                ]}
+              />
             </div>
             <div class="diff-body">
               <DiffViewer diff={repo.diff} view={repo.diffView} actions={diffActions} />
@@ -151,17 +144,14 @@
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
-  .view-tabs button.active {
-    background: var(--color-bg-active);
-    color: var(--color-text-primary);
-    font-weight: var(--font-weight-medium);
-  }
 
   .tabs-spacer {
     flex: 1;
   }
 
   .tool-btn {
+    display: inline-flex;
+    align-items: center;
     padding: var(--spacing-1) var(--spacing-2);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
@@ -201,22 +191,6 @@
     padding: var(--spacing-1) var(--spacing-2);
     background: var(--color-bg-secondary);
     border-bottom: 1px solid var(--color-border);
-  }
-
-  .mode-toggle {
-    display: flex;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-  }
-  .mode-toggle button {
-    padding: 1px var(--spacing-2);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-  }
-  .mode-toggle button.active {
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
   }
 
   .diff-body {

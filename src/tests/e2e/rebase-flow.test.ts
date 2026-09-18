@@ -81,9 +81,12 @@ describe('E2E: interactive rebase via the dialog', () => {
     await waitFor(() => expect(screen.getByText('first')).toBeInTheDocument());
     expect(screen.getByText('second')).toBeInTheDocument();
 
-    // Change the first commit's action to "squash" via its select.
+    // Change the second commit's action to "squash" via its custom Select
+    // (a click-driven dropdown: open the trigger, then pick the option).
     const selects = screen.getAllByRole('combobox');
-    await fireEvent.change(selects[1], { target: { value: 'squash' } });
+    await fireEvent.click(selects[1]);
+    const squashOption = await screen.findByRole('option', { name: 'squash' });
+    await fireEvent.mouseDown(squashOption);
 
     // Start the rebase.
     await fireEvent.click(screen.getByRole('button', { name: 'Start rebase' }));

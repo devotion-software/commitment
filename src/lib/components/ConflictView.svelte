@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import MergeEditor from './MergeEditor.svelte';
+  import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -57,7 +58,7 @@
             class:active={repo.activeConflict?.path === f}
             onclick={() => repo.openConflict(f)}
           >
-            <span class="glyph">⚠</span>
+            <span class="glyph"><WarningIcon width={13} height={13} /></span>
             <span class="file-name">{f}</span>
           </button>
         </li>
@@ -165,6 +166,8 @@
     background: var(--list-row-selected);
   }
   .glyph {
+    display: inline-flex;
+    align-items: center;
     color: var(--color-warning);
   }
   .file-name {

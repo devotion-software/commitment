@@ -1,5 +1,7 @@
 <script lang="ts">
   import { searchPalette, type PaletteItem } from '$lib/palette/search';
+  import Modal from '$lib/components/Modal.svelte';
+  import SearchIcon from '$lib/components/icons/SearchIcon.svelte';
 
   let {
     open = $bindable(false),
@@ -75,15 +77,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+
 {#if open}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close command palette"
-    onclick={() => (open = false)}
-    onkeydown={(e) => e.key === 'Enter' && (open = false)}
-  >
+  <Modal label="Command palette" onbackdropclick={() => (open = false)}>
     <div
       class="palette"
       role="dialog"
@@ -92,13 +89,16 @@
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => e.stopPropagation()}
     >
-      <input
-        bind:this={inputEl}
-        bind:value={query}
-        class="palette-input"
-        placeholder="Type a command, branch or repo…"
-        onkeydown={onKeydown}
-      />
+      <div class="palette-search">
+        <SearchIcon class="palette-search-icon" width={16} height={16} />
+        <input
+          bind:this={inputEl}
+          bind:value={query}
+          class="palette-input"
+          placeholder="Type a command, branch or repo…"
+          onkeydown={onKeydown}
+        />
+      </div>
       <ul class="results" role="listbox">
         {#each results as item, i (item.id)}
           <li>
@@ -121,22 +121,13 @@
         {/each}
       </ul>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 12vh;
-    z-index: 1000;
-  }
-
   .palette {
+    align-self: flex-start;
+    margin-top: 12vh;
     width: min(640px, 90vw);
     max-height: 60vh;
     display: flex;
@@ -148,10 +139,21 @@
     overflow: hidden;
   }
 
-  .palette-input {
-    padding: var(--spacing-3) var(--spacing-4);
-    border: none;
+  .palette-search {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: 0 var(--spacing-4);
     border-bottom: 1px solid var(--color-border);
+  }
+  .palette-search :global(.palette-search-icon) {
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+  }
+  .palette-input {
+    flex: 1;
+    padding: var(--spacing-3) 0;
+    border: none;
     background: transparent;
     font-size: var(--font-size-lg);
     -webkit-user-select: text;

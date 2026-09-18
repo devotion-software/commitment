@@ -1,6 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
 
   let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
 
@@ -37,15 +41,10 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+
 {#if open}
-  <div
-    class="overlay"
-    role="button"
-    tabindex="-1"
-    aria-label="Close settings"
-    onclick={() => (open = false)}
-    onkeydown={(e) => e.key === 'Escape' && (open = false)}
-  >
+  <Modal label="Repository settings" onbackdropclick={() => (open = false)}>
     <div
       class="dialog"
       role="dialog"
@@ -56,30 +55,38 @@
     >
       <header class="dialog-header">
         <h2>Repository Settings</h2>
-        <button class="close" aria-label="Close" onclick={() => (open = false)}>×</button>
+        <button class="close" aria-label="Close" onclick={() => (open = false)}>
+          <CloseIcon width={16} height={16} />
+        </button>
       </header>
 
       <div class="body">
         <!-- Commit signing -->
         <section>
           <h3>Commit Signing</h3>
-          <label class="check">
-            <input type="checkbox" bind:checked={signCommits} />
-            Sign all commits
-          </label>
+          <div class="check">
+            <Checkbox id="sign-commits" bind:checked={signCommits} />
+            <label for="sign-commits">Sign all commits</label>
+          </div>
           <label class="field-row">
             <span>Signing key</span>
             <input class="field" placeholder="key id / path" bind:value={signingKey} />
           </label>
-          <label class="field-row">
+          <div class="field-row">
             <span>Format</span>
-            <select class="field" bind:value={format}>
-              <option value="">(default)</option>
-              <option value="openpgp">openpgp</option>
-              <option value="ssh">ssh</option>
-              <option value="x509">x509</option>
-            </select>
-          </label>
+            <Select
+              aria-label="Signing format"
+              size="sm"
+              bind:value={format}
+              options={[
+                { value: '', label: '(default)' },
+                { value: 'openpgp', label: 'openpgp' },
+                { value: 'ssh', label: 'ssh' },
+                { value: 'x509', label: 'x509' },
+              ]}
+              style="flex:1"
+            />
+          </div>
           <div class="section-actions">
             <button class="primary" disabled={repo.busy} onclick={saveSigning}>Save signing</button>
           </div>
@@ -119,14 +126,14 @@
         <!-- Background notifications -->
         <section>
           <h3>Background Notifications</h3>
-          <label class="check">
-            <input
-              type="checkbox"
+          <div class="check">
+            <Checkbox
+              id="notif-optin"
               checked={repo.notificationsEnabled}
-              onchange={(e) => repo.setNotifications(e.currentTarget.checked)}
+              onchange={(c) => repo.setNotifications(c)}
             />
-            Monitor this repo for CI &amp; PR activity
-          </label>
+            <label for="notif-optin">Monitor this repo for CI &amp; PR activity</label>
+          </div>
           <p class="hint">
             When enabled, Commitment checks the forge in the background and shows native
             notifications for new pull requests, CI results and comments — even when no window is
@@ -141,14 +148,15 @@
           <ul class="rules">
             {#each repo.secretRules as rule (rule.id)}
               <li class="rule">
-                <label class="rule-label">
-                  <input
-                    type="checkbox"
+                <div class="rule-label">
+                  <Checkbox
+                    id="secret-rule-{rule.id}"
+                    size="sm"
                     checked={!repo.disabledSecretRules.has(rule.id)}
-                    onchange={(e) => repo.toggleSecretRule(rule.id, e.currentTarget.checked)}
+                    onchange={(c) => repo.toggleSecretRule(rule.id, c)}
                   />
-                  <span class="rule-name">{rule.name}</span>
-                </label>
+                  <label class="rule-name" for="secret-rule-{rule.id}">{rule.name}</label>
+                </div>
                 <span class="rule-conf {rule.confidence}">{rule.confidence}</span>
               </li>
             {/each}
@@ -156,20 +164,10 @@
         </section>
       </div>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding-top: 10vh;
-    z-index: 1000;
-  }
   .dialog {
     width: min(520px, 92vw);
     max-height: 80vh;
@@ -192,8 +190,16 @@
     font-size: var(--font-size-lg);
   }
   .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: 18px;
+  }
+  .close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .body {
     overflow-y: auto;
