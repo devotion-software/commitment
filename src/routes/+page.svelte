@@ -13,6 +13,7 @@
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import { openRepoDialog, openRepo, initRepo, closeRepo } from '$lib/commands/repo';
@@ -30,6 +31,7 @@
   const theme = useTheme();
   const keybindings = useKeybindings();
   const prefs = usePreferences();
+  const panels = usePanels();
   const toast = useToast();
 
   type SettingsSection = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
@@ -331,7 +333,12 @@
     <TabBar {tabs} onOpenRepo={handleOpenRepo} onCloseTab={handleCloseTab} />
   {/if}
 
-  <main class="workspace">
+  <main
+    class="workspace"
+    style="--rail-width: {panels.widths.rail}px; --sidebar-width: {panels.widths
+      .sidebar}px; --changes-width: {panels.widths.changes}px; --right-sidebar-width: {panels.widths
+      .pr}px;"
+  >
     {#if showHome || !tabs.active}
       <ProjectsHome
         onOpen={openProject}
@@ -406,6 +413,10 @@
     overflow: hidden;
     display: flex;
     min-height: 0;
+    /* Floating-panel layout: gaps between panels over the app backdrop. */
+    gap: var(--panel-spacing);
+    padding: var(--panel-spacing);
+    background: var(--app-background);
   }
 
   .repo-region {

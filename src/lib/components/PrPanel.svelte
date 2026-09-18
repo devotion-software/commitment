@@ -8,8 +8,12 @@
   import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
   import ExternalLinkIcon from '$lib/components/icons/ExternalLinkIcon.svelte';
   import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
+
+  const panels = usePanels();
 
   let commentDraft = $state('');
   let mergeMethod = $state<MergeMethod>('merge');
@@ -52,7 +56,7 @@
   }
 </script>
 
-<aside class="pr-panel">
+<aside class="pr-panel" class:collapsed={panels.collapsed.pr} class:no-anim={panels.dragging}>
   {#if pr}
     <!-- PR detail -->
     <header class="pr-detail-head">
@@ -198,18 +202,34 @@
       </ul>
     {/if}
   {/if}
+  {#if !panels.collapsed.pr}
+    <PanelResizer panel="pr" edge="left" label="Resize PR panel" />
+  {/if}
 </aside>
 
 <style>
   .pr-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: var(--right-sidebar-width);
-    min-width: var(--right-sidebar-min-width);
-    max-width: var(--right-sidebar-max-width);
-    border-left: 1px solid var(--color-border);
+    flex-shrink: 0;
     background: var(--color-bg-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
     overflow: hidden;
+    transition:
+      width var(--transition-md) ease,
+      margin var(--transition-md) ease;
+  }
+  .pr-panel.collapsed {
+    width: 0;
+    border-width: 0;
+    margin-left: calc(-1 * var(--panel-spacing));
+  }
+  .pr-panel.no-anim {
+    transition: none;
   }
   .pr-list-head,
   .pr-detail-head {

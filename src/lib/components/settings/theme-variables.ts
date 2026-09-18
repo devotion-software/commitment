@@ -5,6 +5,10 @@
  */
 export const VARIABLE_GROUPS: { label: string; vars: string[] }[] = [
   {
+    label: 'Panels',
+    vars: ['--panel-spacing', '--panel-radius', '--panel-opacity', '--app-background'],
+  },
+  {
     label: 'Backgrounds',
     vars: [
       '--color-bg-primary',

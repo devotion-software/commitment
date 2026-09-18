@@ -275,6 +275,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-5);
+    /* Floating panel (fills the workspace on the home screen). */
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
   }
 
   .ph-header {

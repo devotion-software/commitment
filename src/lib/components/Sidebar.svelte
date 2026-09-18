@@ -6,8 +6,12 @@
   import DownloadIcon from '$lib/components/icons/DownloadIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
+
+  const panels = usePanels();
 
   let filter = $state('');
   let creating = $state(false);
@@ -35,7 +39,7 @@
   }
 </script>
 
-<aside class="sidebar">
+<aside class="sidebar" class:collapsed={panels.collapsed.sidebar} class:no-anim={panels.dragging}>
   <div class="filter-row">
     <input class="filter" placeholder="Filter branches" bind:value={filter} />
     <button
@@ -160,6 +164,9 @@
       >Push</button
     >
   </div>
+  {#if !panels.collapsed.sidebar}
+    <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
+  {/if}
 </aside>
 
 {#if pendingStashDrop}
@@ -179,13 +186,30 @@
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: var(--sidebar-width);
-    min-width: var(--sidebar-min-width);
+    flex-shrink: 0;
     background: var(--color-bg-secondary);
-    border-right: 1px solid var(--color-border);
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
     overflow: hidden;
+    transition:
+      width var(--transition-md) ease,
+      margin var(--transition-md) ease;
+  }
+  /* Collapse to zero width; the negative margin absorbs the now-empty flex gap
+     so neighbouring panels slide flush. */
+  .sidebar.collapsed {
+    width: 0;
+    border-width: 0;
+    margin-right: calc(-1 * var(--panel-spacing));
+  }
+  /* Suppress the transition while a resize drag is tracking the pointer. */
+  .sidebar.no-anim {
+    transition: none;
   }
 
   .filter-row {

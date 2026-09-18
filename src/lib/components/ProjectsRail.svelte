@@ -3,6 +3,8 @@
   import HomeIcon from '$lib/components/icons/HomeIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
   import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
 
   let {
     activePath,
@@ -15,14 +17,15 @@
   } = $props();
 
   const projects = useProjects();
-  let collapsed = $state(false);
+  const panels = usePanels();
+  const collapsed = $derived(panels.collapsed.rail);
 
   function initials(name: string): string {
     return name.slice(0, 2).toUpperCase();
   }
 </script>
 
-<nav class="rail" class:collapsed aria-label="Projects">
+<nav class="rail" class:collapsed class:no-anim={panels.dragging} aria-label="Projects">
   <div class="rail-head">
     <button class="rail-btn home" title="Projects home" aria-label="Projects home" onclick={onHome}>
       <HomeIcon width={16} height={16} />
@@ -32,7 +35,7 @@
       class="rail-collapse"
       title={collapsed ? 'Expand' : 'Collapse'}
       aria-label={collapsed ? 'Expand projects rail' : 'Collapse projects rail'}
-      onclick={() => (collapsed = !collapsed)}
+      onclick={() => panels.toggleCollapsed('rail')}
     >
       <SidebarLeftIcon />
     </button>
@@ -64,21 +67,30 @@
       {/if}
     {/each}
   </div>
+  {#if !collapsed}
+    <PanelResizer panel="rail" edge="right" label="Resize projects rail" />
+  {/if}
 </nav>
 
 <style>
   .rail {
+    position: relative;
     display: flex;
     flex-direction: column;
-    width: 200px;
+    width: var(--rail-width, 200px);
     flex-shrink: 0;
     background: var(--color-bg-secondary);
-    border-right: 1px solid var(--color-border);
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
     overflow: hidden;
-    transition: width var(--transition-fast);
+    transition: width var(--transition-md) ease;
   }
   .rail.collapsed {
     width: 48px;
+  }
+  .rail.no-anim {
+    transition: none;
   }
 
   .rail-head {

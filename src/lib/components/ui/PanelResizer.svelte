@@ -1,0 +1,125 @@
+<!--
+  PanelResizer — a draggable vertical handle sitting on one edge of a resizable
+  panel. Dragging updates the shared panels store (persisted); arrow keys nudge;
+  double-click resets to the panel's default width. The parent panel must be
+  position: relative for the handle to anchor to its edge.
+-->
+<script lang="ts">
+  import { usePanels, PANEL_CONFIG, type PanelKey } from '$lib/stores/panels.svelte';
+
+  interface Props {
+    panel: PanelKey;
+    /** Which edge of the parent panel the handle sits on, and thus which way a
+     *  rightward drag grows the panel. */
+    edge: 'left' | 'right';
+    label?: string;
+  }
+
+  const { panel, edge, label }: Props = $props();
+  const panels = usePanels();
+
+  let dragging = $state(false);
+  let startX = 0;
+  let startWidth = 0;
+
+  function onPointerDown(e: PointerEvent) {
+    e.preventDefault();
+    dragging = true;
+    panels.dragging = true;
+    startX = e.clientX;
+    startWidth = panels.widths[panel];
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (!dragging) return;
+    const delta = e.clientX - startX;
+    const next = edge === 'right' ? startWidth + delta : startWidth - delta;
+    panels.set(panel, next);
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (!dragging) return;
+    dragging = false;
+    panels.dragging = false;
+    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    const step = (e.shiftKey ? 24 : 8) * (edge === 'right' ? 1 : -1);
+    if (e.key === 'ArrowLeft') {
+      panels.set(panel, panels.widths[panel] - step);
+      e.preventDefault();
+    } else if (e.key === 'ArrowRight') {
+      panels.set(panel, panels.widths[panel] + step);
+      e.preventDefault();
+    }
+  }
+</script>
+
+<!-- A focusable resize separator is the ARIA "window splitter" pattern. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div
+  class="resizer resizer--{edge}"
+  class:dragging
+  role="separator"
+  aria-orientation="vertical"
+  aria-label={label ?? `Resize ${panel} panel`}
+  aria-valuenow={panels.widths[panel]}
+  aria-valuemin={PANEL_CONFIG[panel].min}
+  aria-valuemax={PANEL_CONFIG[panel].max}
+  tabindex="0"
+  onpointerdown={onPointerDown}
+  onpointermove={onPointerMove}
+  onpointerup={onPointerUp}
+  onlostpointercapture={() => {
+    dragging = false;
+    panels.dragging = false;
+  }}
+  ondblclick={() => panels.reset(panel)}
+  onkeydown={onKeyDown}
+></div>
+
+<style>
+  .resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 9px;
+    z-index: 5;
+    cursor: col-resize;
+    /* Visual line sits centred within the handle's hit area. */
+    background: transparent;
+    transition: background var(--transition-fast);
+    touch-action: none;
+  }
+  /* Anchored just inside the panel edge — panels clip their overflow for the
+     rounded corners, so the handle can't live out in the gap. */
+  .resizer--right {
+    right: 0;
+  }
+  .resizer--left {
+    left: 0;
+  }
+  .resizer:hover,
+  .resizer.dragging {
+    background: linear-gradient(
+      to right,
+      transparent 3px,
+      var(--color-accent) 3px,
+      var(--color-accent) 6px,
+      transparent 6px
+    );
+  }
+  .resizer:focus-visible {
+    outline: none;
+    background: linear-gradient(
+      to right,
+      transparent 3px,
+      var(--color-accent) 3px,
+      var(--color-accent) 6px,
+      transparent 6px
+    );
+  }
+</style>

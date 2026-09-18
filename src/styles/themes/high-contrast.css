@@ -42,4 +42,8 @@
   --color-conflict-ours-bg: rgba(89, 165, 255, 0.25);
   --color-conflict-theirs-bg: rgba(196, 132, 255, 0.25);
   --color-conflict-base-bg: rgba(255, 255, 255, 0.1);
+
+  /* Crisp, sharp-cornered panels outlined by the white borders. */
+  --panel-radius: 2px;
+  --app-background: #000000;
 }

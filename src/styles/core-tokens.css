@@ -77,6 +77,16 @@
   --line-height-tight: 1.3;
   --line-height-normal: 1.5;
 
+  /* ── Panels (shared with Rowmance) ──────────────────────────────────────────
+     Floating-panel layout: the gap between panels, their corner radius and
+     opacity, and the backdrop that shows through the gaps. A theme may override
+     any of these; setting --panel-spacing / --panel-radius to 0 collapses the
+     panels back into a flush, border-divided layout. */
+  --panel-spacing: 8px;
+  --panel-radius: 10px;
+  --panel-opacity: 1;
+  --app-background: var(--color-bg-tertiary);
+
   /* ── Border radius ──────────────────────────────────────────────────────── */
   --radius-xs: 2px;
   --radius-sm: 4px;

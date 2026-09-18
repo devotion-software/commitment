@@ -14,10 +14,16 @@
   import BisectDialog from './BisectDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import GearIcon from '$lib/components/icons/GearIcon.svelte';
+  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
+  import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
   import type { ViewMode } from '$lib/stores/repo.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
+
+  const panels = usePanels();
 
   // One store per repo path; re-derives when the active tab changes.
   const repo = $derived(useRepo(tab.path));
@@ -60,6 +66,16 @@
       <div class="split"><ConflictView {repo} /></div>
     {:else}
       <div class="view-tabs">
+        <button
+          class="tool-btn icon"
+          class:active={panels.collapsed.sidebar}
+          title={panels.collapsed.sidebar ? 'Show sidebar' : 'Hide sidebar'}
+          aria-label={panels.collapsed.sidebar ? 'Show sidebar' : 'Hide sidebar'}
+          aria-pressed={panels.collapsed.sidebar}
+          onclick={() => panels.toggleCollapsed('sidebar')}
+        >
+          <SidebarLeftIcon />
+        </button>
         <SegmentedControl
           value={repo.view}
           onchange={(v) => repo.setView(v as ViewMode)}
@@ -69,6 +85,30 @@
           ]}
         />
         <span class="tabs-spacer"></span>
+        {#if repo.view === 'changes'}
+          <button
+            class="tool-btn icon"
+            class:active={panels.collapsed.changes}
+            title={panels.collapsed.changes ? 'Show file list' : 'Hide file list'}
+            aria-label={panels.collapsed.changes ? 'Show file list' : 'Hide file list'}
+            aria-pressed={panels.collapsed.changes}
+            onclick={() => panels.toggleCollapsed('changes')}
+          >
+            <SidebarLeftIcon />
+          </button>
+        {/if}
+        {#if repo.hasForge}
+          <button
+            class="tool-btn icon"
+            class:active={panels.collapsed.pr}
+            title={panels.collapsed.pr ? 'Show PR panel' : 'Hide PR panel'}
+            aria-label={panels.collapsed.pr ? 'Show PR panel' : 'Hide PR panel'}
+            aria-pressed={panels.collapsed.pr}
+            onclick={() => panels.toggleCollapsed('pr')}
+          >
+            <SidebarRightIcon />
+          </button>
+        {/if}
         <button
           class="tool-btn"
           title="Start bisect"
@@ -85,7 +125,16 @@
 
       {#if repo.view === 'changes'}
         <div class="split">
-          <div class="changes-col"><ChangesView {repo} /></div>
+          <div
+            class="changes-col"
+            class:collapsed={panels.collapsed.changes}
+            class:no-anim={panels.dragging}
+          >
+            <ChangesView {repo} />
+            {#if !panels.collapsed.changes}
+              <PanelResizer panel="changes" edge="right" label="Resize file list" />
+            {/if}
+          </div>
           <div class="diff-col">
             <div class="diff-toolbar">
               <SegmentedControl
@@ -124,6 +173,8 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
+    /* Gaps between the sidebar / center / PR floating panels. */
+    gap: var(--panel-spacing);
   }
 
   .center {
@@ -131,10 +182,17 @@
     flex-direction: column;
     flex: 1;
     min-width: 0;
+    /* Floating panel. */
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
+    overflow: hidden;
   }
 
   .view-tabs {
     display: flex;
+    align-items: center;
     gap: var(--spacing-1);
     padding: var(--spacing-1) var(--spacing-2);
     background: var(--color-bg-secondary);
@@ -167,6 +225,14 @@
     opacity: 0.4;
     cursor: not-allowed;
   }
+  .tool-btn.icon {
+    padding: var(--spacing-1);
+  }
+  /* Highlighted while its panel is collapsed, so the toggle reads as "off". */
+  .tool-btn.icon.active {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent);
+  }
 
   .split {
     display: flex;
@@ -175,9 +241,19 @@
   }
 
   .changes-col {
-    width: 320px;
-    min-width: 240px;
+    position: relative;
+    width: var(--changes-width, 320px);
+    flex-shrink: 0;
     border-right: 1px solid var(--color-border);
+    overflow: hidden;
+    transition: width var(--transition-md) ease;
+  }
+  .changes-col.collapsed {
+    width: 0;
+    border-right-width: 0;
+  }
+  .changes-col.no-anim {
+    transition: none;
   }
 
   .diff-col {
