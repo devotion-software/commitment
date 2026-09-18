@@ -422,6 +422,14 @@ export class RepoStore {
     });
   }
 
+  deleteBranch(name: string): Promise<void> {
+    return this.mutate(() => git.deleteBranch(this.path, name));
+  }
+
+  renameBranch(oldName: string, newName: string): Promise<void> {
+    return this.mutate(() => git.renameBranch(this.path, oldName, newName));
+  }
+
   // Branch comparison state.
   comparison = $state<BranchComparison | null>(null);
 

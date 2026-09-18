@@ -1,7 +1,12 @@
 <script lang="ts">
   import { useProjects } from '$lib/stores/projects.svelte';
-  import type { ProjectGroup } from '$lib/commands/config';
+  import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
+  import { copyText, revealPath } from '$lib/util/os';
   import ChevronIcon from '$lib/components/icons/ChevronIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
   import FolderPlusIcon from '$lib/components/icons/FolderPlusIcon.svelte';
@@ -34,6 +39,20 @@
   // Id of the folder currently being dragged to reorder (null = dragging a project).
   let dragGroupId = $state<number | null>(null);
   let pendingDeleteGroup = $state<ProjectGroup | null>(null);
+
+  let cardMenu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
+  let folderMenu = $state<{ x: number; y: number; group: ProjectGroup } | null>(null);
+
+  function openCardMenu(e: MouseEvent, project: RecentRepo) {
+    e.preventDefault();
+    folderMenu = null;
+    cardMenu = { x: e.clientX, y: e.clientY, project };
+  }
+  function openFolderMenu(e: MouseEvent, group: ProjectGroup) {
+    e.preventDefault();
+    cardMenu = null;
+    folderMenu = { x: e.clientX, y: e.clientY, group };
+  }
 
   function keyOf(group: ProjectGroup | null): string {
     return group ? `g${group.id}` : 'ungrouped';
@@ -130,7 +149,13 @@
         role="group"
         aria-label={section.group ? section.group.name : 'Ungrouped projects'}
       >
-        <div class="ph-section-head">
+        <div
+          class="ph-section-head"
+          oncontextmenu={section.group
+            ? (e) => openFolderMenu(e, section.group as ProjectGroup)
+            : null}
+          role="presentation"
+        >
           {#if section.group}
             <span
               class="ph-drag"
@@ -214,6 +239,7 @@
                 }}
                 ondragend={() => (dragPath = null)}
                 onclick={() => onOpen(project.path)}
+                oncontextmenu={(e) => openCardMenu(e, project)}
                 onkeydown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -252,6 +278,84 @@
     {/each}
   </div>
 </div>
+
+{#if cardMenu}
+  {@const p = cardMenu.project}
+  <ContextMenu x={cardMenu.x} y={cardMenu.y} open onclose={() => (cardMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        onOpen(p.path);
+        cardMenu = null;
+      }}>Open</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        revealPath(p.path);
+        cardMenu = null;
+      }}>Reveal in file manager</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(p.path, 'Path copied');
+        cardMenu = null;
+      }}>Copy path</CtxItem
+    >
+    <CtxSubmenuItem label="Move to folder">
+      {#each projects.groups as g (g.id)}
+        <CtxItem
+          disabled={(p.groupId ?? null) === g.id}
+          onclick={() => {
+            projects.moveToGroup(p.path, g.id);
+            cardMenu = null;
+          }}>{g.name}</CtxItem
+        >
+      {/each}
+      {#if projects.groups.length > 0}<CtxSep />{/if}
+      <CtxItem
+        disabled={(p.groupId ?? null) === null}
+        onclick={() => {
+          projects.moveToGroup(p.path, null);
+          cardMenu = null;
+        }}>Ungrouped</CtxItem
+      >
+    </CtxSubmenuItem>
+    <CtxSep />
+    <CtxItem
+      danger
+      onclick={() => {
+        projects.remove(p.path);
+        cardMenu = null;
+      }}>Remove from list</CtxItem
+    >
+  </ContextMenu>
+{/if}
+
+{#if folderMenu}
+  {@const g = folderMenu.group}
+  <ContextMenu x={folderMenu.x} y={folderMenu.y} open onclose={() => (folderMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        startRename(g);
+        folderMenu = null;
+      }}>Rename folder</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        addFolder();
+        folderMenu = null;
+      }}>New folder</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      danger
+      onclick={() => {
+        pendingDeleteGroup = g;
+        folderMenu = null;
+      }}>Delete folder</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 {#if pendingDeleteGroup}
   <ConfirmDialog

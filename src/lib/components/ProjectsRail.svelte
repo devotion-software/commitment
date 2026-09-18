@@ -1,10 +1,16 @@
 <script lang="ts">
   import { useProjects } from '$lib/stores/projects.svelte';
+  import type { RecentRepo } from '$lib/commands/config';
   import HomeIcon from '$lib/components/icons/HomeIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
   import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import { copyText, revealPath } from '$lib/util/os';
 
   let {
     activePath,
@@ -19,6 +25,13 @@
   const projects = useProjects();
   const panels = usePanels();
   const collapsed = $derived(panels.collapsed.rail);
+
+  let menu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
+
+  function openMenu(e: MouseEvent, project: RecentRepo) {
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, project };
+  }
 
   function initials(name: string): string {
     return name.slice(0, 2).toUpperCase();
@@ -56,6 +69,7 @@
             class:active={project.path === activePath}
             title={project.path}
             onclick={() => onOpen(project.path)}
+            oncontextmenu={(e) => openMenu(e, project)}
           >
             {#if collapsed}
               <span class="rail-initials">{initials(project.name)}</span>
@@ -71,6 +85,58 @@
     <PanelResizer panel="rail" edge="right" label="Resize projects rail" />
   {/if}
 </nav>
+
+{#if menu}
+  {@const p = menu.project}
+  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
+    <CtxItem
+      onclick={() => {
+        onOpen(p.path);
+        menu = null;
+      }}>Open</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        revealPath(p.path);
+        menu = null;
+      }}>Reveal in file manager</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(p.path, 'Path copied');
+        menu = null;
+      }}>Copy path</CtxItem
+    >
+    <CtxSubmenuItem label="Move to folder">
+      {#each projects.groups as g (g.id)}
+        <CtxItem
+          disabled={(p.groupId ?? null) === g.id}
+          onclick={() => {
+            projects.moveToGroup(p.path, g.id);
+            menu = null;
+          }}>{g.name}</CtxItem
+        >
+      {/each}
+      {#if projects.groups.length > 0}<CtxSep />{/if}
+      <CtxItem
+        disabled={(p.groupId ?? null) === null}
+        onclick={() => {
+          projects.moveToGroup(p.path, null);
+          menu = null;
+        }}>Ungrouped</CtxItem
+      >
+    </CtxSubmenuItem>
+    <CtxSep />
+    <CtxItem
+      danger
+      onclick={() => {
+        projects.remove(p.path);
+        menu = null;
+      }}>Remove from list</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 <style>
   .rail {

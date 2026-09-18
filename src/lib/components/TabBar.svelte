@@ -1,5 +1,9 @@
 <script lang="ts">
   import type { TabsStore } from '$lib/stores/tabs.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import { copyText, revealPath } from '$lib/util/os';
 
   let {
     tabs,
@@ -7,9 +11,23 @@
     onCloseTab,
   }: { tabs: TabsStore; onOpenRepo?: () => void; onCloseTab?: (_id: string) => void } = $props();
 
+  let menu = $state<{ x: number; y: number; id: string; path: string } | null>(null);
+
   function closeTab(id: string) {
     if (onCloseTab) onCloseTab(id);
     else tabs.close(id);
+  }
+
+  function closeOthers(id: string) {
+    for (const t of [...tabs.tabs]) if (t.id !== id) closeTab(t.id);
+  }
+  function closeAll() {
+    for (const t of [...tabs.tabs]) closeTab(t.id);
+  }
+
+  function openMenu(e: MouseEvent, id: string, path: string) {
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, id, path };
   }
 </script>
 
@@ -23,6 +41,7 @@
       aria-selected={tab.id === tabs.activeId}
       title={tab.path}
       onclick={() => tabs.select(tab.id)}
+      oncontextmenu={(e) => openMenu(e, tab.id, tab.path)}
       onkeydown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -53,6 +72,44 @@
     +
   </button>
 </div>
+
+{#if menu}
+  {@const m = menu}
+  <ContextMenu x={m.x} y={m.y} open onclose={() => (menu = null)}>
+    <CtxItem
+      onclick={() => {
+        closeTab(m.id);
+        menu = null;
+      }}>Close</CtxItem
+    >
+    <CtxItem
+      disabled={tabs.tabs.length < 2}
+      onclick={() => {
+        closeOthers(m.id);
+        menu = null;
+      }}>Close others</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        closeAll();
+        menu = null;
+      }}>Close all</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        copyText(m.path, 'Path copied');
+        menu = null;
+      }}>Copy path</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        revealPath(m.path);
+        menu = null;
+      }}>Reveal in file manager</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 <style>
   .tab-bar {

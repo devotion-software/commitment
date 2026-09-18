@@ -5,7 +5,11 @@
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { copyText } from '$lib/util/os';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -13,6 +17,12 @@
 
   let message = $state('');
   let pendingDiscard = $state<string | null>(null);
+  let fileMenu = $state<{ x: number; y: number; path: string; staged: boolean } | null>(null);
+
+  function openFileMenu(e: MouseEvent, path: string, stagedSide: boolean) {
+    e.preventDefault();
+    fileMenu = { x: e.clientX, y: e.clientY, path, staged: stagedSide };
+  }
 
   /** Discard a file, prompting for confirmation unless the user opted out. */
   function requestDiscard(path: string) {
@@ -60,7 +70,11 @@
     </header>
     <ul class="file-list">
       {#each staged as entry (entry.path)}
-        <li class="file-row" class:selected={isSelected(entry, true)}>
+        <li
+          class="file-row"
+          class:selected={isSelected(entry, true)}
+          oncontextmenu={(e) => openFileMenu(e, entry.path, true)}
+        >
           <button class="file-main" onclick={() => repo.select(entry.path, true)}>
             <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
             <span class="file-name">{entry.path}</span>
@@ -85,7 +99,11 @@
     </header>
     <ul class="file-list">
       {#each unstaged as entry (entry.path)}
-        <li class="file-row" class:selected={isSelected(entry, false)}>
+        <li
+          class="file-row"
+          class:selected={isSelected(entry, false)}
+          oncontextmenu={(e) => openFileMenu(e, entry.path, false)}
+        >
           <button class="file-main" onclick={() => repo.select(entry.path, false)}>
             <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
             <span class="file-name">{entry.path}</span>
@@ -162,6 +180,50 @@
     </button>
   </section>
 </div>
+
+{#if fileMenu}
+  {@const m = fileMenu}
+  <ContextMenu x={m.x} y={m.y} open onclose={() => (fileMenu = null)}>
+    {#if m.staged}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          repo.unstage(m.path);
+          fileMenu = null;
+        }}>Unstage</CtxItem
+      >
+    {:else}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          repo.stage(m.path);
+          fileMenu = null;
+        }}>Stage</CtxItem
+      >
+      <CtxItem
+        danger
+        disabled={repo.busy}
+        onclick={() => {
+          requestDiscard(m.path);
+          fileMenu = null;
+        }}>Discard changes…</CtxItem
+      >
+    {/if}
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        repo.openInExternalEditor(m.path);
+        fileMenu = null;
+      }}>Open in editor</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(m.path, 'Path copied');
+        fileMenu = null;
+      }}>Copy path</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 {#if pendingDiscard}
   <ConfirmDialog

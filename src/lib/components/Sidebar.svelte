@@ -1,13 +1,18 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { BranchInfo } from '$lib/types';
   import WorktreesSection from './WorktreesSection.svelte';
   import SubmodulesSection from './SubmodulesSection.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
   import DownloadIcon from '$lib/components/icons/DownloadIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import { copyText } from '$lib/util/os';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -17,6 +22,37 @@
   let creating = $state(false);
   let newBranchName = $state('');
   let pendingStashDrop = $state<{ index: number; message: string } | null>(null);
+  let pendingBranchDelete = $state<string | null>(null);
+
+  // Inline branch rename.
+  let renaming = $state<string | null>(null);
+  let renameValue = $state('');
+
+  function startRename(shorthand: string) {
+    renaming = shorthand;
+    renameValue = shorthand;
+  }
+  async function confirmRename() {
+    const from = renaming;
+    const to = renameValue.trim();
+    renaming = null;
+    if (from && to && to !== from) await repo.renameBranch(from, to);
+  }
+
+  // Context-menu state (one menu at a time).
+  let branchMenu = $state<{ x: number; y: number; branch: BranchInfo } | null>(null);
+  let stashMenu = $state<{ x: number; y: number; index: number; message: string } | null>(null);
+
+  function openBranchMenu(e: MouseEvent, branch: BranchInfo) {
+    e.preventDefault();
+    stashMenu = null;
+    branchMenu = { x: e.clientX, y: e.clientY, branch };
+  }
+  function openStashMenu(e: MouseEvent, index: number, message: string) {
+    e.preventDefault();
+    branchMenu = null;
+    stashMenu = { x: e.clientX, y: e.clientY, index, message };
+  }
 
   const localBranches = $derived(
     repo.branches
@@ -68,27 +104,41 @@
     <div class="section-title">Local</div>
     <ul class="branch-list">
       {#each localBranches as b (b.name)}
-        <li class="branch-row">
-          <button
-            class="branch"
-            class:head={b.isHead}
-            disabled={repo.busy}
-            ondblclick={() => repo.checkout(b.shorthand)}
-            onkeydown={(e) => {
-              if (e.key === 'Enter') repo.checkout(b.shorthand);
-            }}
-            title={`Double-click (or Enter) to checkout ${b.shorthand}`}
-          >
-            <span class="dot" class:on={b.isHead}></span>
-            <span class="branch-name">{b.shorthand}</span>
-          </button>
-          {#if !b.isHead}
+        <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
+          {#if renaming === b.shorthand}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="filter rename-input"
+              autofocus
+              bind:value={renameValue}
+              onblur={confirmRename}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') confirmRename();
+                if (e.key === 'Escape') renaming = null;
+              }}
+            />
+          {:else}
             <button
-              class="branch-action"
-              title={`Compare ${b.shorthand} with current branch`}
-              aria-label={`Compare ${b.shorthand} with current branch`}
-              onclick={() => repo.compareWith(b.shorthand)}>⇄</button
+              class="branch"
+              class:head={b.isHead}
+              disabled={repo.busy}
+              ondblclick={() => repo.checkout(b.shorthand)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') repo.checkout(b.shorthand);
+              }}
+              title={`Double-click (or Enter) to checkout ${b.shorthand}`}
             >
+              <span class="dot" class:on={b.isHead}></span>
+              <span class="branch-name">{b.shorthand}</span>
+            </button>
+            {#if !b.isHead}
+              <button
+                class="branch-action"
+                title={`Compare ${b.shorthand} with current branch`}
+                aria-label={`Compare ${b.shorthand} with current branch`}
+                onclick={() => repo.compareWith(b.shorthand)}>⇄</button
+              >
+            {/if}
           {/if}
         </li>
       {:else}
@@ -100,7 +150,7 @@
       <div class="section-title">Remote</div>
       <ul class="branch-list">
         {#each remoteBranches as b (b.name)}
-          <li>
+          <li oncontextmenu={(e) => openBranchMenu(e, b)}>
             <span class="branch remote"><span class="branch-name">{b.shorthand}</span></span>
           </li>
         {/each}
@@ -119,7 +169,7 @@
     </div>
     <ul class="branch-list">
       {#each repo.stashes as s (s.oid)}
-        <li class="stash-row">
+        <li class="stash-row" oncontextmenu={(e) => openStashMenu(e, s.index, s.message)}>
           <span class="branch-name stash-msg" title={s.message}>{s.message}</span>
           <span class="stash-actions">
             <button
@@ -168,6 +218,99 @@
     <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
   {/if}
 </aside>
+
+{#if branchMenu}
+  {@const b = branchMenu.branch}
+  <ContextMenu x={branchMenu.x} y={branchMenu.y} open onclose={() => (branchMenu = null)}>
+    {#if !b.isRemote}
+      <CtxItem
+        disabled={b.isHead || repo.busy}
+        onclick={() => {
+          repo.checkout(b.shorthand);
+          branchMenu = null;
+        }}>Checkout</CtxItem
+      >
+    {/if}
+    {#if !b.isHead}
+      <CtxItem
+        onclick={() => {
+          repo.compareWith(b.shorthand);
+          branchMenu = null;
+        }}>Compare with current…</CtxItem
+      >
+    {/if}
+    {#if !b.isRemote}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          startRename(b.shorthand);
+          branchMenu = null;
+        }}>Rename branch…</CtxItem
+      >
+    {/if}
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        copyText(b.shorthand, 'Branch name copied');
+        branchMenu = null;
+      }}>Copy branch name</CtxItem
+    >
+    {#if !b.isRemote}
+      <CtxSep />
+      <CtxItem
+        danger
+        disabled={b.isHead || repo.busy}
+        onclick={() => {
+          pendingBranchDelete = b.shorthand;
+          branchMenu = null;
+        }}>Delete branch</CtxItem
+      >
+    {/if}
+  </ContextMenu>
+{/if}
+
+{#if stashMenu}
+  <ContextMenu x={stashMenu.x} y={stashMenu.y} open onclose={() => (stashMenu = null)}>
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        repo.stashApply(stashMenu!.index);
+        stashMenu = null;
+      }}>Apply</CtxItem
+    >
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        repo.stashPop(stashMenu!.index);
+        stashMenu = null;
+      }}>Pop</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      danger
+      disabled={repo.busy}
+      onclick={() => {
+        pendingStashDrop = { index: stashMenu!.index, message: stashMenu!.message };
+        stashMenu = null;
+      }}>Drop</CtxItem
+    >
+  </ContextMenu>
+{/if}
+
+{#if pendingBranchDelete}
+  <ConfirmDialog
+    title="Delete branch"
+    message={`Delete the branch “${pendingBranchDelete}”? This cannot be undone.`}
+    confirmText="Delete"
+    danger
+    onconfirm={async () => {
+      const name = pendingBranchDelete;
+      pendingBranchDelete = null;
+      if (name) await repo.deleteBranch(name);
+    }}
+    oncancel={() => (pendingBranchDelete = null)}
+  />
+{/if}
 
 {#if pendingStashDrop}
   <ConfirmDialog
@@ -249,6 +392,11 @@
 
   .new-branch {
     padding: 0 var(--spacing-2) var(--spacing-2);
+  }
+
+  .rename-input {
+    margin: 0 var(--spacing-2);
+    height: var(--row-height);
   }
 
   .section-title {

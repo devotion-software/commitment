@@ -1,12 +1,23 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { SubmoduleInfo } from '$lib/types';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import { copyText } from '$lib/util/os';
 
   let { repo }: { repo: RepoStore } = $props();
 
   let adding = $state(false);
   let url = $state('');
   let subPath = $state('');
+  let menu = $state<{ x: number; y: number; sm: SubmoduleInfo } | null>(null);
+
+  function openMenu(e: MouseEvent, sm: SubmoduleInfo) {
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, sm };
+  }
 
   async function confirm() {
     if (!url.trim() || !subPath.trim()) return;
@@ -40,7 +51,7 @@
 
 <ul class="list">
   {#each repo.submodules as sm (sm.name)}
-    <li class="row-item">
+    <li class="row-item" oncontextmenu={(e) => openMenu(e, sm)}>
       <span class="item-name" title={sm.url ?? sm.path}>
         {sm.path}
         {#if !sm.initialized}<span class="badge">uninit</span>{/if}
@@ -60,6 +71,43 @@
     <li class="empty">No submodules</li>
   {/each}
 </ul>
+
+{#if menu}
+  {@const sm = menu.sm}
+  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
+    {#if !sm.initialized}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          repo.initSubmodule(sm.name);
+          menu = null;
+        }}>Init</CtxItem
+      >
+    {/if}
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        repo.updateSubmodule(sm.name);
+        menu = null;
+      }}>Update</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        copyText(sm.path, 'Path copied');
+        menu = null;
+      }}>Copy path</CtxItem
+    >
+    {#if sm.url}
+      <CtxItem
+        onclick={() => {
+          copyText(sm.url as string, 'URL copied');
+          menu = null;
+        }}>Copy URL</CtxItem
+      >
+    {/if}
+  </ContextMenu>
+{/if}
 
 <style>
   .section-title {

@@ -1,9 +1,14 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { WorktreeInfo } from '$lib/types';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import LockIcon from '$lib/components/icons/LockIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import { copyText, revealPath } from '$lib/util/os';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -11,6 +16,12 @@
   let name = $state('');
   let path = $state('');
   let pendingRemove = $state<string | null>(null);
+  let menu = $state<{ x: number; y: number; wt: WorktreeInfo } | null>(null);
+
+  function openMenu(e: MouseEvent, wt: WorktreeInfo) {
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, wt };
+  }
 
   async function confirm() {
     if (!name.trim() || !path.trim()) return;
@@ -44,7 +55,7 @@
 
 <ul class="list">
   {#each repo.worktrees as wt (wt.name)}
-    <li class="row-item">
+    <li class="row-item" oncontextmenu={(e) => openMenu(e, wt)}>
       <span class="item-name" title={wt.path}>
         <span class="wt-name">{wt.name}</span>
         {#if wt.locked}<LockIcon width={11} height={11} />{/if}
@@ -61,6 +72,33 @@
     <li class="empty">No worktrees</li>
   {/each}
 </ul>
+
+{#if menu}
+  {@const wt = menu.wt}
+  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
+    <CtxItem
+      onclick={() => {
+        revealPath(wt.path);
+        menu = null;
+      }}>Reveal in file manager</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(wt.path, 'Path copied');
+        menu = null;
+      }}>Copy path</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      danger
+      disabled={repo.busy}
+      onclick={() => {
+        pendingRemove = wt.name;
+        menu = null;
+      }}>Remove worktree</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 {#if pendingRemove}
   <ConfirmDialog

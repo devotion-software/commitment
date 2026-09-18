@@ -6,7 +6,11 @@
   import RebaseDialog from './RebaseDialog.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
+  import { copyText } from '$lib/util/os';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -15,6 +19,26 @@
   let graphMode = $state<'graph' | 'list'>('graph');
   let selectedFile = $state<string | null>(null);
   let rebaseBase = $state<string | null>(null);
+
+  let commitMenu = $state<{
+    x: number;
+    y: number;
+    oid: string;
+    shortOid: string;
+    summary: string;
+  } | null>(null);
+  let fileMenu = $state<{ x: number; y: number; path: string } | null>(null);
+
+  function openCommitMenu(e: MouseEvent, oid: string, shortOid: string, summary: string) {
+    e.preventDefault();
+    fileMenu = null;
+    commitMenu = { x: e.clientX, y: e.clientY, oid, shortOid, summary };
+  }
+  function openFileMenu(e: MouseEvent, path: string) {
+    e.preventDefault();
+    commitMenu = null;
+    fileMenu = { x: e.clientX, y: e.clientY, path };
+  }
 
   const commits = $derived(repo.graph?.commits ?? []);
   const detail = $derived(repo.commitDetail);
@@ -71,6 +95,8 @@
                   aria-pressed={repo.selectedCommit === commit.oid}
                   style={`height: ${ROW_HEIGHT}px`}
                   onclick={() => pick(commit.oid)}
+                  oncontextmenu={(e) =>
+                    openCommitMenu(e, commit.oid, commit.shortOid, commit.summary)}
                 >
                   {#each commit.refs as ref (ref.name)}
                     <span class="ref {ref.kind}">{ref.name}</span>
@@ -124,6 +150,7 @@
             class="detail-file"
             class:selected={selectedFile === d.path}
             onclick={() => (selectedFile = d.path)}
+            oncontextmenu={(e) => openFileMenu(e, d.path)}
           >
             <span class="glyph {d.status}">{d.status[0].toUpperCase()}</span>
             <span class="detail-file-name">{d.path}</span>
@@ -136,6 +163,57 @@
     {/if}
   </div>
 </div>
+
+{#if commitMenu}
+  {@const m = commitMenu}
+  <ContextMenu x={m.x} y={m.y} open onclose={() => (commitMenu = null)}>
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        repo.cherryPick(m.oid);
+        commitMenu = null;
+      }}>Cherry-pick onto current</CtxItem
+    >
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        rebaseBase = m.oid;
+        commitMenu = null;
+      }}>Rebase children…</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        copyText(m.oid, 'Commit SHA copied');
+        commitMenu = null;
+      }}>Copy SHA</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(m.shortOid, 'Short SHA copied');
+        commitMenu = null;
+      }}>Copy short SHA</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        copyText(m.summary, 'Summary copied');
+        commitMenu = null;
+      }}>Copy summary</CtxItem
+    >
+  </ContextMenu>
+{/if}
+
+{#if fileMenu}
+  {@const m = fileMenu}
+  <ContextMenu x={m.x} y={m.y} open onclose={() => (fileMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        copyText(m.path, 'Path copied');
+        fileMenu = null;
+      }}>Copy path</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 <RebaseDialog {repo} bind:base={rebaseBase} />
 

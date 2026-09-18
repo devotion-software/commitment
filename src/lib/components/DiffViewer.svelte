@@ -1,6 +1,17 @@
 <script lang="ts">
   import type { DiffLine, DiffViewerActions, FileDiff } from '$lib/types';
   import { languageForPath, highlightLine } from '$lib/highlight';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import { copyText } from '$lib/util/os';
+
+  let lineMenu = $state<{ x: number; y: number; content: string } | null>(null);
+
+  function openLineMenu(e: MouseEvent, line: DiffLine) {
+    e.preventDefault();
+    lineMenu = { x: e.clientX, y: e.clientY, content: line.content.replace(/\n$/, '') };
+  }
 
   let {
     diff,
@@ -152,6 +163,7 @@
                     class:selected={row.left && selected.has(key(hi, row.left.index))}
                     class:selectable-line={row.left && isChange(row.left.line)}
                     onclick={() => row.left && toggleLine(hi, row.left.index, row.left.line)}
+                    oncontextmenu={(e) => row.left && openLineMenu(e, row.left.line)}
                     >{#if row.left}{@html highlightLine(
                         row.left.line.content.replace(/\n$/, ''),
                         language,
@@ -163,6 +175,7 @@
                     class:selected={row.right && selected.has(key(hi, row.right.index))}
                     class:selectable-line={row.right && isChange(row.right.line)}
                     onclick={() => row.right && toggleLine(hi, row.right.index, row.right.line)}
+                    oncontextmenu={(e) => row.right && openLineMenu(e, row.right.line)}
                     >{#if row.right}{@html highlightLine(
                         row.right.line.content.replace(/\n$/, ''),
                         language,
@@ -181,6 +194,7 @@
                   class:selected={selected.has(key(hi, li))}
                   class:selectable-line={actions && isChange(line)}
                   onclick={() => toggleLine(hi, li, line)}
+                  oncontextmenu={(e) => openLineMenu(e, line)}
                 >
                   <td class="lineno">{line.oldLineno ?? ''}</td>
                   <td class="lineno">{line.newLineno ?? ''}</td>
@@ -197,6 +211,27 @@
         {/if}
       </div>
     {/each}
+  {/if}
+
+  {#if lineMenu}
+    {@const m = lineMenu}
+    <ContextMenu x={m.x} y={m.y} open onclose={() => (lineMenu = null)}>
+      <CtxItem
+        onclick={() => {
+          copyText(m.content, 'Line copied');
+          lineMenu = null;
+        }}>Copy line</CtxItem
+      >
+      {#if diff}
+        <CtxSep />
+        <CtxItem
+          onclick={() => {
+            copyText(diff.path, 'Path copied');
+            lineMenu = null;
+          }}>Copy file path</CtxItem
+        >
+      {/if}
+    </ContextMenu>
   {/if}
 
   {#if actions && selectedCount > 0}
