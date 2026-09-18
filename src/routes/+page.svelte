@@ -3,9 +3,13 @@
   import { listen } from '@tauri-apps/api/event';
   import TabBar from '$lib/components/TabBar.svelte';
   import RepoView from '$lib/components/RepoView.svelte';
+  import ProjectsHome from '$lib/components/ProjectsHome.svelte';
+  import ProjectsRail from '$lib/components/ProjectsRail.svelte';
+  import CloneDialog from '$lib/components/CloneDialog.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
+  import { useProjects } from '$lib/stores/projects.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
@@ -22,6 +26,7 @@
   import type { AppError } from '$lib/types';
 
   const tabs = useTabs();
+  const projects = useProjects();
   const theme = useTheme();
   const keybindings = useKeybindings();
   const prefs = usePreferences();
@@ -30,9 +35,12 @@
   type SettingsSection = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
 
   let paletteOpen = $state(false);
+  let cloneOpen = $state(false);
   let settingsOpen = $state(false);
   let settingsSection = $state<SettingsSection>('general');
   let restored = $state(false);
+  /** When true, show the projects home screen even if a repo tab is active. */
+  let showHome = $state(false);
 
   function openSettings(section: SettingsSection = 'general') {
     settingsSection = section;
@@ -55,13 +63,28 @@
     }
   }
 
+  /**
+   * Open a repo path and reveal it. In single-repo mode (tabs disabled) this
+   * replaces whatever was open; with tabs enabled it adds/focuses a tab.
+   */
+  function openProject(path: string) {
+    if (!prefs.current.showTabs) {
+      for (const t of [...tabs.tabs]) {
+        if (t.path !== path) handleCloseTab(t.id);
+      }
+    }
+    tabs.open(path);
+    showHome = false;
+  }
+
   async function handleOpenRepo() {
     const picked = await openRepoDialog();
     if (!picked) return;
     try {
-      // Validate + canonicalise via the backend before opening a tab.
+      // Validate + canonicalise via the backend before opening.
       const canonical = await openRepo(picked);
-      tabs.open(canonical);
+      openProject(canonical);
+      projects.load(); // The backend records it as a recent/saved project.
     } catch (e) {
       toast.addToast((e as AppError)?.message ?? String(e), 'error');
     }
@@ -72,10 +95,18 @@
     if (!picked) return;
     try {
       const canonical = await initRepo(picked);
-      tabs.open(canonical);
+      openProject(canonical);
+      projects.load();
     } catch (e) {
       toast.addToast((e as AppError)?.message ?? String(e), 'error');
     }
+  }
+
+  /** Reveal a freshly cloned repository and add it to the projects list. */
+  function handleCloned(canonical: string) {
+    openProject(canonical);
+    projects.load();
+    toast.addToast('Repository cloned.', 'success');
   }
 
   function handleCloseTab(id: string) {
@@ -169,6 +200,8 @@
       await prefs.load();
       // Load user custom themes (best-effort).
       theme.loadCustomThemes();
+      // Load the saved-projects list for the home screen and quick-switch rail.
+      projects.load();
       // Restore the previous session: re-register each repo in the backend
       // (which also starts its file watcher), dropping any that no longer exist.
       if (prefs.current.restoreSession) {
@@ -204,6 +237,7 @@
       unlistenMenu = await listen<string>('menu', (e) => {
         if (e.payload === 'open-repo') handleOpenRepo();
         else if (e.payload === 'init-repo') handleInitRepo();
+        else if (e.payload === 'clone-repo') cloneOpen = true;
         else if (e.payload === 'command-palette') paletteOpen = true;
         else if (e.payload === 'settings') openSettings('general');
         else if (e.payload === 'check-updates') handleCheckUpdates();
@@ -255,6 +289,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <CommandPalette bind:open={paletteOpen} items={paletteItems} dynamic={paletteDynamicSearch} />
+<CloneDialog bind:open={cloneOpen} onCloned={handleCloned} />
 <SettingsDialog bind:open={settingsOpen} bind:section={settingsSection} />
 
 <div class="app">
@@ -292,25 +327,29 @@
     </div>
   </div>
 
-  <TabBar {tabs} onOpenRepo={handleOpenRepo} onCloseTab={handleCloseTab} />
+  {#if prefs.current.showTabs}
+    <TabBar {tabs} onOpenRepo={handleOpenRepo} onCloseTab={handleCloseTab} />
+  {/if}
 
   <main class="workspace">
-    {#if tabs.active}
-      {#key tabs.active.id}
-        <RepoView tab={tabs.active} />
-      {/key}
+    {#if showHome || !tabs.active}
+      <ProjectsHome
+        onOpen={openProject}
+        onAddRepo={handleOpenRepo}
+        onNewRepo={handleInitRepo}
+        onClone={() => (cloneOpen = true)}
+      />
     {:else}
-      <section class="empty-state">
-        <h1>Commitment</h1>
-        <p>A keyboard-first Git client.</p>
-        <div class="empty-actions">
-          <button class="primary-btn" onclick={handleOpenRepo}>Open a repository…</button>
-          <button class="ghost-btn-lg" onclick={handleInitRepo}>Create a new repository…</button>
-        </div>
-        <p class="kbd-hint">
-          <kbd>⌘O</kbd> to open · <kbd>⌘⌥←/→</kbd> to switch · <kbd>⌘W</kbd> to close
-        </p>
-      </section>
+      <ProjectsRail
+        activePath={tabs.active.path}
+        onOpen={openProject}
+        onHome={() => (showHome = true)}
+      />
+      <div class="repo-region">
+        {#key tabs.active.id}
+          <RepoView tab={tabs.active} />
+        {/key}
+      </div>
     {/if}
   </main>
 </div>
@@ -369,60 +408,10 @@
     min-height: 0;
   }
 
-  .empty-state {
-    margin: auto;
-    text-align: center;
+  .repo-region {
+    flex: 1;
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--spacing-3);
-    padding: var(--spacing-8);
-  }
-
-  .empty-state h1 {
-    font-size: 28px;
-  }
-
-  .empty-state p {
-    color: var(--color-text-muted);
-  }
-
-  .primary-btn {
-    padding: var(--spacing-2) var(--spacing-5);
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
-    border-radius: var(--radius-md);
-    font-weight: var(--font-weight-medium);
-    transition: background var(--transition-fast);
-  }
-  .primary-btn:hover {
-    background: var(--color-accent-hover);
-  }
-  .empty-actions {
-    display: flex;
-    gap: var(--spacing-2);
-  }
-  .ghost-btn-lg {
-    padding: var(--spacing-2) var(--spacing-5);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    color: var(--color-text-secondary);
-    font-weight: var(--font-weight-medium);
-  }
-  .ghost-btn-lg:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-
-  .kbd-hint {
-    font-size: var(--font-size-sm);
-  }
-
-  kbd {
-    padding: 1px 5px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-tertiary);
-    font-size: var(--font-size-xs);
+    min-width: 0;
+    overflow: hidden;
   }
 </style>

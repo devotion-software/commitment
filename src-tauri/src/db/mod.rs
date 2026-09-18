@@ -28,13 +28,26 @@ pub struct SessionState {
     pub active_path: Option<String>,
 }
 
-/// An entry in the recently-opened repositories list.
+/// An entry in the saved projects list (backed by `recent_repos`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentRepo {
     pub path: String,
     pub name: String,
     pub last_opened: i64,
+    /// Folder this project belongs to, or `None` when ungrouped.
+    pub group_id: Option<i64>,
+    /// Manual ordering within its folder (ascending).
+    pub sort_order: i64,
+}
+
+/// A user-defined folder that projects can be organised into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroup {
+    pub id: i64,
+    pub name: String,
+    pub sort_order: i64,
 }
 
 const SESSION_KEY: &str = "session";
@@ -100,6 +113,25 @@ impl ConfigStore {
         .await
         .map_err(map_sqlx)?;
 
+        // User-defined folders projects can be organised into.
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS project_groups (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                name       TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        // Grouping columns on recent_repos — added idempotently so databases
+        // created before folders existed migrate forward on next launch.
+        self.add_column_if_missing("recent_repos", "group_id", "INTEGER")
+            .await?;
+        self.add_column_if_missing("recent_repos", "sort_order", "INTEGER NOT NULL DEFAULT 0")
+            .await?;
+
         // Linked forge accounts — metadata only; tokens live in the keychain.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS linked_accounts (
@@ -115,6 +147,111 @@ impl ConfigStore {
         .execute(&self.pool)
         .await
         .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    /// Add `column` to `table` unless it already exists. SQLite has no
+    /// `ADD COLUMN IF NOT EXISTS`, so we inspect `PRAGMA table_info` first.
+    async fn add_column_if_missing(
+        &self,
+        table: &str,
+        column: &str,
+        decl: &str,
+    ) -> Result<(), CommitmentError> {
+        let cols: Vec<(i64, String, String, i64, Option<String>, i64)> =
+            sqlx::query_as(&format!("PRAGMA table_info({table})"))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(map_sqlx)?;
+        if cols.iter().any(|c| c.1 == column) {
+            return Ok(());
+        }
+        sqlx::query(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    // ── Project folders ───────────────────────────────────────────────────────
+
+    /// Create a folder, appending it after existing folders. Returns its id.
+    pub async fn create_group(&self, name: &str) -> Result<i64, CommitmentError> {
+        let row: (i64,) =
+            sqlx::query_as("INSERT INTO project_groups (name, sort_order) VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM project_groups)) RETURNING id")
+                .bind(name)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(map_sqlx)?;
+        Ok(row.0)
+    }
+
+    pub async fn list_groups(&self) -> Result<Vec<ProjectGroup>, CommitmentError> {
+        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT id, name, sort_order FROM project_groups ORDER BY sort_order ASC, id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, sort_order)| ProjectGroup {
+                id,
+                name,
+                sort_order,
+            })
+            .collect())
+    }
+
+    pub async fn rename_group(&self, id: i64, name: &str) -> Result<(), CommitmentError> {
+        sqlx::query("UPDATE project_groups SET name = ? WHERE id = ?")
+            .bind(name)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    /// Delete a folder; its member projects fall back to ungrouped.
+    pub async fn delete_group(&self, id: i64) -> Result<(), CommitmentError> {
+        sqlx::query("UPDATE recent_repos SET group_id = NULL WHERE group_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        sqlx::query("DELETE FROM project_groups WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    pub async fn set_group_order(&self, id: i64, sort_order: i64) -> Result<(), CommitmentError> {
+        sqlx::query("UPDATE project_groups SET sort_order = ? WHERE id = ?")
+            .bind(sort_order)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    /// Move a project into a folder (`None` = ungrouped) and set its position.
+    pub async fn set_repo_group(
+        &self,
+        path: &str,
+        group_id: Option<i64>,
+        sort_order: i64,
+    ) -> Result<(), CommitmentError> {
+        sqlx::query("UPDATE recent_repos SET group_id = ?, sort_order = ? WHERE path = ?")
+            .bind(group_id)
+            .bind(sort_order)
+            .bind(path)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
         Ok(())
     }
 
@@ -305,8 +442,9 @@ impl ConfigStore {
     }
 
     pub async fn list_recent_repos(&self, limit: i64) -> Result<Vec<RecentRepo>, CommitmentError> {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT path, name, last_opened FROM recent_repos ORDER BY last_opened DESC LIMIT ?",
+        let rows: Vec<(String, String, i64, Option<i64>, i64)> = sqlx::query_as(
+            "SELECT path, name, last_opened, group_id, sort_order FROM recent_repos \
+             ORDER BY last_opened DESC LIMIT ?",
         )
         .bind(limit)
         .fetch_all(&self.pool)
@@ -314,11 +452,15 @@ impl ConfigStore {
         .map_err(map_sqlx)?;
         Ok(rows
             .into_iter()
-            .map(|(path, name, last_opened)| RecentRepo {
-                path,
-                name,
-                last_opened,
-            })
+            .map(
+                |(path, name, last_opened, group_id, sort_order)| RecentRepo {
+                    path,
+                    name,
+                    last_opened,
+                    group_id,
+                    sort_order,
+                },
+            )
             .collect())
     }
 
@@ -405,6 +547,40 @@ mod tests {
         let recents = store.list_recent_repos(10).await.unwrap();
         assert_eq!(recents.len(), 1);
         assert_eq!(recents[0].path, "/b");
+    }
+
+    #[tokio::test]
+    async fn project_groups_crud_and_membership() {
+        let (_tmp, store) = temp_store().await;
+        store.add_recent_repo("/a", "a", 100).await.unwrap();
+
+        let work = store.create_group("Work").await.unwrap();
+        let personal = store.create_group("Personal").await.unwrap();
+        let groups = store.list_groups().await.unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].name, "Work");
+        assert_eq!(groups[1].name, "Personal");
+
+        // Assign /a to Work.
+        store.set_repo_group("/a", Some(work), 0).await.unwrap();
+        let repo = &store.list_recent_repos(10).await.unwrap()[0];
+        assert_eq!(repo.group_id, Some(work));
+
+        // Rename and reorder.
+        store.rename_group(work, "Job").await.unwrap();
+        store.set_group_order(work, 5).await.unwrap();
+        let groups = store.list_groups().await.unwrap();
+        // Personal (0) now sorts before Job (5).
+        assert_eq!(groups[0].name, "Personal");
+        assert_eq!(groups[1].name, "Job");
+
+        // Deleting a folder ungroups its members.
+        store.delete_group(work).await.unwrap();
+        assert_eq!(store.list_groups().await.unwrap().len(), 1);
+        let repo = &store.list_recent_repos(10).await.unwrap()[0];
+        assert_eq!(repo.group_id, None);
+        // Untouched folder survives.
+        assert_eq!(store.list_groups().await.unwrap()[0].id, personal);
     }
 
     #[tokio::test]

@@ -79,7 +79,8 @@
 
   // Per-section "is at defaults?" — drives the reset link visibility.
   const generalIsDefault = $derived(
-    prefs.isDefault('restoreSession') &&
+    prefs.isDefault('showTabs') &&
+      prefs.isDefault('restoreSession') &&
       prefs.isDefault('confirmBeforeDiscard') &&
       prefs.isDefault('autoUpdateCheck'),
   );
@@ -91,6 +92,7 @@
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
 
   async function resetGeneral() {
+    await prefs.reset('showTabs');
     await prefs.reset('restoreSession');
     await prefs.reset('confirmBeforeDiscard');
     await prefs.reset('autoUpdateCheck');
@@ -175,6 +177,21 @@
             </div>
 
             <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Use Tabs</span>
+                  <span class="label-hint"
+                    >Keep multiple repositories open in tabs. When off, one repository is open at a
+                    time and you switch from the projects list.</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Use Tabs"
+                  checked={prefs.current.showTabs}
+                  onchange={(c) => prefs.set('showTabs', c)}
+                />
+              </div>
+
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="label-text">Restore Previous Session</span>

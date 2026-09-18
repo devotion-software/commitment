@@ -8,8 +8,11 @@ export interface AppPreferences {
   defaultView: 'changes' | 'history';
   /** How diffs render by default in a freshly opened repository. */
   defaultDiffView: 'unified' | 'split';
-  /** Reopen the previous workspace (tabs) on startup. */
+  /** Reopen the previous workspace on startup. */
   restoreSession: boolean;
+  /** Show the tab bar and allow multiple repositories open at once. When off,
+   *  one repository is open at a time and you switch via the projects list. */
+  showTabs: boolean;
   /** Check for a newer signed build automatically at startup. */
   autoUpdateCheck: boolean;
   /** Ask for confirmation before discarding a file's changes. */
@@ -21,6 +24,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultView: 'changes',
   defaultDiffView: 'unified',
   restoreSession: true,
+  showTabs: false,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
 };

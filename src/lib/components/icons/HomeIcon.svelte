@@ -1,0 +1,25 @@
+<script lang="ts">
+  interface Props {
+    width?: number | string;
+    height?: number | string;
+    class?: string;
+  }
+  let { width = 16, height = 16, class: className = '' }: Props = $props();
+</script>
+
+<svg
+  {width}
+  {height}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  class={className}
+>
+  <path d="M3 10.5 12 3l9 7.5" />
+  <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+  <path d="M9.5 21v-6h5v6" />
+</svg>

@@ -96,6 +96,12 @@ pub fn run() {
             commands::config::save_session,
             commands::config::list_recent_repos,
             commands::config::remove_recent_repo,
+            commands::config::list_project_groups,
+            commands::config::create_project_group,
+            commands::config::rename_project_group,
+            commands::config::delete_project_group,
+            commands::config::set_project_group_order,
+            commands::config::set_repo_group,
             commands::config::get_setting,
             commands::config::set_setting,
             // Stash
