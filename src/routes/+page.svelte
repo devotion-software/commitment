@@ -4,11 +4,11 @@
   import TabBar from '$lib/components/TabBar.svelte';
   import RepoView from '$lib/components/RepoView.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
-  import AccountsDialog from '$lib/components/AccountsDialog.svelte';
-  import KeybindingsDialog from '$lib/components/KeybindingsDialog.svelte';
+  import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import { openRepoDialog, openRepo, initRepo, closeRepo } from '$lib/commands/repo';
@@ -18,18 +18,26 @@
   import { buildItems } from '$lib/palette/registry';
   import { useToast } from '$lib/stores/toast.svelte';
   import Select from '$lib/components/ui/Select.svelte';
-  import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
+  import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import type { AppError } from '$lib/types';
 
   const tabs = useTabs();
   const theme = useTheme();
   const keybindings = useKeybindings();
+  const prefs = usePreferences();
   const toast = useToast();
 
+  type SettingsSection = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
+
   let paletteOpen = $state(false);
-  let accountsOpen = $state(false);
-  let keybindingsOpen = $state(false);
+  let settingsOpen = $state(false);
+  let settingsSection = $state<SettingsSection>('general');
   let restored = $state(false);
+
+  function openSettings(section: SettingsSection = 'general') {
+    settingsSection = section;
+    settingsOpen = true;
+  }
 
   async function handleCheckUpdates() {
     toast.addToast('Checking for updates…', 'info', 2500);
@@ -86,10 +94,28 @@
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
-      onManageAccounts: () => (accountsOpen = true),
-      onEditKeybindings: () => (keybindingsOpen = true),
+      onOpenSettings: () => openSettings('general'),
+      onManageAccounts: () => openSettings('accounts'),
+      onEditKeybindings: () => openSettings('keyboard'),
       chordFor: (id) => displayChord(keybindings.chordFor(id)),
     });
+  }
+
+  /** Startup update check that only surfaces a toast when something is available. */
+  async function autoCheckUpdates() {
+    try {
+      const result = await checkForUpdates();
+      if (result.status === 'available') {
+        toast.addToast(`Version ${result.version} is available.`, 'info', 0, {
+          label: 'Install & restart',
+          onClick: () => {
+            result.install();
+          },
+        });
+      }
+    } catch {
+      // Silent — the user can check manually from Settings.
+    }
   }
 
   // Query-dependent palette results: search the active repo's commits (by
@@ -138,26 +164,34 @@
     (async () => {
       // Load user keybinding overrides before wiring the keymap.
       await keybindings.load();
+      // Load app preferences before restoring repos, so per-repo defaults
+      // (view, diff layout) are already in effect as tabs are created.
+      await prefs.load();
       // Load user custom themes (best-effort).
       theme.loadCustomThemes();
       // Restore the previous session: re-register each repo in the backend
       // (which also starts its file watcher), dropping any that no longer exist.
-      try {
-        const session = await loadSession();
-        const valid: { path: string; name: string }[] = [];
-        for (const t of session.tabs) {
-          try {
-            const canonical = await openRepo(t.path);
-            valid.push({ path: canonical, name: t.name });
-          } catch {
-            // Repo moved/deleted since last run — skip it.
+      if (prefs.current.restoreSession) {
+        try {
+          const session = await loadSession();
+          const valid: { path: string; name: string }[] = [];
+          for (const t of session.tabs) {
+            try {
+              const canonical = await openRepo(t.path);
+              valid.push({ path: canonical, name: t.name });
+            } catch {
+              // Repo moved/deleted since last run — skip it.
+            }
           }
+          tabs.restore(valid, session.activePath);
+        } catch {
+          // No session or backend unavailable — start empty.
         }
-        tabs.restore(valid, session.activePath);
-      } catch {
-        // No session or backend unavailable — start empty.
       }
       restored = true;
+
+      // Optional startup update check.
+      if (prefs.current.autoUpdateCheck) autoCheckUpdates();
 
       unlistenChanged = await listen<string>('repo-changed', (e) => {
         refreshRepoIfOpen(e.payload);
@@ -171,7 +205,7 @@
         if (e.payload === 'open-repo') handleOpenRepo();
         else if (e.payload === 'init-repo') handleInitRepo();
         else if (e.payload === 'command-palette') paletteOpen = true;
-        else if (e.payload === 'settings') accountsOpen = true;
+        else if (e.payload === 'settings') openSettings('general');
         else if (e.payload === 'check-updates') handleCheckUpdates();
       });
     })();
@@ -195,7 +229,8 @@
   const actions: Record<string, () => void> = {
     'command-palette': () => (paletteOpen = !paletteOpen),
     'open-repo': handleOpenRepo,
-    'manage-accounts': () => (accountsOpen = true),
+    'open-settings': () => openSettings('general'),
+    'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
     'next-tab': () => tabs.selectRelative(1),
     'prev-tab': () => tabs.selectRelative(-1),
@@ -220,8 +255,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <CommandPalette bind:open={paletteOpen} items={paletteItems} dynamic={paletteDynamicSearch} />
-<AccountsDialog bind:open={accountsOpen} />
-<KeybindingsDialog bind:open={keybindingsOpen} />
+<SettingsDialog bind:open={settingsOpen} bind:section={settingsSection} />
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
@@ -249,19 +283,11 @@
       />
       <button
         class="ghost-btn"
-        title="Keyboard shortcuts"
-        aria-label="Keyboard shortcuts"
-        onclick={() => (keybindingsOpen = true)}
+        title="Settings"
+        aria-label="Settings"
+        onclick={() => openSettings('general')}
       >
-        ⌨
-      </button>
-      <button
-        class="ghost-btn"
-        title="Accounts & SSH keys"
-        aria-label="Accounts and SSH keys"
-        onclick={() => (accountsOpen = true)}
-      >
-        <KeyIcon width={15} height={15} />
+        <GearIcon width={16} height={16} />
       </button>
     </div>
   </div>

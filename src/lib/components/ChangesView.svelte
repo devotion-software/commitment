@@ -5,11 +5,20 @@
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
+  const prefs = usePreferences();
+
   let message = $state('');
   let pendingDiscard = $state<string | null>(null);
+
+  /** Discard a file, prompting for confirmation unless the user opted out. */
+  function requestDiscard(path: string) {
+    if (prefs.current.confirmBeforeDiscard) pendingDiscard = path;
+    else repo.discard(path);
+  }
 
   const statusGlyph: Record<string, string> = {
     new: 'A',
@@ -85,7 +94,7 @@
             class="row-action"
             title="Discard changes"
             aria-label={`Discard ${entry.path}`}
-            onclick={() => (pendingDiscard = entry.path)}
+            onclick={() => requestDiscard(entry.path)}
             ><TrashSmIcon width={13} height={13} /></button
           >
           <button

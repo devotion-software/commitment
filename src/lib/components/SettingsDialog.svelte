@@ -1,0 +1,521 @@
+<!--
+  SettingsDialog — the application's unified settings page (General, Appearance,
+  Keyboard, Accounts, About), presented in a modal with a left section nav and a
+  scrollable content pane. Design language shared with the sister app.
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { getVersion } from '@tauri-apps/api/app';
+  import Modal from '$lib/components/Modal.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import KeybindingsPanel from '$lib/components/settings/KeybindingsPanel.svelte';
+  import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { useTheme } from '$lib/stores/theme.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
+  import { checkForUpdates } from '$lib/commands/updater';
+
+  type Section = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
+
+  let {
+    open = $bindable(false),
+    section = $bindable<Section>('general'),
+  }: { open?: boolean; section?: Section } = $props();
+
+  const prefs = usePreferences();
+  const theme = useTheme();
+  const kb = useKeybindings();
+  const accounts = useAccounts();
+  const toast = useToast();
+
+  const SECTIONS: { id: Section; label: string }[] = [
+    { id: 'general', label: 'General' },
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'keyboard', label: 'Keyboard' },
+    { id: 'accounts', label: 'Accounts' },
+    { id: 'about', label: 'About' },
+  ];
+
+  let appVersion = $state<string | null>(null);
+  let checking = $state(false);
+  // Bound from the keyboard panel so Escape doesn't close the dialog mid-capture.
+  let capturingId = $state<string | null>(null);
+
+  onMount(async () => {
+    try {
+      appVersion = await getVersion();
+    } catch {
+      appVersion = null;
+    }
+  });
+
+  // Load the relevant data whenever the dialog opens or the section changes.
+  $effect(() => {
+    if (!open) return;
+    if (!prefs.loaded) prefs.load();
+    if (!kb.loaded) kb.load();
+    if (section === 'accounts') accounts.load();
+    if (section === 'appearance') theme.loadCustomThemes();
+  });
+
+  const themeOptions = $derived([
+    {
+      group: 'Built-in',
+      options: theme.builtins.map((name) => ({ value: name, label: name })),
+    },
+    ...(theme.customThemes.length > 0
+      ? [
+          {
+            group: 'Custom',
+            options: theme.customThemes.map((t) => ({ value: t.name, label: t.name })),
+          },
+        ]
+      : []),
+  ]);
+
+  // Per-section "is at defaults?" — drives the reset link visibility.
+  const generalIsDefault = $derived(
+    prefs.isDefault('restoreSession') &&
+      prefs.isDefault('confirmBeforeDiscard') &&
+      prefs.isDefault('autoUpdateCheck'),
+  );
+  const appearanceIsDefault = $derived(
+    prefs.isDefault('defaultView') &&
+      prefs.isDefault('defaultDiffView') &&
+      theme.current === 'system',
+  );
+  const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
+
+  async function resetGeneral() {
+    await prefs.reset('restoreSession');
+    await prefs.reset('confirmBeforeDiscard');
+    await prefs.reset('autoUpdateCheck');
+  }
+
+  async function resetAppearance() {
+    await prefs.reset('defaultView');
+    await prefs.reset('defaultDiffView');
+    theme.set('system');
+  }
+
+  function close() {
+    open = false;
+  }
+
+  async function handleCheckUpdates() {
+    if (checking) return;
+    checking = true;
+    toast.addToast('Checking for updates…', 'info', 2500);
+    try {
+      const result = await checkForUpdates();
+      if (result.status === 'upToDate') toast.addToast('You are on the latest version.', 'success');
+      else if (result.status === 'error')
+        toast.addToast(`Update check failed: ${result.message}`, 'error');
+      else
+        toast.addToast(`Version ${result.version} is available.`, 'info', 0, {
+          label: 'Install & restart',
+          onClick: () => {
+            result.install();
+          },
+        });
+    } finally {
+      checking = false;
+    }
+  }
+</script>
+
+<svelte:window
+  onkeydown={(e) => open && e.key === 'Escape' && !capturingId && (close(), e.preventDefault())}
+/>
+
+{#if open}
+  <Modal label="Settings" onbackdropclick={close}>
+    <div
+      class="settings-shell"
+      role="dialog"
+      tabindex="-1"
+      aria-label="Settings"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => e.stopPropagation()}
+    >
+      <header class="shell-header">
+        <h2>Settings</h2>
+        <button class="close" aria-label="Close" onclick={close}>
+          <CloseIcon width={16} height={16} />
+        </button>
+      </header>
+
+      <div class="settings-page">
+        <!-- Section nav -->
+        <nav class="settings-nav" aria-label="Settings sections">
+          {#each SECTIONS as s (s.id)}
+            <button
+              class="nav-item"
+              class:active={section === s.id}
+              aria-current={section === s.id ? 'page' : undefined}
+              onclick={() => (section = s.id)}
+            >
+              {s.label}
+            </button>
+          {/each}
+        </nav>
+
+        <!-- Content -->
+        <div class="settings-content">
+          {#if section === 'general'}
+            <div class="section-header">
+              <h3 class="section-title">General</h3>
+              {#if !generalIsDefault}
+                <button class="reset-link" onclick={resetGeneral}>Reset page to defaults</button>
+              {/if}
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Restore Previous Session</span>
+                  <span class="label-hint">Reopen the repositories you had open on startup</span>
+                </div>
+                <Checkbox
+                  aria-label="Restore Previous Session"
+                  checked={prefs.current.restoreSession}
+                  onchange={(c) => prefs.set('restoreSession', c)}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Confirm Before Discarding</span>
+                  <span class="label-hint">Ask before discarding a file's uncommitted changes</span>
+                </div>
+                <Checkbox
+                  aria-label="Confirm Before Discarding"
+                  checked={prefs.current.confirmBeforeDiscard}
+                  onchange={(c) => prefs.set('confirmBeforeDiscard', c)}
+                />
+              </div>
+            </div>
+
+            <h4 class="subsection-title">Updates</h4>
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Check for Updates Automatically</span>
+                  <span class="label-hint">Check for a newer signed build at startup</span>
+                </div>
+                <Checkbox
+                  aria-label="Check for Updates Automatically"
+                  checked={prefs.current.autoUpdateCheck}
+                  onchange={(c) => prefs.set('autoUpdateCheck', c)}
+                />
+              </div>
+            </div>
+          {:else if section === 'appearance'}
+            <div class="section-header">
+              <h3 class="section-title">Appearance</h3>
+              {#if !appearanceIsDefault}
+                <button class="reset-link" onclick={resetAppearance}>Reset page to defaults</button>
+              {/if}
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Theme</span>
+                  <span class="label-hint">Colour scheme for the whole app</span>
+                </div>
+                <div class="control-row">
+                  <Select
+                    value={theme.current}
+                    options={themeOptions}
+                    aria-label="Theme"
+                    onchange={(v) => theme.set(v)}
+                  />
+                  <button
+                    class="action-btn"
+                    title="Reload custom themes from ~/.config/commitment/themes"
+                    onclick={() => theme.loadCustomThemes()}>Reload</button
+                  >
+                </div>
+              </div>
+            </div>
+            <p class="section-note">
+              Drop custom <code>.css</code> theme files into
+              <code>~/.config/commitment/themes/</code> and click Reload to pick them up.
+            </p>
+
+            <h4 class="subsection-title">Defaults</h4>
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Default View</span>
+                  <span class="label-hint">Panel a repository opens on (applies to new tabs)</span>
+                </div>
+                <Select
+                  value={prefs.current.defaultView}
+                  aria-label="Default view"
+                  options={[
+                    { value: 'changes', label: 'Changes' },
+                    { value: 'history', label: 'History' },
+                  ]}
+                  onchange={(v) => prefs.set('defaultView', v as 'changes' | 'history')}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Default Diff Layout</span>
+                  <span class="label-hint">How diffs render when a repository opens</span>
+                </div>
+                <Select
+                  value={prefs.current.defaultDiffView}
+                  aria-label="Default diff layout"
+                  options={[
+                    { value: 'unified', label: 'Unified' },
+                    { value: 'split', label: 'Split' },
+                  ]}
+                  onchange={(v) => prefs.set('defaultDiffView', v as 'unified' | 'split')}
+                />
+              </div>
+            </div>
+          {:else if section === 'keyboard'}
+            <div class="section-header">
+              <h3 class="section-title">Keyboard Shortcuts</h3>
+              {#if !keyboardIsDefault}
+                <button class="reset-link" onclick={() => kb.resetAll()}
+                  >Reset all to defaults</button
+                >
+              {/if}
+            </div>
+            <p class="section-note">
+              Click any shortcut, then press the key combination you want. Press Escape to cancel.
+            </p>
+            <KeybindingsPanel bind:capturingId />
+          {:else if section === 'accounts'}
+            <div class="section-header">
+              <h3 class="section-title">Accounts &amp; SSH Keys</h3>
+            </div>
+            <AccountsPanel />
+          {:else if section === 'about'}
+            <div class="section-header">
+              <h3 class="section-title">About</h3>
+            </div>
+            <div class="about">
+              <div class="about-app">Commitment</div>
+              <div class="about-tagline">A native, keyboard-first Git client.</div>
+              <div class="about-version">Version {appVersion ?? '—'}</div>
+              <button class="action-btn" disabled={checking} onclick={handleCheckUpdates}>
+                {checking ? 'Checking…' : 'Check for updates'}
+              </button>
+            </div>
+          {/if}
+        </div>
+      </div>
+    </div>
+  </Modal>
+{/if}
+
+<style>
+  .settings-shell {
+    width: min(760px, 94vw);
+    height: min(560px, 88vh);
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg-overlay);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+
+  .shell-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-3) var(--spacing-4);
+    border-bottom: 1px solid var(--color-border);
+    flex-shrink: 0;
+  }
+  .shell-header h2 {
+    font-size: var(--font-size-lg);
+  }
+  .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+  }
+  .close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+
+  .settings-page {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .settings-nav {
+    width: 160px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--color-border);
+    padding: var(--spacing-3) 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .nav-item {
+    padding: var(--spacing-2) var(--spacing-4);
+    text-align: left;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    transition:
+      background var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .nav-item:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .nav-item.active {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .settings-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--spacing-5) var(--spacing-6);
+  }
+
+  .section-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacing-3);
+    margin-bottom: var(--spacing-4);
+  }
+  .section-title {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+  .subsection-title {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+    margin-top: var(--spacing-6);
+    margin-bottom: var(--spacing-4);
+  }
+  .section-note {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    margin-top: var(--spacing-2);
+    line-height: 1.5;
+  }
+  .section-note code {
+    font-family: var(--font-family-mono);
+    font-size: 0.95em;
+  }
+
+  .reset-link {
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-accent);
+    cursor: pointer;
+  }
+  .reset-link:hover {
+    text-decoration: underline;
+  }
+
+  .setting-group {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-4);
+    padding: var(--spacing-3) var(--spacing-4);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .setting-row:last-child {
+    border-bottom: none;
+  }
+  .setting-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .label-text {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-medium);
+  }
+  .label-hint {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+  }
+  .action-btn {
+    height: 28px;
+    padding: 0 var(--spacing-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+    transition: background var(--transition-fast);
+  }
+  .action-btn:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .action-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .about {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-2);
+  }
+  .about-app {
+    font-size: 20px;
+    font-weight: var(--font-weight-semibold);
+  }
+  .about-tagline {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
+  .about-version {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    margin-bottom: var(--spacing-2);
+    font-family: var(--font-family-mono);
+  }
+</style>

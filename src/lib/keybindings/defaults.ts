@@ -13,6 +13,7 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+k',
   },
   { id: 'open-repo', label: 'Open Repository', category: 'General', defaultChord: 'Mod+o' },
+  { id: 'open-settings', label: 'Settings', category: 'General', defaultChord: 'Mod+,' },
   {
     id: 'manage-accounts',
     label: 'Accounts & SSH Keys',

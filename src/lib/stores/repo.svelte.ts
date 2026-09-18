@@ -25,6 +25,7 @@ import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
 import * as notify from '$lib/commands/notifications';
+import { usePreferences } from '$lib/stores/preferences.svelte';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -123,6 +124,11 @@ export class RepoStore {
 
   constructor(path: string) {
     this.path = path;
+    // Seed per-repo view state from the user's app-wide defaults (preferences
+    // are loaded at startup before any repo is opened).
+    const prefs = usePreferences().current;
+    this.diffView = prefs.defaultDiffView;
+    this.view = prefs.defaultView;
   }
 
   get currentBranch(): string | null {

@@ -8,6 +8,7 @@ export interface PaletteContext {
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
+  onOpenSettings?: () => void;
   onManageAccounts?: () => void;
   onEditKeybindings?: () => void;
   /** Resolve a command id to its display-formatted shortcut, for the palette. */
@@ -21,7 +22,15 @@ export interface PaletteContext {
  * palette after invoking one.
  */
 export function buildItems(ctx: PaletteContext): PaletteItem[] {
-  const { tabs, repo, onOpenRepo, onToggleTheme, onManageAccounts, onEditKeybindings } = ctx;
+  const {
+    tabs,
+    repo,
+    onOpenRepo,
+    onToggleTheme,
+    onOpenSettings,
+    onManageAccounts,
+    onEditKeybindings,
+  } = ctx;
   const chord = ctx.chordFor ?? (() => '');
   const items: PaletteItem[] = [];
 
@@ -33,6 +42,16 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     keywords: ['open', 'add', 'clone'],
     run: onOpenRepo,
   });
+  if (onOpenSettings) {
+    items.push({
+      id: 'action:open-settings',
+      title: 'Open Settings',
+      group: 'Actions',
+      shortcut: chord('open-settings'),
+      keywords: ['settings', 'preferences', 'config', 'options', 'theme'],
+      run: onOpenSettings,
+    });
+  }
   items.push({
     id: 'action:cycle-theme',
     title: 'Cycle Theme',
