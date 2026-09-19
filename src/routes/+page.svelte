@@ -23,7 +23,6 @@
   import { buildItems } from '$lib/palette/registry';
   import { moveRegionFocus, isTextEntry } from '$lib/util/listNav';
   import { useToast } from '$lib/stores/toast.svelte';
-  import Select from '$lib/components/ui/Select.svelte';
   import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import type { AppError } from '$lib/types';
 
@@ -325,26 +324,6 @@
   <div class="titlebar" data-tauri-drag-region>
     <span class="title" data-tauri-drag-region>Commitment</span>
     <div class="titlebar-actions">
-      <Select
-        aria-label="Theme"
-        size="xs"
-        value={theme.current}
-        onchange={(v) => theme.set(v)}
-        options={[
-          {
-            group: 'Built-in',
-            options: theme.builtins.map((name) => ({ value: name, label: name })),
-          },
-          ...(theme.customThemes.length > 0
-            ? [
-                {
-                  group: 'Custom',
-                  options: theme.customThemes.map((t) => ({ value: t.name, label: t.name })),
-                },
-              ]
-            : []),
-        ]}
-      />
       <button
         class="ghost-btn"
         title="Settings"
