@@ -1,5 +1,6 @@
 import type { Account, DeviceCodeResponse, PollResult, Provider, SshKeyInfo } from '$lib/types';
 import * as cred from '$lib/commands/credentials';
+import { getSetting, setSetting } from '$lib/commands/config';
 
 /** OAuth app client IDs, configured per provider (empty until the user/app
  *  supplies one; GitHub/GitLab device flow requires a registered OAuth app).
@@ -16,6 +17,18 @@ const OAUTH_SCOPES: Partial<Record<Provider, string>> = {
 
 /** Providers that support the OAuth device-authorization flow. */
 export const OAUTH_PROVIDERS: Provider[] = ['github', 'gitlab'];
+
+/** Canonical (SaaS) host per provider; the build-time client ID only applies to
+ *  these. Self-hosted instances (GHE / self-managed GitLab) use a per-host ID. */
+export const DEFAULT_HOSTS: Record<Provider, string> = {
+  github: 'github.com',
+  gitlab: 'gitlab.com',
+  bitbucket: 'bitbucket.org',
+  generic: '',
+};
+
+/** Settings key for the persisted per-host OAuth client-ID map (host → id). */
+const OAUTH_CLIENT_IDS_KEY = 'oauth_client_ids';
 
 function envClientId(provider: Provider): string | undefined {
   const env = import.meta.env as unknown as Record<string, string | undefined>;
@@ -45,6 +58,17 @@ function errorMessage(e: unknown): string {
   return String(e);
 }
 
+/** Parse the persisted host→client-id map, tolerating absent/corrupt values. */
+function parseClientIds(raw: string | null): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** App-wide linked-accounts + SSH-keys store. */
 export class AccountsStore {
   accounts = $state<Account[]>([]);
@@ -56,17 +80,57 @@ export class AccountsStore {
   deviceFlow = $state<DeviceCodeResponse | null>(null);
   deviceFlowProvider = $state<Provider | null>(null);
 
+  /** User-supplied OAuth client IDs keyed by host, for self-hosted instances
+   *  (GHE / self-managed GitLab) whose ID can't be baked in at build time. */
+  oauthClientIds = $state<Record<string, string>>({});
+
   async load(): Promise<void> {
     this.loading = true;
     this.error = null;
     try {
-      const [accounts, sshKeys] = await Promise.all([cred.listAccounts(), cred.listSshKeys()]);
+      const [accounts, sshKeys, rawIds] = await Promise.all([
+        cred.listAccounts(),
+        cred.listSshKeys(),
+        getSetting(OAUTH_CLIENT_IDS_KEY),
+      ]);
       this.accounts = accounts;
       this.sshKeys = sshKeys;
+      this.oauthClientIds = parseClientIds(rawIds);
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
       this.loading = false;
+    }
+  }
+
+  /** Resolve the OAuth client ID for a (provider, host): a saved per-host
+   *  override wins (needed for self-hosted GHE/GitLab); otherwise the build-time
+   *  default applies, but only for the provider's canonical SaaS host. */
+  resolveClientId(provider: Provider, host: string): string {
+    const perHost = this.oauthClientIds[host]?.trim();
+    if (perHost) return perHost;
+    if (host === DEFAULT_HOSTS[provider]) return clientIdFor(provider);
+    return '';
+  }
+
+  /** Whether OAuth sign-in can proceed for this provider + host. */
+  canSignIn(provider: Provider, host: string): boolean {
+    return OAUTH_PROVIDERS.includes(provider) && this.resolveClientId(provider, host) !== '';
+  }
+
+  /** Save (or clear, when empty) the OAuth client ID for a host and persist it. */
+  async setOauthClientId(host: string, clientId: string): Promise<void> {
+    const h = host.trim();
+    if (!h) return;
+    const trimmed = clientId.trim();
+    const next = { ...this.oauthClientIds };
+    if (trimmed) next[h] = trimmed;
+    else delete next[h];
+    this.oauthClientIds = next;
+    try {
+      await setSetting(OAUTH_CLIENT_IDS_KEY, JSON.stringify(next));
+    } catch (e) {
+      this.error = errorMessage(e);
     }
   }
 
@@ -101,6 +165,7 @@ export class AccountsStore {
    * code, surface it (opening the verification page via `openUrl`), poll until
    * the user approves, then fetch their identity from the forge and link the
    * account with the obtained token. `sleep`/`openUrl` are injectable for tests.
+   * Resolves to the linked account on success.
    */
   async linkWithOAuth(
     input: { provider: Provider; host: string; baseUrl: string | null },
@@ -108,11 +173,11 @@ export class AccountsStore {
       openUrl?: (_url: string) => void;
       sleep?: (_ms: number) => Promise<void>;
     } = {},
-  ): Promise<void> {
-    if (this.busy) return;
-    const clientId = clientIdFor(input.provider);
+  ): Promise<Account | undefined> {
+    if (this.busy) return undefined;
+    const clientId = this.resolveClientId(input.provider, input.host);
     if (!clientId) {
-      this.error = `No OAuth client ID configured for ${input.provider}. Use a personal access token instead.`;
+      this.error = `No OAuth client ID configured for ${input.host}. Add one, or use a personal access token instead.`;
       throw new Error(this.error);
     }
     const openUrl = deps.openUrl ?? (() => {});
@@ -148,7 +213,7 @@ export class AccountsStore {
         host: input.host,
         token: accessToken,
       });
-      await cred.linkAccount({
+      const account = await cred.linkAccount({
         provider: input.provider,
         host: input.host,
         username: identity.username,
@@ -158,6 +223,7 @@ export class AccountsStore {
         token: accessToken,
       });
       await this.load();
+      return account;
     } catch (e) {
       this.error = errorMessage(e);
       throw e;

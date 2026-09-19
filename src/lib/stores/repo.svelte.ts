@@ -113,6 +113,7 @@ export class RepoStore {
   // Dialog visibility (owned here so the palette can open them too).
   settingsOpen = $state(false);
   bisectDialogOpen = $state(false);
+  addRemoteOpen = $state(false);
 
   // Conflict-resolution state.
   operation = $state<OperationState>(CLEAN_OP);
@@ -567,6 +568,10 @@ export class RepoStore {
 
   closeComparison(): void {
     this.comparison = null;
+  }
+
+  addRemote(name: string, url: string): Promise<void> {
+    return this.mutate(() => git.addRemote(this.path, name, url));
   }
 
   fetch(remote = 'origin'): Promise<void> {

@@ -12,6 +12,7 @@
   import PrPanel from './PrPanel.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
+  import AddRemoteDialog from './AddRemoteDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
@@ -148,6 +149,7 @@
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
 <BisectDialog {repo} bind:open={repo.bisectDialogOpen} />
+<AddRemoteDialog {repo} bind:open={repo.addRemoteOpen} />
 <BranchCompareDialog {repo} />
 
 <style>

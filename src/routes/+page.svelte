@@ -266,6 +266,9 @@
             cloneOpen = true;
             break;
           // Repository menu — no-ops when no repo is open.
+          case 'add-remote':
+            if (repo) repo.addRemoteOpen = true;
+            break;
           case 'fetch':
             repo?.fetch();
             break;

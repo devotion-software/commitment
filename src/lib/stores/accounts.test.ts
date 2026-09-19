@@ -132,11 +132,13 @@ describe('AccountsStore.linkWithOAuth', () => {
 
     const store = new AccountsStore();
     const opened: string[] = [];
-    await store.linkWithOAuth(
+    const linked = await store.linkWithOAuth(
       { provider: 'github', host: 'github.com', baseUrl: null },
       { sleep: noSleep, openUrl: (u) => opened.push(u) },
     );
 
+    // Resolves to the linked account so callers can confirm success.
+    expect(linked?.id).toBe('a1');
     // The verification page (complete form) is opened for the user.
     expect(opened).toEqual(['https://github.com/login/device?user_code=WXYZ-1234']);
     // Identity is fetched with the obtained token, then the account is linked as OAuth.
@@ -162,10 +164,12 @@ describe('AccountsStore.linkWithOAuth', () => {
   });
 
   it('throws with a clear error when no client ID is configured', async () => {
+    // A self-hosted host never inherits the build-time default, so this holds
+    // regardless of whether VITE_*_OAUTH_CLIENT_ID is set in the environment.
     const store = new AccountsStore();
     await expect(
       store.linkWithOAuth(
-        { provider: 'github', host: 'github.com', baseUrl: null },
+        { provider: 'github', host: 'ghe.corp.com', baseUrl: 'https://ghe.corp.com' },
         { sleep: noSleep },
       ),
     ).rejects.toThrow(/client ID/i);
@@ -200,19 +204,100 @@ describe('AccountsStore.linkWithOAuth', () => {
 describe('oauthAvailable / clientIdFor', () => {
   afterEach(() => {
     delete OAUTH_CLIENT_IDS.github;
+    delete OAUTH_CLIENT_IDS.bitbucket;
   });
 
-  it('is false without a configured client ID', () => {
-    expect(oauthAvailable('github')).toBe(false);
+  it('is false for a provider without device-flow support', () => {
+    // Bitbucket has no device flow even if an ID were somehow present.
+    OAUTH_CLIENT_IDS.bitbucket = 'cid';
     expect(oauthAvailable('bitbucket')).toBe(false);
   });
 
-  it('is true for a supported provider once a client ID is set', () => {
+  it('reflects the hard-coded client ID override', () => {
     OAUTH_CLIENT_IDS.github = 'cid';
     expect(clientIdFor('github')).toBe('cid');
     expect(oauthAvailable('github')).toBe(true);
-    // Bitbucket has no device flow even with an ID.
-    expect(oauthAvailable('bitbucket')).toBe(false);
+  });
+});
+
+describe('per-host OAuth client IDs (self-hosted)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetAccountsStore();
+    mocked.listAccounts.mockResolvedValue([]);
+    mocked.listSshKeys.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    delete OAUTH_CLIENT_IDS.github;
+  });
+
+  it('resolves the build-time default only for the canonical host', () => {
+    OAUTH_CLIENT_IDS.github = 'saas-id';
+    const store = new AccountsStore();
+    expect(store.resolveClientId('github', 'github.com')).toBe('saas-id');
+    // A self-hosted GHE host does not inherit the SaaS client ID.
+    expect(store.resolveClientId('github', 'ghe.corp.com')).toBe('');
+    expect(store.canSignIn('github', 'ghe.corp.com')).toBe(false);
+  });
+
+  it('a saved per-host ID enables sign-in and overrides the default', () => {
+    OAUTH_CLIENT_IDS.github = 'saas-id';
+    const store = new AccountsStore();
+    store.oauthClientIds = { 'ghe.corp.com': 'ghe-id', 'github.com': 'override-id' };
+    expect(store.resolveClientId('github', 'ghe.corp.com')).toBe('ghe-id');
+    expect(store.canSignIn('github', 'ghe.corp.com')).toBe(true);
+    // Per-host value wins even for the canonical host.
+    expect(store.resolveClientId('github', 'github.com')).toBe('override-id');
+  });
+
+  it('setOauthClientId updates state (and clears when emptied)', async () => {
+    const store = new AccountsStore();
+    await store.setOauthClientId('gitlab.example.com', ' selfhosted-id ');
+    expect(store.oauthClientIds['gitlab.example.com']).toBe('selfhosted-id');
+    expect(store.canSignIn('gitlab', 'gitlab.example.com')).toBe(true);
+    await store.setOauthClientId('gitlab.example.com', '');
+    expect(store.oauthClientIds['gitlab.example.com']).toBeUndefined();
+  });
+
+  it('linkWithOAuth uses the per-host client ID and base URL for self-hosted', async () => {
+    const store = new AccountsStore();
+    store.oauthClientIds = { 'gitlab.example.com': 'selfhosted-id' };
+    mocked.oauthDeviceFlowStart.mockResolvedValue({
+      deviceCode: 'dev',
+      userCode: 'AAAA-1111',
+      verificationUri: 'https://gitlab.example.com/-/device',
+      verificationUriComplete: null,
+      expiresIn: 900,
+      interval: 5,
+    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({
+      status: 'authorized',
+      accessToken: 'glpat',
+      refreshToken: null,
+    });
+    mocked.fetchAccountIdentity.mockResolvedValue({
+      username: 'jdoe',
+      displayName: 'Jane Doe',
+      email: null,
+    });
+    mocked.linkAccount.mockResolvedValue(account('a1'));
+
+    await store.linkWithOAuth(
+      { provider: 'gitlab', host: 'gitlab.example.com', baseUrl: 'https://gitlab.example.com' },
+      { sleep: () => Promise.resolve() },
+    );
+
+    expect(mocked.oauthDeviceFlowStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'gitlab',
+        baseUrl: 'https://gitlab.example.com',
+        clientId: 'selfhosted-id',
+      }),
+    );
+    expect(mocked.linkAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'gitlab.example.com', username: 'jdoe', authType: 'oauth' }),
+    );
   });
 });
 

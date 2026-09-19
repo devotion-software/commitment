@@ -319,15 +319,18 @@
   </div>
 
   <div class="sync-bar">
-    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.fetch()}
-      >Fetch</button
-    >
-    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.pull()}
-      >Pull</button
-    >
-    <button class="sync-btn" disabled={!hasRemote || repo.busy} onclick={() => repo.push()}
-      >Push</button
-    >
+    {#if hasRemote}
+      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.fetch()}>Fetch</button>
+      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.pull()}>Pull</button>
+      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.push()}>Push</button>
+    {:else}
+      <button
+        class="sync-btn link-remote"
+        disabled={repo.busy}
+        title="Link this repository to a remote on GitHub, GitLab, etc."
+        onclick={() => (repo.addRemoteOpen = true)}>Link to remote…</button
+      >
+    {/if}
   </div>
   {#if !panels.collapsed.sidebar}
     <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
@@ -690,5 +693,13 @@
   .sync-btn:disabled {
     color: var(--color-text-disabled);
     cursor: not-allowed;
+  }
+  .link-remote {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  .link-remote:hover:not(:disabled) {
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
   }
 </style>

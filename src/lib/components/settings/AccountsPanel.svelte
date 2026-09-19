@@ -6,17 +6,31 @@
 <script lang="ts">
   import { open as openShell } from '@tauri-apps/plugin-shell';
   import type { Provider } from '$lib/types';
-  import { useAccounts, oauthAvailable, OAUTH_PROVIDERS } from '$lib/stores/accounts.svelte';
+  import { useAccounts, OAUTH_PROVIDERS, DEFAULT_HOSTS } from '$lib/stores/accounts.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 
   const store = useAccounts();
+  const toast = useToast();
 
   // OAuth sign-in form (device flow — GitHub/GitLab only).
   let oauthProvider = $state<Provider>('github');
   let oauthHost = $state('github.com');
   let oauthError = $state<string | null>(null);
-  const canOAuth = $derived(oauthAvailable(oauthProvider));
+  let clientIdInput = $state('');
+  const canOAuth = $derived(store.canSignIn(oauthProvider, oauthHost.trim()));
+  // Saved per-host client IDs, as [host, id] pairs sorted by host for display.
+  const savedClientIds = $derived(
+    Object.entries(store.oauthClientIds).sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+  // Inline-edit state for the saved-client-IDs list.
+  let editingHost = $state<string | null>(null);
+  let editValue = $state('');
+  // A host other than the provider's SaaS host is a self-hosted instance, whose
+  // client ID can't be baked in at build time and must be supplied here.
+  const isSelfHosted = $derived(oauthHost.trim() !== DEFAULT_HOSTS[oauthProvider]);
 
   // New-account (PAT) form.
   let provider = $state<Provider>('github');
@@ -44,6 +58,12 @@
 
   function onOauthProviderChange() {
     oauthHost = providerHosts[oauthProvider];
+    syncClientIdInput();
+  }
+
+  /** Prefill the client-ID field with any saved value for the current host. */
+  function syncClientIdInput() {
+    clientIdInput = store.oauthClientIds[oauthHost.trim()] ?? '';
   }
 
   /** GitHub.com / GitLab.com use the default endpoints (no base URL); any other
@@ -53,6 +73,39 @@
     return h === providerHosts[oauthProvider] ? null : `https://${h}`;
   }
 
+  async function saveClientId() {
+    oauthError = null;
+    if (!oauthHost.trim()) {
+      oauthError = 'Host is required.';
+      return;
+    }
+    await store.setOauthClientId(oauthHost.trim(), clientIdInput.trim());
+  }
+
+  function startEdit(host: string) {
+    editingHost = host;
+    editValue = store.oauthClientIds[host] ?? '';
+  }
+
+  function cancelEdit() {
+    editingHost = null;
+    editValue = '';
+  }
+
+  async function saveEdit(host: string) {
+    if (!editValue.trim()) return;
+    await store.setOauthClientId(host, editValue.trim());
+    // Keep the sign-in form's prefill in sync if it's the same host.
+    if (oauthHost.trim() === host) syncClientIdInput();
+    cancelEdit();
+  }
+
+  async function deleteClientId(host: string) {
+    await store.setOauthClientId(host, '');
+    if (editingHost === host) cancelEdit();
+    if (oauthHost.trim() === host) syncClientIdInput();
+  }
+
   async function signInOAuth() {
     oauthError = null;
     if (!oauthHost.trim()) {
@@ -60,7 +113,7 @@
       return;
     }
     try {
-      await store.linkWithOAuth(
+      const account = await store.linkWithOAuth(
         { provider: oauthProvider, host: oauthHost.trim(), baseUrl: oauthBaseUrl() },
         {
           openUrl: (url) => {
@@ -69,6 +122,9 @@
           },
         },
       );
+      if (account) {
+        toast.addToast(`Signed in as ${account.username} on ${account.host}`, 'success');
+      }
     } catch (e) {
       oauthError = (e as { message?: string })?.message ?? String(e);
     }
@@ -186,6 +242,7 @@
             id="oauth-host"
             class="field"
             bind:value={oauthHost}
+            oninput={syncClientIdInput}
             aria-label="OAuth host"
             placeholder="github.com"
           />
@@ -197,14 +254,66 @@
           >
         </div>
         {#if !canOAuth}
-          <p class="oauth-hint">
-            No OAuth client ID configured for this provider — set
-            <code>VITE_{oauthProvider.toUpperCase()}_OAUTH_CLIENT_ID</code> at build time, or use a personal
-            access token below.
-          </p>
+          <div class="oauth-clientid">
+            <p class="oauth-hint">
+              {#if isSelfHosted}
+                Self-hosted <strong>{oauthHost.trim() || 'instance'}</strong> — register an OAuth application
+                on it (device flow / non-confidential) and paste its client ID here.
+              {:else}
+                No OAuth client ID configured for {oauthHost.trim()}. Paste one below, or bake it in
+                at build time via <code>VITE_{oauthProvider.toUpperCase()}_OAUTH_CLIENT_ID</code>.
+              {/if}
+            </p>
+            <div class="oauth-row">
+              <input
+                id="oauth-clientid"
+                class="field"
+                bind:value={clientIdInput}
+                aria-label="OAuth client ID"
+                placeholder="Client ID / Application ID"
+              />
+              <button
+                class="mini"
+                disabled={!clientIdInput.trim() || !oauthHost.trim()}
+                onclick={saveClientId}>Save client ID</button
+              >
+            </div>
+          </div>
         {/if}
       {/if}
     </div>
+
+    <!-- Saved self-hosted OAuth client IDs -->
+    {#if savedClientIds.length > 0}
+      <div class="saved-clientids">
+        <h4>Self-hosted OAuth apps</h4>
+        <ul class="clientids">
+          {#each savedClientIds as [host, id] (host)}
+            <li class="clientid">
+              {#if editingHost === host}
+                <span class="ci-host mono">{host}</span>
+                <input
+                  class="field ci-edit"
+                  bind:value={editValue}
+                  aria-label={`Client ID for ${host}`}
+                />
+                <button class="mini" disabled={!editValue.trim()} onclick={() => saveEdit(host)}
+                  >Save</button
+                >
+                <button class="mini" onclick={cancelEdit}>Cancel</button>
+              {:else}
+                <span class="ci-main">
+                  <span class="ci-host">{host}</span>
+                  <span class="ci-id mono">{id}</span>
+                </span>
+                <button class="mini" onclick={() => startEdit(host)}>Edit</button>
+                <button class="mini danger" onclick={() => deleteClientId(host)}>Delete</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
 
     <details class="add-account">
       <summary>Add account (personal access token)</summary>
@@ -380,10 +489,58 @@
     flex: 1;
     min-width: 0;
   }
+  .oauth-clientid {
+    margin-top: var(--spacing-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+  }
   .oauth-hint {
     margin-top: var(--spacing-2);
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
+  }
+  .oauth-clientid .oauth-hint {
+    margin-top: 0;
+  }
+  .saved-clientids {
+    margin-bottom: var(--spacing-3);
+  }
+  .saved-clientids h4 {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    margin-bottom: var(--spacing-1);
+  }
+  .clientids {
+    list-style: none;
+  }
+  .clientid {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: var(--spacing-1) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .ci-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ci-host {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+  .ci-id {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ci-edit {
+    flex: 1;
+    min-width: 0;
   }
   .oauth-hint code {
     font-family: var(--font-family-mono);

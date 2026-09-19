@@ -153,6 +153,15 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       });
     }
     items.push({
+      id: 'action:add-remote',
+      title: 'Add Remote',
+      group: 'Actions',
+      keywords: ['remote', 'origin', 'link', 'github', 'gitlab', 'publish', 'url'],
+      run: () => {
+        repo.addRemoteOpen = true;
+      },
+    });
+    items.push({
       id: 'action:settings',
       title: 'Repository Settings',
       group: 'Actions',

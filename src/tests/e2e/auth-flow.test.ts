@@ -2,7 +2,7 @@
  * End-to-end UI test for the account-linking (auth) flow, driving the real
  * AccountsDialog component with mocked IPC.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import type { Account } from '$lib/types';
 
@@ -20,7 +20,8 @@ vi.mock('$lib/commands/credentials', () => ({
 
 import * as cred from '$lib/commands/credentials';
 import AccountsDialog from '$lib/components/AccountsDialog.svelte';
-import { __resetAccountsStore } from '$lib/stores/accounts.svelte';
+import { __resetAccountsStore, OAUTH_CLIENT_IDS } from '$lib/stores/accounts.svelte';
+import { useToast } from '$lib/stores/toast.svelte';
 
 const mocked = vi.mocked(cred);
 
@@ -92,5 +93,107 @@ describe('E2E: linking an account via personal access token', () => {
     await waitFor(() => expect(screen.getByText('octocat')).toBeInTheDocument());
     await fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(mocked.unlinkAccount).toHaveBeenCalledWith('a1');
+  });
+});
+
+describe('E2E: signing in via OAuth', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetAccountsStore();
+    // Clear any lingering toasts from a previous test.
+    useToast()
+      .toasts.slice()
+      .forEach((t) => useToast().dismiss(t.id));
+  });
+
+  afterEach(() => {
+    delete OAUTH_CLIENT_IDS.github;
+  });
+
+  it('completes the device flow and shows a success toast', async () => {
+    OAUTH_CLIENT_IDS.github = 'test-client-id';
+    mocked.oauthDeviceFlowStart.mockResolvedValue({
+      deviceCode: 'dev',
+      userCode: 'WXYZ-1234',
+      verificationUri: 'https://github.com/login/device',
+      verificationUriComplete: null,
+      expiresIn: 900,
+      interval: 5,
+    });
+    // First poll authorizes immediately (so no real sleep elapses).
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({
+      status: 'authorized',
+      accessToken: 'gho_tok',
+      refreshToken: null,
+    });
+    mocked.fetchAccountIdentity.mockResolvedValue({
+      username: 'octocat',
+      displayName: 'The Octocat',
+      email: null,
+    });
+    mocked.linkAccount.mockResolvedValue(account('a1'));
+    mocked.listAccounts.mockResolvedValueOnce([]).mockResolvedValue([account('a1')]);
+
+    render(AccountsDialog, { props: { open: true } });
+
+    await fireEvent.click(screen.getByRole('button', { name: /Sign in with GitHub/i }));
+
+    // A success toast naming the signed-in user appears.
+    await waitFor(() =>
+      expect(useToast().toasts.some((t) => t.type === 'success' && /octocat/.test(t.message))).toBe(
+        true,
+      ),
+    );
+    expect(mocked.linkAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ authType: 'oauth', username: 'octocat' }),
+    );
+  });
+});
+
+describe('E2E: managing self-hosted OAuth client IDs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetAccountsStore();
+  });
+
+  it('lists, edits and deletes a saved client ID', async () => {
+    const invoke = vi.mocked((await import('@tauri-apps/api/core')).invoke);
+    // Backend returns one saved self-hosted client ID on load.
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_setting') return JSON.stringify({ 'ghe.corp.com': 'old-id' });
+      if (cmd === 'set_setting') return undefined;
+      return undefined;
+    });
+
+    render(AccountsDialog, { props: { open: true } });
+
+    // The saved entry is listed.
+    await waitFor(() => expect(screen.getByText('ghe.corp.com')).toBeInTheDocument());
+    expect(screen.getByText('old-id')).toBeInTheDocument();
+
+    // Edit → change the value → save persists via set_setting.
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const editInput = screen.getByLabelText('Client ID for ghe.corp.com') as HTMLInputElement;
+    await fireEvent.input(editInput, { target: { value: 'new-id' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'set_setting',
+        expect.objectContaining({
+          key: 'oauth_client_ids',
+          value: JSON.stringify({ 'ghe.corp.com': 'new-id' }),
+        }),
+      ),
+    );
+
+    // Delete → persists an empty map and removes the row.
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'set_setting',
+        expect.objectContaining({ key: 'oauth_client_ids', value: JSON.stringify({}) }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByText('ghe.corp.com')).not.toBeInTheDocument());
   });
 });

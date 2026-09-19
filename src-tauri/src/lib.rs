@@ -263,6 +263,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     // Repository menu — actions operate on the active repo (no-ops on the home
     // screen). Accelerators mirror the in-app keybindings; on macOS the native
     // menu intercepts the chord, so there is no double-firing with the webview.
+    let add_remote = MenuItem::with_id(app, "add-remote", "Add Remote…", true, None::<&str>)?;
     let fetch = MenuItem::with_id(app, "fetch", "Fetch", true, None::<&str>)?;
     let pull = MenuItem::with_id(app, "pull", "Pull", true, None::<&str>)?;
     let push = MenuItem::with_id(app, "push", "Push", true, None::<&str>)?;
@@ -289,6 +290,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         "Repository",
         true,
         &[
+            &add_remote,
             &fetch,
             &pull,
             &push,
