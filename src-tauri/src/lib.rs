@@ -199,6 +199,20 @@ pub fn run() {
 /// the `menu` event (see `on_menu_event`).
 fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings", true, Some("cmd+,"))?;
+    let manage_accounts = MenuItem::with_id(
+        app,
+        "manage-accounts",
+        "Manage Accounts & SSH Keys…",
+        true,
+        Some("cmd+shift+a"),
+    )?;
+    let keybindings = MenuItem::with_id(
+        app,
+        "keybindings",
+        "Keyboard Shortcuts…",
+        true,
+        None::<&str>,
+    )?;
     let check_updates = MenuItem::with_id(
         app,
         "check-updates",
@@ -212,6 +226,8 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         &[
             &settings,
+            &manage_accounts,
+            &keybindings,
             &PredefinedMenuItem::separator(app)?,
             &check_updates,
             &PredefinedMenuItem::separator(app)?,
@@ -243,6 +259,52 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
+    // Repository menu — actions operate on the active repo (no-ops on the home
+    // screen). Accelerators mirror the in-app keybindings; on macOS the native
+    // menu intercepts the chord, so there is no double-firing with the webview.
+    let fetch = MenuItem::with_id(app, "fetch", "Fetch", true, None::<&str>)?;
+    let pull = MenuItem::with_id(app, "pull", "Pull", true, None::<&str>)?;
+    let push = MenuItem::with_id(app, "push", "Push", true, None::<&str>)?;
+    let stage_all = MenuItem::with_id(
+        app,
+        "stage-all",
+        "Stage All / Unstage All",
+        true,
+        Some("cmd+shift+s"),
+    )?;
+    let stash = MenuItem::with_id(app, "stash", "Stash All Changes", true, None::<&str>)?;
+    let stash_pop = MenuItem::with_id(app, "stash-pop", "Pop Latest Stash", true, None::<&str>)?;
+    let refresh = MenuItem::with_id(app, "refresh", "Refresh", true, Some("cmd+r"))?;
+    let bisect = MenuItem::with_id(app, "bisect", "Start Bisect…", true, None::<&str>)?;
+    let repo_settings = MenuItem::with_id(
+        app,
+        "repo-settings",
+        "Repository Settings…",
+        true,
+        None::<&str>,
+    )?;
+    let repo_menu = Submenu::with_items(
+        app,
+        "Repository",
+        true,
+        &[
+            &fetch,
+            &pull,
+            &push,
+            &PredefinedMenuItem::separator(app)?,
+            &stage_all,
+            &stash,
+            &stash_pop,
+            &PredefinedMenuItem::separator(app)?,
+            &refresh,
+            &PredefinedMenuItem::separator(app)?,
+            &bisect,
+            &repo_settings,
+        ],
+    )?;
+
+    let show_changes = MenuItem::with_id(app, "show-changes", "Show Changes", true, Some("cmd+1"))?;
+    let show_history = MenuItem::with_id(app, "show-history", "Show History", true, Some("cmd+2"))?;
     let command_palette = MenuItem::with_id(
         app,
         "command-palette",
@@ -252,14 +314,20 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let toggle_sidebar =
         MenuItem::with_id(app, "toggle-sidebar", "Toggle Sidebar", true, None::<&str>)?;
+    let cycle_theme =
+        MenuItem::with_id(app, "cycle-theme", "Cycle Theme", true, Some("cmd+shift+t"))?;
     let view_menu = Submenu::with_items(
         app,
         "View",
         true,
         &[
-            &command_palette,
+            &show_changes,
+            &show_history,
             &PredefinedMenuItem::separator(app)?,
+            &command_palette,
             &toggle_sidebar,
+            &PredefinedMenuItem::separator(app)?,
+            &cycle_theme,
         ],
     )?;
 
@@ -275,7 +343,14 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
 
     let menu = Menu::with_items(
         app,
-        &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu],
+        &[
+            &app_menu,
+            &file_menu,
+            &edit_menu,
+            &repo_menu,
+            &view_menu,
+            &window_menu,
+        ],
     )?;
     app.set_menu(menu)?;
     Ok(())

@@ -239,12 +239,72 @@
         if (tab) useRepo(tab.path).loadPullRequests();
       });
       unlistenMenu = await listen<string>('menu', (e) => {
-        if (e.payload === 'open-repo') handleOpenRepo();
-        else if (e.payload === 'init-repo') handleInitRepo();
-        else if (e.payload === 'clone-repo') cloneOpen = true;
-        else if (e.payload === 'command-palette') paletteOpen = true;
-        else if (e.payload === 'settings') openSettings('general');
-        else if (e.payload === 'check-updates') handleCheckUpdates();
+        const active = tabs.active;
+        const repo = active ? useRepo(active.path) : null;
+        switch (e.payload) {
+          // App menu.
+          case 'settings':
+            openSettings('general');
+            break;
+          case 'manage-accounts':
+            openSettings('accounts');
+            break;
+          case 'keybindings':
+            openSettings('keyboard');
+            break;
+          case 'check-updates':
+            handleCheckUpdates();
+            break;
+          // File menu.
+          case 'open-repo':
+            handleOpenRepo();
+            break;
+          case 'init-repo':
+            handleInitRepo();
+            break;
+          case 'clone-repo':
+            cloneOpen = true;
+            break;
+          // Repository menu — no-ops when no repo is open.
+          case 'fetch':
+            repo?.fetch();
+            break;
+          case 'pull':
+            repo?.pull();
+            break;
+          case 'push':
+            repo?.push();
+            break;
+          case 'stash':
+            repo?.stashSave(null, true);
+            break;
+          case 'stash-pop':
+            repo?.stashPop(0);
+            break;
+          case 'bisect':
+            if (repo) repo.bisectDialogOpen = true;
+            break;
+          case 'repo-settings':
+            if (repo) repo.settingsOpen = true;
+            break;
+          // View menu.
+          case 'command-palette':
+            paletteOpen = true;
+            break;
+          case 'toggle-sidebar':
+            panels.toggleCollapsed('sidebar');
+            break;
+          case 'cycle-theme':
+            theme.cycle();
+            break;
+          // Shared with in-app keybindings — delegate to the action map.
+          case 'stage-all':
+          case 'refresh':
+          case 'show-changes':
+          case 'show-history':
+            actions[e.payload]?.();
+            break;
+        }
       });
     })();
 

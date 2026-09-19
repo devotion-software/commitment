@@ -15,7 +15,6 @@
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
-  import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
   import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
@@ -100,18 +99,6 @@
             <SidebarRightIcon />
           </button>
         {/if}
-        <button
-          class="tool-btn"
-          title="Start bisect"
-          disabled={repo.bisect.inProgress}
-          onclick={() => (repo.bisectDialogOpen = true)}>Bisect</button
-        >
-        <button
-          class="tool-btn"
-          title="Repository settings (signing, LFS)"
-          aria-label="Repository settings"
-          onclick={() => (repo.settingsOpen = true)}><GearIcon width={15} height={15} /></button
-        >
       </div>
 
       {#if repo.view === 'changes'}

@@ -1,17 +1,20 @@
 <script lang="ts">
   import { useProjects } from '$lib/stores/projects.svelte';
+  import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
   import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
+  import RepoSettingsDialog from '$lib/components/RepoSettingsDialog.svelte';
   import { copyText, revealPath } from '$lib/util/os';
   import ChevronIcon from '$lib/components/icons/ChevronIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
   import FolderPlusIcon from '$lib/components/icons/FolderPlusIcon.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import PencilSmIcon from '$lib/components/icons/PencilSmIcon.svelte';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import DragHandleIcon from '$lib/components/icons/DragHandleIcon.svelte';
@@ -42,6 +45,20 @@
 
   let cardMenu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
   let folderMenu = $state<{ x: number; y: number; group: ProjectGroup } | null>(null);
+
+  // Repository-settings dialog, opened per-project from the card button or menu.
+  let settingsRepo = $state<RepoStore | null>(null);
+  let settingsOpen = $state(false);
+
+  function openRepoSettings(path: string) {
+    const repo = useRepo(path);
+    settingsRepo = repo;
+    settingsOpen = true;
+    // The backend opens the repo on demand, but signing + LFS state only loads
+    // during a full refresh — pull it in here so the dialog isn't blank for a
+    // repo that isn't currently open in a tab.
+    if (!repo.loadedOnce) repo.loadAdvanced();
+  }
 
   function openCardMenu(e: MouseEvent, project: RecentRepo) {
     e.preventDefault();
@@ -255,6 +272,17 @@
                 <div class="ph-card-meta">
                   <span class="ph-card-time">{relTime(project.lastOpened)}</span>
                   <button
+                    class="ph-settings"
+                    title="Repository settings"
+                    aria-label={`Settings for ${project.name}`}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      openRepoSettings(project.path);
+                    }}
+                  >
+                    <GearIcon width={13} height={13} />
+                  </button>
+                  <button
                     class="ph-remove"
                     title="Remove from list (does not delete the repository)"
                     aria-label={`Remove ${project.name} from list`}
@@ -287,6 +315,13 @@
         onOpen(p.path);
         cardMenu = null;
       }}>Open</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        openRepoSettings(p.path);
+        cardMenu = null;
+      }}>Repository settings…</CtxItem
     >
     <CtxSep />
     <CtxItem
@@ -355,6 +390,10 @@
       }}>Delete folder</CtxItem
     >
   </ContextMenu>
+{/if}
+
+{#if settingsRepo}
+  <RepoSettingsDialog repo={settingsRepo} bind:open={settingsOpen} />
 {/if}
 
 {#if pendingDeleteGroup}
@@ -583,7 +622,8 @@
     border-color: var(--color-border-strong);
     background: var(--color-bg-primary);
   }
-  .ph-card:hover .ph-remove {
+  .ph-card:hover .ph-remove,
+  .ph-card:hover .ph-settings {
     opacity: 1;
   }
   .ph-card.dragging {
@@ -625,7 +665,8 @@
     color: var(--color-text-muted);
     white-space: nowrap;
   }
-  .ph-remove {
+  .ph-remove,
+  .ph-settings {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -636,7 +677,8 @@
     opacity: 0;
     transition: opacity var(--transition-fast);
   }
-  .ph-remove:hover {
+  .ph-remove:hover,
+  .ph-settings:hover {
     background: var(--color-bg-active);
     color: var(--color-text-primary);
   }
