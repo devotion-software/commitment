@@ -6,6 +6,7 @@
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
   import DownloadIcon from '$lib/components/icons/DownloadIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import PinIcon from '$lib/components/icons/PinIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
@@ -62,15 +63,19 @@
     stashMenu = { x: e.clientX, y: e.clientY, index, message };
   }
 
+  // Pinned branches float to the top; ties keep the backend's alphabetical order
+  // (Array.sort is stable).
   const localBranches = $derived(
     repo.branches
       .filter((b) => !b.isRemote)
-      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase())),
+      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase()))
+      .sort((a, b) => Number(repo.isPinned(b)) - Number(repo.isPinned(a))),
   );
   const remoteBranches = $derived(
     repo.branches
       .filter((b) => b.isRemote)
-      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase())),
+      .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase()))
+      .sort((a, b) => Number(repo.isPinned(b)) - Number(repo.isPinned(a))),
   );
   const hasRemote = $derived(repo.remotes.length > 0);
 
@@ -197,6 +202,14 @@
               <span class="dot" class:on={b.isHead}></span>
               <span class="branch-name">{b.shorthand}</span>
             </button>
+            <button
+              class="branch-action pin-action"
+              class:pinned={repo.isPinned(b)}
+              title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+              aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+              onclick={() => repo.togglePin(b)}
+              ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+            >
             {#if !b.isHead}
               <button
                 class="branch-action"
@@ -222,7 +235,7 @@
         onkeydown={onRemoteKeydown}
       >
         {#each remoteBranches as b, i (b.name)}
-          <li oncontextmenu={(e) => openBranchMenu(e, b)}>
+          <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
             <span
               class="branch remote"
               role="option"
@@ -233,6 +246,14 @@
             >
               <span class="branch-name">{b.shorthand}</span>
             </span>
+            <button
+              class="branch-action pin-action"
+              class:pinned={repo.isPinned(b)}
+              title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+              aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+              onclick={() => repo.togglePin(b)}
+              ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+            >
           </li>
         {/each}
       </ul>
@@ -316,6 +337,13 @@
 {#if branchMenu}
   {@const b = branchMenu.branch}
   <ContextMenu x={branchMenu.x} y={branchMenu.y} open onclose={() => (branchMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        repo.togglePin(b);
+        branchMenu = null;
+      }}>{repo.isPinned(b) ? 'Unpin branch' : 'Pin branch'}</CtxItem
+    >
+    <CtxSep />
     {#if !b.isRemote}
       <CtxItem
         disabled={b.isHead || repo.busy}
@@ -534,6 +562,16 @@
   .branch-action:hover {
     background: var(--color-bg-active);
     color: var(--color-text-primary);
+  }
+  .pin-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* A pinned branch keeps its pin visible even when the row isn't hovered. */
+  .pin-action.pinned {
+    opacity: 1;
+    color: var(--color-accent);
   }
 
   .branch {

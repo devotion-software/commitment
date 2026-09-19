@@ -26,6 +26,7 @@ import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
 import * as notify from '$lib/commands/notifications';
 import { usePreferences } from '$lib/stores/preferences.svelte';
+import { getSetting, setSetting } from '$lib/commands/config';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -35,6 +36,12 @@ const NO_BISECT: BisectState = {
 };
 
 const CLEAN_OP: OperationState = { kind: 'clean', conflicted: [] };
+
+/** Branches pinned to the top of their list out of the box (until the user
+ *  explicitly unpins them). Local main/master only. */
+function isDefaultPinned(b: BranchInfo): boolean {
+  return !b.isRemote && (b.shorthand === 'main' || b.shorthand === 'master');
+}
 
 /** A selected file in the changes view, plus which side (staged/unstaged). */
 export interface Selection {
@@ -69,6 +76,13 @@ export class RepoStore {
   status = $state<RepoStatus | null>(null);
   branches = $state<BranchInfo[]>([]);
   remotes = $state<RemoteInfo[]>([]);
+
+  // Pinned branches float to the top of their list. Keyed by full ref name so a
+  // local branch and its remote-tracking namesake pin independently. main/master
+  // are pinned by default; `unpinnedDefaults` records defaults turned off.
+  pinnedBranches = $state<Set<string>>(new Set());
+  unpinnedDefaults = $state<Set<string>>(new Set());
+  private pinnedLoaded = false;
   selection = $state<Selection | null>(null);
   diff = $state<FileDiff | null>(null);
 
@@ -135,6 +149,63 @@ export class RepoStore {
     return this.status?.branch ?? null;
   }
 
+  /** Whether a branch is pinned to the top of its list. main/master are pinned
+   *  by default until the user explicitly unpins them. */
+  isPinned(b: BranchInfo): boolean {
+    if (this.pinnedBranches.has(b.name)) return true;
+    return isDefaultPinned(b) && !this.unpinnedDefaults.has(b.name);
+  }
+
+  /** Pin or unpin a branch, then persist the change for this repo. */
+  async togglePin(b: BranchInfo): Promise<void> {
+    if (this.isPinned(b)) {
+      this.pinnedBranches.delete(b.name);
+      if (isDefaultPinned(b)) this.unpinnedDefaults.add(b.name);
+    } else {
+      this.pinnedBranches.add(b.name);
+      this.unpinnedDefaults.delete(b.name);
+    }
+    // Reassign so the derived branch ordering re-runs (Set mutation alone isn't
+    // tracked).
+    this.pinnedBranches = new Set(this.pinnedBranches);
+    this.unpinnedDefaults = new Set(this.unpinnedDefaults);
+    await this.persistPinned();
+  }
+
+  private pinKey(): string {
+    return `pinnedBranches:${this.path}`;
+  }
+
+  /** Load this repo's pinned-branch selection (once per session). */
+  async loadPinnedBranches(): Promise<void> {
+    if (this.pinnedLoaded) return;
+    this.pinnedLoaded = true;
+    try {
+      const raw = await getSetting(this.pinKey());
+      if (raw) {
+        const parsed = JSON.parse(raw) as { pinned?: string[]; unpinnedDefaults?: string[] };
+        this.pinnedBranches = new Set(parsed.pinned ?? []);
+        this.unpinnedDefaults = new Set(parsed.unpinnedDefaults ?? []);
+      }
+    } catch {
+      // Best-effort — fall back to default (main/master) pinning this session.
+    }
+  }
+
+  private async persistPinned(): Promise<void> {
+    try {
+      await setSetting(
+        this.pinKey(),
+        JSON.stringify({
+          pinned: [...this.pinnedBranches],
+          unpinnedDefaults: [...this.unpinnedDefaults],
+        }),
+      );
+    } catch {
+      // Best-effort — the in-memory selection still applies for this session.
+    }
+  }
+
   /** Switch the center panel between changes and history. Loads the graph
    *  lazily the first time history is shown. */
   async setView(mode: ViewMode): Promise<void> {
@@ -191,6 +262,7 @@ export class RepoStore {
       this.branches = branches;
       this.remotes = remotes;
       this.stashes = stashes;
+      await this.loadPinnedBranches();
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
       // Keep the graph fresh when the history view is active/loaded.
