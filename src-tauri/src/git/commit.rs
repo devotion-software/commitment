@@ -5,9 +5,24 @@ use git2::{Repository, Signature};
 use super::dto::CommitInfo;
 use crate::error::CommitmentError;
 
-/// Resolve the committer/author signature, falling back to a placeholder when
-/// `user.name` / `user.email` are unset so a commit is still possible.
-fn signature(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
+/// An explicit author/committer identity chosen for a commit (e.g. from a
+/// linked account), overriding the repo's `user.name` / `user.email`.
+pub struct Identity<'a> {
+    pub name: &'a str,
+    pub email: &'a str,
+}
+
+/// Resolve the committer/author signature. When an explicit `identity` is given
+/// (the user picked an account to commit as) it wins; otherwise fall back to the
+/// repo's `user.name` / `user.email`, then a placeholder so a commit is still
+/// possible when neither is configured.
+fn signature(
+    repo: &Repository,
+    identity: Option<&Identity>,
+) -> Result<Signature<'static>, CommitmentError> {
+    if let Some(id) = identity {
+        return Ok(Signature::now(id.name, id.email)?);
+    }
     match repo.signature() {
         Ok(sig) => Ok(sig.to_owned()),
         Err(_) => Ok(Signature::now("Commitment", "commitment@localhost")?),
@@ -15,14 +30,19 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
 }
 
 /// Create a commit from the current index on top of HEAD (or as the root commit
-/// on an unborn branch). Returns the new commit's info.
-pub fn create_commit(repo: &Repository, message: &str) -> Result<CommitInfo, CommitmentError> {
+/// on an unborn branch). When `identity` is given the commit is authored and
+/// committed as that identity. Returns the new commit's info.
+pub fn create_commit(
+    repo: &Repository,
+    message: &str,
+    identity: Option<&Identity>,
+) -> Result<CommitInfo, CommitmentError> {
     if message.trim().is_empty() {
         return Err(CommitmentError::InvalidPath(
             "commit message must not be empty".into(),
         ));
     }
-    let sig = signature(repo)?;
+    let sig = signature(repo, identity)?;
     let mut index = repo.index()?;
     let tree_id = index.write_tree()?;
     let tree = repo.find_tree(tree_id)?;
@@ -43,6 +63,7 @@ pub fn create_commit(repo: &Repository, message: &str) -> Result<CommitInfo, Com
 pub fn amend_commit(
     repo: &Repository,
     message: Option<&str>,
+    identity: Option<&Identity>,
 ) -> Result<CommitInfo, CommitmentError> {
     let head = repo.head()?;
     let commit = head.peel_to_commit()?;
@@ -53,7 +74,7 @@ pub fn amend_commit(
     // Refresh the committer (name + timestamp) on amend, matching
     // `git commit --amend`; the original author is preserved (committer = None
     // would keep the stale committer).
-    let committer = signature(repo)?;
+    let committer = signature(repo, identity)?;
     let new_oid = commit.amend(
         Some("HEAD"),
         None,
@@ -105,7 +126,7 @@ mod tests {
         write_file(repo.workdir().unwrap(), "a.txt", "hi");
         stage_file(&repo, "a.txt").unwrap();
 
-        let info = create_commit(&repo, "first commit").unwrap();
+        let info = create_commit(&repo, "first commit", None).unwrap();
         assert_eq!(info.summary, "first commit");
         assert!(info.parents.is_empty());
 
@@ -120,7 +141,7 @@ mod tests {
         let repo = Repository::open(&path).unwrap();
         write_file(repo.workdir().unwrap(), "a.txt", "hi");
         stage_file(&repo, "a.txt").unwrap();
-        let err = create_commit(&repo, "   ").unwrap_err();
+        let err = create_commit(&repo, "   ", None).unwrap_err();
         assert!(matches!(err, CommitmentError::InvalidPath(_)));
     }
 
@@ -130,11 +151,11 @@ mod tests {
         let repo = Repository::open(&path).unwrap();
         write_file(repo.workdir().unwrap(), "a.txt", "one");
         stage_file(&repo, "a.txt").unwrap();
-        let first = create_commit(&repo, "first").unwrap();
+        let first = create_commit(&repo, "first", None).unwrap();
 
         write_file(repo.workdir().unwrap(), "b.txt", "two");
         stage_file(&repo, "b.txt").unwrap();
-        let second = create_commit(&repo, "second").unwrap();
+        let second = create_commit(&repo, "second", None).unwrap();
 
         assert_eq!(second.parents, vec![first.oid]);
     }
@@ -145,9 +166,9 @@ mod tests {
         let repo = Repository::open(&path).unwrap();
         write_file(repo.workdir().unwrap(), "a.txt", "one");
         stage_file(&repo, "a.txt").unwrap();
-        create_commit(&repo, "typo mesage").unwrap();
+        create_commit(&repo, "typo mesage", None).unwrap();
 
-        let amended = amend_commit(&repo, Some("fixed message")).unwrap();
+        let amended = amend_commit(&repo, Some("fixed message"), None).unwrap();
         assert_eq!(amended.summary, "fixed message");
     }
 
@@ -157,7 +178,7 @@ mod tests {
         let repo = Repository::open(&path).unwrap();
         write_file(repo.workdir().unwrap(), "a.txt", "one");
         stage_file(&repo, "a.txt").unwrap();
-        let info = create_commit(&repo, "summary line\n\nbody paragraph here").unwrap();
+        let info = create_commit(&repo, "summary line\n\nbody paragraph here", None).unwrap();
         assert_eq!(info.summary, "summary line");
         assert_eq!(info.body, "body paragraph here");
     }
@@ -169,7 +190,7 @@ mod tests {
         write_file(repo.workdir().unwrap(), "a.txt", "one");
         stage_file(&repo, "a.txt").unwrap();
         // A subject spanning two lines (no blank line before it) then a body.
-        let info = create_commit(&repo, "line1\nline2\n\nreal body").unwrap();
+        let info = create_commit(&repo, "line1\nline2\n\nreal body", None).unwrap();
         // summary() collapses the multi-line subject; body must be only the real
         // body, not a duplicate of line2.
         assert_eq!(info.body, "real body");
@@ -195,12 +216,36 @@ mod tests {
         // Amend — committer should be refreshed via repo.signature()/now().
         write_file(repo.workdir().unwrap(), "b.txt", "two");
         stage_file(&repo, "b.txt").unwrap();
-        let amended = amend_commit(&repo, None).unwrap();
+        let amended = amend_commit(&repo, None, None).unwrap();
         let c = repo
             .find_commit(git2::Oid::from_str(&amended.oid).unwrap())
             .unwrap();
         // The committer time must differ from the stale 1_600_000_000 stamp
         // (repo.signature() falls back to `now`).
         assert_ne!(c.committer().when().seconds(), 1_600_000_000);
+    }
+
+    #[test]
+    fn create_commit_with_identity_sets_author_and_committer() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "hi");
+        stage_file(&repo, "a.txt").unwrap();
+
+        let id = Identity {
+            name: "Work Me",
+            email: "work@example.com",
+        };
+        let info = create_commit(&repo, "as work", Some(&id)).unwrap();
+        // The returned info reflects the author identity.
+        assert_eq!(info.author, "Work Me");
+        assert_eq!(info.author_email, "work@example.com");
+
+        // Both author and committer on the raw commit are the chosen identity.
+        let c = repo
+            .find_commit(git2::Oid::from_str(&info.oid).unwrap())
+            .unwrap();
+        assert_eq!(c.author().email().unwrap(), "work@example.com");
+        assert_eq!(c.committer().email().unwrap(), "work@example.com");
     }
 }

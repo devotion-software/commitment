@@ -9,7 +9,10 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import type { CommitAuthor } from '$lib/commands/git';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, isTextEntry } from '$lib/util/listNav';
   import { onMount } from 'svelte';
@@ -17,6 +20,24 @@
   let { repo }: { repo: RepoStore } = $props();
 
   const prefs = usePreferences();
+  const accounts = useAccounts();
+
+  // Load linked accounts once so the commit-author picker can populate. The
+  // store is a shared singleton, so this is cheap and idempotent.
+  onMount(() => accounts.load());
+
+  // Accounts that carry an email can serve as a git commit identity.
+  const authorAccounts = $derived(accounts.accounts.filter((a) => a.email));
+
+  const authorLabel = (a: (typeof authorAccounts)[number]) =>
+    `${a.displayName || a.username} <${a.email}>`;
+
+  // The identity to commit as: the account matching the repo's chosen id, or
+  // null to fall back to the repo's git-config user.name/user.email.
+  const selectedAuthor = $derived.by<CommitAuthor | null>(() => {
+    const a = authorAccounts.find((x) => x.id === repo.commitAuthorId);
+    return a && a.email ? { name: a.displayName || a.username, email: a.email } : null;
+  });
 
   // DOM refs + one-shot focus grab so arrow keys work as soon as the view shows.
   let unifiedEl = $state<HTMLUListElement>();
@@ -176,7 +197,7 @@
 
   async function doCommit(force = false) {
     if (!canCommit && !force) return;
-    const committed = await repo.commit(message.trim(), force);
+    const committed = await repo.commit(message.trim(), force, selectedAuthor);
     if (committed) message = '';
   }
 
@@ -394,6 +415,22 @@
         }
       }}
     ></textarea>
+    {#if authorAccounts.length > 0}
+      <label class="author-row">
+        <span class="author-label">Author</span>
+        <Select
+          size="sm"
+          aria-label="Commit author"
+          value={repo.commitAuthorId ?? ''}
+          onchange={(v) => (repo.commitAuthorId = v || null)}
+          options={[
+            { value: '', label: 'Default (git config)' },
+            ...authorAccounts.map((a) => ({ value: a.id, label: authorLabel(a) })),
+          ]}
+          style="flex:1;min-width:0"
+        />
+      </label>
+    {/if}
     <button class="commit-btn" disabled={!canCommit} onclick={() => doCommit()}>
       Commit {staged.length} file{staged.length === 1 ? '' : 's'}
     </button>
@@ -713,6 +750,18 @@
   textarea:focus {
     outline: none;
     border-color: var(--color-accent);
+  }
+
+  .author-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    min-width: 0;
+  }
+  .author-label {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    flex-shrink: 0;
   }
 
   .commit-btn {

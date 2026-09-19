@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Account, PollResult } from '$lib/types';
 
 vi.mock('$lib/commands/credentials', () => ({
@@ -8,11 +8,17 @@ vi.mock('$lib/commands/credentials', () => ({
   unlinkAccount: vi.fn(),
   generateSshKey: vi.fn(),
   uploadSshKeyToForge: vi.fn(),
+  oauthDeviceFlowStart: vi.fn(),
+  oauthDeviceFlowPoll: vi.fn(),
+  fetchAccountIdentity: vi.fn(),
 }));
 
 import * as cred from '$lib/commands/credentials';
 import {
   AccountsStore,
+  clientIdFor,
+  oauthAvailable,
+  OAUTH_CLIENT_IDS,
   pollUntilDone,
   scopeFor,
   useAccounts,
@@ -28,6 +34,7 @@ function account(id: string): Account {
     host: 'github.com',
     username: 'me',
     displayName: null,
+    email: null,
     authType: 'pat',
     createdAt: 0,
   };
@@ -57,6 +64,7 @@ describe('AccountsStore', () => {
       host: 'github.com',
       username: 'me',
       displayName: null,
+      email: null,
       token: 'ghp_x',
     });
     expect(mocked.linkAccount).toHaveBeenCalledWith(
@@ -74,6 +82,7 @@ describe('AccountsStore', () => {
         host: 'github.com',
         username: 'me',
         displayName: null,
+        email: null,
         token: 'x',
       }),
     ).rejects.toBeTruthy();
@@ -82,6 +91,128 @@ describe('AccountsStore', () => {
 
   it('useAccounts returns a singleton', () => {
     expect(useAccounts()).toBe(useAccounts());
+  });
+});
+
+describe('AccountsStore.linkWithOAuth', () => {
+  const noSleep = () => Promise.resolve();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetAccountsStore();
+    mocked.listAccounts.mockResolvedValue([]);
+    mocked.listSshKeys.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    delete OAUTH_CLIENT_IDS.github;
+  });
+
+  it('runs start → poll → fetch-identity → link and reloads', async () => {
+    OAUTH_CLIENT_IDS.github = 'test-client-id';
+    mocked.oauthDeviceFlowStart.mockResolvedValue({
+      deviceCode: 'dev',
+      userCode: 'WXYZ-1234',
+      verificationUri: 'https://github.com/login/device',
+      verificationUriComplete: 'https://github.com/login/device?user_code=WXYZ-1234',
+      expiresIn: 900,
+      interval: 5,
+    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({
+      status: 'authorized',
+      accessToken: 'gho_tok',
+      refreshToken: null,
+    });
+    mocked.fetchAccountIdentity.mockResolvedValue({
+      username: 'octocat',
+      displayName: 'The Octocat',
+      email: 'octo@github.com',
+    });
+    mocked.linkAccount.mockResolvedValue(account('a1'));
+
+    const store = new AccountsStore();
+    const opened: string[] = [];
+    await store.linkWithOAuth(
+      { provider: 'github', host: 'github.com', baseUrl: null },
+      { sleep: noSleep, openUrl: (u) => opened.push(u) },
+    );
+
+    // The verification page (complete form) is opened for the user.
+    expect(opened).toEqual(['https://github.com/login/device?user_code=WXYZ-1234']);
+    // Identity is fetched with the obtained token, then the account is linked as OAuth.
+    expect(mocked.fetchAccountIdentity).toHaveBeenCalledWith({
+      provider: 'github',
+      host: 'github.com',
+      token: 'gho_tok',
+    });
+    expect(mocked.linkAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'github',
+        host: 'github.com',
+        username: 'octocat',
+        email: 'octo@github.com',
+        authType: 'oauth',
+        token: 'gho_tok',
+      }),
+    );
+    expect(mocked.listAccounts).toHaveBeenCalled();
+    // Device-flow state is cleared once done.
+    expect(store.deviceFlow).toBeNull();
+    expect(store.busy).toBe(false);
+  });
+
+  it('throws with a clear error when no client ID is configured', async () => {
+    const store = new AccountsStore();
+    await expect(
+      store.linkWithOAuth(
+        { provider: 'github', host: 'github.com', baseUrl: null },
+        { sleep: noSleep },
+      ),
+    ).rejects.toThrow(/client ID/i);
+    expect(mocked.oauthDeviceFlowStart).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a poll failure and clears device-flow state', async () => {
+    OAUTH_CLIENT_IDS.github = 'test-client-id';
+    mocked.oauthDeviceFlowStart.mockResolvedValue({
+      deviceCode: 'dev',
+      userCode: 'WXYZ-1234',
+      verificationUri: 'https://github.com/login/device',
+      verificationUriComplete: null,
+      expiresIn: 900,
+      interval: 5,
+    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({ status: 'failed', message: 'access_denied' });
+
+    const store = new AccountsStore();
+    await expect(
+      store.linkWithOAuth(
+        { provider: 'github', host: 'github.com', baseUrl: null },
+        { sleep: noSleep },
+      ),
+    ).rejects.toThrow('access_denied');
+    expect(store.error).toBe('access_denied');
+    expect(store.deviceFlow).toBeNull();
+    expect(mocked.linkAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe('oauthAvailable / clientIdFor', () => {
+  afterEach(() => {
+    delete OAUTH_CLIENT_IDS.github;
+  });
+
+  it('is false without a configured client ID', () => {
+    expect(oauthAvailable('github')).toBe(false);
+    expect(oauthAvailable('bitbucket')).toBe(false);
+  });
+
+  it('is true for a supported provider once a client ID is set', () => {
+    OAUTH_CLIENT_IDS.github = 'cid';
+    expect(clientIdFor('github')).toBe('cid');
+    expect(oauthAvailable('github')).toBe(true);
+    // Bitbucket has no device flow even with an ID.
+    expect(oauthAvailable('bitbucket')).toBe(false);
   });
 });
 

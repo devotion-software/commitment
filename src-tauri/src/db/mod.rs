@@ -53,7 +53,16 @@ pub struct ProjectGroup {
 const SESSION_KEY: &str = "session";
 
 /// Column tuple for a `linked_accounts` row.
-type AccountRow = (String, String, String, String, Option<String>, String, i64);
+type AccountRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    i64,
+);
 
 /// Return the path to the local config database, creating its parent dir.
 pub fn db_path() -> Result<PathBuf, CommitmentError> {
@@ -147,6 +156,11 @@ impl ConfigStore {
         .execute(&self.pool)
         .await
         .map_err(map_sqlx)?;
+
+        // Email column — added idempotently so accounts linked before commit
+        // identities existed migrate forward on next launch.
+        self.add_column_if_missing("linked_accounts", "email", "TEXT")
+            .await?;
         Ok(())
     }
 
@@ -260,13 +274,14 @@ impl ConfigStore {
     pub async fn add_account(&self, account: &Account) -> Result<(), CommitmentError> {
         sqlx::query(
             "INSERT INTO linked_accounts
-                (id, provider, host, username, display_name, auth_type, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+                (id, provider, host, username, display_name, email, auth_type, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                 provider = excluded.provider,
                 host = excluded.host,
                 username = excluded.username,
                 display_name = excluded.display_name,
+                email = excluded.email,
                 auth_type = excluded.auth_type",
         )
         .bind(&account.id)
@@ -274,6 +289,7 @@ impl ConfigStore {
         .bind(&account.host)
         .bind(&account.username)
         .bind(&account.display_name)
+        .bind(&account.email)
         .bind(account.auth_type.as_str())
         .bind(account.created_at)
         .execute(&self.pool)
@@ -284,7 +300,7 @@ impl ConfigStore {
 
     pub async fn list_accounts(&self) -> Result<Vec<Account>, CommitmentError> {
         let rows: Vec<AccountRow> = sqlx::query_as(
-            "SELECT id, provider, host, username, display_name, auth_type, created_at
+            "SELECT id, provider, host, username, display_name, email, auth_type, created_at
                  FROM linked_accounts ORDER BY created_at ASC",
         )
         .fetch_all(&self.pool)
@@ -293,14 +309,17 @@ impl ConfigStore {
         Ok(rows
             .into_iter()
             .map(
-                |(id, provider, host, username, display_name, auth_type, created_at)| Account {
-                    id,
-                    provider: Provider::from_str(&provider),
-                    host,
-                    username,
-                    display_name,
-                    auth_type: AuthType::from_str(&auth_type),
-                    created_at,
+                |(id, provider, host, username, display_name, email, auth_type, created_at)| {
+                    Account {
+                        id,
+                        provider: Provider::from_str(&provider),
+                        host,
+                        username,
+                        display_name,
+                        email,
+                        auth_type: AuthType::from_str(&auth_type),
+                        created_at,
+                    }
                 },
             )
             .collect())

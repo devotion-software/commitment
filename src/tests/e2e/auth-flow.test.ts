@@ -13,6 +13,9 @@ vi.mock('$lib/commands/credentials', () => ({
   unlinkAccount: vi.fn().mockResolvedValue(undefined),
   generateSshKey: vi.fn(),
   uploadSshKeyToForge: vi.fn(),
+  oauthDeviceFlowStart: vi.fn(),
+  oauthDeviceFlowPoll: vi.fn(),
+  fetchAccountIdentity: vi.fn(),
 }));
 
 import * as cred from '$lib/commands/credentials';
@@ -28,6 +31,7 @@ function account(id: string): Account {
     host: 'github.com',
     username: 'octocat',
     displayName: null,
+    email: null,
     authType: 'pat',
     createdAt: 0,
   };

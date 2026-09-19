@@ -3,10 +3,11 @@
 use tauri::State;
 
 use crate::credentials::accounts::{Account, AuthType, Provider};
+use crate::credentials::identity::Identity;
 use crate::credentials::keychain::{Keychain, KeyringStore, SecretKind};
 use crate::credentials::oauth::{DeviceCodeResponse, PollResult};
 use crate::credentials::ssh::SshKeyInfo;
-use crate::credentials::{accounts, oauth, ssh, upload};
+use crate::credentials::{accounts, identity, oauth, ssh, upload};
 use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 
@@ -37,6 +38,7 @@ pub async fn link_account(
     host: String,
     username: String,
     display_name: Option<String>,
+    email: Option<String>,
     auth_type: String,
     token: String,
 ) -> AppResult<Account> {
@@ -46,6 +48,7 @@ pub async fn link_account(
         host,
         username,
         display_name,
+        email,
         auth_type: AuthType::from_str(&auth_type),
         created_at: now_secs(),
     };
@@ -124,6 +127,17 @@ pub async fn oauth_device_flow_poll(
         &device_code,
     )
     .await?)
+}
+
+/// Fetch the authenticated user's identity (login/name/email) from the forge,
+/// used after an OAuth sign-in to populate the linked account.
+#[tauri::command]
+pub async fn fetch_account_identity(
+    provider: String,
+    host: String,
+    token: String,
+) -> AppResult<Identity> {
+    Ok(identity::fetch_identity(Provider::from_str(&provider), &host, &token).await?)
 }
 
 // ── SSH keys ──────────────────────────────────────────────────────────────────

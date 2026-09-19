@@ -121,6 +121,10 @@ export class RepoStore {
   // Pre-commit secret findings awaiting user confirmation.
   secretFindings = $state<SecretFinding[]>([]);
 
+  // Id of the linked account chosen to author commits in this repo; null uses
+  // the repo's git-config `user.name`/`user.email`.
+  commitAuthorId = $state<string | null>(null);
+
   // Forge (PR/MR/CI) state.
   hasForge = $state(false);
   pullRequests = $state<PullRequest[]>([]);
@@ -468,8 +472,15 @@ export class RepoStore {
    * surfaced in `secretFindings` and the commit is held — the caller shows them
    * and re-invokes with `force: true` to proceed (non-blocking, plan §16).
    * Returns true if the commit was created, false if held on findings.
+   *
+   * `author` overrides the git-config identity so the user can commit as a
+   * chosen linked account; `null` uses the repo's configured `user.name`/email.
    */
-  async commit(message: string, force = false): Promise<boolean> {
+  async commit(
+    message: string,
+    force = false,
+    author: git.CommitAuthor | null = null,
+  ): Promise<boolean> {
     if (!force) {
       try {
         const findings = await secrets.scanStagedSecrets(this.path);
@@ -484,7 +495,7 @@ export class RepoStore {
     }
     this.secretFindings = [];
     await this.mutate(async () => {
-      await git.createCommit(this.path, message);
+      await git.createCommit(this.path, message, author);
     });
     return true;
   }

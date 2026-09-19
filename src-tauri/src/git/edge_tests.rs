@@ -106,12 +106,12 @@ fn amend_root_commit_keeps_it_parentless() {
     let repo = Repository::open(&path).unwrap();
     write_file(repo.workdir().unwrap(), "a.txt", "x");
     stage::stage_file(&repo, "a.txt").unwrap();
-    commit::create_commit(&repo, "root").unwrap();
+    commit::create_commit(&repo, "root", None).unwrap();
 
     // Add another staged file and amend.
     write_file(repo.workdir().unwrap(), "b.txt", "y");
     stage::stage_file(&repo, "b.txt").unwrap();
-    let amended = commit::amend_commit(&repo, Some("root amended")).unwrap();
+    let amended = commit::amend_commit(&repo, Some("root amended"), None).unwrap();
 
     assert_eq!(amended.summary, "root amended");
     assert!(amended.parents.is_empty(), "amended root stays parentless");
@@ -163,7 +163,7 @@ fn commit_with_only_a_deletion() {
 
     fs::remove_file(repo.workdir().unwrap().join("gone.txt")).unwrap();
     stage::stage_file(&repo, "gone.txt").unwrap();
-    let info = commit::create_commit(&repo, "remove gone").unwrap();
+    let info = commit::create_commit(&repo, "remove gone", None).unwrap();
     assert_eq!(info.summary, "remove gone");
 
     // The file is gone from the new tree.

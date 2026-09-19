@@ -208,7 +208,7 @@ describe('RepoStore', () => {
     const committed = await store.commit('a message');
     expect(committed).toBe(true);
     expect(mockedSecrets.scanStagedSecrets).toHaveBeenCalledWith('/repo');
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'a message');
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'a message', null);
   });
 
   it('commit is held when secrets are found', async () => {
@@ -230,7 +230,14 @@ describe('RepoStore', () => {
     const committed = await store.commit('msg', true);
     expect(committed).toBe(true);
     expect(mockedSecrets.scanStagedSecrets).not.toHaveBeenCalled();
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'msg');
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'msg', null);
+  });
+
+  it('commit forwards a chosen author identity', async () => {
+    const store = new RepoStore('/repo');
+    const author = { name: 'Work Me', email: 'work@example.com' };
+    await store.commit('as work', false, author);
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'as work', author);
   });
 
   it('a scan failure does not block the commit', async () => {

@@ -108,12 +108,36 @@ export function getFileDiff(path: string, file: string, staged: boolean): Promis
 
 // ── Commit ────────────────────────────────────────────────────────────────────
 
-export function createCommit(path: string, message: string): Promise<CommitInfo> {
-  return invoke<CommitInfo>('create_commit', { path, message });
+/** An explicit author/committer identity chosen for a commit. */
+export interface CommitAuthor {
+  name: string;
+  email: string;
 }
 
-export function amendCommit(path: string, message: string | null): Promise<CommitInfo> {
-  return invoke<CommitInfo>('amend_commit', { path, message });
+export function createCommit(
+  path: string,
+  message: string,
+  author: CommitAuthor | null = null,
+): Promise<CommitInfo> {
+  return invoke<CommitInfo>('create_commit', {
+    path,
+    message,
+    authorName: author?.name ?? null,
+    authorEmail: author?.email ?? null,
+  });
+}
+
+export function amendCommit(
+  path: string,
+  message: string | null,
+  author: CommitAuthor | null = null,
+): Promise<CommitInfo> {
+  return invoke<CommitInfo>('amend_commit', {
+    path,
+    message,
+    authorName: author?.name ?? null,
+    authorEmail: author?.email ?? null,
+  });
 }
 
 // ── Branches ──────────────────────────────────────────────────────────────────

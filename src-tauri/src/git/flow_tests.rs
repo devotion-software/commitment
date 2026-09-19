@@ -28,7 +28,7 @@ fn full_session_composes_through_the_registry() {
         .unwrap();
     let s = reg.with_repo(&key, status::get_status).unwrap();
     assert_eq!(s.staged.len(), 1);
-    reg.with_repo(&key, |r| commit::create_commit(r, "first"))
+    reg.with_repo(&key, |r| commit::create_commit(r, "first", None))
         .unwrap();
     let s = reg.with_repo(&key, status::get_status).unwrap();
     assert!(s.staged.is_empty() && s.unstaged.is_empty());
@@ -63,7 +63,7 @@ fn full_session_composes_through_the_registry() {
     assert!(s.unstaged.iter().any(|e| e.path == "a.txt"));
 
     // 4. Commit the staged hunk.
-    reg.with_repo(&key, |r| commit::create_commit(r, "partial"))
+    reg.with_repo(&key, |r| commit::create_commit(r, "partial", None))
         .unwrap();
 
     // 5. Stash the remaining change, verify clean, then pop it back.

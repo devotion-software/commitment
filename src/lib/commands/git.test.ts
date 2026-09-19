@@ -31,7 +31,12 @@ describe('git command wrappers', () => {
 
   it('createCommit passes the message', async () => {
     await git.createCommit('/repo', 'hello');
-    expect(mockInvoke).toHaveBeenCalledWith('create_commit', { path: '/repo', message: 'hello' });
+    expect(mockInvoke).toHaveBeenCalledWith('create_commit', {
+      path: '/repo',
+      message: 'hello',
+      authorName: null,
+      authorEmail: null,
+    });
   });
 
   it('createBranch defaults startPoint to null', async () => {

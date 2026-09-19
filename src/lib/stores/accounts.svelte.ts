@@ -2,15 +2,42 @@ import type { Account, DeviceCodeResponse, PollResult, Provider, SshKeyInfo } fr
 import * as cred from '$lib/commands/credentials';
 
 /** OAuth app client IDs, configured per provider (empty until the user/app
- *  supplies one; GitHub/GitLab device flow requires a registered OAuth app). */
+ *  supplies one; GitHub/GitLab device flow requires a registered OAuth app).
+ *  Values here override the build-time `VITE_*_OAUTH_CLIENT_ID` env vars. */
 export const OAUTH_CLIENT_IDS: Partial<Record<Provider, string>> = {
-  // Populate at build time or via settings; empty → PAT fallback is used.
+  // Populate here to hard-code an ID; otherwise set VITE_GITHUB_OAUTH_CLIENT_ID
+  // / VITE_GITLAB_OAUTH_CLIENT_ID at build time. Empty → PAT fallback is used.
 };
 
 const OAUTH_SCOPES: Partial<Record<Provider, string>> = {
   github: 'repo read:user',
   gitlab: 'read_user api',
 };
+
+/** Providers that support the OAuth device-authorization flow. */
+export const OAUTH_PROVIDERS: Provider[] = ['github', 'gitlab'];
+
+function envClientId(provider: Provider): string | undefined {
+  const env = import.meta.env as unknown as Record<string, string | undefined>;
+  switch (provider) {
+    case 'github':
+      return env.VITE_GITHUB_OAUTH_CLIENT_ID;
+    case 'gitlab':
+      return env.VITE_GITLAB_OAUTH_CLIENT_ID;
+    default:
+      return undefined;
+  }
+}
+
+/** Resolve the OAuth client ID for a provider (empty string if none configured). */
+export function clientIdFor(provider: Provider): string {
+  return (OAUTH_CLIENT_IDS[provider] ?? envClientId(provider) ?? '').trim();
+}
+
+/** Whether OAuth sign-in is available for a provider (supported + has a client ID). */
+export function oauthAvailable(provider: Provider): boolean {
+  return OAUTH_PROVIDERS.includes(provider) && clientIdFor(provider) !== '';
+}
 
 function errorMessage(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e)
@@ -53,6 +80,7 @@ export class AccountsStore {
     host: string;
     username: string;
     displayName: string | null;
+    email: string | null;
     token: string;
   }): Promise<void> {
     if (this.busy) return;
@@ -65,6 +93,78 @@ export class AccountsStore {
       throw e;
     } finally {
       this.busy = false;
+    }
+  }
+
+  /**
+   * Link an account via the OAuth device-authorization flow: request a device
+   * code, surface it (opening the verification page via `openUrl`), poll until
+   * the user approves, then fetch their identity from the forge and link the
+   * account with the obtained token. `sleep`/`openUrl` are injectable for tests.
+   */
+  async linkWithOAuth(
+    input: { provider: Provider; host: string; baseUrl: string | null },
+    deps: {
+      openUrl?: (_url: string) => void;
+      sleep?: (_ms: number) => Promise<void>;
+    } = {},
+  ): Promise<void> {
+    if (this.busy) return;
+    const clientId = clientIdFor(input.provider);
+    if (!clientId) {
+      this.error = `No OAuth client ID configured for ${input.provider}. Use a personal access token instead.`;
+      throw new Error(this.error);
+    }
+    const openUrl = deps.openUrl ?? (() => {});
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+
+    this.busy = true;
+    this.error = null;
+    try {
+      const device = await cred.oauthDeviceFlowStart({
+        provider: input.provider,
+        baseUrl: input.baseUrl,
+        clientId,
+        scope: scopeFor(input.provider),
+      });
+      this.deviceFlow = device;
+      this.deviceFlowProvider = input.provider;
+      openUrl(device.verificationUriComplete ?? device.verificationUri);
+
+      const { accessToken } = await pollUntilDone(
+        () =>
+          cred.oauthDeviceFlowPoll({
+            provider: input.provider,
+            baseUrl: input.baseUrl,
+            clientId,
+            deviceCode: device.deviceCode,
+          }),
+        device.interval,
+        { sleep },
+      );
+
+      const identity = await cred.fetchAccountIdentity({
+        provider: input.provider,
+        host: input.host,
+        token: accessToken,
+      });
+      await cred.linkAccount({
+        provider: input.provider,
+        host: input.host,
+        username: identity.username,
+        displayName: identity.displayName,
+        email: identity.email,
+        authType: 'oauth',
+        token: accessToken,
+      });
+      await this.load();
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    } finally {
+      this.busy = false;
+      this.deviceFlow = null;
+      this.deviceFlowProvider = null;
     }
   }
 

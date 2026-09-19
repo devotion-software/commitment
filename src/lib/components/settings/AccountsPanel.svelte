@@ -4,17 +4,25 @@
   page, so it carries no modal chrome of its own.
 -->
 <script lang="ts">
+  import { open as openShell } from '@tauri-apps/plugin-shell';
   import type { Provider } from '$lib/types';
-  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { useAccounts, oauthAvailable, OAUTH_PROVIDERS } from '$lib/stores/accounts.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 
   const store = useAccounts();
 
+  // OAuth sign-in form (device flow — GitHub/GitLab only).
+  let oauthProvider = $state<Provider>('github');
+  let oauthHost = $state('github.com');
+  let oauthError = $state<string | null>(null);
+  const canOAuth = $derived(oauthAvailable(oauthProvider));
+
   // New-account (PAT) form.
   let provider = $state<Provider>('github');
   let host = $state('github.com');
   let username = $state('');
+  let email = $state('');
   let token = $state('');
   let linkError = $state<string | null>(null);
 
@@ -34,6 +42,38 @@
     host = providerHosts[provider];
   }
 
+  function onOauthProviderChange() {
+    oauthHost = providerHosts[oauthProvider];
+  }
+
+  /** GitHub.com / GitLab.com use the default endpoints (no base URL); any other
+   *  host is treated as a self-hosted instance. */
+  function oauthBaseUrl(): string | null {
+    const h = oauthHost.trim();
+    return h === providerHosts[oauthProvider] ? null : `https://${h}`;
+  }
+
+  async function signInOAuth() {
+    oauthError = null;
+    if (!oauthHost.trim()) {
+      oauthError = 'Host is required.';
+      return;
+    }
+    try {
+      await store.linkWithOAuth(
+        { provider: oauthProvider, host: oauthHost.trim(), baseUrl: oauthBaseUrl() },
+        {
+          openUrl: (url) => {
+            // Best-effort; the code is still shown if the browser can't open.
+            openShell(url).catch(() => {});
+          },
+        },
+      );
+    } catch (e) {
+      oauthError = (e as { message?: string })?.message ?? String(e);
+    }
+  }
+
   async function link() {
     linkError = null;
     if (!host.trim() || !username.trim() || !token.trim()) {
@@ -46,9 +86,11 @@
         host: host.trim(),
         username: username.trim(),
         displayName: null,
+        email: email.trim() || null,
         token: token.trim(),
       });
       username = '';
+      email = '';
       token = '';
     } catch (e) {
       linkError = (e as { message?: string })?.message ?? String(e);
@@ -95,7 +137,7 @@
           <span class="acc-provider {a.provider}">{a.provider}</span>
           <span class="acc-main">
             <span class="acc-user">{a.username}</span>
-            <span class="acc-host">{a.host}</span>
+            <span class="acc-host">{a.email ? `${a.email} · ${a.host}` : a.host}</span>
           </span>
           <span class="acc-auth">{a.authType}</span>
           <button class="mini danger" onclick={() => store.unlink(a.id)}>Unlink</button>
@@ -104,6 +146,65 @@
         <li class="empty">No linked accounts</li>
       {/each}
     </ul>
+
+    <!-- OAuth sign-in (device flow) -->
+    <div class="oauth">
+      {#if oauthError}<ErrorMessage message={oauthError} />{/if}
+      {#if store.deviceFlow}
+        <div class="device-flow" role="status">
+          <p class="df-prompt">
+            To finish signing in, enter this code at
+            <a href={store.deviceFlow.verificationUri} target="_blank" rel="noreferrer"
+              >{store.deviceFlow.verificationUri}</a
+            >:
+          </p>
+          <div class="user-code mono">{store.deviceFlow.userCode}</div>
+          <div class="df-actions">
+            <button class="mini" onclick={() => copyKey(store.deviceFlow?.userCode ?? '')}
+              >Copy code</button
+            >
+            <span class="df-waiting">Waiting for authorization…</span>
+          </div>
+        </div>
+      {:else}
+        <div class="oauth-row">
+          <Select
+            id="oauth-provider"
+            aria-label="OAuth provider"
+            size="sm"
+            value={oauthProvider}
+            onchange={(v) => {
+              oauthProvider = v as Provider;
+              onOauthProviderChange();
+            }}
+            options={OAUTH_PROVIDERS.map((p) => ({
+              value: p,
+              label: p === 'github' ? 'GitHub' : 'GitLab',
+            }))}
+          />
+          <input
+            id="oauth-host"
+            class="field"
+            bind:value={oauthHost}
+            aria-label="OAuth host"
+            placeholder="github.com"
+          />
+          <button
+            class="primary"
+            disabled={store.loading || store.busy || !canOAuth}
+            onclick={signInOAuth}
+            >Sign in with {oauthProvider === 'github' ? 'GitHub' : 'GitLab'}</button
+          >
+        </div>
+        {#if !canOAuth}
+          <p class="oauth-hint">
+            No OAuth client ID configured for this provider — set
+            <code>VITE_{oauthProvider.toUpperCase()}_OAUTH_CLIENT_ID</code> at build time, or use a personal
+            access token below.
+          </p>
+        {/if}
+      {/if}
+    </div>
 
     <details class="add-account">
       <summary>Add account (personal access token)</summary>
@@ -131,6 +232,14 @@
         <input id="acc-host" class="field" bind:value={host} placeholder="github.com" />
         <label for="acc-username">Username</label>
         <input id="acc-username" class="field" bind:value={username} />
+        <label for="acc-email">Email</label>
+        <input
+          id="acc-email"
+          class="field"
+          type="email"
+          bind:value={email}
+          placeholder="you@example.com"
+        />
         <label for="acc-token">Token</label>
         <input id="acc-token" class="field" type="password" bind:value={token} />
       </div>
@@ -258,6 +367,61 @@
     padding: var(--spacing-2) 0;
     color: var(--color-text-disabled);
     font-size: var(--font-size-sm);
+  }
+  .oauth {
+    margin-bottom: var(--spacing-3);
+  }
+  .oauth-row {
+    display: flex;
+    gap: var(--spacing-2);
+    align-items: center;
+  }
+  .oauth-row .field {
+    flex: 1;
+    min-width: 0;
+  }
+  .oauth-hint {
+    margin-top: var(--spacing-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .oauth-hint code {
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+  }
+  .device-flow {
+    padding: var(--spacing-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-secondary, var(--color-bg-primary));
+  }
+  .df-prompt {
+    font-size: var(--font-size-sm);
+    margin-bottom: var(--spacing-2);
+  }
+  .df-prompt a {
+    color: var(--color-accent);
+  }
+  .user-code {
+    font-size: var(--font-size-xl);
+    letter-spacing: 0.15em;
+    font-weight: var(--font-weight-medium);
+    text-align: center;
+    padding: var(--spacing-2);
+    background: var(--color-bg-primary);
+    border-radius: var(--radius-sm);
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .df-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    margin-top: var(--spacing-2);
+  }
+  .df-waiting {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
   details {
     margin-top: var(--spacing-2);

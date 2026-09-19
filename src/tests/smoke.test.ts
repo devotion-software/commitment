@@ -147,7 +147,7 @@ describe('Smoke: open → stage → commit → branch → checkout', () => {
     });
     mocked.getStatus.mockResolvedValue(status());
     await repo.commit('do the thing');
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'do the thing');
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'do the thing', null);
     expect(repo.status?.staged).toHaveLength(0);
 
     // 5. Create + checkout a branch.

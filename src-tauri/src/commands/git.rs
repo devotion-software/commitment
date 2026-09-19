@@ -233,13 +233,30 @@ pub fn discard_selected_lines(
 
 // ── Commit ────────────────────────────────────────────────────────────────────
 
+/// Build an optional commit [`Identity`] from a name+email pair. Both must be
+/// present and non-empty; otherwise the commit falls back to the repo's git
+/// config identity.
+fn identity_of<'a>(name: Option<&'a str>, email: Option<&'a str>) -> Option<commit::Identity<'a>> {
+    match (name, email) {
+        (Some(name), Some(email)) if !name.trim().is_empty() && !email.trim().is_empty() => {
+            Some(commit::Identity { name, email })
+        }
+        _ => None,
+    }
+}
+
 #[tauri::command]
 pub fn create_commit(
     registry: State<RepoRegistry>,
     path: String,
     message: String,
+    author_name: Option<String>,
+    author_email: Option<String>,
 ) -> AppResult<crate::git::dto::CommitInfo> {
-    Ok(registry.with_repo(&path, |repo| commit::create_commit(repo, &message))?)
+    let identity = identity_of(author_name.as_deref(), author_email.as_deref());
+    Ok(registry.with_repo(&path, |repo| {
+        commit::create_commit(repo, &message, identity.as_ref())
+    })?)
 }
 
 #[tauri::command]
@@ -247,8 +264,13 @@ pub fn amend_commit(
     registry: State<RepoRegistry>,
     path: String,
     message: Option<String>,
+    author_name: Option<String>,
+    author_email: Option<String>,
 ) -> AppResult<crate::git::dto::CommitInfo> {
-    Ok(registry.with_repo(&path, |repo| commit::amend_commit(repo, message.as_deref()))?)
+    let identity = identity_of(author_name.as_deref(), author_email.as_deref());
+    Ok(registry.with_repo(&path, |repo| {
+        commit::amend_commit(repo, message.as_deref(), identity.as_ref())
+    })?)
 }
 
 // ── Branches ──────────────────────────────────────────────────────────────────

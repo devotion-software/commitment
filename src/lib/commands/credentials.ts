@@ -3,6 +3,7 @@ import type {
   Account,
   AuthType,
   DeviceCodeResponse,
+  Identity,
   PollResult,
   Provider,
   SshKeyInfo,
@@ -19,6 +20,7 @@ export function linkAccount(input: {
   host: string;
   username: string;
   displayName: string | null;
+  email: string | null;
   authType: AuthType;
   token: string;
 }): Promise<Account> {
@@ -62,6 +64,16 @@ export function oauthDeviceFlowPoll(input: {
   deviceCode: string;
 }): Promise<PollResult> {
   return invoke<PollResult>('oauth_device_flow_poll', input);
+}
+
+/** Fetch the authenticated user's identity from the forge using a token
+ *  (called after an OAuth sign-in to populate the account). */
+export function fetchAccountIdentity(input: {
+  provider: Provider;
+  host: string;
+  token: string;
+}): Promise<Identity> {
+  return invoke<Identity>('fetch_account_identity', input);
 }
 
 // ── SSH ───────────────────────────────────────────────────────────────────────

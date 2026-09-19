@@ -73,6 +73,9 @@ pub struct Account {
     pub host: String,
     pub username: String,
     pub display_name: Option<String>,
+    /// Email used as the git author/committer identity when committing as this
+    /// account. `None` for accounts linked before emails were captured.
+    pub email: Option<String>,
     pub auth_type: AuthType,
     pub created_at: i64,
 }
@@ -150,6 +153,7 @@ mod tests {
             host: host.into(),
             username: "me".into(),
             display_name: None,
+            email: None,
             auth_type: AuthType::Oauth,
             created_at: created,
         }

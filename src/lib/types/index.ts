@@ -256,6 +256,9 @@ export interface Account {
   host: string;
   username: string;
   displayName: string | null;
+  /** Email used as the git author/committer identity when committing as this
+   *  account. `null` for accounts linked before emails were captured. */
+  email: string | null;
   authType: AuthType;
   createdAt: number;
 }
@@ -276,6 +279,14 @@ export interface DeviceCodeResponse {
   verificationUriComplete: string | null;
   expiresIn: number;
   interval: number;
+}
+
+/** Authenticated user's identity as reported by the forge, fetched after an
+ *  OAuth sign-in (mirrors the Rust `Identity` struct). */
+export interface Identity {
+  username: string;
+  displayName: string | null;
+  email: string | null;
 }
 
 /** Result of a device-flow poll (mirrors the Rust `PollResult` enum). */

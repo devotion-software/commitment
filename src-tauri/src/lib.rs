@@ -159,6 +159,7 @@ pub fn run() {
             // OAuth
             commands::credentials::oauth_device_flow_start,
             commands::credentials::oauth_device_flow_poll,
+            commands::credentials::fetch_account_identity,
             // SSH
             commands::credentials::list_ssh_keys,
             commands::credentials::generate_ssh_key,
