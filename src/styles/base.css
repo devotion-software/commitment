@@ -96,8 +96,43 @@ select {
   }
 }
 
-/* Visible focus ring for keyboard navigation. */
+/* Visible focus ring for keyboard navigation (buttons, inputs, cards …). */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
+}
+
+/* ── Managed list selection ───────────────────────────────────────────────────
+   The roving-tabindex lists (files, commits, branches, stashes, worktrees,
+   submodules, PRs) mark their rows with `data-nav-index`. Their selected-row
+   background is the indicator, so the extra focus-ring box is redundant and
+   noisy — suppress it and paint a clean, native-style selection: a neutral fill
+   when the list is unfocused, an accent tint + left bar when it has focus.
+   Scoped to `data-nav-index` so dropdowns, the command palette, the tab bar and
+   segmented controls (which also use role="option") are unaffected. */
+[data-nav-index]:focus,
+[data-nav-index]:focus-visible,
+[data-focus-target]:focus {
+  outline: none;
+}
+
+/* Selected row — paint the whole row (li) when present, else the item itself
+   (e.g. the commit-file list, whose items are not in <li>). */
+li:has(> [data-nav-index][aria-selected='true']),
+[data-nav-index][aria-selected='true']:not(li [data-nav-index]) {
+  background: var(--list-row-selected-inactive);
+}
+
+/* List has focus → accent tint + a left accent bar marks the active row. */
+[role='listbox']:focus-within li:has(> [data-nav-index][aria-selected='true']),
+[role='listbox']:focus-within [data-nav-index][aria-selected='true']:not(li [data-nav-index]) {
+  background: var(--list-row-selected);
+  box-shadow: inset 2px 0 0 var(--list-row-selected-bar);
+}
+
+/* The diff viewer is reachable via ← / → panel navigation; mark it with the
+   same subtle left bar rather than a full border box. */
+[data-focus-target]:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--list-row-selected-bar);
 }

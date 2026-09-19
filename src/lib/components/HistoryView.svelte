@@ -11,6 +11,8 @@
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
   import { copyText } from '$lib/util/os';
+  import { handleListKeydown, focusListItem, isTextEntry } from '$lib/util/listNav';
+  import { onMount } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -19,6 +21,12 @@
   let graphMode = $state<'graph' | 'list'>('graph');
   let selectedFile = $state<string | null>(null);
   let rebaseBase = $state<string | null>(null);
+
+  // DOM refs + one-shot focus grab for arrow-key navigation.
+  let commitListEl = $state<HTMLUListElement>();
+  let filesEl = $state<HTMLDivElement>();
+  let grabFocus = $state(false);
+  onMount(() => (grabFocus = true));
 
   let commitMenu = $state<{
     x: number;
@@ -57,10 +65,48 @@
     // Auto-select the first changed file for convenience.
     selectedFile = repo.commitDetail?.diffs[0]?.path ?? null;
   }
+
+  // ── Keyboard navigation (GitFox-style arrow movement) ───────────────────────
+  const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.selectedCommit));
+  const fileIndex = $derived(detail ? detail.diffs.findIndex((d) => d.path === selectedFile) : -1);
+
+  function onCommitKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: commits.length,
+      index: commitIndex,
+      select: (i) => {
+        pick(commits[i].oid);
+        focusListItem(commitListEl, i);
+      },
+    });
+  }
+
+  function onFileKeydown(e: KeyboardEvent) {
+    if (!detail) return;
+    handleListKeydown(e, {
+      count: detail.diffs.length,
+      index: fileIndex,
+      select: (i) => {
+        selectedFile = detail.diffs[i].path;
+        focusListItem(filesEl, i);
+      },
+    });
+  }
+
+  // Grab focus for the commit list once it first has rows, so arrow keys work
+  // as soon as the history view appears (never while typing elsewhere).
+  $effect(() => {
+    if (grabFocus && commits.length > 0) {
+      grabFocus = false;
+      if (!isTextEntry(document.activeElement)) {
+        focusListItem(commitListEl, commitIndex >= 0 ? commitIndex : 0);
+      }
+    }
+  });
 </script>
 
 <div class="history">
-  <div class="commit-pane">
+  <div class="commit-pane" data-focus-region="commits">
     <div class="history-toolbar">
       <SegmentedControl
         options={[
@@ -85,14 +131,24 @@
               <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} />
             </div>
           {/if}
-          <ul class="rows" class:with-graph={graphMode === 'graph'} aria-label="Commit history">
-            {#each commits as commit (commit.oid)}
+          <ul
+            class="rows"
+            class:with-graph={graphMode === 'graph'}
+            role="listbox"
+            aria-label="Commit history"
+            bind:this={commitListEl}
+            onkeydown={onCommitKeydown}
+          >
+            {#each commits as commit, i (commit.oid)}
               <li>
                 <button
                   class="commit-row"
                   class:selected={repo.selectedCommit === commit.oid}
+                  role="option"
                   aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
-                  aria-pressed={repo.selectedCommit === commit.oid}
+                  aria-selected={repo.selectedCommit === commit.oid}
+                  data-nav-index={i}
+                  tabindex={(commitIndex < 0 ? i === 0 : commitIndex === i) ? 0 : -1}
                   style={`height: ${ROW_HEIGHT}px`}
                   onclick={() => pick(commit.oid)}
                   oncontextmenu={(e) =>
@@ -112,7 +168,7 @@
     </div>
   </div>
 
-  <div class="detail-pane">
+  <div class="detail-pane" data-focus-region="detail">
     {#if detail}
       <div class="detail-header selectable">
         <div class="detail-summary">
@@ -144,11 +200,22 @@
           >
         </div>
       </div>
-      <div class="detail-files">
-        {#each detail.diffs as d (d.path)}
+      <div
+        class="detail-files"
+        role="listbox"
+        aria-label="Commit files"
+        tabindex="-1"
+        bind:this={filesEl}
+        onkeydown={onFileKeydown}
+      >
+        {#each detail.diffs as d, i (d.path)}
           <button
             class="detail-file"
             class:selected={selectedFile === d.path}
+            role="option"
+            aria-selected={selectedFile === d.path}
+            data-nav-index={i}
+            tabindex={(fileIndex < 0 ? i === 0 : fileIndex === i) ? 0 : -1}
             onclick={() => (selectedFile = d.path)}
             oncontextmenu={(e) => openFileMenu(e, d.path)}
           >
@@ -283,9 +350,7 @@
   .commit-row:hover {
     background: var(--list-row-hover);
   }
-  .commit-row.selected {
-    background: var(--list-row-selected);
-  }
+  /* Selected-row styling is centralised in base.css (role/aria-selected). */
 
   .rows.with-graph {
     /* Shift text right of the graph via a spacer margin. */
@@ -417,9 +482,7 @@
   .detail-file:hover {
     background: var(--list-row-hover);
   }
-  .detail-file.selected {
-    background: var(--list-row-selected);
-  }
+  /* Selected-row styling is centralised in base.css (role/aria-selected). */
   .detail-file-name {
     overflow: hidden;
     text-overflow: ellipsis;

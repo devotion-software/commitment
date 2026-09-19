@@ -13,12 +13,20 @@
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { copyText } from '$lib/util/os';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
 
   const panels = usePanels();
 
   let filter = $state('');
+  // Roving cursors for arrow-key navigation of each sidebar list.
+  let branchEl = $state<HTMLUListElement>();
+  let branchCursor = $state(0);
+  let remoteEl = $state<HTMLUListElement>();
+  let remoteCursor = $state(0);
+  let stashEl = $state<HTMLUListElement>();
+  let stashCursor = $state(0);
   let creating = $state(false);
   let newBranchName = $state('');
   let pendingStashDrop = $state<{ index: number; message: string } | null>(null);
@@ -66,6 +74,52 @@
   );
   const hasRemote = $derived(repo.remotes.length > 0);
 
+  // Arrow keys move a highlight through the local branches; Enter checks out.
+  const branchCursorClamped = $derived(
+    Math.min(branchCursor, Math.max(0, localBranches.length - 1)),
+  );
+  function onBranchKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: localBranches.length,
+      index: branchCursorClamped,
+      select: (i) => {
+        branchCursor = i;
+        focusListItem(branchEl, i);
+      },
+      activate: (i) => repo.checkout(localBranches[i].shorthand),
+    });
+  }
+
+  // Remote branches: arrows move the highlight; Enter compares with current.
+  const remoteCursorClamped = $derived(
+    Math.min(remoteCursor, Math.max(0, remoteBranches.length - 1)),
+  );
+  function onRemoteKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: remoteBranches.length,
+      index: remoteCursorClamped,
+      select: (i) => {
+        remoteCursor = i;
+        focusListItem(remoteEl, i);
+      },
+      activate: (i) => repo.compareWith(remoteBranches[i].shorthand),
+    });
+  }
+
+  // Stashes: arrows move the highlight; Enter applies the stash.
+  const stashCursorClamped = $derived(Math.min(stashCursor, Math.max(0, repo.stashes.length - 1)));
+  function onStashKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.stashes.length,
+      index: stashCursorClamped,
+      select: (i) => {
+        stashCursor = i;
+        focusListItem(stashEl, i);
+      },
+      activate: (i) => repo.stashApply(repo.stashes[i].index),
+    });
+  }
+
   async function confirmCreate() {
     const name = newBranchName.trim();
     if (!name) return;
@@ -75,7 +129,12 @@
   }
 </script>
 
-<aside class="sidebar" class:collapsed={panels.collapsed.sidebar} class:no-anim={panels.dragging}>
+<aside
+  class="sidebar"
+  class:collapsed={panels.collapsed.sidebar}
+  class:no-anim={panels.dragging}
+  data-focus-region="sidebar"
+>
   <div class="filter-row">
     <input class="filter" placeholder="Filter branches" bind:value={filter} />
     <button
@@ -102,8 +161,14 @@
 
   <div class="scroll">
     <div class="section-title">Local</div>
-    <ul class="branch-list">
-      {#each localBranches as b (b.name)}
+    <ul
+      class="branch-list"
+      role="listbox"
+      aria-label="Local branches"
+      bind:this={branchEl}
+      onkeydown={onBranchKeydown}
+    >
+      {#each localBranches as b, i (b.name)}
         <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
           {#if renaming === b.shorthand}
             <!-- svelte-ignore a11y_autofocus -->
@@ -122,10 +187,11 @@
               class="branch"
               class:head={b.isHead}
               disabled={repo.busy}
+              role="option"
+              aria-selected={branchCursorClamped === i}
+              data-nav-index={i}
+              tabindex={branchCursorClamped === i ? 0 : -1}
               ondblclick={() => repo.checkout(b.shorthand)}
-              onkeydown={(e) => {
-                if (e.key === 'Enter') repo.checkout(b.shorthand);
-              }}
               title={`Double-click (or Enter) to checkout ${b.shorthand}`}
             >
               <span class="dot" class:on={b.isHead}></span>
@@ -148,10 +214,25 @@
 
     {#if remoteBranches.length > 0}
       <div class="section-title">Remote</div>
-      <ul class="branch-list">
-        {#each remoteBranches as b (b.name)}
+      <ul
+        class="branch-list"
+        role="listbox"
+        aria-label="Remote branches"
+        bind:this={remoteEl}
+        onkeydown={onRemoteKeydown}
+      >
+        {#each remoteBranches as b, i (b.name)}
           <li oncontextmenu={(e) => openBranchMenu(e, b)}>
-            <span class="branch remote"><span class="branch-name">{b.shorthand}</span></span>
+            <span
+              class="branch remote"
+              role="option"
+              aria-selected={remoteCursorClamped === i}
+              data-nav-index={i}
+              tabindex={remoteCursorClamped === i ? 0 : -1}
+              title={`Enter to compare ${b.shorthand} with current branch`}
+            >
+              <span class="branch-name">{b.shorthand}</span>
+            </span>
           </li>
         {/each}
       </ul>
@@ -167,10 +248,23 @@
         onclick={() => repo.stashSave(null, true)}><DownloadIcon width={13} height={13} /></button
       >
     </div>
-    <ul class="branch-list">
-      {#each repo.stashes as s (s.oid)}
+    <ul
+      class="branch-list"
+      role="listbox"
+      aria-label="Stashes"
+      bind:this={stashEl}
+      onkeydown={onStashKeydown}
+    >
+      {#each repo.stashes as s, i (s.oid)}
         <li class="stash-row" oncontextmenu={(e) => openStashMenu(e, s.index, s.message)}>
-          <span class="branch-name stash-msg" title={s.message}>{s.message}</span>
+          <span
+            class="branch-name stash-msg"
+            role="option"
+            aria-selected={stashCursorClamped === i}
+            data-nav-index={i}
+            tabindex={stashCursorClamped === i ? 0 : -1}
+            title={`${s.message} — Enter to apply`}>{s.message}</span
+          >
           <span class="stash-actions">
             <button
               class="mini"

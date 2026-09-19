@@ -21,6 +21,7 @@
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
+  import { moveRegionFocus, isTextEntry } from '$lib/util/listNav';
   import { useToast } from '$lib/stores/toast.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import GearIcon from '$lib/components/icons/GearIcon.svelte';
@@ -43,6 +44,8 @@
   let restored = $state(false);
   /** When true, show the projects home screen even if a repo tab is active. */
   let showHome = $state(false);
+  /** The workspace element — spans the projects rail + repo panels for ←/→ nav. */
+  let workspaceEl = $state<HTMLElement>();
 
   function openSettings(section: SettingsSection = 'general') {
     settingsSection = section;
@@ -278,7 +281,25 @@
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
   };
 
+  // Horizontal panel navigation: ← / → move focus between adjacent panels
+  // (projects rail ↔ sidebar ↔ list ↔ diff ↔ PR panel). Only hijacked when a
+  // list item or the diff itself is focused, so segmented controls, inputs and
+  // checkboxes keep their native arrow behaviour.
+  function handleRegionNav(e: KeyboardEvent): boolean {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (!workspaceEl) return false;
+    const active = document.activeElement;
+    if (!active || isTextEntry(active)) return false;
+    if (!active.matches('[data-nav-index], [data-focus-target]')) return false;
+    const dir = e.key === 'ArrowRight' ? 1 : -1;
+    if (!moveRegionFocus(workspaceEl, active, dir)) return false;
+    e.preventDefault();
+    return true;
+  }
+
   function onKeydown(e: KeyboardEvent) {
+    if (handleRegionNav(e)) return;
     const commandId = keybindings.resolve(e);
     if (!commandId) return;
     const run = actions[commandId];
@@ -334,6 +355,7 @@
   {/if}
 
   <main
+    bind:this={workspaceEl}
     class="workspace"
     style="--rail-width: {panels.widths.rail}px; --sidebar-width: {panels.widths
       .sidebar}px; --changes-width: {panels.widths.changes}px; --right-sidebar-width: {panels.widths

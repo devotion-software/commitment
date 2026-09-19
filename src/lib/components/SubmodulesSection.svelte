@@ -6,6 +6,7 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { copyText } from '$lib/util/os';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -17,6 +18,26 @@
   function openMenu(e: MouseEvent, sm: SubmoduleInfo) {
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, sm };
+  }
+
+  // Arrow keys move a highlight; Enter updates the submodule (inits if needed).
+  let listEl = $state<HTMLUListElement>();
+  let cursor = $state(0);
+  const cursorClamped = $derived(Math.min(cursor, Math.max(0, repo.submodules.length - 1)));
+  function onKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.submodules.length,
+      index: cursorClamped,
+      select: (i) => {
+        cursor = i;
+        focusListItem(listEl, i);
+      },
+      activate: (i) => {
+        const sm = repo.submodules[i];
+        if (sm.initialized) repo.updateSubmodule(sm.name);
+        else repo.initSubmodule(sm.name);
+      },
+    });
   }
 
   async function confirm() {
@@ -49,10 +70,17 @@
   </div>
 {/if}
 
-<ul class="list">
-  {#each repo.submodules as sm (sm.name)}
+<ul class="list" role="listbox" aria-label="Submodules" bind:this={listEl} onkeydown={onKeydown}>
+  {#each repo.submodules as sm, i (sm.name)}
     <li class="row-item" oncontextmenu={(e) => openMenu(e, sm)}>
-      <span class="item-name" title={sm.url ?? sm.path}>
+      <span
+        class="item-name"
+        role="option"
+        aria-selected={cursorClamped === i}
+        data-nav-index={i}
+        tabindex={cursorClamped === i ? 0 : -1}
+        title={`${sm.url ?? sm.path} — Enter to ${sm.initialized ? 'update' : 'init'}`}
+      >
         {sm.path}
         {#if !sm.initialized}<span class="badge">uninit</span>{/if}
       </span>

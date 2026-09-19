@@ -9,6 +9,7 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { copyText, revealPath } from '$lib/util/os';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -21,6 +22,22 @@
   function openMenu(e: MouseEvent, wt: WorktreeInfo) {
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, wt };
+  }
+
+  // Arrow keys move a highlight; Enter reveals the worktree in the file manager.
+  let listEl = $state<HTMLUListElement>();
+  let cursor = $state(0);
+  const cursorClamped = $derived(Math.min(cursor, Math.max(0, repo.worktrees.length - 1)));
+  function onKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.worktrees.length,
+      index: cursorClamped,
+      select: (i) => {
+        cursor = i;
+        focusListItem(listEl, i);
+      },
+      activate: (i) => revealPath(repo.worktrees[i].path),
+    });
   }
 
   async function confirm() {
@@ -53,10 +70,17 @@
   </div>
 {/if}
 
-<ul class="list">
-  {#each repo.worktrees as wt (wt.name)}
+<ul class="list" role="listbox" aria-label="Worktrees" bind:this={listEl} onkeydown={onKeydown}>
+  {#each repo.worktrees as wt, i (wt.name)}
     <li class="row-item" oncontextmenu={(e) => openMenu(e, wt)}>
-      <span class="item-name" title={wt.path}>
+      <span
+        class="item-name"
+        role="option"
+        aria-selected={cursorClamped === i}
+        data-nav-index={i}
+        tabindex={cursorClamped === i ? 0 : -1}
+        title={`${wt.path} — Enter to reveal in file manager`}
+      >
         <span class="wt-name">{wt.name}</span>
         {#if wt.locked}<LockIcon width={11} height={11} />{/if}
       </span>

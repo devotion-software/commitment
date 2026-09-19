@@ -11,10 +11,19 @@
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
+  import { handleListKeydown, focusListItem, isTextEntry } from '$lib/util/listNav';
+  import { onMount } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   const prefs = usePreferences();
+
+  // DOM refs + one-shot focus grab so arrow keys work as soon as the view shows.
+  let unifiedEl = $state<HTMLUListElement>();
+  let stagedEl = $state<HTMLUListElement>();
+  let unstagedEl = $state<HTMLUListElement>();
+  let grabFocus = $state(false);
+  onMount(() => (grabFocus = true));
 
   let message = $state('');
   let pendingDiscard = $state<string | null>(null);
@@ -109,6 +118,64 @@
     repo.select(u.path, !u.inUnstaged);
   }
 
+  // ── Keyboard navigation (GitFox-style arrow movement) ───────────────────────
+  const unifiedIndex = $derived(unified.findIndex((u) => u.path === repo.selection?.file));
+  const stagedIndex = $derived(
+    staged.findIndex((e) => repo.selection?.file === e.path && repo.selection?.staged === true),
+  );
+  const unstagedIndex = $derived(
+    unstaged.findIndex((e) => repo.selection?.file === e.path && repo.selection?.staged === false),
+  );
+
+  function rovingTabindex(selIndex: number, i: number): 0 | -1 {
+    return (selIndex < 0 ? i === 0 : selIndex === i) ? 0 : -1;
+  }
+
+  function onUnifiedKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: unified.length,
+      index: unifiedIndex,
+      select: (i) => {
+        selectUnified(unified[i]);
+        focusListItem(unifiedEl, i);
+      },
+      toggle: (i) => toggleFile(unified[i]),
+    });
+  }
+
+  function onSideKeydown(e: KeyboardEvent, entries: StatusEntry[], stagedSide: boolean) {
+    const el = stagedSide ? stagedEl : unstagedEl;
+    const index = entries.findIndex(
+      (en) => repo.selection?.file === en.path && repo.selection?.staged === stagedSide,
+    );
+    handleListKeydown(e, {
+      count: entries.length,
+      index,
+      select: (i) => {
+        repo.select(entries[i].path, stagedSide);
+        focusListItem(el, i);
+      },
+      toggle: (i) => (stagedSide ? repo.unstage(entries[i].path) : repo.stage(entries[i].path)),
+    });
+  }
+
+  // Auto-select the first changed file so a diff shows and roving focus has a
+  // target; grab focus once when the view first has rows (never mid-refresh,
+  // and never while the user is typing a commit message).
+  $effect(() => {
+    if (!separateSections && !repo.selection && unified.length > 0) {
+      selectUnified(unified[0]);
+    }
+  });
+  $effect(() => {
+    if (grabFocus && unified.length > 0 && !separateSections) {
+      grabFocus = false;
+      if (!isTextEntry(document.activeElement)) {
+        focusListItem(unifiedEl, unifiedIndex >= 0 ? unifiedIndex : 0);
+      }
+    }
+  });
+
   async function doCommit(force = false) {
     if (!canCommit && !force) return;
     const committed = await repo.commit(message.trim(), force);
@@ -130,14 +197,27 @@
         <span>Staged</span>
         <span class="count">{staged.length}</span>
       </header>
-      <ul class="file-list">
-        {#each staged as entry (entry.path)}
+      <ul
+        class="file-list"
+        role="listbox"
+        aria-label="Staged files"
+        bind:this={stagedEl}
+        onkeydown={(e) => onSideKeydown(e, staged, true)}
+      >
+        {#each staged as entry, i (entry.path)}
           <li
             class="file-row"
             class:selected={isSelected(entry, true)}
             oncontextmenu={(e) => openFileMenu(e, entry.path, true, false)}
           >
-            <button class="file-main" onclick={() => repo.select(entry.path, true)}>
+            <button
+              class="file-main"
+              role="option"
+              aria-selected={isSelected(entry, true)}
+              data-nav-index={i}
+              tabindex={rovingTabindex(stagedIndex, i)}
+              onclick={() => repo.select(entry.path, true)}
+            >
               <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
               <span class="file-name">{entry.path}</span>
             </button>
@@ -159,14 +239,27 @@
         <span>Changes</span>
         <span class="count">{unstaged.length}</span>
       </header>
-      <ul class="file-list">
-        {#each unstaged as entry (entry.path)}
+      <ul
+        class="file-list"
+        role="listbox"
+        aria-label="Unstaged changes"
+        bind:this={unstagedEl}
+        onkeydown={(e) => onSideKeydown(e, unstaged, false)}
+      >
+        {#each unstaged as entry, i (entry.path)}
           <li
             class="file-row"
             class:selected={isSelected(entry, false)}
             oncontextmenu={(e) => openFileMenu(e, entry.path, false, true)}
           >
-            <button class="file-main" onclick={() => repo.select(entry.path, false)}>
+            <button
+              class="file-main"
+              role="option"
+              aria-selected={isSelected(entry, false)}
+              data-nav-index={i}
+              tabindex={rovingTabindex(unstagedIndex, i)}
+              onclick={() => repo.select(entry.path, false)}
+            >
               <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
               <span class="file-name">{entry.path}</span>
             </button>
@@ -205,8 +298,14 @@
         </span>
         <span class="count">{staged.length}/{unified.length}</span>
       </header>
-      <ul class="file-list">
-        {#each unified as u (u.path)}
+      <ul
+        class="file-list"
+        role="listbox"
+        aria-label="Changed files"
+        bind:this={unifiedEl}
+        onkeydown={onUnifiedKeydown}
+      >
+        {#each unified as u, i (u.path)}
           <li
             class="file-row"
             class:selected={isSelectedPath(u.path)}
@@ -222,7 +321,14 @@
                 onchange={() => toggleFile(u)}
               />
             </span>
-            <button class="file-main" onclick={() => selectUnified(u)}>
+            <button
+              class="file-main"
+              role="option"
+              aria-selected={isSelectedPath(u.path)}
+              data-nav-index={i}
+              tabindex={(unifiedIndex < 0 ? i === 0 : unifiedIndex === i) ? 0 : -1}
+              onclick={() => selectUnified(u)}
+            >
               <span class="glyph {u.status}">{statusGlyph[u.status] ?? '?'}</span>
               <span class="file-name">{u.path}</span>
             </button>
@@ -516,9 +622,7 @@
   .file-row:hover {
     background: var(--list-row-hover);
   }
-  .file-row.selected {
-    background: var(--list-row-selected);
-  }
+  /* Selected-row styling is centralised in base.css (role/aria-selected). */
 
   .row-check {
     display: inline-flex;

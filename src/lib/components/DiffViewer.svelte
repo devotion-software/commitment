@@ -8,6 +8,7 @@
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   const prefs = usePreferences();
 
@@ -146,6 +147,66 @@
     actions.setStaged(sels);
   }
 
+  // ── Keyboard line navigation (unified view) ──────────────────────────────────
+  // Lines are roving-focus items so you can move with ↑/↓ and stage the focused
+  // line with Space. Split view keeps whole-panel focus (no per-line nav).
+  let diffEl = $state<HTMLElement>();
+  let cursor = $state<{ hi: number; li: number } | null>(null);
+  let lastPath = $state<string | null>(null);
+
+  const navLines = $derived.by(() => {
+    const out: { hi: number; li: number; line: DiffLine }[] = [];
+    diff?.hunks.forEach((hunk, hi) => hunk.lines.forEach((line, li) => out.push({ hi, li, line })));
+    return out;
+  });
+  // Flat index of the first line of each hunk, so a (hi, li) maps to a nav index.
+  const hunkOffsets = $derived.by(() => {
+    const offs: number[] = [];
+    let acc = 0;
+    diff?.hunks.forEach((h, hi) => {
+      offs[hi] = acc;
+      acc += h.lines.length;
+    });
+    return offs;
+  });
+  const cursorIndex = $derived.by(() => {
+    const c = cursor;
+    return c ? navLines.findIndex((n) => n.hi === c.hi && n.li === c.li) : -1;
+  });
+  const navIndexOf = (hi: number, li: number) => (hunkOffsets[hi] ?? 0) + li;
+
+  // On file change, place the cursor on the first changed line (else the top),
+  // so entering the diff lands somewhere useful. Guarded by path so staging a
+  // line (which reloads the diff) doesn't yank the cursor back to the top.
+  $effect(() => {
+    const p = diff?.path ?? null;
+    if (p === lastPath) return;
+    lastPath = p;
+    const first = navLines.findIndex((n) => isChange(n.line));
+    const idx = first >= 0 ? first : 0;
+    cursor = navLines[idx] ? { hi: navLines[idx].hi, li: navLines[idx].li } : null;
+  });
+
+  function onDiffKeydown(e: KeyboardEvent) {
+    if (view !== 'unified' || navLines.length === 0) return;
+    handleListKeydown(e, {
+      count: navLines.length,
+      index: cursorIndex,
+      select: (i) => {
+        cursor = { hi: navLines[i].hi, li: navLines[i].li };
+        focusListItem(diffEl, i);
+      },
+      // Space stages/unstages the focused line — only when staging is available,
+      // so read-only diffs keep Space's native scroll.
+      toggle: actions
+        ? (i) => {
+            const n = navLines[i];
+            if (isChange(n.line)) toggleLineStaged(n.hi, n.li, n.line);
+          }
+        : undefined,
+    });
+  }
+
   interface SplitRow {
     left: { line: DiffLine; index: number } | null;
     right: { line: DiffLine; index: number } | null;
@@ -182,10 +243,15 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="diff-viewer selectable"
   role="region"
   aria-label={diff ? `Diff for ${diff.path}` : 'Diff viewer'}
+  tabindex="-1"
+  data-focus-target
+  bind:this={diffEl}
+  onkeydown={onDiffKeydown}
 >
   {#if !diff}
     <div class="placeholder">Select a file to view its diff.</div>
@@ -291,6 +357,17 @@
                   class="line-row {line.kind}"
                   class:selected={selected.has(key(hi, li))}
                   class:selectable-line={actions && isChange(line)}
+                  data-nav-index={navIndexOf(hi, li)}
+                  tabindex={cursorIndex === navIndexOf(hi, li) ? 0 : -1}
+                  aria-label={`${
+                    line.kind === 'addition' ? 'Added' : line.kind === 'deletion' ? 'Removed' : ''
+                  } line ${line.newLineno ?? line.oldLineno ?? ''}${
+                    actions && isChange(line)
+                      ? line.staged
+                        ? ', staged, press Space to unstage'
+                        : ', press Space to stage'
+                      : ''
+                  }`}
                   onclick={() => toggleSelect(hi, li, line)}
                   oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                 >
@@ -375,6 +452,8 @@
     font-family: var(--font-family-mono);
     font-size: var(--font-size-sm);
   }
+  /* Keyboard-focus styling (entered via ← / → panel navigation) is defined
+     globally in base.css via [data-focus-target]. */
 
   .placeholder {
     padding: var(--spacing-6);
@@ -464,6 +543,16 @@
   .selected {
     box-shadow: inset 2px 0 0 var(--color-accent);
     background: var(--color-accent-subtle) !important;
+  }
+
+  /* Keyboard-focused line (↑/↓ navigation) — a left accent bar plus a soft tint
+     that layers over the added/removed colours (the row keeps its diff colour
+     underneath), matching the app's list-selection style. No harsh outline box.
+     Space stages/unstages this line. */
+  .diff-viewer .line-row:focus {
+    outline: none;
+    box-shadow: inset 2px 0 0 var(--color-accent);
+    background-image: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle));
   }
 
   .line-row.addition,

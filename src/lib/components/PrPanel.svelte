@@ -10,6 +10,7 @@
   import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -20,6 +21,39 @@
 
   const pr = $derived(repo.selectedPr);
   const ci = $derived(repo.prCiStatus);
+
+  // ── Keyboard navigation (GitFox-style arrow movement) ───────────────────────
+  // PR list: arrows move a highlight, Enter opens (loads the PR is expensive, so
+  // we don't fetch on every keypress).
+  let prListEl = $state<HTMLUListElement>();
+  let prCursor = $state(0);
+  const prCursorClamped = $derived(Math.min(prCursor, Math.max(0, repo.pullRequests.length - 1)));
+  function onPrListKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.pullRequests.length,
+      index: prCursorClamped,
+      select: (i) => {
+        prCursor = i;
+        focusListItem(prListEl, i);
+      },
+      activate: (i) => repo.selectPr(repo.pullRequests[i]),
+    });
+  }
+
+  // PR files: selection is cheap (picks from already-loaded diffs), so arrows
+  // load the diff immediately.
+  let prFilesEl = $state<HTMLUListElement>();
+  const prFileIndex = $derived(repo.prDiffs.findIndex((d) => d.path === repo.prSelectedFile));
+  function onPrFilesKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.prDiffs.length,
+      index: prFileIndex,
+      select: (i) => {
+        repo.prSelectedFile = repo.prDiffs[i].path;
+        focusListItem(prFilesEl, i);
+      },
+    });
+  }
 
   // Load PRs once the first time the panel is shown for a forge repo. Gated on
   // `prLoaded` (not list length) so a repo with zero open PRs doesn't re-fetch
@@ -56,7 +90,12 @@
   }
 </script>
 
-<aside class="pr-panel" class:collapsed={panels.collapsed.pr} class:no-anim={panels.dragging}>
+<aside
+  class="pr-panel"
+  class:collapsed={panels.collapsed.pr}
+  class:no-anim={panels.dragging}
+  data-focus-region="pr"
+>
   {#if pr}
     <!-- PR detail -->
     <header class="pr-detail-head">
@@ -109,12 +148,22 @@
         {:else if repo.prDiffs.length === 0}
           <div class="empty">No file changes</div>
         {:else}
-          <ul class="file-list">
-            {#each repo.prDiffs as fd (fd.path)}
+          <ul
+            class="file-list"
+            role="listbox"
+            aria-label="Pull request files"
+            bind:this={prFilesEl}
+            onkeydown={onPrFilesKeydown}
+          >
+            {#each repo.prDiffs as fd, i (fd.path)}
               <li>
                 <button
                   class="file-row"
                   class:selected={repo.prSelectedFile === fd.path}
+                  role="option"
+                  aria-selected={repo.prSelectedFile === fd.path}
+                  data-nav-index={i}
+                  tabindex={(prFileIndex < 0 ? i === 0 : prFileIndex === i) ? 0 : -1}
                   onclick={() => (repo.prSelectedFile = fd.path)}
                 >
                   <span class="file-glyph {fd.status}">{fd.status[0].toUpperCase()}</span>
@@ -184,10 +233,23 @@
     {#if repo.prLoading}
       <div class="empty loading-row"><Spinner size={14} /> Loading…</div>
     {:else}
-      <ul class="pr-list">
-        {#each repo.pullRequests as p (p.number)}
+      <ul
+        class="pr-list"
+        role="listbox"
+        aria-label="Pull requests"
+        bind:this={prListEl}
+        onkeydown={onPrListKeydown}
+      >
+        {#each repo.pullRequests as p, i (p.number)}
           <li>
-            <button class="pr-row" onclick={() => repo.selectPr(p)}>
+            <button
+              class="pr-row"
+              role="option"
+              aria-selected={prCursorClamped === i}
+              data-nav-index={i}
+              tabindex={prCursorClamped === i ? 0 : -1}
+              onclick={() => repo.selectPr(p)}
+            >
               <span class="pr-row-num">#{p.number}</span>
               <span class="pr-row-main">
                 <span class="pr-row-title">{p.title}</span>
@@ -432,9 +494,7 @@
   .file-row:hover {
     background: var(--list-row-hover);
   }
-  .file-row.selected {
-    background: var(--list-row-selected);
-  }
+  /* Selected-row styling is centralised in base.css (role/aria-selected). */
   .file-glyph {
     width: 12px;
     text-align: center;

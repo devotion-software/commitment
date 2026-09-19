@@ -11,6 +11,7 @@
   import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { copyText, revealPath } from '$lib/util/os';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let {
     activePath,
@@ -36,9 +37,41 @@
   function initials(name: string): string {
     return name.slice(0, 2).toUpperCase();
   }
+
+  // ── Keyboard navigation (GitFox-style arrow movement) ───────────────────────
+  // Projects render flattened across their groups; index against that flat list.
+  let railEl = $state<HTMLDivElement>();
+  let railCursor = $state(-1);
+  const railProjects = $derived(projects.sections.flatMap((s) => s.projects));
+  function railIndexOf(path: string | null): number {
+    return path == null ? -1 : railProjects.findIndex((p) => p.path === path);
+  }
+  // Before the user arrows, the highlight tracks the open project; after, the cursor.
+  const railIndex = $derived(
+    railCursor >= 0
+      ? Math.min(railCursor, Math.max(0, railProjects.length - 1))
+      : Math.max(0, railIndexOf(activePath)),
+  );
+  function onRailKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: railProjects.length,
+      index: railIndex,
+      select: (i) => {
+        railCursor = i;
+        focusListItem(railEl, i);
+      },
+      activate: (i) => onOpen(railProjects[i].path),
+    });
+  }
 </script>
 
-<nav class="rail" class:collapsed class:no-anim={panels.dragging} aria-label="Projects">
+<nav
+  class="rail"
+  class:collapsed
+  class:no-anim={panels.dragging}
+  aria-label="Projects"
+  data-focus-region="rail"
+>
   <div class="rail-head">
     <button class="rail-btn home" title="Projects home" aria-label="Projects home" onclick={onHome}>
       <HomeIcon width={16} height={16} />
@@ -54,7 +87,14 @@
     </button>
   </div>
 
-  <div class="rail-list">
+  <div
+    class="rail-list"
+    role="listbox"
+    aria-label="Projects"
+    tabindex="-1"
+    bind:this={railEl}
+    onkeydown={onRailKeydown}
+  >
     {#each projects.sections as section (section.group ? section.group.id : 'ungrouped')}
       {#if section.projects.length > 0}
         {#if section.group && !collapsed}
@@ -67,6 +107,10 @@
           <button
             class="rail-item"
             class:active={project.path === activePath}
+            role="option"
+            aria-selected={railIndex === railIndexOf(project.path)}
+            data-nav-index={railIndexOf(project.path)}
+            tabindex={railIndex === railIndexOf(project.path) ? 0 : -1}
             title={project.path}
             onclick={() => onOpen(project.path)}
             oncontextmenu={(e) => openMenu(e, project)}

@@ -120,13 +120,14 @@
             class="changes-col"
             class:collapsed={panels.collapsed.changes}
             class:no-anim={panels.dragging}
+            data-focus-region="changes"
           >
             <ChangesView {repo} />
             {#if !panels.collapsed.changes}
               <PanelResizer panel="changes" edge="right" label="Resize file list" />
             {/if}
           </div>
-          <div class="diff-col">
+          <div class="diff-col" data-focus-region="diff">
             <div class="diff-toolbar">
               <SegmentedControl
                 value={repo.diffView}

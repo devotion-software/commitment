@@ -1,0 +1,180 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  handleListKeydown,
+  isTextEntry,
+  focusRegionEntry,
+  moveRegionFocus,
+  type ListNavOptions,
+} from './listNav';
+
+/** Build a minimal KeyboardEvent-like object with a spied preventDefault. */
+function keyEvent(key: string): KeyboardEvent {
+  return { key, preventDefault: vi.fn() } as unknown as KeyboardEvent;
+}
+
+function opts(over: Partial<ListNavOptions> = {}): ListNavOptions {
+  return { count: 3, index: 0, select: vi.fn(), ...over };
+}
+
+describe('handleListKeydown', () => {
+  it('moves down and up, clamped to the ends', () => {
+    const select = vi.fn();
+    handleListKeydown(keyEvent('ArrowDown'), opts({ index: 0, select }));
+    expect(select).toHaveBeenCalledWith(1);
+
+    select.mockClear();
+    handleListKeydown(keyEvent('ArrowDown'), opts({ index: 2, count: 3, select }));
+    expect(select).not.toHaveBeenCalled(); // already at the last row
+
+    select.mockClear();
+    handleListKeydown(keyEvent('ArrowUp'), opts({ index: 0, select }));
+    expect(select).not.toHaveBeenCalled(); // already at the first row
+  });
+
+  it('Home and End jump to the ends', () => {
+    const select = vi.fn();
+    handleListKeydown(keyEvent('End'), opts({ index: 0, count: 5, select }));
+    expect(select).toHaveBeenCalledWith(4);
+
+    select.mockClear();
+    handleListKeydown(keyEvent('Home'), opts({ index: 4, count: 5, select }));
+    expect(select).toHaveBeenCalledWith(0);
+  });
+
+  it('selects the first row when nothing is selected yet', () => {
+    const select = vi.fn();
+    handleListKeydown(keyEvent('ArrowDown'), opts({ index: -1, select }));
+    expect(select).toHaveBeenCalledWith(0);
+  });
+
+  it('runs toggle on Space and activate on Enter for the current row', () => {
+    const toggle = vi.fn();
+    const activate = vi.fn();
+    handleListKeydown(keyEvent(' '), opts({ index: 1, toggle }));
+    expect(toggle).toHaveBeenCalledWith(1);
+
+    handleListKeydown(keyEvent('Enter'), opts({ index: 2, activate }));
+    expect(activate).toHaveBeenCalledWith(2);
+  });
+
+  it('ignores Space/Enter when no handler is provided or nothing is selected', () => {
+    expect(handleListKeydown(keyEvent(' '), opts({ index: 1 }))).toBe(false);
+    expect(handleListKeydown(keyEvent('Enter'), opts({ index: 1 }))).toBe(false);
+    expect(handleListKeydown(keyEvent(' '), opts({ index: -1, toggle: vi.fn() }))).toBe(false);
+  });
+
+  it('does nothing for an empty list or unrelated keys', () => {
+    const select = vi.fn();
+    expect(handleListKeydown(keyEvent('ArrowDown'), opts({ count: 0, select }))).toBe(false);
+    expect(handleListKeydown(keyEvent('a'), opts({ select }))).toBe(false);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('prevents default only when it handles the event', () => {
+    const handled = keyEvent('ArrowDown');
+    handleListKeydown(handled, opts());
+    expect(handled.preventDefault).toHaveBeenCalled();
+
+    const ignored = keyEvent('a');
+    handleListKeydown(ignored, opts());
+    expect(ignored.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('isTextEntry', () => {
+  it('detects inputs, textareas and contenteditable elements', () => {
+    expect(isTextEntry(document.createElement('input'))).toBe(true);
+    expect(isTextEntry(document.createElement('textarea'))).toBe(true);
+
+    const editable = document.createElement('div');
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    expect(isTextEntry(editable)).toBe(true);
+  });
+
+  it('returns false for non-text elements and null', () => {
+    expect(isTextEntry(document.createElement('button'))).toBe(false);
+    expect(isTextEntry(document.createElement('ul'))).toBe(false);
+    expect(isTextEntry(null)).toBe(false);
+  });
+});
+
+/** Build a container of three regions: a list, a diff target, and an empty one. */
+function regionFixture() {
+  const container = document.createElement('div');
+  container.innerHTML = `
+    <div data-focus-region="a">
+      <button data-nav-index="0" tabindex="-1">a0</button>
+      <button data-nav-index="1" tabindex="0">a1</button>
+    </div>
+    <div data-focus-region="b">
+      <div data-focus-target tabindex="-1">diff</div>
+    </div>
+    <div data-focus-region="c"></div>
+  `;
+  document.body.appendChild(container);
+  return container;
+}
+
+describe('focusRegionEntry', () => {
+  it('prefers the roving-current item, then the first item', () => {
+    const container = regionFixture();
+    const a = container.querySelector('[data-focus-region="a"]')!;
+    expect(focusRegionEntry(a)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('a1'); // tabindex="0" wins
+    container.remove();
+  });
+
+  it('falls back to a data-focus-target when there is no list', () => {
+    const container = regionFixture();
+    const b = container.querySelector('[data-focus-region="b"]')!;
+    expect(focusRegionEntry(b)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('diff');
+    container.remove();
+  });
+
+  it('returns false for a region with nothing focusable', () => {
+    const container = regionFixture();
+    const c = container.querySelector('[data-focus-region="c"]')!;
+    expect(focusRegionEntry(c)).toBe(false);
+    container.remove();
+  });
+});
+
+describe('moveRegionFocus', () => {
+  it('moves right into the next region', () => {
+    const container = regionFixture();
+    const active = container.querySelector('[data-nav-index="1"]') as HTMLElement;
+    active.focus();
+    expect(moveRegionFocus(container, active, 1)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('diff');
+    container.remove();
+  });
+
+  it('moves left back to the previous region', () => {
+    const container = regionFixture();
+    const active = container.querySelector('[data-focus-target]') as HTMLElement;
+    active.focus();
+    expect(moveRegionFocus(container, active, -1)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('a1');
+    container.remove();
+  });
+
+  it('skips regions with no focusable entry and stops at the edges', () => {
+    const container = regionFixture();
+    // From the diff region, moving right skips the empty region 'c' → no move.
+    const active = container.querySelector('[data-focus-target]') as HTMLElement;
+    active.focus();
+    expect(moveRegionFocus(container, active, 1)).toBe(false);
+    expect(document.activeElement).toBe(active);
+    container.remove();
+  });
+
+  it('returns false when focus is outside any region', () => {
+    const container = regionFixture();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    expect(moveRegionFocus(container, outside, 1)).toBe(false);
+    outside.remove();
+    container.remove();
+  });
+});

@@ -76,5 +76,9 @@
   /* ── Diff / list rows ───────────────────────────────────────────────────── */
   --row-height: 28px;
   --list-row-hover: var(--color-bg-hover);
+  /* Selection: accent tint when the list is focused (active), neutral grey when
+     it is not (inactive) — native-style active/inactive list selection. */
   --list-row-selected: var(--color-accent-subtle);
+  --list-row-selected-inactive: var(--color-bg-active);
+  --list-row-selected-bar: var(--color-accent);
 }
