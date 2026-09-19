@@ -104,9 +104,7 @@
 
   /** Master checkbox: stage everything with pending changes, else unstage all. */
   function toggleAll() {
-    const pending = unified.filter((u) => u.inUnstaged).map((u) => u.path);
-    if (pending.length > 0) repo.stageAll(pending);
-    else repo.unstageAll(unified.map((u) => u.path));
+    repo.toggleStageAll();
   }
 
   function isSelectedPath(path: string): boolean {

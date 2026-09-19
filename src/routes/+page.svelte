@@ -279,6 +279,12 @@
     'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
     'show-history': () => tabs.active && useRepo(tabs.active.path).setView('history'),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
+    'stage-all': () => {
+      if (!tabs.active) return;
+      const repo = useRepo(tabs.active.path);
+      repo.setView('changes');
+      repo.toggleStageAll();
+    },
   };
 
   // Horizontal panel navigation: ← / → move focus between adjacent panels

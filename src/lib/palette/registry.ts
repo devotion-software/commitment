@@ -106,6 +106,17 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       run: () => repo.refresh(),
     });
     items.push({
+      id: 'action:stage-all',
+      title: 'Stage All / Unstage All',
+      group: 'Actions',
+      shortcut: chord('stage-all'),
+      keywords: ['stage', 'unstage', 'add', 'reset', 'all'],
+      run: () => {
+        repo.setView('changes');
+        repo.toggleStageAll();
+      },
+    });
+    items.push({
       id: 'action:fetch',
       title: 'Fetch',
       group: 'Actions',

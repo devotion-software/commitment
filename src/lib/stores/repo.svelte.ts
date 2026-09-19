@@ -350,6 +350,19 @@ export class RepoStore {
     });
   }
 
+  /**
+   * Stage everything with pending changes; if nothing is unstaged, unstage
+   * all instead. Mirrors the Changes view's master checkbox so the keyboard
+   * command and the checkbox behave identically.
+   */
+  toggleStageAll(): Promise<void> {
+    const unstaged = this.status?.unstaged ?? [];
+    if (unstaged.length > 0) return this.stageAll(unstaged.map((e) => e.path));
+    const staged = this.status?.staged ?? [];
+    if (staged.length === 0) return Promise.resolve();
+    return this.unstageAll(staged.map((e) => e.path));
+  }
+
   discard(file: string): Promise<void> {
     return this.mutate(() => git.discardChanges(this.path, file));
   }
