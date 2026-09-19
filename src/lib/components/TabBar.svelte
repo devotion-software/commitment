@@ -117,7 +117,12 @@
     align-items: stretch;
     height: var(--tabbar-height);
     background: var(--color-bg-secondary);
-    border-bottom: 1px solid var(--color-border);
+    /* Floating strip, matching the header: inset on top/left/right, the
+       workspace's top padding supplies the gap below. */
+    margin: var(--panel-spacing) var(--panel-spacing) 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
     padding: 0 var(--spacing-2);
     gap: var(--spacing-1);
     overflow-x: auto;

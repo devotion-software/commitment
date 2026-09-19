@@ -388,7 +388,9 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    background: var(--color-bg-opaque);
+    /* The backdrop shows through the gaps around every floating panel — the
+       header included. */
+    background: var(--app-background);
   }
 
   .titlebar {
@@ -396,9 +398,17 @@
     align-items: center;
     justify-content: space-between;
     height: var(--titlebar-height);
-    padding: 0 var(--spacing-3) 0 88px; /* leave room for macOS traffic lights */
+    /* Leave room for the macOS traffic lights, minus the panel gap the header
+       is now inset by. */
+    padding: 0 var(--spacing-3) 0 calc(88px - var(--panel-spacing));
     background: var(--color-bg-secondary);
-    border-bottom: 1px solid var(--color-border);
+    /* Floating panel: gap on top/left/right; the workspace's top padding
+       supplies the gap below, so no bottom margin. */
+    margin: var(--panel-spacing) var(--panel-spacing) 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--panel-radius);
+    opacity: var(--panel-opacity);
+    overflow: hidden;
     -webkit-user-select: none;
     user-select: none;
   }
