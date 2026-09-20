@@ -6,6 +6,7 @@
   import ProjectsHome from '$lib/components/ProjectsHome.svelte';
   import ProjectsRail from '$lib/components/ProjectsRail.svelte';
   import CloneDialog from '$lib/components/CloneDialog.svelte';
+  import OpenRepoResolveDialog from '$lib/components/OpenRepoResolveDialog.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
@@ -16,7 +17,7 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
-  import { openRepoDialog, openRepo, initRepo, closeRepo } from '$lib/commands/repo';
+  import { openRepoDialog, openRepo, initRepo, closeRepo, findParentRepo } from '$lib/commands/repo';
   import { loadSession, saveSession } from '$lib/commands/config';
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
@@ -39,6 +40,11 @@
   let paletteOpen = $state(false);
   let cloneOpen = $state(false);
   let settingsOpen = $state(false);
+  // "Not a repository" resolution flow (shown when Open Repo picks a non-repo folder).
+  let resolveOpen = $state(false);
+  let resolvePath = $state('');
+  let resolveParent = $state<string | null>(null);
+  let resolveBusy = $state(false);
   let settingsSection = $state<SettingsSection>('general');
   let restored = $state(false);
   /** When true, show the projects home screen even if a repo tab is active. */
@@ -85,13 +91,52 @@
     const picked = await openRepoDialog();
     if (!picked) return;
     try {
-      // Validate + canonicalise via the backend before opening.
+      // Validate + canonicalise via the backend before opening. This is strict:
+      // the picked folder must itself be a repository root.
       const canonical = await openRepo(picked);
       openProject(canonical);
       projects.load(); // The backend records it as a recent/saved project.
     } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      // Picked folder isn't a repo root — offer to init here or open a parent.
+      if ((e as AppError)?.code === 'REPO_NOT_FOUND') {
+        resolvePath = picked;
+        resolveParent = await findParentRepo(picked).catch(() => null);
+        resolveBusy = false;
+        resolveOpen = true;
+      } else {
+        toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      }
     }
+  }
+
+  /** Complete the open flow once the user picks how to resolve a non-repo folder. */
+  async function finishOpen(action: () => Promise<string>, successMessage?: string) {
+    resolveBusy = true;
+    try {
+      const canonical = await action();
+      openProject(canonical);
+      projects.load();
+      if (successMessage) toast.addToast(successMessage, 'success');
+      resolveOpen = false;
+    } catch (e) {
+      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+    } finally {
+      resolveBusy = false;
+    }
+  }
+
+  function resolveInit() {
+    finishOpen(() => initRepo(resolvePath), 'Initialized empty Git repository.');
+  }
+
+  function resolveUseParent() {
+    if (!resolveParent) return;
+    finishOpen(() => openRepo(resolveParent as string));
+  }
+
+  function resolveCancel() {
+    if (resolveBusy) return;
+    resolveOpen = false;
   }
 
   async function handleInitRepo() {
@@ -381,6 +426,15 @@
 
 <CommandPalette bind:open={paletteOpen} items={paletteItems} dynamic={paletteDynamicSearch} />
 <CloneDialog bind:open={cloneOpen} onCloned={handleCloned} />
+<OpenRepoResolveDialog
+  bind:open={resolveOpen}
+  folder={resolvePath}
+  parentRepo={resolveParent}
+  busy={resolveBusy}
+  onInit={resolveInit}
+  onUseParent={resolveUseParent}
+  onCancel={resolveCancel}
+/>
 <SettingsDialog bind:open={settingsOpen} bind:section={settingsSection} />
 
 <div class="app">

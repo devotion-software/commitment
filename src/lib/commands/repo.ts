@@ -15,6 +15,12 @@ export async function openRepo(path: string): Promise<string> {
   return invoke<string>('open_repo', { path });
 }
 
+/** Search `path` and its ancestors for an enclosing repository without opening
+ *  it. Returns the canonical path of the parent repo, or null if none exists. */
+export async function findParentRepo(path: string): Promise<string | null> {
+  return invoke<string | null>('find_parent_repo', { path });
+}
+
 /** Clone `url` into `dest` and register it, returning the working-dir path. */
 export async function cloneRepo(url: string, dest: string): Promise<string> {
   return invoke<string>('clone_repo', { url, dest });

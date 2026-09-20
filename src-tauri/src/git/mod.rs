@@ -60,21 +60,42 @@ impl RepoRegistry {
         std::fs::canonicalize(path).map_err(CommitmentError::Io)
     }
 
-    /// Discover and register the repository containing `path`. Returns its
-    /// canonical key as a string (the identity used by every other command).
+    /// Open and register the repository located *exactly* at `path`. Unlike
+    /// `Repository::discover`, this does not walk up the directory tree, so a
+    /// folder that merely sits inside a repository is rejected rather than
+    /// silently resolving to the enclosing repo. Returns its canonical key as a
+    /// string (the identity used by every other command).
     pub fn open(&self, path: &str) -> Result<String, CommitmentError> {
         let p = Path::new(path);
         if !p.exists() {
             return Err(CommitmentError::InvalidPath(path.to_string()));
         }
-        let repo =
-            Repository::discover(p).map_err(|_| CommitmentError::RepoNotFound(path.into()))?;
+        let repo = Repository::open(p).map_err(|_| CommitmentError::RepoNotFound(path.into()))?;
         let key = Self::canonical_key(&repo)?;
         let key_str = key.to_string_lossy().into_owned();
         self.repos
             .entry(key)
             .or_insert_with(|| Arc::new(Mutex::new(repo)));
         Ok(key_str)
+    }
+
+    /// Search `path` and its ancestors for an enclosing repository *without*
+    /// registering it. Returns the canonical key of the discovered repo, or
+    /// `None` if neither `path` nor any parent is a git repository. Used to
+    /// offer "open the parent repository" when a picked folder is not itself a
+    /// repo root.
+    pub fn find_parent_repo(&self, path: &str) -> Result<Option<String>, CommitmentError> {
+        let p = Path::new(path);
+        if !p.exists() {
+            return Err(CommitmentError::InvalidPath(path.to_string()));
+        }
+        match Repository::discover(p) {
+            Ok(repo) => {
+                let key = Self::canonical_key(&repo)?;
+                Ok(Some(key.to_string_lossy().into_owned()))
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     /// Initialise a new repository at `path` (creating the directory if needed)
@@ -209,6 +230,40 @@ mod tests {
         let reg = RepoRegistry::new();
         let err = reg.open(tmp.path().to_str().unwrap()).unwrap_err();
         assert!(matches!(err, CommitmentError::RepoNotFound(_)));
+    }
+
+    #[test]
+    fn open_subdir_of_repo_errors() {
+        // A folder *inside* a repo is not a repo root, so strict open rejects it
+        // rather than silently resolving to the enclosing repository.
+        let (_tmp, path) = init_repo();
+        let sub = std::path::Path::new(&path).join("nested");
+        std::fs::create_dir_all(&sub).unwrap();
+        let reg = RepoRegistry::new();
+        let err = reg.open(sub.to_str().unwrap()).unwrap_err();
+        assert!(matches!(err, CommitmentError::RepoNotFound(_)));
+    }
+
+    #[test]
+    fn find_parent_repo_discovers_enclosing_root() {
+        let (_tmp, path) = init_repo();
+        let sub = std::path::Path::new(&path).join("nested");
+        std::fs::create_dir_all(&sub).unwrap();
+        let reg = RepoRegistry::new();
+        // A subdir resolves to the repo root, which matches the key open() gives.
+        let found = reg.find_parent_repo(sub.to_str().unwrap()).unwrap();
+        let root_key = reg.open(&path).unwrap();
+        assert_eq!(found, Some(root_key));
+        // Discovery must not register the repo on its own.
+        assert_eq!(reg.find_parent_repo(sub.to_str().unwrap()).unwrap().is_some(), true);
+    }
+
+    #[test]
+    fn find_parent_repo_returns_none_outside_a_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = RepoRegistry::new();
+        let found = reg.find_parent_repo(tmp.path().to_str().unwrap()).unwrap();
+        assert_eq!(found, None);
     }
 
     #[test]

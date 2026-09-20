@@ -53,6 +53,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Repo lifecycle
             commands::git::open_repo,
+            commands::git::find_parent_repo,
             commands::git::clone_repo,
             commands::git::init_repo,
             commands::git::close_repo,

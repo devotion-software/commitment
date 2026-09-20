@@ -52,6 +52,15 @@ pub async fn open_repo(
     Ok(canonical)
 }
 
+/// Look for a repository at `path` or any ancestor, without opening it. Returns
+/// the canonical path of the enclosing repo, or `null` if none is found. The
+/// frontend uses this to offer opening a parent repo when the picked folder is
+/// not itself a repository root.
+#[tauri::command]
+pub fn find_parent_repo(registry: State<RepoRegistry>, path: String) -> AppResult<Option<String>> {
+    Ok(registry.find_parent_repo(&path)?)
+}
+
 #[tauri::command]
 pub async fn clone_repo(
     app: AppHandle,
