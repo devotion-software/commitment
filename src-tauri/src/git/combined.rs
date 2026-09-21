@@ -286,14 +286,13 @@ pub fn set_staged(
 ) -> Result<(), CommitmentError> {
     let any_checked = selections.iter().any(|s| !s.lines.is_empty());
 
-    // New / deleted files have no sub-file granularity — treat any checked line
-    // as "stage the whole file", none as "unstage it".
     let diff = full_diff(repo, file)?;
-    let status = find_delta(&diff, file).map(|(_, s)| s);
-    if matches!(
-        status,
-        Some(git2::Delta::Added | git2::Delta::Untracked | git2::Delta::Deleted)
-    ) {
+    let delta = find_delta(&diff, file);
+    let status = delta.map(|(_, s)| s);
+
+    // A deleted file has no working-tree content to partially stage — treat any
+    // checked line as "stage the whole file", none as "unstage it".
+    if matches!(status, Some(git2::Delta::Deleted)) {
         drop(diff);
         return if any_checked {
             stage::stage_file(repo, file)
@@ -302,12 +301,25 @@ pub fn set_staged(
         };
     }
 
-    // Build the forward patch for the checked lines *before* mutating the index.
     let checked: HashMap<usize, HashSet<usize>> = selections
         .iter()
         .map(|s| (s.hunk, s.lines.iter().copied().collect()))
         .collect();
-    let patch_text = match find_delta(&diff, file) {
+
+    // New / untracked files have no index entry, so there is no preimage for a
+    // forward patch to apply against (`repo.apply` errors with "index does not
+    // contain <path>"). Their combined diff is all additions, so build the staged
+    // blob directly from the checked lines and write it into the index.
+    if matches!(status, Some(git2::Delta::Added | git2::Delta::Untracked)) {
+        let result = stage_new_file(repo, &diff, file, &checked);
+        drop(diff);
+        return result;
+    }
+
+    // Modified file: build the forward patch for the checked lines *before*
+    // mutating the index, reset the entry to HEAD, then apply so the index becomes
+    // exactly HEAD + checked.
+    let patch_text = match delta {
         Some((idx, _)) => match Patch::from_diff(&diff, idx)? {
             Some(patch) => build_checked_patch(&patch, file, &checked)?,
             None => None,
@@ -316,13 +328,73 @@ pub fn set_staged(
     };
     drop(diff);
 
-    // Reset the file's index entry to HEAD, then apply the checked changes so the
-    // index becomes exactly HEAD + checked.
     stage::unstage_file(repo, file)?;
     if let Some(text) = patch_text {
         let diff = Diff::from_buffer(text.as_bytes())?;
         repo.apply(&diff, ApplyLocation::Index, None)?;
     }
+    Ok(())
+}
+
+/// Stage a subset of a new/untracked file's lines by rebuilding its index entry
+/// from the checked additions. With nothing checked the entry is removed, leaving
+/// the file untracked again.
+fn stage_new_file(
+    repo: &Repository,
+    diff: &Diff,
+    file: &str,
+    checked: &HashMap<usize, HashSet<usize>>,
+) -> Result<(), CommitmentError> {
+    let Some((idx, _)) = find_delta(diff, file) else {
+        return Ok(());
+    };
+    let Some(patch) = Patch::from_diff(diff, idx)? else {
+        return Ok(());
+    };
+
+    let mut content: Vec<u8> = Vec::new();
+    for h in 0..patch.num_hunks() {
+        let (_, line_count) = patch.hunk(h)?;
+        let sel = checked.get(&h);
+        for l in 0..line_count {
+            let line = patch.line_in_hunk(h, l)?;
+            if line.origin() != '+' {
+                continue;
+            }
+            if sel.map(|s| s.contains(&l)).unwrap_or(false) {
+                content.extend_from_slice(line.content());
+            }
+        }
+    }
+
+    // Nothing checked → the file should not be staged at all.
+    if content.is_empty() {
+        return stage::unstage_file(repo, file);
+    }
+
+    let mode = match patch.delta().new_file().mode() {
+        git2::FileMode::BlobExecutable => 0o100_755,
+        _ => 0o100_644,
+    };
+    let entry = git2::IndexEntry {
+        ctime: git2::IndexTime::new(0, 0),
+        mtime: git2::IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id: git2::Oid::zero(),
+        flags: 0,
+        flags_extended: 0,
+        path: file.as_bytes().to_vec(),
+    };
+    let mut index = repo.index()?;
+    // `add_frombuffer` fills in the real oid and file_size and replaces any
+    // existing entry at this path.
+    index.add_frombuffer(&entry, &content)?;
+    index.write()?;
     Ok(())
 }
 
@@ -619,6 +691,64 @@ mod tests {
             .iter()
             .any(|e| e.path == "new.txt"));
 
+        set_staged(&repo, "new.txt", &[]).unwrap();
+        assert!(!get_status(&repo)
+            .unwrap()
+            .staged
+            .iter()
+            .any(|e| e.path == "new.txt"));
+    }
+
+    #[test]
+    fn new_file_stages_only_checked_lines() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        write_file(repo.workdir().unwrap(), "new.txt", "one\ntwo\nthree\n");
+
+        // Stage only the middle line of an untracked file (the reported bug: this
+        // used to stage the whole file, after which nothing could be unchecked).
+        let fd = diff_file_full(&repo, "new.txt").unwrap();
+        let two = ordinal(&fd, 0, |l| l.content.trim_end() == "two");
+        set_staged(&repo, "new.txt", &[sel(0, &[two])]).unwrap();
+
+        // The index entry holds exactly the one checked line.
+        let staged = diff_staged(&repo, "new.txt").unwrap();
+        let text: String = staged
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .map(|l| l.content.clone())
+            .collect();
+        assert_eq!(text, "two\n");
+
+        // The combined diff flags only that line staged; the others stay unstaged
+        // and can therefore still be toggled.
+        let fd = diff_file_full(&repo, "new.txt").unwrap();
+        for line in fd.hunks.iter().flat_map(|h| &h.lines) {
+            match line.content.trim_end() {
+                "two" => assert!(line.staged, "checked line is staged"),
+                "one" | "three" => assert!(!line.staged, "unchecked line stays unstaged"),
+                _ => {}
+            }
+        }
+
+        // Re-sending a different subset re-stages absolutely — the old line clears.
+        let fd = diff_file_full(&repo, "new.txt").unwrap();
+        let three = ordinal(&fd, 0, |l| l.content.trim_end() == "three");
+        set_staged(&repo, "new.txt", &[sel(0, &[three])]).unwrap();
+        let staged = diff_staged(&repo, "new.txt").unwrap();
+        let text: String = staged
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .map(|l| l.content.clone())
+            .collect();
+        assert_eq!(text, "three\n");
+
+        // Empty selection unstages entirely, back to untracked.
         set_staged(&repo, "new.txt", &[]).unwrap();
         assert!(!get_status(&repo)
             .unwrap()

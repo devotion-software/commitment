@@ -27,19 +27,32 @@ pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentErr
     Ok(())
 }
 
-/// Unstage a path: reset its index entry back to the HEAD version. On an unborn
-/// branch (no HEAD commit) this simply removes it from the index.
+/// Unstage a path: reset its index entry back to the HEAD version. A path that
+/// exists in HEAD is reset to that version; a path absent from HEAD is removed
+/// from the index. A path that is in neither HEAD nor the index (purely
+/// untracked) is already unstaged, so this is a no-op — `reset_default` would
+/// otherwise error with "index does not contain <path>".
 pub fn unstage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
     let path = Path::new(rel_path);
+    let in_index = repo.index()?.get_path(path, 0).is_some();
     match repo.head() {
         Ok(head) => {
             let head_commit = head.peel_to_commit()?;
-            repo.reset_default(Some(head_commit.as_object()), [path])?;
+            let in_head = head_commit.tree()?.get_path(path).is_ok();
+            if in_head {
+                repo.reset_default(Some(head_commit.as_object()), [path])?;
+            } else if in_index {
+                let mut index = repo.index()?;
+                index.remove_path(path)?;
+                index.write()?;
+            }
         }
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
-            let mut index = repo.index()?;
-            index.remove_path(path)?;
-            index.write()?;
+            if in_index {
+                let mut index = repo.index()?;
+                index.remove_path(path)?;
+                index.write()?;
+            }
         }
         Err(e) => return Err(e.into()),
     }
