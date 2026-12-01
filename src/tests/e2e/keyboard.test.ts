@@ -77,7 +77,7 @@ describe('keyboard help', () => {
 describe('changes view keys', () => {
   beforeEach(() => localStorage.clear());
 
-  function setup() {
+  function setup(onOpenFile?: () => void) {
     const repo = new RepoStore('/repo');
     repo.status = {
       branch: 'main',
@@ -93,10 +93,26 @@ describe('changes view keys', () => {
     const stage = vi.spyOn(repo, 'stage').mockResolvedValue();
     const unstage = vi.spyOn(repo, 'unstage').mockResolvedValue();
     const discard = vi.spyOn(repo, 'discard').mockResolvedValue();
-    render(ChangesView, { props: { repo } });
+    render(ChangesView, { props: { repo, onOpenFile } });
     const list = screen.getByRole('listbox', { name: 'Changed files' });
     return { repo, list, stage, unstage, discard };
   }
+
+  it('clicking a file opens it (single panel mode switches to the diff)', async () => {
+    const onOpenFile = vi.fn();
+    const { repo } = setup(onOpenFile);
+    await fireEvent.click(screen.getByRole('option', { name: /a\.ts/ }));
+    expect(repo.select).toHaveBeenCalledWith('a.ts', false);
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('arrowing and Space do not open the file', async () => {
+    const onOpenFile = vi.fn();
+    const { list } = setup(onOpenFile);
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    await fireEvent.keyDown(list, { key: ' ' });
+    expect(onOpenFile).not.toHaveBeenCalled();
+  });
 
   it('s and d are left for the panel-jump keys', async () => {
     const { list, stage, discard } = setup();

@@ -18,7 +18,15 @@
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { onMount, tick } from 'svelte';
 
-  let { repo }: { repo: RepoStore } = $props();
+  let {
+    repo,
+    onOpenFile,
+  }: {
+    repo: RepoStore;
+    /** A file was chosen on purpose (click, or Enter on it), not just arrowed
+     *  to. Single panel mode uses it to switch to the diff. */
+    onOpenFile?: () => void;
+  } = $props();
 
   const prefs = usePreferences();
   const accounts = useAccounts();
@@ -288,7 +296,7 @@
               aria-selected={isSelected(entry, true)}
               data-nav-index={i}
               tabindex={rovingTabindex(stagedIndex, i)}
-              onclick={() => repo.select(entry.path, true)}
+              onclick={() => (repo.select(entry.path, true), onOpenFile?.())}
             >
               <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
               <span class="file-name">{entry.path}</span>
@@ -330,7 +338,7 @@
               aria-selected={isSelected(entry, false)}
               data-nav-index={i}
               tabindex={rovingTabindex(unstagedIndex, i)}
-              onclick={() => repo.select(entry.path, false)}
+              onclick={() => (repo.select(entry.path, false), onOpenFile?.())}
             >
               <span class="glyph {entry.status}">{statusGlyph[entry.status] ?? '?'}</span>
               <span class="file-name">{entry.path}</span>
@@ -399,7 +407,7 @@
               aria-selected={isSelectedPath(u.path)}
               data-nav-index={i}
               tabindex={(unifiedIndex < 0 ? i === 0 : unifiedIndex === i) ? 0 : -1}
-              onclick={() => selectUnified(u)}
+              onclick={() => (selectUnified(u), onOpenFile?.())}
             >
               <span class="glyph {u.status}">{statusGlyph[u.status] ?? '?'}</span>
               <span class="file-name">{u.path}</span>

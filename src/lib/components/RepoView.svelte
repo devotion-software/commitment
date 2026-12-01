@@ -17,6 +17,8 @@
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { focusRegionEntry } from '$lib/util/listNav';
+  import { tick } from 'svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
@@ -44,6 +46,15 @@
   const showRight = $derived(!single || single === 'branches' || single === 'prs');
   const rightTab = $derived(single === 'branches' || single === 'prs' ? single : null);
 
+  // Single panel mode, file list only: choosing a file opens its diff.
+  let viewEl = $state<HTMLDivElement>();
+  async function openFileDiff() {
+    panels.showPanel('diff');
+    await tick();
+    const region = viewEl?.querySelector<HTMLElement>('[data-focus-region="diff"]');
+    if (region) focusRegionEntry(region);
+  }
+
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.
   const diffActions = $derived.by<DiffViewerActions | null>(() => {
@@ -59,7 +70,7 @@
 
 <!-- Changes/history sit in the middle; the tabbed right panel (branches, pull
      requests) is on the right, so the main work area is centred. -->
-<div class="repo-view">
+<div class="repo-view" bind:this={viewEl}>
   {#if showCenter}
     <div class="center">
       <BisectBar {repo} />
@@ -75,7 +86,7 @@
               class:no-anim={panels.dragging}
               data-focus-region="changes"
             >
-              <ChangesView {repo} />
+              <ChangesView {repo} onOpenFile={single === 'files' ? openFileDiff : undefined} />
               {#if !single && !panels.collapsed.changes}
                 <PanelResizer panel="changes" edge="right" label="Resize file list" />
               {/if}
