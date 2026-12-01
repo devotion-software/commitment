@@ -6,6 +6,7 @@ import {
   chordIndex,
   findConflict,
   type CommandDef,
+  chordKeys,
 } from './keymap';
 
 function ev(
@@ -100,5 +101,14 @@ describe('chordIndex + findConflict', () => {
   it('no conflict for a free chord', () => {
     const m = effectiveBindings(cmds, {});
     expect(findConflict(m, 'Mod+z', 'b')).toBeNull();
+  });
+});
+
+describe('chordKeys', () => {
+  it('splits a chord into one display key per keycap', () => {
+    expect(chordKeys('Mod+Shift+p')).toEqual(['⌘', '⇧', 'P']);
+    expect(chordKeys('Mod+Alt+ArrowRight')).toEqual(['⌘', '⌥', '→']);
+    expect(chordKeys('Mod+Shift+p', false)).toEqual(['Ctrl', 'Shift', 'P']);
+    expect(chordKeys(null)).toEqual([]);
   });
 });

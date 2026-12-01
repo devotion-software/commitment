@@ -38,7 +38,13 @@ export const COMMANDS: CommandDef[] = [
     category: 'Repository',
     defaultChord: 'Mod+Shift+b',
   },
-  { id: 'toggle-sidebar', label: 'Toggle Sidebar', category: 'View', defaultChord: 'Mod+b' },
+  {
+    id: 'toggle-projects',
+    label: 'Show / Hide Projects',
+    category: 'View',
+    defaultChord: 'Mod+Shift+e',
+  },
+  { id: 'toggle-sidebar', label: 'Toggle Side Panel', category: 'View', defaultChord: 'Mod+b' },
   {
     id: 'toggle-file-list',
     label: 'Toggle File List',
@@ -47,7 +53,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'toggle-pr-panel',
-    label: 'Toggle Pull Requests Panel',
+    label: 'Show / Hide Pull Requests',
     category: 'View',
     defaultChord: 'Mod+Shift+p',
   },

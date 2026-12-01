@@ -8,13 +8,9 @@
   import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
   import ExternalLinkIcon from '$lib/components/icons/ExternalLinkIcon.svelte';
   import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
-  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
-  import { usePanels } from '$lib/stores/panels.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
-
-  const panels = usePanels();
 
   let commentDraft = $state('');
   let mergeMethod = $state<MergeMethod>('merge');
@@ -90,12 +86,7 @@
   }
 </script>
 
-<aside
-  class="pr-panel"
-  class:collapsed={panels.collapsed.pr}
-  class:no-anim={panels.dragging}
-  data-focus-region="pr"
->
+<div class="pr-panel" data-focus-region="pr">
   {#if pr}
     <!-- PR detail -->
     <header class="pr-detail-head">
@@ -264,36 +255,16 @@
       </ul>
     {/if}
   {/if}
-  {#if !panels.collapsed.pr}
-    <PanelResizer panel="pr" edge="left" label="Resize PR panel" />
-  {/if}
-</aside>
+</div>
 
 <style>
+  /* Tab content of the right panel (RightPanel provides the floating shell,
+     tabs and resize handle). */
   .pr-panel {
-    position: relative;
     display: flex;
     flex-direction: column;
-    width: var(--right-sidebar-width);
-    flex-shrink: 0;
-    background: var(--color-bg-secondary);
-    border: 1px solid var(--color-border);
-    border-radius: var(--panel-radius);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    opacity: var(--panel-opacity);
-    overflow: hidden;
-    transition:
-      width var(--transition-md) ease,
-      margin var(--transition-md) ease;
-  }
-  .pr-panel.collapsed {
-    width: 0;
-    border-width: 0;
-    margin-left: calc(-1 * var(--panel-spacing));
-  }
-  .pr-panel.no-anim {
-    transition: none;
+    flex: 1;
+    min-height: 0;
   }
   .pr-list-head,
   .pr-detail-head {

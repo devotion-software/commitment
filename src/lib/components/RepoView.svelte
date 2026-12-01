@@ -1,25 +1,26 @@
 <script lang="ts">
   import type { RepoTab } from '$lib/types';
   import { useRepo } from '$lib/stores/repo.svelte';
-  import Sidebar from './Sidebar.svelte';
   import ChangesView from './ChangesView.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
   import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
+  import RightPanel from './RightPanel.svelte';
   import BisectBar from './BisectBar.svelte';
-  import PrPanel from './PrPanel.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
   import AddRemoteDialog from './AddRemoteDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
   const panels = usePanels();
+  const prefs = usePreferences();
 
   // One store per repo path; re-derives when the active tab changes.
   const repo = $derived(useRepo(tab.path));
@@ -45,8 +46,9 @@
   });
 </script>
 
+<!-- Changes/history sit in the middle; the tabbed right panel (branches, pull
+     requests) is on the right, so the main work area is centred. -->
 <div class="repo-view">
-  <Sidebar {repo} />
   <div class="center">
     <BisectBar {repo} />
     {#if repo.inConflict}
@@ -78,11 +80,13 @@
     {:else}
       <div class="split"><HistoryView {repo} /></div>
     {/if}
-    <StatusBar {repo} />
+    {#if !prefs.current.showStatusBar}
+      <!-- With the bottom status bar hidden, conflicts and errors still need
+           somewhere to show: a slim strip at the foot of the center panel. -->
+      <StatusBar {repo} />
+    {/if}
   </div>
-  {#if repo.hasForge}
-    <PrPanel {repo} />
-  {/if}
+  <RightPanel {repo} />
 </div>
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
@@ -97,7 +101,7 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    /* Gaps between the sidebar / center / PR floating panels. */
+    /* Gap between the center and right floating panels. */
     gap: var(--panel-spacing);
   }
 
@@ -127,10 +131,13 @@
     width: var(--changes-width, 320px);
     flex-shrink: 0;
     overflow: hidden;
-    transition: width var(--transition-md) ease;
+    /* Divides the file list from the diff. */
+    border-right: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
   }
   .changes-col.collapsed {
     width: 0;
+    border-right-width: 0;
   }
   .changes-col.no-anim {
     transition: none;

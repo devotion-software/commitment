@@ -64,14 +64,14 @@
   --sidebar-width: 240px;
   --sidebar-min-width: 160px;
   --sidebar-max-width: 500px;
-  --right-sidebar-width: 300px;
-  --right-sidebar-min-width: 220px;
-  --right-sidebar-max-width: 520px;
   --titlebar-height: 46px;
   --tabbar-height: 38px;
   --toolbar-height: 46px;
   --statusbar-height: 30px;
   --resize-handle-size: 4px;
+  /* Side panels slide in/out like Rowmance's (200ms, cubic ease-out). A
+     complete value: use as `width var(--transition-panel)`, adding no easing. */
+  --transition-panel: 200ms cubic-bezier(0.33, 1, 0.68, 1);
 
   /* ── Diff / list rows ───────────────────────────────────────────────────── */
   --row-height: 30px;

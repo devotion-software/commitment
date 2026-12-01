@@ -6,7 +6,7 @@ export interface PaletteItem {
   title: string;
   subtitle?: string;
   group: string;
-  /** Current keyboard shortcut, shown on the right (display-formatted). */
+  /** Current keyboard shortcut as a raw chord (e.g. `Mod+k`), shown on the right. */
   shortcut?: string;
   /** Extra terms to match against (branch names, aliases…). */
   keywords?: string[];

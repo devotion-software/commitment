@@ -378,8 +378,10 @@ export interface ThemeData {
  *  view. */
 export interface DiffViewerActions {
   /** Apply the exact set of staged changed-lines for the file. The viewer sends
-   *  the full desired selection; the backend rebuilds the index as HEAD + it. */
-  setStaged: (_selections: { hunk: number; lines: number[] }[]) => void;
+   *  the full desired selection; the backend rebuilds the index as HEAD + it.
+   *  Return the request's promise so the viewer can hold its optimistic state
+   *  until the reloaded diff arrives. */
+  setStaged: (_selections: { hunk: number; lines: number[] }[]) => Promise<void> | void;
   /** Discard the given changed-lines, reverting them to HEAD. */
   discardLines: (_selections: { hunk: number; lines: number[] }[]) => void;
 }

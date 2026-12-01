@@ -296,9 +296,9 @@
     flex-direction: column;
     width: 44%;
     min-width: 320px;
-    /* Tinted like the changes file list; the tint separates it from the
-       commit detail rather than a rule. */
-    background: var(--color-bg-secondary);
+    /* Same treatment as the changes file list: themed background, divided
+       from the commit detail by a line. */
+    border-right: 1px solid var(--color-border);
   }
 
   .history-toolbar {

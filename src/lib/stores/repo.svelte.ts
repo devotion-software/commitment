@@ -257,7 +257,10 @@ export class RepoStore {
 
   async refresh(): Promise<void> {
     this.loading = true;
-    this.error = null;
+    // Deliberately *not* clearing `error` here: refreshes also run on their own
+    // (the file watcher fires right after a failed operation touches the
+    // index), which used to wipe the message within half a second. An error
+    // stays until it's dismissed or the next user action (`mutate`) starts.
     try {
       const [status, branches, remotes, stashes] = await Promise.all([
         git.getStatus(this.path),

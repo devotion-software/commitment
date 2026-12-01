@@ -98,6 +98,8 @@
   const appearanceIsDefault = $derived(
     prefs.isDefault('defaultView') &&
       prefs.isDefault('defaultDiffView') &&
+      prefs.isDefault('showStatusBar') &&
+      prefs.isDefault('showPanelToggles') &&
       theme.current === 'system',
   );
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
@@ -113,6 +115,8 @@
   async function resetAppearance() {
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
+    await prefs.reset('showStatusBar');
+    await prefs.reset('showPanelToggles');
     theme.set('system');
   }
 
@@ -427,6 +431,37 @@
                     { value: 'split', label: 'Split' },
                   ]}
                   onchange={(v) => prefs.set('defaultDiffView', v as 'unified' | 'split')}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Show Status Bar</span>
+                  <span class="label-hint"
+                    >A bar along the bottom showing the branch, its upstream and remote, and the
+                    working-tree state</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Show Status Bar"
+                  checked={prefs.current.showStatusBar}
+                  onchange={(c) => prefs.set('showStatusBar', c)}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Show Panel Buttons</span>
+                  <span class="label-hint"
+                    >Buttons at either end of the status bar to show or hide the projects panel and
+                    the side panel</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Show Panel Buttons"
+                  checked={prefs.current.showPanelToggles}
+                  disabled={!prefs.current.showStatusBar}
+                  onchange={(c) => prefs.set('showPanelToggles', c)}
                 />
               </div>
             </div>

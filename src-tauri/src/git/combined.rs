@@ -189,6 +189,12 @@ fn build_checked_patch(
     out.push_str(&format!("--- a/{file}\n"));
     out.push_str(&format!("+++ b/{file}\n"));
     let mut any_hunk = false;
+    // Net lines added (+) or removed (−) by the hunks emitted so far. The
+    // patch's new side is HEAD plus only the checked changes, so a hunk's new
+    // start is its old start shifted by what the earlier *emitted* hunks
+    // contribute — not the new start from the full diff, which assumes every
+    // change is included (libgit2 rejects the mismatch: "hunk … did not apply").
+    let mut offset: i64 = 0;
 
     for h in 0..patch.num_hunks() {
         let (hunk, line_count) = patch.hunk(h)?;
@@ -254,13 +260,24 @@ fn build_checked_patch(
             .iter()
             .filter(|e| e.prefix == ' ' || e.prefix == '+')
             .count();
+        // Unified-diff convention: a side with zero lines names the line
+        // *before* the change, so convert to a 1-based first line, shift, and
+        // convert back.
+        let first_old = hunk.old_start() as i64 + if old_count == 0 { 1 } else { 0 };
+        let first_new = first_old + offset;
+        let new_start = if new_count == 0 {
+            first_new - 1
+        } else {
+            first_new
+        };
         out.push_str(&format!(
             "@@ -{},{} +{},{} @@\n",
             hunk.old_start(),
             old_count,
-            hunk.new_start(),
+            new_start.max(0),
             new_count
         ));
+        offset += new_count as i64 - old_count as i64;
         for e in &emitted {
             out.push(e.prefix);
             out.push_str(&e.content);
@@ -418,6 +435,9 @@ fn build_revert_patch(
     out.push_str(&format!("--- a/{file}\n"));
     out.push_str(&format!("+++ b/{file}\n"));
     let mut any_hunk = false;
+    // Net lines added/removed by the hunks emitted so far — see
+    // build_checked_patch: the new side's start must account for earlier hunks.
+    let mut offset: i64 = 0;
 
     for h in 0..patch.num_hunks() {
         let (hunk, line_count) = patch.hunk(h)?;
@@ -476,13 +496,24 @@ fn build_revert_patch(
             .iter()
             .filter(|e| e.prefix == ' ' || e.prefix == '+')
             .count();
+        // The new side is the working tree after the discard: its start is the
+        // hunk's working-tree start shifted by earlier emitted hunks (not
+        // HEAD's start, which ignores every other change in the file).
+        let first_old = hunk.new_start() as i64 + if old_count == 0 { 1 } else { 0 };
+        let first_new = first_old + offset;
+        let new_start = if new_count == 0 {
+            first_new - 1
+        } else {
+            first_new
+        };
         out.push_str(&format!(
             "@@ -{},{} +{},{} @@\n",
             hunk.new_start(),
             old_count,
-            hunk.old_start(),
+            new_start.max(0),
             new_count
         ));
+        offset += new_count as i64 - old_count as i64;
         for e in &emitted {
             out.push(e.prefix);
             out.push_str(&e.content);
@@ -673,6 +704,94 @@ mod tests {
             "all unstaged"
         );
         assert!(status.unstaged.iter().any(|e| e.path == "f.txt"));
+    }
+
+    /// Regression: staging a later hunk while an earlier hunk is unstaged or
+    /// only partly staged used to fail with "hunk … did not apply", because the
+    /// later hunk's `+new` start was copied from the full diff instead of being
+    /// shifted by what the earlier hunks actually contribute.
+    #[test]
+    fn later_hunk_stages_after_earlier_hunk_is_skipped_or_partial() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let original: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        commit_file(&repo, "f.txt", &original, "init");
+        // Hunk 0: three lines inserted near the top. Hunk 1: a line changed
+        // near the bottom (far enough away to be a separate hunk).
+        let modified = original
+            .replace("line 2\n", "line 2\nnew a\nnew b\nnew c\n")
+            .replace("line 27\n", "line 27 changed\n");
+        write_file(repo.workdir().unwrap(), "f.txt", &modified);
+
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        assert_eq!(fd.hunks.len(), 2, "two separate hunks");
+        let changes = |h: usize| -> Vec<usize> {
+            fd.hunks[h]
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.kind != DiffLineKind::Context)
+                .map(|(i, _)| i)
+                .collect()
+        };
+
+        // Only the later hunk, with the earlier one left unstaged.
+        set_staged(&repo, "f.txt", &[sel(1, &changes(1))]).unwrap();
+        let fd2 = diff_file_full(&repo, "f.txt").unwrap();
+        assert!(fd2.hunks[1]
+            .lines
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Context)
+            .all(|l| l.staged));
+        assert!(fd2.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Context)
+            .all(|l| !l.staged));
+
+        // The earlier hunk partly staged (one of three insertions) plus the
+        // later hunk in full.
+        let first_add = changes(0)[0];
+        set_staged(&repo, "f.txt", &[sel(0, &[first_add]), sel(1, &changes(1))]).unwrap();
+        let fd3 = diff_file_full(&repo, "f.txt").unwrap();
+        let staged0 = fd3.hunks[0].lines.iter().filter(|l| l.staged).count();
+        assert_eq!(staged0, 1, "one insertion staged in the first hunk");
+        assert!(fd3.hunks[1]
+            .lines
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Context)
+            .all(|l| l.staged));
+    }
+
+    /// Regression (discard counterpart): discarding a line in a later hunk
+    /// while an earlier hunk keeps its changes must not fail to apply.
+    #[test]
+    fn discard_in_later_hunk_after_earlier_insertions() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let original: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        commit_file(&repo, "f.txt", &original, "init");
+        let modified = original
+            .replace("line 2\n", "line 2\nnew a\nnew b\nnew c\n")
+            .replace("line 27\n", "line 27 changed\n");
+        write_file(repo.workdir().unwrap(), "f.txt", &modified);
+
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let changed: Vec<usize> = fd.hunks[1]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind != DiffLineKind::Context)
+            .map(|(i, _)| i)
+            .collect();
+        discard_lines(&repo, "f.txt", &[sel(1, &changed)]).unwrap();
+
+        let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert!(
+            content.contains("new a\nnew b\nnew c\n"),
+            "earlier hunk kept"
+        );
+        assert!(content.contains("line 27\n") && !content.contains("line 27 changed"));
     }
 
     #[test]

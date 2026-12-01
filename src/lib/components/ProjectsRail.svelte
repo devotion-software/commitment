@@ -68,65 +68,95 @@
 <nav
   class="rail"
   class:collapsed
+  class:hidden={panels.railHidden}
   class:no-anim={panels.dragging}
   aria-label="Projects"
+  aria-hidden={panels.railHidden ? 'true' : undefined}
+  inert={panels.railHidden}
   data-focus-region="rail"
 >
-  <div class="rail-head">
-    <button class="rail-btn home" title="Projects home" aria-label="Projects home" onclick={onHome}>
-      <HomeIcon width={16} height={16} />
-      {#if !collapsed}<span>Projects</span>{/if}
-    </button>
-    <button
-      class="rail-collapse"
-      title={collapsed ? 'Expand' : 'Collapse'}
-      aria-label={collapsed ? 'Expand projects rail' : 'Collapse projects rail'}
-      onclick={() => panels.toggleCollapsed('rail')}
-    >
-      <SidebarLeftIcon />
-    </button>
-  </div>
+  <div class="panel-clip">
+    <div class="rail-head">
+      <button
+        class="rail-btn home"
+        title="Projects home"
+        aria-label="Projects home"
+        onclick={onHome}
+      >
+        <HomeIcon width={16} height={16} />
+        {#if !collapsed}<span>Projects</span>{/if}
+      </button>
+    </div>
 
-  <div
-    class="rail-list"
-    role="listbox"
-    aria-label="Projects"
-    tabindex="-1"
-    bind:this={railEl}
-    onkeydown={onRailKeydown}
-  >
-    {#each projects.sections as section (section.group ? section.group.id : 'ungrouped')}
-      {#if section.projects.length > 0}
-        {#if section.group && !collapsed}
-          <div class="rail-group">
-            <FolderIcon width={11} height={11} />
-            <span>{section.group.name}</span>
-          </div>
-        {/if}
-        {#each section.projects as project (project.path)}
-          <button
-            class="rail-item"
-            class:active={project.path === activePath}
-            role="option"
-            aria-selected={railIndex === railIndexOf(project.path)}
-            data-nav-index={railIndexOf(project.path)}
-            tabindex={railIndex === railIndexOf(project.path) ? 0 : -1}
-            title={project.path}
-            onclick={() => onOpen(project.path)}
-            oncontextmenu={(e) => openMenu(e, project)}
-          >
+    <div
+      class="rail-list"
+      role="listbox"
+      aria-label="Projects"
+      tabindex="-1"
+      bind:this={railEl}
+      onkeydown={onRailKeydown}
+    >
+      {#each projects.sections as section, si (section.group ? section.group.id : 'ungrouped')}
+        {#if section.projects.length > 0}
+          {#if section.group}
             {#if collapsed}
-              <span class="rail-initials">{initials(project.name)}</span>
+              <!-- Collapsed: a folder glyph marks where each folder starts; its
+                 name is in the tooltip. -->
+              <div class="rail-group-mini" title={section.group.name}>
+                <FolderIcon width={12} height={12} />
+              </div>
             {:else}
-              <span class="rail-name">{project.name}</span>
+              <div class="rail-group">
+                <FolderIcon width={11} height={11} />
+                <span>{section.group.name}</span>
+              </div>
             {/if}
-          </button>
-        {/each}
-      {/if}
-    {/each}
+          {:else if si > 0}
+            <!-- Ungrouped projects after folders: a rule so they don't read as
+               part of the last folder. -->
+            <div class="rail-sep" role="separator"></div>
+          {/if}
+          {#each section.projects as project (project.path)}
+            <button
+              class="rail-item"
+              class:active={project.path === activePath}
+              data-nav-pill
+              role="option"
+              aria-selected={railIndex === railIndexOf(project.path)}
+              data-nav-index={railIndexOf(project.path)}
+              tabindex={railIndex === railIndexOf(project.path) ? 0 : -1}
+              title={project.path}
+              onclick={() => onOpen(project.path)}
+              oncontextmenu={(e) => openMenu(e, project)}
+            >
+              {#if collapsed}
+                <span class="rail-initials">{initials(project.name)}</span>
+              {:else}
+                <span class="rail-name">{project.name}</span>
+              {/if}
+            </button>
+          {/each}
+        {/if}
+      {/each}
+    </div>
+
+    <!-- Switches expanded ⇄ compact. It sits in a footer at the same spot in
+         both states, so it never jumps under the pointer. (Hiding the rail
+         entirely is the status bar's left button, the View menu or ⇧⌘E.) -->
+    <div class="rail-foot">
+      <button
+        class="rail-collapse"
+        title={collapsed ? 'Expand projects' : 'Compact projects'}
+        aria-label={collapsed ? 'Expand projects rail' : 'Compact projects rail'}
+        aria-expanded={!collapsed}
+        onclick={() => panels.toggleCollapsed('rail')}
+      >
+        <SidebarLeftIcon />
+      </button>
+    </div>
   </div>
-  {#if !collapsed}
-    <PanelResizer panel="rail" edge="right" label="Resize projects rail" />
+  {#if !collapsed && !panels.railHidden}
+    <PanelResizer panel="rail" edge="right" placement="border" label="Resize projects rail" />
   {/if}
 </nav>
 
@@ -195,11 +225,19 @@
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
-    overflow: hidden;
-    transition: width var(--transition-md) ease;
+    transition:
+      width var(--transition-panel),
+      margin var(--transition-panel);
   }
   .rail.collapsed {
     width: 48px;
+  }
+  /* Hidden: slide to nothing; the negative margin absorbs the flex gap so the
+     repo panels slide flush to the window edge. */
+  .rail.hidden {
+    width: 0;
+    border-width: 0;
+    margin-right: calc(-1 * var(--panel-spacing));
   }
   .rail.no-anim {
     transition: none;
@@ -210,9 +248,6 @@
     align-items: center;
     gap: var(--spacing-1);
     padding: var(--spacing-2);
-  }
-  .rail.collapsed .rail-head {
-    flex-direction: column;
   }
 
   .rail-btn.home {
@@ -229,6 +264,13 @@
   .rail-btn.home:hover {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
+  }
+
+  .rail-foot {
+    display: flex;
+    /* (48px collapsed width − 26px button) / 2 = 11px: the same inset in both
+       states keeps the button stationary while the rail resizes. */
+    padding: var(--spacing-2) 11px;
   }
 
   .rail-collapse {
@@ -267,6 +309,22 @@
     color: var(--color-text-muted);
   }
 
+  .rail-group-mini {
+    display: flex;
+    justify-content: center;
+    padding: var(--spacing-2) 0 2px;
+    color: var(--color-text-muted);
+  }
+  .rail-group-mini:first-child {
+    padding-top: 0;
+  }
+
+  .rail-sep {
+    height: 1px;
+    margin: var(--spacing-2) var(--spacing-1);
+    background: var(--color-border);
+  }
+
   .rail-item {
     display: flex;
     align-items: center;
@@ -275,7 +333,7 @@
     color: var(--color-text-secondary);
     font-size: var(--font-size-md);
     text-align: left;
-    border-left: 2px solid transparent;
+    position: relative;
   }
   .rail.collapsed .rail-item {
     justify-content: center;
@@ -285,10 +343,23 @@
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
   }
+  /* The open project: stronger text and a short accent pill on the left edge.
+     Keyboard focus is shown separately by the shared list styles (a tint), so
+     the two never stack into a double bar. */
   .rail-item.active {
-    background: var(--color-bg-active);
     color: var(--color-text-primary);
-    border-left-color: var(--color-accent);
+    font-weight: var(--font-weight-medium);
+  }
+  .rail-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--color-accent);
+    transform: translateY(-50%);
   }
 
   .rail-name {

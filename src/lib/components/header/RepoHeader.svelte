@@ -28,6 +28,8 @@
   let repoBtn = $state<HTMLButtonElement>();
   let branchBtn = $state<HTMLButtonElement>();
 
+  const prsShown = $derived(!panels.collapsed.sidebar && panels.rightTab === 'prs');
+
   const branchLabel = $derived(
     repo.status?.branch ?? (repo.status?.detached ? 'Detached HEAD' : 'No branch'),
   );
@@ -82,14 +84,14 @@
   <span class="spacer" data-tauri-drag-region></span>
 
   {#if repo.hasForge}
-    <!-- The PR panel starts hidden; this shows how many PRs are open and
-         opens/closes the panel. -->
+    <!-- Shows how many PRs are open; opens the right panel on its Pull
+         requests tab (or hides it if that's already showing). -->
     <button
       class="hdr-btn"
-      class:active={!panels.collapsed.pr}
-      title={panels.collapsed.pr ? 'Show pull requests' : 'Hide pull requests'}
-      aria-pressed={!panels.collapsed.pr}
-      onclick={() => panels.toggleCollapsed('pr')}
+      class:active={prsShown}
+      title={prsShown ? 'Hide pull requests' : 'Show pull requests'}
+      aria-pressed={prsShown}
+      onclick={() => panels.toggleRightTab('prs')}
     >
       Pull requests
       {#if repo.pullRequests.length > 0}

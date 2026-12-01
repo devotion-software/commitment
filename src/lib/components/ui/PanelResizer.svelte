@@ -12,10 +12,15 @@
     /** Which edge of the parent panel the handle sits on, and thus which way a
      *  rightward drag grows the panel. */
     edge: 'left' | 'right';
+    /** `inside`: just inside the panel's edge (for panes within a panel).
+     *  `border`: centred on a floating panel's outer border, half over the gap,
+     *  like Rowmance — the panel must not clip its overflow (wrap its content
+     *  in `.panel-clip` instead). */
+    placement?: 'inside' | 'border';
     label?: string;
   }
 
-  const { panel, edge, label }: Props = $props();
+  const { panel, edge, placement = 'inside', label }: Props = $props();
   const panels = usePanels();
 
   let dragging = $state(false);
@@ -61,7 +66,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="resizer resizer--{edge}"
+  class="resizer resizer--{edge} resizer--{placement}"
   class:dragging
   role="separator"
   aria-orientation="vertical"
@@ -92,8 +97,7 @@
     background: transparent;
     touch-action: none;
   }
-  /* Anchored just inside the panel edge — panels clip their overflow for the
-     rounded corners, so the handle can't live out in the gap. */
+  /* Inside placement: anchored just inside the panel's edge. */
   .resizer--right {
     right: 0;
   }
@@ -121,6 +125,24 @@
   .resizer--left::after {
     left: 1px;
   }
+  /* Border placement: the handle straddles the panel's 1px border (centred
+     at −0.5px), so the line sits on the panel's edge with the grab area
+     spilling into the gap — matching Rowmance's sidebar handles. */
+  .resizer--border {
+    width: 10px;
+  }
+  .resizer--border.resizer--right {
+    right: -5.5px;
+  }
+  .resizer--border.resizer--left {
+    left: -5.5px;
+  }
+  .resizer--border::after {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
   .resizer:hover::after,
   .resizer.dragging::after {
     opacity: 0.5;

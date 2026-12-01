@@ -1,11 +1,18 @@
 /**
  * Panel layout store — persists the user-resized widths and collapsed state of
- * the resizable layout panels (projects rail, sidebar, changes column, PR
- * panel). Widths are pixel values clamped to each panel's min/max and applied as
+ * the resizable layout panels (projects rail, right panel, changes column),
+ * plus which tab the right panel shows. Widths are pixel values clamped to each panel's min/max and applied as
  * CSS variables high in the layout; collapse animates a panel's width to zero.
  */
 
-export type PanelKey = 'rail' | 'sidebar' | 'changes' | 'pr';
+/** `sidebar` is the tabbed right panel (branches, pull requests, …). */
+export type PanelKey = 'rail' | 'sidebar' | 'changes';
+
+/** The tabs of the right panel. */
+export type RightTab = 'branches' | 'prs';
+
+/** The projects rail's three states. `compact` shows initials only. */
+export type RailMode = 'expanded' | 'compact' | 'hidden';
 
 export interface PanelConfig {
   min: number;
@@ -17,14 +24,14 @@ export interface PanelConfig {
  *  swallowing the workspace. */
 export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   rail: { min: 140, max: 360, default: 200 },
-  sidebar: { min: 160, max: 500, default: 240 },
+  sidebar: { min: 200, max: 520, default: 280 },
   changes: { min: 220, max: 640, default: 320 },
-  pr: { min: 220, max: 520, default: 300 },
 };
 
-const PANEL_KEYS: PanelKey[] = ['rail', 'sidebar', 'changes', 'pr'];
+const PANEL_KEYS: PanelKey[] = ['rail', 'sidebar', 'changes'];
 
 const STORAGE_KEY = 'commitment_panels';
+const TAB_KEY = 'commitment_right_tab';
 
 type Widths = Record<PanelKey, number>;
 type Collapsed = Record<PanelKey, boolean>;
@@ -32,6 +39,9 @@ type Collapsed = Record<PanelKey, boolean>;
 interface Persisted {
   widths: Widths;
   collapsed: Collapsed;
+  /** The projects rail is hidden entirely (independent of expanded/compact,
+   *  which `collapsed.rail` keeps, so showing it again restores that). */
+  railHidden: boolean;
 }
 
 function defaultWidths(): Widths {
@@ -39,14 +49,11 @@ function defaultWidths(): Widths {
     rail: PANEL_CONFIG.rail.default,
     sidebar: PANEL_CONFIG.sidebar.default,
     changes: PANEL_CONFIG.changes.default,
-    pr: PANEL_CONFIG.pr.default,
   };
 }
 
 function defaultCollapsed(): Collapsed {
-  // The PR panel starts hidden — it's opened from the "Pull requests" button
-  // in the view bar when needed, keeping the default layout uncluttered.
-  return { rail: false, sidebar: false, changes: false, pr: true };
+  return { rail: false, sidebar: false, changes: false };
 }
 
 function clamp(key: PanelKey, value: number): number {
@@ -57,9 +64,10 @@ function clamp(key: PanelKey, value: number): number {
 function load(): Persisted {
   const widths = defaultWidths();
   const collapsed = defaultCollapsed();
+  let railHidden = false;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { widths, collapsed };
+    if (!raw) return { widths, collapsed, railHidden };
     const parsed = JSON.parse(raw) as Partial<Persisted> & Partial<Widths>;
     // Current shape: { widths, collapsed }. Legacy shape: a flat width map.
     const w = (parsed.widths ?? parsed) as Partial<Widths>;
@@ -68,15 +76,28 @@ function load(): Persisted {
       if (typeof w[key] === 'number') widths[key] = clamp(key, w[key] as number);
       if (typeof c[key] === 'boolean') collapsed[key] = c[key] as boolean;
     }
+    railHidden = parsed.railHidden === true;
   } catch {
     // Corrupt/absent storage → defaults.
   }
-  return { widths, collapsed };
+  return { widths, collapsed, railHidden };
+}
+
+function loadRightTab(): RightTab {
+  try {
+    return localStorage.getItem(TAB_KEY) === 'prs' ? 'prs' : 'branches';
+  } catch {
+    return 'branches';
+  }
 }
 
 export class PanelsStore {
   widths = $state<Widths>(defaultWidths());
   collapsed = $state<Collapsed>(defaultCollapsed());
+  /** Which tab the right panel shows. */
+  rightTab = $state<RightTab>(loadRightTab());
+  /** The projects rail is hidden (see `railMode`). */
+  railHidden = $state(false);
   /** True while a resize drag is in progress — panels suppress their width
    *  transition so dragging tracks the pointer instead of lagging behind it. */
   dragging = $state(false);
@@ -85,6 +106,26 @@ export class PanelsStore {
     const loaded = load();
     this.widths = loaded.widths;
     this.collapsed = loaded.collapsed;
+    this.railHidden = loaded.railHidden;
+  }
+
+  /** The rail's state: hidden, else compact (initials) or expanded. */
+  get railMode(): RailMode {
+    if (this.railHidden) return 'hidden';
+    return this.collapsed.rail ? 'compact' : 'expanded';
+  }
+
+  setRailMode(mode: RailMode): void {
+    this.railHidden = mode === 'hidden';
+    if (mode !== 'hidden') this.collapsed.rail = mode === 'compact';
+    this.#persist();
+  }
+
+  /** Show or hide the rail; showing restores whichever of expanded/compact
+   *  it was in before. */
+  toggleRailHidden(): void {
+    this.railHidden = !this.railHidden;
+    this.#persist();
   }
 
   set(key: PanelKey, value: number): void {
@@ -107,9 +148,36 @@ export class PanelsStore {
     this.#persist();
   }
 
+  setRightTab(tab: RightTab): void {
+    this.rightTab = tab;
+    try {
+      localStorage.setItem(TAB_KEY, tab);
+    } catch {
+      // Storage unavailable — the tab still applies this session.
+    }
+  }
+
+  /**
+   * Show the right panel on `tab`, or — when it's already open on that tab —
+   * hide it. Used by the header's "Pull requests" button and the panel
+   * shortcuts, so one control both opens a tab and puts it away.
+   */
+  toggleRightTab(tab: RightTab): void {
+    if (!this.collapsed.sidebar && this.rightTab === tab) {
+      this.setCollapsed('sidebar', true);
+    } else {
+      this.setRightTab(tab);
+      this.setCollapsed('sidebar', false);
+    }
+  }
+
   #persist(): void {
     try {
-      const payload: Persisted = { widths: this.widths, collapsed: this.collapsed };
+      const payload: Persisted = {
+        widths: this.widths,
+        collapsed: this.collapsed,
+        railHidden: this.railHidden,
+      };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage failures (private mode, etc.) — state still applies this session.

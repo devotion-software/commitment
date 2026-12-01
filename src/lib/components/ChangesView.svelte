@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
+  import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
   import type { StatusEntry, FileStatus } from '$lib/types';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
@@ -46,7 +47,21 @@
   let grabFocus = $state(false);
   onMount(() => (grabFocus = true));
 
+  // The draft message is saved per repository, so it survives switching to
+  // History, to another branch or project, and app restarts.
   let message = $state('');
+  let draftPath: string | null = null;
+  $effect.pre(() => {
+    const path = repo.path;
+    if (path !== draftPath) {
+      draftPath = path;
+      message = getCommitDraft(path);
+    }
+  });
+  $effect(() => {
+    const text = message;
+    if (draftPath) setCommitDraft(draftPath, text);
+  });
   let pendingDiscard = $state<string | null>(null);
   let fileMenu = $state<{
     x: number;
@@ -500,11 +515,12 @@
 {/if}
 
 <style>
+  /* No background of its own: the center panel's themed glass shows through
+     (stacking another translucent layer here made the list look white). */
   .changes {
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--color-bg-secondary);
   }
 
   .secret-warning {

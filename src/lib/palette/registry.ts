@@ -8,12 +8,13 @@ export interface PaletteContext {
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
-  /** Show/hide a layout panel (sidebar, file list, PR panel). */
-  onTogglePanel?: (_key: 'sidebar' | 'changes' | 'pr') => void;
+  /** Show/hide a layout panel: the projects rail, the side panel, the file
+   *  list, or the side panel's pull requests tab (`pr`). */
+  onTogglePanel?: (_key: 'rail' | 'sidebar' | 'changes' | 'pr') => void;
   onOpenSettings?: () => void;
   onManageAccounts?: () => void;
   onEditKeybindings?: () => void;
-  /** Resolve a command id to its display-formatted shortcut, for the palette. */
+  /** Resolve a command id to its raw chord (e.g. `Mod+k`), for the palette. */
   chordFor?: (_commandId: string) => string;
 }
 
@@ -102,11 +103,19 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     if (ctx.onTogglePanel) {
       const toggle = ctx.onTogglePanel;
       items.push({
+        id: 'action:toggle-projects',
+        title: 'Show / Hide Projects',
+        group: 'Actions',
+        shortcut: chord('toggle-projects'),
+        keywords: ['projects', 'rail', 'repositories', 'hide', 'show', 'panel', 'left'],
+        run: () => toggle('rail'),
+      });
+      items.push({
         id: 'action:toggle-sidebar',
-        title: 'Toggle Sidebar',
+        title: 'Toggle Side Panel',
         group: 'Actions',
         shortcut: chord('toggle-sidebar'),
-        keywords: ['branches', 'hide', 'show', 'panel'],
+        keywords: ['branches', 'pull requests', 'sidebar', 'hide', 'show', 'panel'],
         run: () => toggle('sidebar'),
       });
       items.push({
@@ -120,7 +129,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       if (repo.hasForge) {
         items.push({
           id: 'action:toggle-pr-panel',
-          title: 'Toggle Pull Requests Panel',
+          title: 'Show / Hide Pull Requests',
           group: 'Actions',
           shortcut: chord('toggle-pr-panel'),
           keywords: ['pr', 'pull request', 'merge request', 'hide', 'show', 'panel'],

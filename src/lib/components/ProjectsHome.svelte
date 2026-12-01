@@ -157,9 +157,14 @@
         class:reorder-target={dragOverKey === key && dragGroupId !== null && section.group != null}
         ondragover={(e) => {
           e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
           dragOverKey = key;
         }}
-        ondragleave={() => {
+        ondragleave={(e) => {
+          // Moving between cards inside the section fires dragleave too;
+          // only clear the highlight when the pointer really leaves it.
+          const to = e.relatedTarget as Node | null;
+          if (to && (e.currentTarget as HTMLElement).contains(to)) return;
           if (dragOverKey === key) dragOverKey = null;
         }}
         ondrop={(e) => onDrop(e, section.group)}
@@ -252,7 +257,10 @@
                 draggable="true"
                 ondragstart={(e) => {
                   dragPath = project.path;
-                  e.dataTransfer?.setData('text/plain', project.path);
+                  if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', project.path);
+                  }
                 }}
                 ondragend={() => (dragPath = null)}
                 onclick={() => onOpen(project.path)}
@@ -623,6 +631,18 @@
   .ph-card:hover {
     border-color: var(--color-border-strong);
     background: var(--color-bg-primary);
+  }
+  /* Keyboard focus: an accent border plus a soft halo that follows the card's
+     rounded corners, instead of the default offset outline. */
+  .ph-card:focus-visible {
+    outline: none;
+    border-color: var(--color-accent);
+    background: var(--color-bg-primary);
+    box-shadow: 0 0 0 3px var(--color-accent-subtle);
+  }
+  .ph-card:focus-visible .ph-remove,
+  .ph-card:focus-visible .ph-settings {
+    opacity: 1;
   }
   .ph-card:hover .ph-remove,
   .ph-card:hover .ph-settings {

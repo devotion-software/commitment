@@ -167,6 +167,14 @@ describe('RepoStore', () => {
     expect(store.loading).toBe(false);
   });
 
+  it('an error survives a background refresh until dismissed or the next action', async () => {
+    const store = new RepoStore('/repo');
+    store.error = 'hunk did not apply';
+    // e.g. the file watcher refreshing right after the failed operation
+    await store.refresh();
+    expect(store.error).toBe('hunk did not apply');
+  });
+
   it('select loads a diff for the file', async () => {
     const store = new RepoStore('/repo');
     await store.select('a.txt', false);

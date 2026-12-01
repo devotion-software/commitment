@@ -9,15 +9,11 @@
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
-  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import SidebarSection from '$lib/components/ui/SidebarSection.svelte';
-  import { usePanels } from '$lib/stores/panels.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
   let { repo }: { repo: RepoStore } = $props();
-
-  const panels = usePanels();
 
   let filter = $state('');
   // Roving cursors for arrow-key navigation of each sidebar list.
@@ -146,12 +142,7 @@
   }
 </script>
 
-<aside
-  class="sidebar"
-  class:collapsed={panels.collapsed.sidebar}
-  class:no-anim={panels.dragging}
-  data-focus-region="sidebar"
->
+<div class="sidebar" data-focus-region="sidebar">
   <div class="filter-row">
     <input class="filter" placeholder="Filter branches" bind:value={filter} />
     <button
@@ -297,11 +288,7 @@
     <WorktreesSection {repo} bind:adding={addingWorktree} />
     <SubmodulesSection {repo} bind:adding={addingSubmodule} />
   </div>
-
-  {#if !panels.collapsed.sidebar}
-    <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
-  {/if}
-</aside>
+</div>
 
 {#if addMenu}
   <ContextMenu x={addMenu.x} y={addMenu.y} open onclose={() => (addMenu = null)}>
@@ -450,33 +437,13 @@
 {/if}
 
 <style>
+  /* Tab content of the right panel (RightPanel provides the floating shell,
+     tabs and resize handle). */
   .sidebar {
-    position: relative;
     display: flex;
     flex-direction: column;
-    width: var(--sidebar-width);
-    flex-shrink: 0;
-    background: var(--color-bg-secondary);
-    border: 1px solid var(--color-border);
-    border-radius: var(--panel-radius);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    opacity: var(--panel-opacity);
-    overflow: hidden;
-    transition:
-      width var(--transition-md) ease,
-      margin var(--transition-md) ease;
-  }
-  /* Collapse to zero width; the negative margin absorbs the now-empty flex gap
-     so neighbouring panels slide flush. */
-  .sidebar.collapsed {
-    width: 0;
-    border-width: 0;
-    margin-right: calc(-1 * var(--panel-spacing));
-  }
-  /* Suppress the transition while a resize drag is tracking the pointer. */
-  .sidebar.no-anim {
-    transition: none;
+    flex: 1;
+    min-height: 0;
   }
 
   .filter-row {

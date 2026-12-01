@@ -316,8 +316,20 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some("cmd+k"),
     )?;
-    let toggle_sidebar =
-        MenuItem::with_id(app, "toggle-sidebar", "Toggle Sidebar", true, None::<&str>)?;
+    let toggle_projects = MenuItem::with_id(
+        app,
+        "toggle-projects",
+        "Show / Hide Projects",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_sidebar = MenuItem::with_id(
+        app,
+        "toggle-sidebar",
+        "Toggle Side Panel",
+        true,
+        None::<&str>,
+    )?;
     // No native accelerators on the panel toggles: their shortcuts are
     // user-remappable in-app keybindings, so the menu just mirrors the action.
     let toggle_file_list = MenuItem::with_id(
@@ -330,7 +342,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let toggle_pr_panel = MenuItem::with_id(
         app,
         "toggle-pr-panel",
-        "Toggle Pull Requests Panel",
+        "Show / Hide Pull Requests",
         true,
         None::<&str>,
     )?;
@@ -353,6 +365,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &command_palette,
             &PredefinedMenuItem::separator(app)?,
+            &toggle_projects,
             &toggle_sidebar,
             &toggle_file_list,
             &toggle_pr_panel,

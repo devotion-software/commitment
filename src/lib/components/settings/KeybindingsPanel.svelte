@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
   import { chordFromEvent, displayChord } from '$lib/keybindings/keymap';
   import RotateCcwIcon from '$lib/components/icons/RotateCcwIcon.svelte';
 
@@ -63,7 +64,11 @@
         {:else}
           <span class="chord-group">
             <button class="chord" onclick={() => startCapture(cmd.id)}>
-              {displayChord(kb.chordFor(cmd.id)) || 'Unbound'}
+              {#if kb.chordFor(cmd.id)}
+                <Kbd chord={kb.chordFor(cmd.id)} size="md" />
+              {:else}
+                <span class="unbound">Unbound</span>
+              {/if}
             </button>
             <button
               class="reset"
@@ -116,16 +121,24 @@
     gap: var(--spacing-1);
   }
   .chord {
-    min-width: 72px;
-    padding: 2px var(--spacing-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-tertiary);
-    font-family: var(--font-family-mono);
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 96px;
+    min-height: 30px;
+    padding: 3px var(--spacing-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
     font-size: var(--font-size-sm);
   }
   .chord:hover {
-    border-color: var(--color-accent);
+    background: var(--color-bg-hover);
+  }
+  .unbound {
+    color: var(--color-text-disabled);
+  }
+  .chord:hover {
+    border-color: var(--color-border);
   }
   .chord.capturing {
     border-color: var(--color-accent);

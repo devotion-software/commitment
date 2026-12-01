@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Kbd from '$lib/components/ui/Kbd.svelte';
   import { searchPalette, type PaletteItem } from '$lib/palette/search';
   import Modal from '$lib/components/Modal.svelte';
   import SearchIcon from '$lib/components/icons/SearchIcon.svelte';
@@ -112,7 +113,8 @@
             >
               <span class="result-title">{item.title}</span>
               {#if item.subtitle}<span class="result-subtitle">{item.subtitle}</span>{/if}
-              {#if item.shortcut}<span class="result-shortcut">{item.shortcut}</span>{/if}
+              {#if item.shortcut}<span class="result-shortcut"><Kbd chord={item.shortcut} /></span
+                >{/if}
               <span class="result-group">{item.group}</span>
             </button>
           </li>
@@ -194,14 +196,9 @@
     font-family: var(--font-family-mono);
   }
   .result-shortcut {
+    display: inline-flex;
     margin-left: auto;
     flex-shrink: 0;
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-    padding: 0 4px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
   }
   .result-shortcut + .result-group {
     margin-left: var(--spacing-2);

@@ -36,24 +36,29 @@ export function chordFromEvent(e: {
   return parts.join('+');
 }
 
-/** Human-friendly rendering of a chord for display (⌘, ⌥, ⇧ on macOS). */
+/**
+ * Split a chord into display-formatted keys, one per keycap: on macOS the
+ * modifier glyphs (⌘ ⌥ ⇧), elsewhere their names. `Mod+Shift+p` → `['⌘','⇧','P']`.
+ */
+export function chordKeys(chord: string | null, mac = true): string[] {
+  if (!chord) return [];
+  return chord.split('+').map((part) => {
+    if (part === 'Mod') return mac ? '⌘' : 'Ctrl';
+    if (part === 'Alt') return mac ? '⌥' : 'Alt';
+    if (part === 'Shift') return mac ? '⇧' : 'Shift';
+    if (part === 'ArrowRight') return '→';
+    if (part === 'ArrowLeft') return '←';
+    if (part === 'ArrowUp') return '↑';
+    if (part === 'ArrowDown') return '↓';
+    if (part === 'Enter') return '↵';
+    if (part.length === 1) return part.toUpperCase();
+    return part;
+  });
+}
+
+/** A chord as one display string (`⌘⇧P` on macOS, `Ctrl+Shift+P` elsewhere). */
 export function displayChord(chord: string | null, mac = true): string {
-  if (!chord) return '';
-  return chord
-    .split('+')
-    .map((part) => {
-      if (part === 'Mod') return mac ? '⌘' : 'Ctrl';
-      if (part === 'Alt') return mac ? '⌥' : 'Alt';
-      if (part === 'Shift') return mac ? '⇧' : 'Shift';
-      if (part === 'ArrowRight') return '→';
-      if (part === 'ArrowLeft') return '←';
-      if (part === 'ArrowUp') return '↑';
-      if (part === 'ArrowDown') return '↓';
-      if (part === 'Enter') return '↵';
-      if (part.length === 1) return part.toUpperCase();
-      return part;
-    })
-    .join(mac ? '' : '+');
+  return chordKeys(chord, mac).join(mac ? '' : '+');
 }
 
 /**

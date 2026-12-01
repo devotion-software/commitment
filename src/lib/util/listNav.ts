@@ -89,6 +89,9 @@ export function isTextEntry(el: Element | null): boolean {
 
 /** Focus a region's entry element. Returns true if something was focused. */
 export function focusRegionEntry(region: Element): boolean {
+  // A hidden (inert) panel — e.g. the projects rail or a collapsed side panel —
+  // can't take focus; skip it.
+  if (region.closest('[inert]')) return false;
   const el =
     region.querySelector<HTMLElement>('[data-nav-index][tabindex="0"]') ??
     region.querySelector<HTMLElement>('[data-nav-index]') ??

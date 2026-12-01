@@ -21,6 +21,11 @@ export interface AppPreferences {
    *  off (default), files are shown in one list with checkboxes to stage them
    *  inline, GitHub-Desktop style. */
   separateStagingSections: boolean;
+  /** Show the status bar along the bottom of the window. */
+  showStatusBar: boolean;
+  /** Show the show/hide buttons for the left and right panels at either end
+   *  of the status bar (only while the status bar is shown). */
+  showPanelToggles: boolean;
 }
 
 /** The out-of-the-box preference values. */
@@ -32,6 +37,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
   separateStagingSections: false,
+  showStatusBar: true,
+  showPanelToggles: true,
 };
 
 /**

@@ -150,8 +150,6 @@ fn build_patch(
         ));
     }
 
-    let old_start = hunk.old_start();
-    let new_start = hunk.new_start();
     let old_count = emitted
         .iter()
         .filter(|e| e.prefix == ' ' || e.prefix == '-')
@@ -166,15 +164,21 @@ fn build_patch(
     out.push_str(&format!("--- a/{file}\n"));
     out.push_str(&format!("+++ b/{file}\n"));
 
-    if reverse {
-        out.push_str(&format!(
-            "@@ -{new_start},{new_count} +{old_start},{old_count} @@\n"
-        ));
+    // The patch holds just this hunk, so its post-image starts where its
+    // pre-image does — the diff's own other-side start already includes the
+    // line shifts of every *earlier* hunk, which aren't in this patch, and
+    // libgit2 rejects the mismatch ("hunk … did not apply"). Zero-length sides
+    // name the line before the change (unified-diff convention).
+    let (pre_start, pre_count, post_count) = if reverse {
+        (hunk.new_start(), new_count, old_count)
     } else {
-        out.push_str(&format!(
-            "@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"
-        ));
-    }
+        (hunk.old_start(), old_count, new_count)
+    };
+    let first = pre_start as i64 + if pre_count == 0 { 1 } else { 0 };
+    let post_start = (if post_count == 0 { first - 1 } else { first }).max(0);
+    out.push_str(&format!(
+        "@@ -{pre_start},{pre_count} +{post_start},{post_count} @@\n"
+    ));
 
     for e in &emitted {
         let prefix = if reverse {
@@ -408,6 +412,28 @@ mod tests {
             .lines
             .iter()
             .any(|l| l.content.contains("line2-CHANGED")));
+    }
+
+    /// Regression: staging a later hunk when an earlier one changes the line
+    /// count (and isn't staged) used to fail with "hunk … did not apply".
+    #[test]
+    fn stage_later_hunk_after_earlier_insertion() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let original: String = (1..=30).map(|n| format!("line{n}\n")).collect();
+        commit_file(&repo, "f.txt", &original, "init");
+        let modified = original
+            .replace("line2\n", "line2\nnew a\nnew b\nnew c\n")
+            .replace("line27\n", "line27-CHANGED\n");
+        write_file(repo.workdir().unwrap(), "f.txt", &modified);
+
+        stage_hunk(&repo, "f.txt", 1).unwrap();
+        let staged = crate::git::diff::diff_staged(&repo, "f.txt").unwrap();
+        assert_eq!(staged.hunks.len(), 1);
+        assert!(staged.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.content.contains("line27-CHANGED")));
     }
 
     #[test]

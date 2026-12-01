@@ -79,8 +79,12 @@ select {
   color: inherit;
 }
 
-/* Text that must be selectable (diffs, commit messages, hashes). */
-.selectable {
+/* Text that must be selectable (diffs, commit messages, hashes). The reset
+   above sets `user-select: none` on every element, so this has to reach the
+   descendants too — on the container alone it changes nothing, since the text
+   lives in its children. Controls inside (e.g. the diff gutter) opt back out. */
+.selectable,
+.selectable * {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -135,4 +139,25 @@ li:has(> [data-nav-index][aria-selected='true']),
 [data-focus-target]:focus-visible {
   outline: none;
   box-shadow: inset 2px 0 0 var(--list-row-selected-bar);
+}
+
+/* Rounded, free-standing items (projects rail) show keyboard focus as a tint
+   only: the inset edge bar clips awkwardly against their rounded corners. */
+[role='listbox']:focus-within
+  [data-nav-index][data-nav-pill][aria-selected='true']:not(li [data-nav-index]) {
+  box-shadow: none;
+}
+
+/* ── Floating panels ──────────────────────────────────────────────────────────
+   A panel's content sits in a .panel-clip wrapper that clips to the rounded
+   corners, so the panel itself doesn't have to — leaving its resize handle free
+   to straddle the panel's border. */
+.panel-clip {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: inherit;
 }

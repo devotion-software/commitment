@@ -9,7 +9,7 @@
   import OpenRepoResolveDialog from '$lib/components/OpenRepoResolveDialog.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import RepoHeader from '$lib/components/header/RepoHeader.svelte';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import StatusRow from '$lib/components/StatusRow.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
@@ -17,7 +17,6 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
-  import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import {
     openRepoDialog,
@@ -30,7 +29,7 @@
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
-  import { moveRegionFocus, isTextEntry } from '$lib/util/listNav';
+  import { moveRegionFocus, isTextEntry, focusRegionEntry } from '$lib/util/listNav';
   import { useToast } from '$lib/stores/toast.svelte';
   import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import type { AppError } from '$lib/types';
@@ -182,11 +181,16 @@
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
-      onTogglePanel: (key) => panels.toggleCollapsed(key),
+      onTogglePanel: (key) =>
+        key === 'pr'
+          ? panels.toggleRightTab('prs')
+          : key === 'rail'
+            ? panels.toggleRailHidden()
+            : panels.toggleCollapsed(key),
       onOpenSettings: () => openSettings('general'),
       onManageAccounts: () => openSettings('accounts'),
       onEditKeybindings: () => openSettings('keyboard'),
-      chordFor: (id) => displayChord(keybindings.chordFor(id)),
+      chordFor: (id) => keybindings.chordFor(id) ?? '',
     });
   }
 
@@ -355,6 +359,7 @@
           case 'stage-all':
           case 'refresh':
           case 'switch-branch':
+          case 'toggle-projects':
           case 'toggle-sidebar':
           case 'toggle-file-list':
           case 'toggle-pr-panel':
@@ -374,14 +379,10 @@
     };
   });
 
-  // Name the window after the open repository (Mission Control, the Window
-  // menu and ⌘` all show it), falling back to the app name on the home screen.
-  $effect(() => {
-    const title = tabs.active && !showHome ? `${tabs.active.name} — Commitment` : 'Commitment';
-    getCurrentWindow()
-      .setTitle(title)
-      .catch(() => {});
-  });
+  // Note: the native window title is deliberately left as "Commitment". On macOS
+  // setting it re-lays-out the titlebar and resets the custom traffic-light
+  // position (tao only re-applies it on a later redraw). The open repository is
+  // shown in the in-app header instead.
 
   // Persist the session whenever tabs change (after the initial restore).
   $effect(() => {
@@ -411,9 +412,10 @@
       const repo = useRepo(tabs.active.path);
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
+    'toggle-projects': () => panels.toggleRailHidden(),
     'toggle-sidebar': () => panels.toggleCollapsed('sidebar'),
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
-    'toggle-pr-panel': () => panels.toggleCollapsed('pr'),
+    'toggle-pr-panel': () => panels.toggleRightTab('prs'),
     'toggle-diff-layout': () => {
       if (!tabs.active) return;
       const repo = useRepo(tabs.active.path);
@@ -444,7 +446,63 @@
     return true;
   }
 
+  // ── Keep the keyboard working after mouse use ───────────────────────────────
+  // WebKit doesn't focus a <button> when it's clicked, so clicking a list row
+  // (or empty space) used to leave focus on <body>, where the arrow keys do
+  // nothing. Two fixes: clicking a list row focuses it, and an arrow key
+  // pressed with nothing focused returns focus to the last-used panel.
+
+  /** The panel (`data-focus-region`) that most recently held focus. */
+  let lastRegion: HTMLElement | null = null;
+
+  function onWorkspaceFocusin(e: FocusEvent) {
+    const region = (e.target as Element | null)?.closest<HTMLElement>('[data-focus-region]');
+    if (region) lastRegion = region;
+  }
+
+  function onWorkspaceClick(e: MouseEvent) {
+    // Leave a fresh text selection alone (e.g. copying code from the diff).
+    if (window.getSelection()?.isCollapsed === false) return;
+    const row = (e.target as Element | null)?.closest<HTMLElement>('[data-nav-index]');
+    if (row && row !== document.activeElement) row.focus({ preventScroll: true });
+  }
+
+  // Attached here rather than as an onclick attribute: it only moves focus to
+  // the row the user clicked, which already has its own click handling.
+  $effect(() => {
+    const el = workspaceEl;
+    if (!el) return;
+    el.addEventListener('click', onWorkspaceClick);
+    return () => el.removeEventListener('click', onWorkspaceClick);
+  });
+
+  const NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+  /** With nothing focused, an arrow key re-enters the last-used panel. */
+  function restoreFocus(e: KeyboardEvent): boolean {
+    if (!NAV_KEYS.has(e.key) || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return false;
+    if (!workspaceEl || document.querySelector('[aria-modal="true"]')) return false;
+    const regions = Array.from(workspaceEl.querySelectorAll<HTMLElement>('[data-focus-region]'));
+    // Prefer the last-used panel, else the main list (changes / commits).
+    const preferred = [
+      lastRegion && workspaceEl.contains(lastRegion) ? lastRegion : null,
+      workspaceEl.querySelector<HTMLElement>('[data-focus-region="changes"]'),
+      workspaceEl.querySelector<HTMLElement>('[data-focus-region="commits"]'),
+      ...regions,
+    ];
+    for (const region of preferred) {
+      if (region && focusRegionEntry(region)) {
+        e.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  }
+
   function onKeydown(e: KeyboardEvent) {
+    if (restoreFocus(e)) return;
     if (handleRegionNav(e)) return;
     const commandId = keybindings.resolve(e);
     if (!commandId) return;
@@ -495,10 +553,10 @@
 
   <main
     bind:this={workspaceEl}
+    onfocusin={onWorkspaceFocusin}
     class="workspace"
     style="--rail-width: {panels.widths.rail}px; --sidebar-width: {panels.widths
-      .sidebar}px; --changes-width: {panels.widths.changes}px; --right-sidebar-width: {panels.widths
-      .pr}px;"
+      .sidebar}px; --changes-width: {panels.widths.changes}px;"
   >
     {#if showHome || !tabs.active}
       <ProjectsHome
@@ -520,6 +578,11 @@
       </div>
     {/if}
   </main>
+
+  <StatusRow
+    repo={tabs.active && !showHome ? useRepo(tabs.active.path) : null}
+    projectCount={projects.projects.length}
+  />
 </div>
 
 <style>
