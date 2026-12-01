@@ -1,5 +1,6 @@
-/* Dark theme. Applied both when the OS prefers dark under `data-theme='system'`
-   and explicitly under `data-theme='dark'`. */
+/* Dark theme — frosted glass panels over a deep aurora, matching Rowmance.
+   Applied both when the OS prefers dark under `data-theme='system'` and
+   explicitly under `data-theme='dark'`. */
 
 :root[data-theme='dark'],
 :root[data-theme='dark'] * {
@@ -8,80 +9,106 @@
 
 @media (prefers-color-scheme: dark) {
   [data-theme='system'] {
-    --color-bg-primary: #1b1d22;
-    --color-bg-secondary: #16181c;
-    --color-bg-tertiary: #222530;
-    --color-bg-overlay: #24262e;
-    --color-bg-opaque: #131418;
-    --color-bg-hover: rgba(255, 255, 255, 0.06);
+    --app-background:
+      radial-gradient(130% 130% at 8% -10%, #3c1d72 0%, transparent 46%),
+      radial-gradient(120% 120% at 108% 8%, #123a72 0%, transparent 50%),
+      radial-gradient(120% 130% at 72% 116%, #0c5b59 0%, transparent 55%),
+      linear-gradient(155deg, #0d0d1a, #0a0a14);
+    --glass-blur: blur(22px) saturate(150%);
+
+    --color-bg-primary: rgba(255, 255, 255, 0.055);
+    --color-bg-secondary: rgba(255, 255, 255, 0.05);
+    --color-bg-tertiary: rgba(255, 255, 255, 0.04);
+    --color-bg-overlay: rgba(18, 16, 32, 0.82);
+    --color-bg-opaque: #121020;
+    --color-bg-hover: rgba(255, 255, 255, 0.07);
     --color-bg-active: rgba(255, 255, 255, 0.1);
 
     --color-border: rgba(255, 255, 255, 0.1);
-    --color-border-strong: rgba(255, 255, 255, 0.18);
+    --color-border-strong: rgba(255, 255, 255, 0.16);
 
-    --color-text-primary: #e8eaf0;
-    --color-text-secondary: rgba(232, 234, 240, 0.8);
-    --color-text-muted: rgba(232, 234, 240, 0.55);
-    --color-text-disabled: rgba(232, 234, 240, 0.28);
+    --color-text-primary: #eef0f8;
+    --color-text-secondary: rgba(238, 240, 248, 0.82);
+    --color-text-muted: rgba(238, 240, 248, 0.62);
+    --color-text-disabled: rgba(238, 240, 248, 0.22);
 
-    --color-accent: #6a85f1;
-    --color-accent-hover: #8399f4;
-    --color-accent-subtle: rgba(106, 133, 241, 0.2);
+    --color-accent: #a69afd;
+    --color-accent-hover: #8f72ff;
+    --color-accent-subtle: rgba(124, 92, 255, 0.22);
 
-    --color-danger-subtle: rgba(220, 38, 38, 0.2);
-    --color-warning-subtle: rgba(217, 119, 6, 0.2);
-    --color-success-subtle: rgba(22, 163, 74, 0.2);
+    --color-danger-subtle: rgba(220, 38, 38, 0.18);
+    --color-warning-subtle: rgba(217, 119, 6, 0.18);
+    --color-success-subtle: rgba(22, 163, 74, 0.18);
 
-    --color-scrollbar-thumb: rgba(255, 255, 255, 0.16);
-    --color-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+    --color-scrollbar-thumb: rgba(238, 240, 248, 0.18);
+    --color-scrollbar-thumb-hover: rgba(238, 240, 248, 0.32);
 
     --color-diff-added-bg: rgba(22, 163, 74, 0.2);
     --color-diff-added-text: #4ade80;
     --color-diff-removed-bg: rgba(220, 38, 38, 0.18);
     --color-diff-removed-text: #f87171;
-    --color-diff-hunk-header-bg: rgba(106, 133, 241, 0.12);
+    --color-diff-hunk-header-bg: rgba(124, 92, 255, 0.14);
 
     --color-conflict-ours-bg: rgba(106, 133, 241, 0.18);
     --color-conflict-theirs-bg: rgba(168, 85, 247, 0.18);
     --color-conflict-base-bg: rgba(255, 255, 255, 0.05);
+
+    --color-graph-line-1: #a69afd;
+
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
+    --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.72);
   }
 }
 
 [data-theme='dark'] {
-  --color-bg-primary: #1b1d22;
-  --color-bg-secondary: #16181c;
-  --color-bg-tertiary: #222530;
-  --color-bg-overlay: #24262e;
-  --color-bg-opaque: #131418;
-  --color-bg-hover: rgba(255, 255, 255, 0.06);
+  --app-background:
+    radial-gradient(130% 130% at 8% -10%, #3c1d72 0%, transparent 46%),
+    radial-gradient(120% 120% at 108% 8%, #123a72 0%, transparent 50%),
+    radial-gradient(120% 130% at 72% 116%, #0c5b59 0%, transparent 55%),
+    linear-gradient(155deg, #0d0d1a, #0a0a14);
+  --glass-blur: blur(22px) saturate(150%);
+
+  --color-bg-primary: rgba(255, 255, 255, 0.055);
+  --color-bg-secondary: rgba(255, 255, 255, 0.05);
+  --color-bg-tertiary: rgba(255, 255, 255, 0.04);
+  --color-bg-overlay: rgba(18, 16, 32, 0.82);
+  --color-bg-opaque: #121020;
+  --color-bg-hover: rgba(255, 255, 255, 0.07);
   --color-bg-active: rgba(255, 255, 255, 0.1);
 
   --color-border: rgba(255, 255, 255, 0.1);
-  --color-border-strong: rgba(255, 255, 255, 0.18);
+  --color-border-strong: rgba(255, 255, 255, 0.16);
 
-  --color-text-primary: #e8eaf0;
-  --color-text-secondary: rgba(232, 234, 240, 0.8);
-  --color-text-muted: rgba(232, 234, 240, 0.55);
-  --color-text-disabled: rgba(232, 234, 240, 0.28);
+  --color-text-primary: #eef0f8;
+  --color-text-secondary: rgba(238, 240, 248, 0.82);
+  --color-text-muted: rgba(238, 240, 248, 0.62);
+  --color-text-disabled: rgba(238, 240, 248, 0.22);
 
-  --color-accent: #6a85f1;
-  --color-accent-hover: #8399f4;
-  --color-accent-subtle: rgba(106, 133, 241, 0.2);
+  --color-accent: #a69afd;
+  --color-accent-hover: #8f72ff;
+  --color-accent-subtle: rgba(124, 92, 255, 0.22);
 
-  --color-danger-subtle: rgba(220, 38, 38, 0.2);
-  --color-warning-subtle: rgba(217, 119, 6, 0.2);
-  --color-success-subtle: rgba(22, 163, 74, 0.2);
+  --color-danger-subtle: rgba(220, 38, 38, 0.18);
+  --color-warning-subtle: rgba(217, 119, 6, 0.18);
+  --color-success-subtle: rgba(22, 163, 74, 0.18);
 
-  --color-scrollbar-thumb: rgba(255, 255, 255, 0.16);
-  --color-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+  --color-scrollbar-thumb: rgba(238, 240, 248, 0.18);
+  --color-scrollbar-thumb-hover: rgba(238, 240, 248, 0.32);
 
   --color-diff-added-bg: rgba(22, 163, 74, 0.2);
   --color-diff-added-text: #4ade80;
   --color-diff-removed-bg: rgba(220, 38, 38, 0.18);
   --color-diff-removed-text: #f87171;
-  --color-diff-hunk-header-bg: rgba(106, 133, 241, 0.12);
+  --color-diff-hunk-header-bg: rgba(124, 92, 255, 0.14);
 
   --color-conflict-ours-bg: rgba(106, 133, 241, 0.18);
   --color-conflict-theirs-bg: rgba(168, 85, 247, 0.18);
   --color-conflict-base-bg: rgba(255, 255, 255, 0.05);
+
+  --color-graph-line-1: #a69afd;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
+  --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.72);
 }

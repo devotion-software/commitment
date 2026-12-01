@@ -465,7 +465,9 @@
     position: sticky;
     top: 0;
     padding: var(--spacing-2) var(--spacing-3);
-    background: var(--color-bg-secondary);
+    background: var(--color-bg-primary);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     border-bottom: 1px solid var(--color-border);
     color: var(--color-text-secondary);
     z-index: 2;

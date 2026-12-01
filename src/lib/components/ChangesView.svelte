@@ -704,7 +704,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
   }
 
   .row-action {

@@ -1,21 +1,56 @@
-/* Light theme — the default. Values here match core-tokens.css defaults,
-   made explicit so `[data-theme='light']` always resolves to a clean light look
-   even when the OS prefers dark. */
+/* Light theme — frosted glass panels over a soft pastel aurora, matching
+   Rowmance. These values are also the :root defaults (core-tokens.css), so the
+   system theme under an OS light preference resolves to the same look. */
 
 [data-theme='light'] {
-  --color-bg-primary: #ffffff;
-  --color-bg-secondary: #f6f7f9;
-  --color-bg-tertiary: #eceef1;
-  --color-bg-overlay: #ffffff;
-  --color-bg-opaque: #ffffff;
-  --color-bg-hover: rgba(0, 0, 0, 0.04);
-  --color-bg-active: rgba(0, 0, 0, 0.08);
+  --app-background:
+    radial-gradient(130% 130% at 8% -10%, #d9c6ff 0%, transparent 46%),
+    radial-gradient(120% 120% at 108% 6%, #c2ddff 0%, transparent 50%),
+    radial-gradient(120% 130% at 74% 116%, #c4f3e4 0%, transparent 55%),
+    linear-gradient(155deg, #f2eefb, #eaf0fb);
+  --glass-blur: blur(22px) saturate(160%);
 
-  --color-border: rgba(0, 0, 0, 0.12);
-  --color-border-strong: rgba(0, 0, 0, 0.2);
+  --color-bg-primary: rgba(255, 255, 255, 0.58);
+  --color-bg-secondary: rgba(255, 255, 255, 0.5);
+  --color-bg-tertiary: rgba(255, 255, 255, 0.42);
+  --color-bg-overlay: rgba(245, 243, 255, 0.9);
+  --color-bg-opaque: #f5f3ff;
+  --color-bg-hover: rgba(124, 92, 255, 0.07);
+  --color-bg-active: rgba(124, 92, 255, 0.11);
 
-  --color-text-primary: #1c1e21;
-  --color-text-secondary: rgba(28, 30, 33, 0.78);
-  --color-text-muted: rgba(28, 30, 33, 0.55);
-  --color-text-disabled: rgba(28, 30, 33, 0.3);
+  --color-border: rgba(120, 110, 180, 0.18);
+  --color-border-strong: rgba(100, 90, 160, 0.28);
+
+  --color-text-primary: #26262f;
+  --color-text-secondary: rgba(38, 38, 47, 0.82);
+  --color-text-muted: rgba(38, 38, 47, 0.62);
+  --color-text-disabled: rgba(38, 38, 47, 0.28);
+  --color-text-on-accent: #ffffff;
+
+  --color-accent: #7c5cff;
+  --color-accent-hover: #6c4ee8;
+  --color-accent-subtle: rgba(124, 92, 255, 0.12);
+
+  --color-danger-subtle: rgba(220, 38, 38, 0.12);
+  --color-warning-subtle: rgba(217, 119, 6, 0.12);
+  --color-success-subtle: rgba(22, 163, 74, 0.12);
+
+  --color-scrollbar-thumb: rgba(100, 90, 160, 0.18);
+  --color-scrollbar-thumb-hover: rgba(100, 90, 160, 0.32);
+
+  --color-diff-added-bg: rgba(22, 163, 74, 0.13);
+  --color-diff-added-text: #15803d;
+  --color-diff-removed-bg: rgba(220, 38, 38, 0.11);
+  --color-diff-removed-text: #b91c1c;
+  --color-diff-hunk-header-bg: rgba(124, 92, 255, 0.08);
+
+  --color-conflict-ours-bg: rgba(67, 97, 238, 0.12);
+  --color-conflict-theirs-bg: rgba(147, 51, 234, 0.12);
+  --color-conflict-base-bg: rgba(100, 90, 160, 0.06);
+
+  --color-graph-line-1: #7c5cff;
+
+  --shadow-sm: 0 1px 3px rgba(60, 40, 120, 0.08);
+  --shadow-md: 0 4px 16px rgba(60, 40, 120, 0.12);
+  --shadow-overlay: 0 24px 60px rgba(60, 40, 120, 0.22);
 }

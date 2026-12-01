@@ -114,6 +114,8 @@ export class RepoStore {
   settingsOpen = $state(false);
   bisectDialogOpen = $state(false);
   addRemoteOpen = $state(false);
+  /** The header's branch picker popover (also opened by keybinding). */
+  branchPickerOpen = $state(false);
 
   // Conflict-resolution state.
   operation = $state<OperationState>(CLEAN_OP);

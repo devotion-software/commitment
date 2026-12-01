@@ -279,6 +279,8 @@
     background: var(--color-bg-secondary);
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
     overflow: hidden;
     transition:
@@ -322,6 +324,7 @@
   .pr-list {
     list-style: none;
     overflow-y: auto;
+    padding: 0 var(--spacing-1);
   }
   .pr-row {
     display: flex;
@@ -330,7 +333,7 @@
     width: 100%;
     padding: var(--spacing-2) var(--spacing-3);
     text-align: left;
-    border-bottom: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
   }
   .pr-row:hover {
     background: var(--list-row-hover);
@@ -347,7 +350,7 @@
     min-width: 0;
   }
   .pr-row-title {
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -396,7 +399,7 @@
     margin-bottom: var(--spacing-2);
   }
   .pr-body {
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     color: var(--color-text-secondary);
     white-space: pre-wrap;
     margin-bottom: var(--spacing-2);

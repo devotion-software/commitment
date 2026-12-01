@@ -8,6 +8,8 @@
   import CloneDialog from '$lib/components/CloneDialog.svelte';
   import OpenRepoResolveDialog from '$lib/components/OpenRepoResolveDialog.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
+  import RepoHeader from '$lib/components/header/RepoHeader.svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
@@ -352,6 +354,7 @@
           // Shared with in-app keybindings — delegate to the action map.
           case 'stage-all':
           case 'refresh':
+          case 'switch-branch':
           case 'toggle-sidebar':
           case 'toggle-file-list':
           case 'toggle-pr-panel':
@@ -369,6 +372,15 @@
       unlistenMenu?.();
       unlistenActivity?.();
     };
+  });
+
+  // Name the window after the open repository (Mission Control, the Window
+  // menu and ⌘` all show it), falling back to the app name on the home screen.
+  $effect(() => {
+    const title = tabs.active && !showHome ? `${tabs.active.name} — Commitment` : 'Commitment';
+    getCurrentWindow()
+      .setTitle(title)
+      .catch(() => {});
   });
 
   // Persist the session whenever tabs change (after the initial restore).
@@ -394,6 +406,11 @@
     'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
     'show-history': () => tabs.active && useRepo(tabs.active.path).setView('history'),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
+    'switch-branch': () => {
+      if (!tabs.active || showHome) return;
+      const repo = useRepo(tabs.active.path);
+      repo.branchPickerOpen = !repo.branchPickerOpen;
+    },
     'toggle-sidebar': () => panels.toggleCollapsed('sidebar'),
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-pr-panel': () => panels.toggleCollapsed('pr'),
@@ -455,7 +472,11 @@
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
-    <span class="title" data-tauri-drag-region>Commitment</span>
+    {#if tabs.active && !showHome}
+      <RepoHeader tab={tabs.active} onOpenProject={openProject} onHome={() => (showHome = true)} />
+    {:else}
+      <span class="title" data-tauri-drag-region>Commitment</span>
+    {/if}
     <div class="titlebar-actions">
       <button
         class="ghost-btn"
@@ -515,16 +536,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--spacing-2);
     height: var(--titlebar-height);
-    /* Leave room for the macOS traffic lights, minus the panel gap the header
-       is now inset by. */
-    padding: 0 var(--spacing-3) 0 calc(88px - var(--panel-spacing));
-    background: var(--color-bg-secondary);
+    /* Leave room for the macOS traffic lights (positioned at x=30 in
+       tauri.conf.json): 68px for the buttons plus the usual 16px inset. */
+    padding: 0 var(--spacing-3) 0 84px;
+    background: var(--color-bg-primary);
     /* Floating panel: gap on top/left/right; the workspace's top padding
        supplies the gap below, so no bottom margin. */
     margin: var(--panel-spacing) var(--panel-spacing) 0;
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
     overflow: hidden;
     -webkit-user-select: none;

@@ -90,7 +90,6 @@
       .filter((b) => b.shorthand.toLowerCase().includes(filter.toLowerCase()))
       .sort((a, b) => Number(repo.isPinned(b)) - Number(repo.isPinned(a))),
   );
-  const hasRemote = $derived(repo.remotes.length > 0);
 
   // Arrow keys move a highlight through the local branches; Enter checks out.
   const branchCursorClamped = $derived(
@@ -299,20 +298,6 @@
     <SubmodulesSection {repo} bind:adding={addingSubmodule} />
   </div>
 
-  <div class="sync-bar">
-    {#if hasRemote}
-      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.fetch()}>Fetch</button>
-      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.pull()}>Pull</button>
-      <button class="sync-btn" disabled={repo.busy} onclick={() => repo.push()}>Push</button>
-    {:else}
-      <button
-        class="sync-btn link-remote"
-        disabled={repo.busy}
-        title="Link this repository to a remote on GitHub, GitLab, etc."
-        onclick={() => (repo.addRemoteOpen = true)}>Link to remote…</button
-      >
-    {/if}
-  </div>
   {#if !panels.collapsed.sidebar}
     <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
   {/if}
@@ -474,6 +459,8 @@
     background: var(--color-bg-secondary);
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
     overflow: hidden;
     transition:
@@ -504,7 +491,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
     background: var(--color-bg-primary);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     -webkit-user-select: text;
     user-select: text;
   }
@@ -590,7 +577,7 @@
     height: var(--row-height);
     padding: 0 var(--spacing-3);
     text-align: left;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
   }
   .branch:hover:not(:disabled) {
     background: var(--list-row-hover);
@@ -635,37 +622,6 @@
   }
   .stash-msg {
     flex: 1;
-    font-size: var(--font-size-sm);
-  }
-  .sync-bar {
-    display: flex;
-    gap: var(--spacing-1);
-    margin-top: auto;
-    padding: var(--spacing-2);
-    border-top: 1px solid var(--color-border);
-  }
-
-  .sync-btn {
-    flex: 1;
-    padding: var(--spacing-1);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    border: 1px solid var(--color-border);
-    font-size: var(--font-size-sm);
-  }
-  .sync-btn:hover:not(:disabled) {
-    background: var(--color-bg-hover);
-  }
-  .sync-btn:disabled {
-    color: var(--color-text-disabled);
-    cursor: not-allowed;
-  }
-  .link-remote {
-    color: var(--color-accent);
-    border-color: var(--color-accent);
-  }
-  .link-remote:hover:not(:disabled) {
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
+    font-size: var(--font-size-md);
   }
 </style>

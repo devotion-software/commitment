@@ -422,6 +422,8 @@
     background: var(--color-bg-primary);
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
   }
 

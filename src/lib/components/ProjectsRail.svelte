@@ -192,6 +192,8 @@
     background: var(--color-bg-secondary);
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
     overflow: hidden;
     transition: width var(--transition-md) ease;
@@ -208,7 +210,6 @@
     align-items: center;
     gap: var(--spacing-1);
     padding: var(--spacing-2);
-    border-bottom: 1px solid var(--color-border);
   }
   .rail.collapsed .rail-head {
     flex-direction: column;
@@ -272,7 +273,7 @@
     padding: var(--spacing-1) var(--spacing-2);
     border-radius: var(--radius-sm);
     color: var(--color-text-secondary);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     text-align: left;
     border-left: 2px solid transparent;
   }

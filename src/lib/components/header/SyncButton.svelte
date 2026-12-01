@@ -1,0 +1,195 @@
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+  import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
+  import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
+  import UploadIcon from '$lib/components/icons/UploadIcon.svelte';
+  import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
+  import Spinner from '$lib/components/ui/Spinner.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+
+  let { repo }: { repo: RepoStore } = $props();
+
+  let menu = $state<{ x: number; y: number } | null>(null);
+  let groupEl = $state<HTMLElement>();
+
+  /** The remote to sync with: the upstream's remote, else origin, else the first. */
+  const remote = $derived.by(() => {
+    const upstream = repo.status?.upstream;
+    if (upstream && upstream.includes('/')) return upstream.split('/')[0];
+    if (repo.remotes.some((r) => r.name === 'origin')) return 'origin';
+    return repo.remotes[0]?.name ?? 'origin';
+  });
+
+  type Mode = 'link' | 'publish' | 'pull' | 'push' | 'fetch';
+
+  // One button that does the most useful sync action for the current state,
+  // GitHub Desktop-style. The chevron menu keeps every action reachable.
+  const mode = $derived.by<Mode>(() => {
+    const s = repo.status;
+    if (repo.remotes.length === 0) return 'link';
+    if (!s || s.detached || !s.branch) return 'fetch';
+    if (!s.upstream) return 'publish';
+    if (s.behind > 0) return 'pull';
+    if (s.ahead > 0) return 'push';
+    return 'fetch';
+  });
+
+  const ahead = $derived(repo.status?.ahead ?? 0);
+  const behind = $derived(repo.status?.behind ?? 0);
+
+  const label = $derived(
+    {
+      link: 'Publish repository',
+      publish: 'Publish branch',
+      pull: 'Pull',
+      push: 'Push',
+      fetch: 'Fetch',
+    }[mode],
+  );
+
+  const hint = $derived(
+    {
+      link: 'Link this repository to a remote on GitHub, GitLab, etc.',
+      publish: `Push ${repo.status?.branch ?? 'this branch'} to ${remote} and track it`,
+      pull: `Pull ${behind} commit${behind === 1 ? '' : 's'} from ${repo.status?.upstream}`,
+      push: `Push ${ahead} commit${ahead === 1 ? '' : 's'} to ${repo.status?.upstream}`,
+      fetch: `Fetch ${remote}`,
+    }[mode],
+  );
+
+  function run() {
+    switch (mode) {
+      case 'link':
+        repo.addRemoteOpen = true;
+        break;
+      case 'publish':
+      case 'push':
+        repo.push(remote);
+        break;
+      case 'pull':
+        repo.pull(remote);
+        break;
+      case 'fetch':
+        repo.fetch(remote);
+        break;
+    }
+  }
+
+  function openMenu() {
+    if (!groupEl) return;
+    const r = groupEl.getBoundingClientRect();
+    menu = { x: r.right - 180, y: r.bottom + 6 };
+  }
+</script>
+
+<div class="sync" bind:this={groupEl}>
+  <button class="main" title={hint} disabled={repo.busy} onclick={run}>
+    <span class="icon">
+      {#if repo.busy}
+        <Spinner size={11} label="Working" />
+      {:else if mode === 'pull'}
+        <ArrowIcon direction="down" width={12} height={12} />
+      {:else if mode === 'push'}
+        <ArrowIcon direction="up" width={12} height={12} />
+      {:else if mode === 'link' || mode === 'publish'}
+        <UploadIcon width={12} height={12} />
+      {:else}
+        <RefreshIcon width={12} height={12} />
+      {/if}
+    </span>
+    <span>{label}</span>
+    {#if mode === 'pull' || mode === 'push'}
+      <span class="counts">
+        {#if behind > 0}<span>↓{behind}</span>{/if}
+        {#if ahead > 0}<span>↑{ahead}</span>{/if}
+      </span>
+    {/if}
+  </button>
+  {#if repo.remotes.length > 0}
+    <button
+      class="more"
+      title="More sync actions"
+      aria-label="More sync actions"
+      aria-haspopup="menu"
+      disabled={repo.busy}
+      onclick={openMenu}><SmallChevronIcon /></button
+    >
+  {/if}
+</div>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} open minWidth={180} onclose={() => (menu = null)}>
+    <CtxItem
+      onclick={() => {
+        repo.fetch(remote);
+        menu = null;
+      }}>Fetch {remote}</CtxItem
+    >
+    <CtxItem
+      disabled={!repo.status?.branch}
+      onclick={() => {
+        repo.pull(remote);
+        menu = null;
+      }}>Pull{behind > 0 ? ` (${behind})` : ''}</CtxItem
+    >
+    <CtxItem
+      disabled={!repo.status?.branch}
+      onclick={() => {
+        repo.push(remote);
+        menu = null;
+      }}>Push{ahead > 0 ? ` (${ahead})` : ''}</CtxItem
+    >
+  </ContextMenu>
+{/if}
+
+<style>
+  .sync {
+    display: inline-flex;
+    align-items: stretch;
+    height: 26px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-primary);
+    overflow: hidden;
+  }
+
+  .main,
+  .more {
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .main {
+    gap: var(--spacing-1);
+    padding: 0 var(--spacing-2);
+  }
+  .more {
+    justify-content: center;
+    width: 22px;
+    border-left: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+  }
+  .main:hover:not(:disabled),
+  .more:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+  .main:disabled,
+  .more:disabled {
+    cursor: default;
+  }
+
+  .icon {
+    display: inline-flex;
+    color: var(--color-text-muted);
+  }
+
+  .counts {
+    display: inline-flex;
+    gap: 4px;
+    color: var(--color-accent);
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

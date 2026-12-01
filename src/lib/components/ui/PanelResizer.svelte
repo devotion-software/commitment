@@ -89,9 +89,7 @@
     width: 9px;
     z-index: 5;
     cursor: col-resize;
-    /* Visual line sits centred within the handle's hit area. */
     background: transparent;
-    transition: background var(--transition-fast);
     touch-action: none;
   }
   /* Anchored just inside the panel edge — panels clip their overflow for the
@@ -102,24 +100,35 @@
   .resizer--left {
     left: 0;
   }
-  .resizer:hover,
-  .resizer.dragging {
-    background: linear-gradient(
-      to right,
-      transparent 3px,
-      var(--color-accent) 3px,
-      var(--color-accent) 6px,
-      transparent 6px
-    );
+
+  /* The visible line: a quiet 2px rule on the panel's edge, stopping short of
+     the rounded corners, shown only while hovered, dragged or focused
+     (matching Rowmance's split dividers). */
+  .resizer::after {
+    content: '';
+    position: absolute;
+    top: var(--panel-radius);
+    bottom: var(--panel-radius);
+    width: 2px;
+    border-radius: var(--radius-xs);
+    background: var(--color-accent);
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+  }
+  .resizer--right::after {
+    right: 1px;
+  }
+  .resizer--left::after {
+    left: 1px;
+  }
+  .resizer:hover::after,
+  .resizer.dragging::after {
+    opacity: 0.5;
   }
   .resizer:focus-visible {
     outline: none;
-    background: linear-gradient(
-      to right,
-      transparent 3px,
-      var(--color-accent) 3px,
-      var(--color-accent) 6px,
-      transparent 6px
-    );
+  }
+  .resizer:focus-visible::after {
+    opacity: 0.8;
   }
 </style>

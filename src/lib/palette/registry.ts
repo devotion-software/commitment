@@ -139,6 +139,16 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       },
     });
     items.push({
+      id: 'action:switch-branch',
+      title: 'Switch Branch…',
+      group: 'Actions',
+      shortcut: chord('switch-branch'),
+      keywords: ['branch', 'checkout', 'create', 'new branch'],
+      run: () => {
+        repo.branchPickerOpen = true;
+      },
+    });
+    items.push({
       id: 'action:refresh',
       title: 'Refresh',
       group: 'Actions',

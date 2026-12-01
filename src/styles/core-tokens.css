@@ -13,29 +13,29 @@
 
 :root {
   /* ── Background layers ──────────────────────────────────────────────────── */
-  --color-bg-primary: #ffffff;
-  --color-bg-secondary: #f6f7f9;
-  --color-bg-tertiary: #eceef1;
-  --color-bg-overlay: #ffffff;
-  --color-bg-opaque: #ffffff;
-  --color-bg-hover: rgba(0, 0, 0, 0.04);
-  --color-bg-active: rgba(0, 0, 0, 0.08);
+  --color-bg-primary: rgba(255, 255, 255, 0.58);
+  --color-bg-secondary: rgba(255, 255, 255, 0.5);
+  --color-bg-tertiary: rgba(255, 255, 255, 0.42);
+  --color-bg-overlay: rgba(245, 243, 255, 0.9);
+  --color-bg-opaque: #f5f3ff;
+  --color-bg-hover: rgba(124, 92, 255, 0.07);
+  --color-bg-active: rgba(124, 92, 255, 0.11);
 
   /* ── Borders ────────────────────────────────────────────────────────────── */
-  --color-border: rgba(0, 0, 0, 0.12);
-  --color-border-strong: rgba(0, 0, 0, 0.2);
+  --color-border: rgba(120, 110, 180, 0.18);
+  --color-border-strong: rgba(100, 90, 160, 0.28);
 
   /* ── Text ───────────────────────────────────────────────────────────────── */
-  --color-text-primary: #1c1e21;
-  --color-text-secondary: rgba(28, 30, 33, 0.78);
-  --color-text-muted: rgba(28, 30, 33, 0.55);
-  --color-text-disabled: rgba(28, 30, 33, 0.3);
+  --color-text-primary: #26262f;
+  --color-text-secondary: rgba(38, 38, 47, 0.82);
+  --color-text-muted: rgba(38, 38, 47, 0.62);
+  --color-text-disabled: rgba(38, 38, 47, 0.28);
   --color-text-on-accent: #ffffff;
 
   /* ── Accent / semantic ──────────────────────────────────────────────────── */
-  --color-accent: #4361ee;
-  --color-accent-hover: #3a53d0;
-  --color-accent-subtle: rgba(67, 97, 238, 0.12);
+  --color-accent: #7c5cff;
+  --color-accent-hover: #6c4ee8;
+  --color-accent-subtle: rgba(124, 92, 255, 0.12);
 
   --color-danger: #dc2626;
   --color-danger-subtle: rgba(220, 38, 38, 0.12);
@@ -47,8 +47,8 @@
   --color-success-subtle: rgba(22, 163, 74, 0.12);
 
   /* ── Scrollbar ──────────────────────────────────────────────────────────── */
-  --color-scrollbar-thumb: rgba(0, 0, 0, 0.18);
-  --color-scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+  --color-scrollbar-thumb: rgba(100, 90, 160, 0.18);
+  --color-scrollbar-thumb-hover: rgba(100, 90, 160, 0.32);
   --color-scrollbar-track: transparent;
 
   /* ── Spacing scale ──────────────────────────────────────────────────────── */
@@ -82,10 +82,14 @@
      opacity, and the backdrop that shows through the gaps. A theme may override
      any of these; setting --panel-spacing / --panel-radius to 0 collapses the
      panels back into a flush, border-divided layout. */
-  --panel-spacing: 8px;
-  --panel-radius: 10px;
+  --panel-spacing: 11px;
+  --panel-radius: 13px;
   --panel-opacity: 1;
-  --app-background: var(--color-bg-tertiary);
+  --app-background:
+    radial-gradient(130% 130% at 8% -10%, #d9c6ff 0%, transparent 46%),
+    radial-gradient(120% 120% at 108% 6%, #c2ddff 0%, transparent 50%),
+    radial-gradient(120% 130% at 74% 116%, #c4f3e4 0%, transparent 55%),
+    linear-gradient(155deg, #f2eefb, #eaf0fb);
 
   /* ── Border radius ──────────────────────────────────────────────────────── */
   --radius-xs: 2px;
@@ -95,9 +99,9 @@
   --radius-xl: 13px;
 
   /* ── Shadows ────────────────────────────────────────────────────────────── */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.12);
-  --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.22);
+  --shadow-sm: 0 1px 3px rgba(60, 40, 120, 0.08);
+  --shadow-md: 0 4px 16px rgba(60, 40, 120, 0.12);
+  --shadow-overlay: 0 24px 60px rgba(60, 40, 120, 0.22);
 
   /* ── Transitions ────────────────────────────────────────────────────────── */
   --transition-fast: 100ms ease;

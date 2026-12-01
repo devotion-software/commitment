@@ -107,7 +107,9 @@ pub fn fetch(
 }
 
 /// Push the current branch to `remote_name`. Creates the upstream branch if it
-/// does not yet exist (refs/heads/<branch>:refs/heads/<branch>).
+/// does not yet exist (refs/heads/<branch>:refs/heads/<branch>), and — when the
+/// local branch has no upstream yet — sets `<remote>/<branch>` as its upstream,
+/// so a freshly published branch reports ahead/behind like any other.
 pub fn push(
     repo: &Repository,
     remote_name: &str,
@@ -126,6 +128,16 @@ pub fn push(
     let mut opts = PushOptions::new();
     opts.remote_callbacks(callbacks(creds));
     remote.push(&[refspec.as_str()], Some(&mut opts))?;
+
+    if let Some(short) = head.shorthand() {
+        if let Ok(mut branch) = repo.find_branch(short, git2::BranchType::Local) {
+            if branch.upstream().is_err() {
+                // Best effort: the push itself succeeded, so a missing
+                // remote-tracking ref shouldn't turn it into an error.
+                let _ = branch.set_upstream(Some(&format!("{remote_name}/{short}")));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -283,6 +295,31 @@ mod tests {
                 .unwrap()
                 .count()
                 >= 1
+        );
+        // A branch that already tracks origin keeps its upstream.
+        let head = repo.head().unwrap();
+        let current = repo
+            .find_branch(head.shorthand().unwrap(), git2::BranchType::Local)
+            .unwrap();
+        assert!(current
+            .upstream()
+            .unwrap()
+            .name()
+            .unwrap()
+            .unwrap()
+            .starts_with("origin/"));
+
+        // 5. Publishing a new branch (no upstream yet) sets its upstream.
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("feature", &tip, false).unwrap();
+        repo.set_head("refs/heads/feature").unwrap();
+        push(&repo, "backup", None).unwrap();
+        let feature = repo
+            .find_branch("feature", git2::BranchType::Local)
+            .unwrap();
+        assert_eq!(
+            feature.upstream().unwrap().name().unwrap(),
+            Some("backup/feature")
         );
     }
 }

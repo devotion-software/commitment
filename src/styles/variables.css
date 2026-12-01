@@ -16,14 +16,14 @@
   --modal-backdrop-blur: 4px;
 
   /* ── Diff colours ───────────────────────────────────────────────────────── */
-  --color-diff-added-bg: rgba(22, 163, 74, 0.14);
+  --color-diff-added-bg: rgba(22, 163, 74, 0.13);
   --color-diff-added-text: #15803d;
   --color-diff-added-gutter: rgba(22, 163, 74, 0.22);
-  --color-diff-removed-bg: rgba(220, 38, 38, 0.12);
+  --color-diff-removed-bg: rgba(220, 38, 38, 0.11);
   --color-diff-removed-text: #b91c1c;
   --color-diff-removed-gutter: rgba(220, 38, 38, 0.2);
   --color-diff-modified: #d97706;
-  --color-diff-hunk-header-bg: rgba(67, 97, 238, 0.08);
+  --color-diff-hunk-header-bg: rgba(124, 92, 255, 0.08);
   --color-diff-hunk-header-text: var(--color-text-muted);
   --color-diff-context-text: var(--color-text-secondary);
 
@@ -32,13 +32,13 @@
   --color-conflict-ours-border: rgba(67, 97, 238, 0.4);
   --color-conflict-theirs-bg: rgba(147, 51, 234, 0.12);
   --color-conflict-theirs-border: rgba(147, 51, 234, 0.4);
-  --color-conflict-base-bg: rgba(0, 0, 0, 0.04);
+  --color-conflict-base-bg: rgba(100, 90, 160, 0.06);
   --color-conflict-marker: var(--color-warning);
 
   /* ── Commit graph ───────────────────────────────────────────────────────── */
   --color-commit-graph-node: var(--color-accent);
   --color-commit-graph-node-head: var(--color-success);
-  --color-graph-line-1: #4361ee;
+  --color-graph-line-1: #7c5cff;
   --color-graph-line-2: #16a34a;
   --color-graph-line-3: #d97706;
   --color-graph-line-4: #dc2626;
@@ -67,14 +67,14 @@
   --right-sidebar-width: 300px;
   --right-sidebar-min-width: 220px;
   --right-sidebar-max-width: 520px;
-  --titlebar-height: 36px;
+  --titlebar-height: 46px;
   --tabbar-height: 38px;
   --toolbar-height: 46px;
-  --statusbar-height: 28px;
+  --statusbar-height: 30px;
   --resize-handle-size: 4px;
 
   /* ── Diff / list rows ───────────────────────────────────────────────────── */
-  --row-height: 28px;
+  --row-height: 30px;
   --list-row-hover: var(--color-bg-hover);
   /* Selection: accent tint when the list is focused (active), neutral grey when
      it is not (inactive) — native-style active/inactive list selection. */

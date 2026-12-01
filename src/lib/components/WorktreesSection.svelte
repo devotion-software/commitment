@@ -180,7 +180,7 @@
     gap: var(--spacing-1);
     min-width: 0;
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
   }
   .wt-name {
     overflow: hidden;

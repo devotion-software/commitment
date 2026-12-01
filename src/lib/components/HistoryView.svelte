@@ -296,7 +296,9 @@
     flex-direction: column;
     width: 44%;
     min-width: 320px;
-    border-right: 1px solid var(--color-border);
+    /* Tinted like the changes file list; the tint separates it from the
+       commit detail rather than a rule. */
+    background: var(--color-bg-secondary);
   }
 
   .history-toolbar {
@@ -365,7 +367,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
   }
   .meta {
     flex-shrink: 0;
@@ -439,7 +441,7 @@
     margin-top: var(--spacing-2);
     white-space: pre-wrap;
     font-family: var(--font-family-mono);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     color: var(--color-text-secondary);
   }
 
@@ -487,7 +489,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
   }
   .glyph {
     width: 14px;

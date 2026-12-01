@@ -14,10 +14,8 @@
   import BisectDialog from './BisectDialog.svelte';
   import AddRemoteDialog from './AddRemoteDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
-  import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
-  import type { ViewMode } from '$lib/stores/repo.svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
@@ -53,62 +51,32 @@
     <BisectBar {repo} />
     {#if repo.inConflict}
       <div class="split"><ConflictView {repo} /></div>
-    {:else}
-      <div class="view-tabs">
-        <SegmentedControl
-          value={repo.view}
-          onchange={(v) => repo.setView(v as ViewMode)}
-          options={[
-            { value: 'changes', label: 'Changes' },
-            { value: 'history', label: 'History' },
-          ]}
-        />
-        <span class="tabs-spacer"></span>
-        {#if repo.hasForge}
-          <!-- The PR panel starts hidden; this shows how many PRs are open
-               and opens/closes the panel. -->
-          <button
-            class="pr-toggle"
-            class:active={!panels.collapsed.pr}
-            title={panels.collapsed.pr ? 'Show pull requests' : 'Hide pull requests'}
-            aria-pressed={!panels.collapsed.pr}
-            onclick={() => panels.toggleCollapsed('pr')}
-          >
-            Pull requests
-            {#if repo.pullRequests.length > 0}
-              <span class="pr-count">{repo.pullRequests.length}</span>
-            {/if}
-          </button>
-        {/if}
-      </div>
-
-      {#if repo.view === 'changes'}
-        <div class="split">
-          <div
-            class="changes-col"
-            class:collapsed={panels.collapsed.changes}
-            class:no-anim={panels.dragging}
-            data-focus-region="changes"
-          >
-            <ChangesView {repo} />
-            {#if !panels.collapsed.changes}
-              <PanelResizer panel="changes" edge="right" label="Resize file list" />
-            {/if}
-          </div>
-          <div class="diff-col" data-focus-region="diff">
-            <div class="diff-body">
-              <DiffViewer
-                diff={repo.diff}
-                view={repo.diffView}
-                actions={diffActions}
-                busy={repo.busy}
-              />
-            </div>
+    {:else if repo.view === 'changes'}
+      <div class="split">
+        <div
+          class="changes-col"
+          class:collapsed={panels.collapsed.changes}
+          class:no-anim={panels.dragging}
+          data-focus-region="changes"
+        >
+          <ChangesView {repo} />
+          {#if !panels.collapsed.changes}
+            <PanelResizer panel="changes" edge="right" label="Resize file list" />
+          {/if}
+        </div>
+        <div class="diff-col" data-focus-region="diff">
+          <div class="diff-body">
+            <DiffViewer
+              diff={repo.diff}
+              view={repo.diffView}
+              actions={diffActions}
+              busy={repo.busy}
+            />
           </div>
         </div>
-      {:else}
-        <div class="split"><HistoryView {repo} /></div>
-      {/if}
+      </div>
+    {:else}
+      <div class="split"><HistoryView {repo} /></div>
     {/if}
     <StatusBar {repo} />
   </div>
@@ -142,49 +110,10 @@
     background: var(--color-bg-primary);
     border: 1px solid var(--color-border);
     border-radius: var(--panel-radius);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     opacity: var(--panel-opacity);
     overflow: hidden;
-  }
-
-  .view-tabs {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    padding: var(--spacing-1) var(--spacing-2);
-    background: var(--color-bg-secondary);
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .tabs-spacer {
-    flex: 1;
-  }
-
-  .pr-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    height: 24px;
-    padding: 0 var(--spacing-2);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  .pr-toggle:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .pr-toggle.active {
-    color: var(--color-text-primary);
-  }
-  .pr-count {
-    min-width: 18px;
-    padding: 0 5px;
-    border-radius: 9px;
-    background: var(--color-accent-subtle);
-    color: var(--color-accent);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    text-align: center;
   }
 
   .split {
@@ -197,13 +126,11 @@
     position: relative;
     width: var(--changes-width, 320px);
     flex-shrink: 0;
-    border-right: 1px solid var(--color-border);
     overflow: hidden;
     transition: width var(--transition-md) ease;
   }
   .changes-col.collapsed {
     width: 0;
-    border-right-width: 0;
   }
   .changes-col.no-anim {
     transition: none;

@@ -32,6 +32,12 @@ export const COMMANDS: CommandDef[] = [
   { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'Mod+1' },
   { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'Mod+2' },
   { id: 'refresh', label: 'Refresh', category: 'View', defaultChord: 'Mod+r' },
+  {
+    id: 'switch-branch',
+    label: 'Switch Branch…',
+    category: 'Repository',
+    defaultChord: 'Mod+Shift+b',
+  },
   { id: 'toggle-sidebar', label: 'Toggle Sidebar', category: 'View', defaultChord: 'Mod+b' },
   {
     id: 'toggle-file-list',
