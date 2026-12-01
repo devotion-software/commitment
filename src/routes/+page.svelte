@@ -871,13 +871,23 @@
       />
     {:else}
       {@const single = panels.singlePanel ? panels.panel : null}
-      {#if !single || single === 'projects'}
+      {#if single === 'projects'}
+        <!-- Single panel mode: the full Projects page (folders, its buttons),
+             with a detail card per project. -->
+        <ProjectsHome
+          detailed
+          activePath={tabs.active.path}
+          onOpen={openProject}
+          onAddRepo={handleOpenRepo}
+          onNewRepo={handleInitRepo}
+          onClone={() => (cloneOpen = true)}
+          onActivate={() => jumpToPanel('split')}
+        />
+      {:else if !single}
         <ProjectsRail
           activePath={tabs.active.path}
           onOpen={openProject}
           onHome={() => (showHome = true)}
-          fill={single === 'projects'}
-          onActivate={single === 'projects' ? () => jumpToPanel('split') : undefined}
         />
       {/if}
       <!-- Kept mounted (just hidden) while the projects panel fills the

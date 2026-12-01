@@ -19,20 +19,107 @@
   import PencilSmIcon from '$lib/components/icons/PencilSmIcon.svelte';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import DragHandleIcon from '$lib/components/icons/DragHandleIcon.svelte';
+  import ProjectCard from '$lib/components/ProjectCard.svelte';
+  import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
+  import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
+  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
+  import { untrack } from 'svelte';
 
   let {
     onOpen,
     onAddRepo,
     onNewRepo,
     onClone,
+    detailed = false,
+    activePath = null,
+    onActivate,
   }: {
     onOpen: (_path: string) => void;
     onAddRepo: () => void;
     onNewRepo: () => void;
     onClone: () => void;
+    /** Single panel mode's Projects panel: a detail card per project (status,
+     *  remotes, committers, line counts…) and arrow-key navigation. */
+    detailed?: boolean;
+    /** The project open in the current tab (detailed mode). */
+    activePath?: string | null;
+    /** A project was deliberately chosen (Enter / click), not just arrowed to. */
+    onActivate?: () => void;
   } = $props();
 
   const projects = useProjects();
+
+  // ── Detailed mode ────────────────────────────────────────────────────────────
+  let readmeFor = $state<RecentRepo | null>(null);
+
+  // Refresh each card's details whenever the panel is shown, and pick up
+  // projects added meanwhile.
+  const projectInfo = useProjectInfo();
+  const projectPaths = $derived(projects.projects.map((p) => p.path).join('\n'));
+  $effect(() => {
+    if (!detailed || !projectPaths) return;
+    const paths = projectPaths.split('\n');
+    // untrack: loading reads the cache it writes, which would re-run this.
+    untrack(() => projectInfo.refreshAll(paths));
+  });
+
+  /** Choose a project on purpose: open it and leave the projects panel. */
+  function activate(path: string) {
+    clearTimeout(openTimer);
+    onOpen(path);
+    onActivate?.();
+  }
+
+  // Keyboard navigation across the cards, flattened over the (open) folders.
+  let sectionsEl = $state<HTMLDivElement>();
+  let navCursor = $state(-1);
+  const navProjects = $derived(
+    projects.sections
+      .filter((s) => isFlat(s.group) || !collapsed[keyOf(s.group)])
+      .flatMap((s) => s.projects),
+  );
+  function navIndexOf(path: string): number {
+    return navProjects.findIndex((p) => p.path === path);
+  }
+  const navIndex = $derived(
+    navCursor >= 0
+      ? Math.min(navCursor, Math.max(0, navProjects.length - 1))
+      : Math.max(0, activePath ? navIndexOf(activePath) : 0),
+  );
+  // Arrowing onto a project opens it after a short pause, so running past
+  // several only opens the one you stop on (each open loads the repository).
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  function openSoon(path: string) {
+    clearTimeout(openTimer);
+    openTimer = setTimeout(() => {
+      if (path !== activePath) onOpen(path);
+    }, 180);
+  }
+  $effect(() => () => clearTimeout(openTimer));
+  function moveTo(i: number) {
+    navCursor = i;
+    focusListItem(sectionsEl, i);
+    openSoon(navProjects[i].path);
+  }
+  function onCardsKeydown(e: KeyboardEvent) {
+    if (!detailed || renamingId != null) return;
+    if ((e.target as HTMLElement).closest('input')) return;
+    // Cards flow left to right in a grid, so sideways arrows step through them too.
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const next = navIndex + (e.key === 'ArrowRight' ? 1 : -1);
+      if (next >= 0 && next < navProjects.length) {
+        e.preventDefault();
+        moveTo(next);
+      }
+      return;
+    }
+    handleListKeydown(e, {
+      count: navProjects.length,
+      index: navIndex,
+      select: moveTo,
+      activate: (i) => activate(navProjects[i].path),
+    });
+  }
 
   // Section collapse state, keyed by group id or 'ungrouped'.
   let collapsed = $state<Record<string, boolean>>({});
@@ -72,6 +159,12 @@
     folderMenu = { x: e.clientX, y: e.clientY, group };
   }
 
+  /** With no folders at all, the projects are just a grid: no "Ungrouped"
+   *  heading (and so nothing to collapse). */
+  function isFlat(group: ProjectGroup | null): boolean {
+    return group === null && projects.groups.length === 0;
+  }
+
   function keyOf(group: ProjectGroup | null): string {
     return group ? `g${group.id}` : 'ungrouped';
   }
@@ -109,7 +202,7 @@
   }
 </script>
 
-<div class="projects-home">
+<div class="projects-home" class:detailed data-focus-region={detailed ? 'rail' : undefined}>
   <header class="ph-header">
     <div class="ph-title">
       <h1>Projects</h1>
@@ -134,10 +227,17 @@
     </div>
   {/if}
 
-  <div class="ph-sections">
+  <div
+    class="ph-sections"
+    bind:this={sectionsEl}
+    role={detailed ? 'listbox' : undefined}
+    aria-label={detailed ? 'Projects' : undefined}
+    onkeydown={onCardsKeydown}
+  >
     {#each projects.sections as section (keyOf(section.group))}
       {@const key = keyOf(section.group)}
-      {@const isOpen = !collapsed[key]}
+      {@const flat = isFlat(section.group)}
+      {@const isOpen = flat || !collapsed[key]}
       <section
         class="ph-section"
         class:drag-over={dragOverKey === key && dragGroupId === null}
@@ -158,138 +258,169 @@
         role="group"
         aria-label={section.group ? section.group.name : 'Ungrouped projects'}
       >
-        <div
-          class="ph-section-head"
-          oncontextmenu={section.group
-            ? (e) => openFolderMenu(e, section.group as ProjectGroup)
-            : null}
-          role="presentation"
-        >
-          {#if section.group}
-            <span
-              class="ph-drag"
-              role="button"
-              aria-label={`Drag to reorder ${(section.group as ProjectGroup).name}`}
-              tabindex="-1"
-              title="Drag to reorder folder"
-              draggable="true"
-              ondragstart={(e) => {
-                dragGroupId = (section.group as ProjectGroup).id;
-                e.dataTransfer?.setData('application/x-folder', String(dragGroupId));
-              }}
-              ondragend={() => (dragGroupId = null)}
-            >
-              <DragHandleIcon />
-            </span>
-          {:else}
-            <span class="ph-drag-spacer"></span>
-          {/if}
-          <button
-            class="ph-collapse"
-            aria-label={isOpen ? 'Collapse folder' : 'Expand folder'}
-            aria-expanded={isOpen}
-            onclick={() => (collapsed[key] = isOpen)}
+        {#if !flat}
+          <div
+            class="ph-section-head"
+            oncontextmenu={section.group
+              ? (e) => openFolderMenu(e, section.group as ProjectGroup)
+              : null}
+            role="presentation"
           >
-            <ChevronIcon direction={isOpen ? 'down' : 'right'} width={13} height={13} />
-          </button>
-          {#if section.group}
-            <FolderIcon width={13} height={13} />
-          {/if}
-          {#if renamingId === section.group?.id}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="ph-rename"
-              autofocus
-              bind:value={renameValue}
-              onblur={commitRename}
-              onkeydown={(e) => {
-                if (e.key === 'Enter') commitRename();
-                else if (e.key === 'Escape') renamingId = null;
-              }}
-            />
-          {:else}
-            <span class="ph-section-name">{section.group ? section.group.name : 'Ungrouped'}</span>
-          {/if}
-          <span class="ph-section-count">{section.projects.length}</span>
-          {#if section.group}
-            <div class="ph-section-tools">
-              <button
-                class="ph-icon-btn"
-                title="Rename folder"
-                aria-label="Rename folder"
-                onclick={() => startRename(section.group as ProjectGroup)}
-              >
-                <PencilSmIcon width={13} height={13} />
-              </button>
-              <button
-                class="ph-icon-btn danger"
-                title="Delete folder"
-                aria-label="Delete folder"
-                onclick={() => (pendingDeleteGroup = section.group)}
-              >
-                <TrashSmIcon width={13} height={13} />
-              </button>
-            </div>
-          {/if}
-        </div>
-
-        {#if isOpen}
-          <div class="ph-grid">
-            {#each section.projects as project (project.path)}
-              <div
-                class="ph-card"
-                class:dragging={dragPath === project.path}
+            {#if section.group}
+              <span
+                class="ph-drag"
                 role="button"
-                tabindex="0"
+                aria-label={`Drag to reorder ${(section.group as ProjectGroup).name}`}
+                tabindex="-1"
+                title="Drag to reorder folder"
                 draggable="true"
                 ondragstart={(e) => {
-                  dragPath = project.path;
-                  if (e.dataTransfer) {
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', project.path);
-                  }
+                  dragGroupId = (section.group as ProjectGroup).id;
+                  e.dataTransfer?.setData('application/x-folder', String(dragGroupId));
                 }}
-                ondragend={() => (dragPath = null)}
-                onclick={() => onOpen(project.path)}
-                oncontextmenu={(e) => openCardMenu(e, project)}
-                onkeydown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onOpen(project.path);
-                  }
-                }}
-                title={project.path}
+                ondragend={() => (dragGroupId = null)}
               >
-                <div class="ph-card-body">
-                  <span class="ph-card-name">{project.name}</span>
-                  <span class="ph-card-path">{project.path}</span>
-                </div>
-                <div class="ph-card-meta">
-                  <span class="ph-card-time">{relTime(project.lastOpened)}</span>
-                  <button
-                    class="ph-settings"
-                    title="Repository settings"
-                    aria-label={`Settings for ${project.name}`}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      openRepoSettings(project.path);
-                    }}
-                  >
-                    <GearIcon width={13} height={13} />
-                  </button>
-                  <button
-                    class="ph-remove"
-                    title="Remove from list (does not delete the repository)"
-                    aria-label={`Remove ${project.name} from list`}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      projects.remove(project.path);
-                    }}
-                  >
-                    <CloseIcon width={12} height={12} />
-                  </button>
-                </div>
+                <DragHandleIcon />
+              </span>
+            {:else}
+              <span class="ph-drag-spacer"></span>
+            {/if}
+            <button
+              class="ph-collapse"
+              aria-label={isOpen ? 'Collapse folder' : 'Expand folder'}
+              aria-expanded={isOpen}
+              onclick={() => (collapsed[key] = isOpen)}
+            >
+              <ChevronIcon direction={isOpen ? 'down' : 'right'} width={13} height={13} />
+            </button>
+            {#if section.group}
+              <FolderIcon width={13} height={13} />
+            {/if}
+            {#if renamingId === section.group?.id}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input
+                class="ph-rename"
+                autofocus
+                bind:value={renameValue}
+                onblur={commitRename}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') commitRename();
+                  else if (e.key === 'Escape') renamingId = null;
+                }}
+              />
+            {:else}
+              <span class="ph-section-name">{section.group ? section.group.name : 'Ungrouped'}</span
+              >
+            {/if}
+            <span class="ph-section-count">{section.projects.length}</span>
+            {#if section.group}
+              <div class="ph-section-tools">
+                <button
+                  class="ph-icon-btn"
+                  title="Rename folder"
+                  aria-label="Rename folder"
+                  onclick={() => startRename(section.group as ProjectGroup)}
+                >
+                  <PencilSmIcon width={13} height={13} />
+                </button>
+                <button
+                  class="ph-icon-btn danger"
+                  title="Delete folder"
+                  aria-label="Delete folder"
+                  onclick={() => (pendingDeleteGroup = section.group)}
+                >
+                  <TrashSmIcon width={13} height={13} />
+                </button>
               </div>
+            {/if}
+          </div>
+        {/if}
+
+        {#if isOpen}
+          <div class="ph-grid" class:detailed class:flat>
+            {#each section.projects as project (project.path)}
+              {#if detailed}
+                <!-- Draggable wrapper: the card itself is the list option. -->
+                <div
+                  class="ph-card-wrap"
+                  class:dragging={dragPath === project.path}
+                  role="presentation"
+                  draggable="true"
+                  ondragstart={(e) => {
+                    dragPath = project.path;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', project.path);
+                    }
+                  }}
+                  ondragend={() => (dragPath = null)}
+                >
+                  <ProjectCard
+                    {project}
+                    active={project.path === activePath}
+                    navIndex={navIndexOf(project.path)}
+                    selected={navIndex === navIndexOf(project.path)}
+                    onOpen={() => activate(project.path)}
+                    onMenu={(e) => openCardMenu(e, project)}
+                    onReadme={() => (readmeFor = project)}
+                  />
+                </div>
+              {:else}
+                <div
+                  class="ph-card"
+                  class:dragging={dragPath === project.path}
+                  role="button"
+                  tabindex="0"
+                  draggable="true"
+                  ondragstart={(e) => {
+                    dragPath = project.path;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', project.path);
+                    }
+                  }}
+                  ondragend={() => (dragPath = null)}
+                  onclick={() => onOpen(project.path)}
+                  oncontextmenu={(e) => openCardMenu(e, project)}
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpen(project.path);
+                    }
+                  }}
+                  title={project.path}
+                >
+                  <div class="ph-card-body">
+                    <span class="ph-card-name">{project.name}</span>
+                    <span class="ph-card-path">{project.path}</span>
+                  </div>
+                  <div class="ph-card-meta">
+                    <span class="ph-card-time">{relTime(project.lastOpened)}</span>
+                    <button
+                      class="ph-settings"
+                      title="Repository settings"
+                      aria-label={`Settings for ${project.name}`}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        openRepoSettings(project.path);
+                      }}
+                    >
+                      <GearIcon width={13} height={13} />
+                    </button>
+                    <button
+                      class="ph-remove"
+                      title="Remove from list (does not delete the repository)"
+                      aria-label={`Remove ${project.name} from list`}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        projects.remove(project.path);
+                      }}
+                    >
+                      <CloseIcon width={12} height={12} />
+                    </button>
+                  </div>
+                </div>
+              {/if}
             {:else}
               <p class="ph-section-empty">
                 {section.group ? 'Drag projects here.' : 'No ungrouped projects.'}
@@ -301,6 +432,14 @@
     {/each}
   </div>
 </div>
+
+{#if readmeFor}
+  <ReadmeDialog
+    path={readmeFor.path}
+    projectName={readmeFor.name}
+    onclose={() => (readmeFor = null)}
+  />
+{/if}
 
 {#if cardMenu}
   {@const p = cardMenu.project}
@@ -599,6 +738,29 @@
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: var(--spacing-2);
     padding: var(--spacing-1) var(--spacing-2) var(--spacing-2) 26px;
+  }
+  /* No folders, no heading: the grid sits flush with the page. */
+  .ph-grid.flat {
+    padding-left: var(--spacing-2);
+  }
+  /* Detail cards need more room. */
+  .ph-grid.detailed {
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: var(--spacing-3);
+  }
+  .ph-card-wrap {
+    display: flex;
+    min-width: 0;
+  }
+  .ph-card-wrap > :global(*) {
+    flex: 1;
+  }
+  .ph-card-wrap.dragging {
+    opacity: 0.4;
+  }
+  /* Single panel mode: a little less padding, as it shares the window. */
+  .projects-home.detailed {
+    padding: var(--spacing-5) var(--spacing-6);
   }
 
   .ph-card {
