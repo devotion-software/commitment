@@ -40,7 +40,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'toggle-projects',
-    label: 'Show / Hide Projects',
+    label: 'Cycle Projects Panel (expanded / compact / hidden)',
     category: 'View',
     defaultChord: 'Mod+Shift+e',
   },

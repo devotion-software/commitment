@@ -10,6 +10,8 @@
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
   import BranchPicker from './BranchPicker.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
   import SyncButton from './SyncButton.svelte';
 
   interface Props {
@@ -23,6 +25,12 @@
   const repo = $derived(useRepo(tab.path));
   const projects = useProjects();
   const panels = usePanels();
+  const kb = useKeybindings();
+  /** " (⇧⌘B)" style suffix for a tooltip, from the user's current binding. */
+  const keyHint = (id: string, extra?: string) => {
+    const keys = [extra, displayChord(kb.chordFor(id))].filter(Boolean).join(' or ');
+    return keys ? ` (${keys})` : '';
+  };
 
   let repoMenu = $state<{ x: number; y: number } | null>(null);
   let repoBtn = $state<HTMLButtonElement>();
@@ -58,7 +66,7 @@
   <button
     bind:this={branchBtn}
     class="crumb branch"
-    title="Switch branch"
+    title={`Switch branch${keyHint('switch-branch', 'B')}`}
     aria-haspopup="listbox"
     aria-expanded={repo.branchPickerOpen}
     disabled={repo.busy && !repo.branchPickerOpen}
@@ -89,7 +97,7 @@
     <button
       class="hdr-btn"
       class:active={prsShown}
-      title={prsShown ? 'Hide pull requests' : 'Show pull requests'}
+      title={`${prsShown ? 'Hide' : 'Show'} pull requests${keyHint('toggle-pr-panel')}`}
       aria-pressed={prsShown}
       onclick={() => panels.toggleRightTab('prs')}
     >

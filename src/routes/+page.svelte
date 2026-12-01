@@ -29,7 +29,15 @@
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
-  import { moveRegionFocus, isTextEntry, focusRegionEntry } from '$lib/util/listNav';
+  import {
+    moveRegionFocus,
+    cycleRegionFocus,
+    isTextEntry,
+    focusRegionEntry,
+  } from '$lib/util/listNav';
+  import { trackInputMode } from '$lib/keyboard/inputMode';
+  import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
+  import { tick } from 'svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import type { AppError } from '$lib/types';
@@ -45,6 +53,7 @@
   type SettingsSection = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
 
   let paletteOpen = $state(false);
+  let helpOpen = $state(false);
   let cloneOpen = $state(false);
   let settingsOpen = $state(false);
   // "Not a repository" resolution flow (shown when Open Repo picks a non-repo folder).
@@ -185,11 +194,12 @@
         key === 'pr'
           ? panels.toggleRightTab('prs')
           : key === 'rail'
-            ? panels.toggleRailHidden()
+            ? panels.cycleRailMode()
             : panels.toggleCollapsed(key),
       onOpenSettings: () => openSettings('general'),
       onManageAccounts: () => openSettings('accounts'),
       onEditKeybindings: () => openSettings('keyboard'),
+      onShowKeyHelp: () => (helpOpen = true),
       chordFor: (id) => keybindings.chordFor(id) ?? '',
     });
   }
@@ -249,6 +259,8 @@
   }
 
   // ── Session restore + persistence + background wiring ──────────────────────
+  onMount(() => trackInputMode());
+
   onMount(() => {
     let unlistenChanged: (() => void) | undefined;
     let unlistenMenu: (() => void) | undefined;
@@ -412,7 +424,7 @@
       const repo = useRepo(tabs.active.path);
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
-    'toggle-projects': () => panels.toggleRailHidden(),
+    'toggle-projects': () => panels.cycleRailMode(),
     'toggle-sidebar': () => panels.toggleCollapsed('sidebar'),
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-pr-panel': () => panels.toggleRightTab('prs'),
@@ -455,9 +467,15 @@
   /** The panel (`data-focus-region`) that most recently held focus. */
   let lastRegion: HTMLElement | null = null;
 
+  /** Its name, for the keyboard help to highlight the keys for this panel. */
+  let lastRegionName = $state<string | null>(null);
+
   function onWorkspaceFocusin(e: FocusEvent) {
     const region = (e.target as Element | null)?.closest<HTMLElement>('[data-focus-region]');
-    if (region) lastRegion = region;
+    if (region) {
+      lastRegion = region;
+      lastRegionName = region.dataset.focusRegion ?? null;
+    }
   }
 
   function onWorkspaceClick(e: MouseEvent) {
@@ -476,7 +494,15 @@
     return () => el.removeEventListener('click', onWorkspaceClick);
   });
 
-  const NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+  const NAV_KEYS = new Set([
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'Home',
+    'End',
+    'Tab',
+  ]);
 
   /** With nothing focused, an arrow key re-enters the last-used panel. */
   function restoreFocus(e: KeyboardEvent): boolean {
@@ -501,15 +527,114 @@
     return false;
   }
 
+  /** Anything modal (dialog, menu, popover) that owns the keyboard right now. */
+  function overlayOpen(): boolean {
+    return !!document.querySelector('[aria-modal="true"], .ctx-menu, .picker');
+  }
+
+  // ── Focus recovery ──────────────────────────────────────────────────────────
+  // When the focused element disappears (a committed or discarded file's row,
+  // a closed popover's trigger), focus would fall to <body>. Put it back in
+  // the last-used panel instead, so the keyboard carries on working.
+  function onWorkspaceFocusout(e: FocusEvent) {
+    if (e.relatedTarget) return;
+    const lost = e.target as HTMLElement;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      if (lost.isConnected || overlayOpen() || !workspaceEl) return;
+      const region =
+        lastRegion && workspaceEl.contains(lastRegion)
+          ? lastRegion
+          : workspaceEl.querySelector<HTMLElement>('[data-focus-region]');
+      if (region) focusRegionEntry(region);
+    });
+  }
+
+  // ── Tab / ⇧Tab: panel to panel ──────────────────────────────────────────────
+  // Inside the workspace, Tab moves between panels (wrapping), not through
+  // every button. Text fields keep native Tab (e.g. out of the commit box).
+  function handleTabNav(e: KeyboardEvent): boolean {
+    if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const active = document.activeElement;
+    if (!workspaceEl || !active || !workspaceEl.contains(active)) return false;
+    if (isTextEntry(active) || overlayOpen()) return false;
+    if (!active.closest('[data-focus-region]')) return false;
+    if (!cycleRegionFocus(workspaceEl, active, e.shiftKey ? -1 : 1)) return false;
+    e.preventDefault();
+    return true;
+  }
+
+  // ── Single-key actions ──────────────────────────────────────────────────────
+  // GitFox / lazygit-style keys that work anywhere in the workspace while
+  // you're not typing. List-specific keys (s / u / d on files) are handled by
+  // the list itself, before this runs.
+  async function handleSingleKey(e: KeyboardEvent): Promise<boolean> {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (isTextEntry(document.activeElement) || overlayOpen()) return false;
+    if (e.key === '?') {
+      e.preventDefault();
+      helpOpen = true;
+      return true;
+    }
+    const active = tabs.active && !showHome ? tabs.active : null;
+    if (!active) return false;
+    const repo = useRepo(active.path);
+    switch (e.key) {
+      case 'c': {
+        e.preventDefault();
+        await repo.setView('changes');
+        await tick();
+        document.querySelector<HTMLElement>('[data-commit-message]')?.focus();
+        return true;
+      }
+      case 'b':
+        e.preventDefault();
+        repo.branchPickerOpen = true;
+        return true;
+      case '/': {
+        e.preventDefault();
+        let input = lastRegion?.querySelector<HTMLElement>('[data-region-filter]') ?? null;
+        if (!input) {
+          // No filter in the current panel: filter branches in the side panel.
+          panels.setRightTab('branches');
+          panels.setCollapsed('sidebar', false);
+          await tick();
+          input = document.querySelector<HTMLElement>(
+            '[data-focus-region="sidebar"] [data-region-filter]',
+          );
+        }
+        input?.focus();
+        return true;
+      }
+      case 'f':
+        e.preventDefault();
+        if (repo.remotes.length) repo.fetch(repo.syncRemote);
+        return true;
+      case 'p':
+        e.preventDefault();
+        if (repo.remotes.length) repo.push(repo.syncRemote);
+        return true;
+      case 'P':
+        e.preventDefault();
+        if (repo.remotes.length) repo.pull(repo.syncRemote);
+        return true;
+    }
+    return false;
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (restoreFocus(e)) return;
+    if (handleTabNav(e)) return;
     if (handleRegionNav(e)) return;
     const commandId = keybindings.resolve(e);
-    if (!commandId) return;
-    const run = actions[commandId];
-    if (!run) return;
-    e.preventDefault();
-    run();
+    const run = commandId ? actions[commandId] : undefined;
+    if (run) {
+      e.preventDefault();
+      run();
+      return;
+    }
+    void handleSingleKey(e);
   }
 </script>
 
@@ -527,6 +652,14 @@
   onCancel={resolveCancel}
 />
 <SettingsDialog bind:open={settingsOpen} bind:section={settingsSection} />
+<KeyboardHelp
+  bind:open={helpOpen}
+  region={lastRegionName}
+  onCustomise={() => {
+    helpOpen = false;
+    openSettings('keyboard');
+  }}
+/>
 
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
@@ -554,6 +687,7 @@
   <main
     bind:this={workspaceEl}
     onfocusin={onWorkspaceFocusin}
+    onfocusout={onWorkspaceFocusout}
     class="workspace"
     style="--rail-width: {panels.widths.rail}px; --sidebar-width: {panels.widths
       .sidebar}px; --changes-width: {panels.widths.changes}px;"

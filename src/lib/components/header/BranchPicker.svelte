@@ -3,6 +3,7 @@
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
   import { portal } from '$lib/actions/portal';
+  import { restoreFocus } from '$lib/actions/restoreFocus';
 
   interface Props {
     repo: RepoStore;
@@ -91,13 +92,19 @@
       e.preventDefault();
       e.stopPropagation();
       onclose();
-      anchor?.focus();
     }
   }
 </script>
 
 {#if open}
-  <div bind:this={popEl} class="picker" style:top="{top}px" style:left="{left}px" use:portal>
+  <div
+    bind:this={popEl}
+    class="picker"
+    style:top="{top}px"
+    style:left="{left}px"
+    use:portal
+    use:restoreFocus
+  >
     <!-- svelte-ignore a11y_autofocus -->
     <input
       class="search"

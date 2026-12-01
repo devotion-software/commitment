@@ -51,6 +51,8 @@ export function chordKeys(chord: string | null, mac = true): string[] {
     if (part === 'ArrowUp') return '↑';
     if (part === 'ArrowDown') return '↓';
     if (part === 'Enter') return '↵';
+    if (part === 'Escape') return 'Esc';
+    if (part === 'Tab') return mac ? '⇥' : 'Tab';
     if (part.length === 1) return part.toUpperCase();
     return part;
   });

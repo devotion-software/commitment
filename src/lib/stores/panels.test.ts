@@ -122,4 +122,15 @@ describe('PanelsStore', () => {
     a.setRailMode('expanded');
     expect(a.collapsed.rail).toBe(false);
   });
+
+  it('one control cycles expanded → compact → hidden → expanded', () => {
+    const store = new PanelsStore();
+    expect(store.railMode).toBe('expanded');
+    store.cycleRailMode();
+    expect(store.railMode).toBe('compact');
+    store.cycleRailMode();
+    expect(store.railMode).toBe('hidden');
+    store.cycleRailMode();
+    expect(store.railMode).toBe('expanded');
+  });
 });

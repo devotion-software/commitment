@@ -186,3 +186,19 @@ describe('moveRegionFocus', () => {
     container.remove();
   });
 });
+
+describe('cycleRegionFocus', () => {
+  it('moves to the next region and wraps from the last to the first', async () => {
+    const { cycleRegionFocus } = await import('./listNav');
+    const container = regionFixture();
+    const diff = container.querySelector('[data-focus-target]') as HTMLElement;
+    diff.focus();
+    // From the diff (region b), forward skips empty c and wraps to a.
+    expect(cycleRegionFocus(container, diff, 1)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('a1');
+    // And backward from a wraps round to b.
+    expect(cycleRegionFocus(container, document.activeElement, -1)).toBe(true);
+    expect(document.activeElement?.textContent).toBe('diff');
+    container.remove();
+  });
+});

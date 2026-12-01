@@ -84,14 +84,17 @@ describe('StatusRow', () => {
   it('shows the project count with no repository open, toggles disabled', () => {
     render(StatusRow, { props: { repo: null, projectCount: 1 } });
     expect(screen.getByRole('status', { name: 'Status bar' })).toHaveTextContent('1 project');
-    expect(screen.getByRole('button', { name: /projects panel/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Projects panel/ })).toBeDisabled();
   });
 
   it('the end buttons toggle the projects rail and the side panel', async () => {
     const repo = repoWith({});
     const panels = usePanels();
     render(StatusRow, { props: { repo, projectCount: 3 } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Hide projects panel' }));
+    const projects = screen.getByRole('button', { name: /Projects panel expanded/ });
+    await fireEvent.click(projects);
+    expect(panels.railMode).toBe('compact');
+    await fireEvent.click(projects);
     expect(panels.railMode).toBe('hidden');
     await fireEvent.click(screen.getByRole('button', { name: 'Hide side panel' }));
     expect(panels.collapsed.sidebar).toBe(true);

@@ -15,8 +15,8 @@
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import type { CommitAuthor } from '$lib/commands/git';
   import { copyText } from '$lib/util/os';
-  import { handleListKeydown, focusListItem, isTextEntry } from '$lib/util/listNav';
-  import { onMount } from 'svelte';
+  import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
+  import { onMount, tick } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -165,7 +165,23 @@
     return (selIndex < 0 ? i === 0 : selIndex === i) ? 0 : -1;
   }
 
+  /**
+   * Single-key file actions (no modifiers): `s` stage, `u` unstage, `d`
+   * discard (asks first when that setting is on). Returns true if handled.
+   */
+  function fileKeys(e: KeyboardEvent, path: string, inStaged: boolean, inUnstaged: boolean) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || repo.busy) return false;
+    if (e.key === 's' && inUnstaged) repo.stage(path);
+    else if (e.key === 'u' && inStaged) repo.unstage(path);
+    else if (e.key === 'd' && inUnstaged) requestDiscard(path);
+    else if (!['s', 'u', 'd'].includes(e.key)) return false;
+    e.preventDefault();
+    return true;
+  }
+
   function onUnifiedKeydown(e: KeyboardEvent) {
+    const cur = unified[unifiedIndex];
+    if (cur && fileKeys(e, cur.path, cur.inStaged, cur.inUnstaged)) return;
     handleListKeydown(e, {
       count: unified.length,
       index: unifiedIndex,
@@ -182,6 +198,8 @@
     const index = entries.findIndex(
       (en) => repo.selection?.file === en.path && repo.selection?.staged === stagedSide,
     );
+    const cur = entries[index];
+    if (cur && fileKeys(e, cur.path, stagedSide, !stagedSide)) return;
     handleListKeydown(e, {
       count: entries.length,
       index,
@@ -204,16 +222,32 @@
   $effect(() => {
     if (grabFocus && unified.length > 0 && !separateSections) {
       grabFocus = false;
-      if (!isTextEntry(document.activeElement)) {
+      if (mayGrabFocus()) {
         focusListItem(unifiedEl, unifiedIndex >= 0 ? unifiedIndex : 0);
       }
     }
   });
 
+  /** Focus the selected file in whichever list is showing (or the first). */
+  function focusFileList() {
+    if (separateSections) {
+      const el = unstaged.length ? unstagedEl : stagedEl;
+      const idx = unstaged.length ? unstagedIndex : stagedIndex;
+      focusListItem(el, idx >= 0 ? idx : 0);
+    } else {
+      focusListItem(unifiedEl, unifiedIndex >= 0 ? unifiedIndex : 0);
+    }
+  }
+
   async function doCommit(force = false) {
     if (!canCommit && !force) return;
     const committed = await repo.commit(message.trim(), force, selectedAuthor);
-    if (committed) message = '';
+    if (committed) {
+      message = '';
+      // Back to the files (if any are left) so the keyboard carries on.
+      await tick();
+      focusFileList();
+    }
   }
 
   const confidenceOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
@@ -421,12 +455,18 @@
 
     <textarea
       bind:value={message}
-      placeholder="Commit message"
+      placeholder="Commit message (c)"
       rows="3"
+      data-commit-message
+      title="Commit with ⌘↵ · Esc to go back to the files"
       onkeydown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault();
           doCommit();
+        } else if (e.key === 'Escape') {
+          // Step back out of the message to the file list (the draft is kept).
+          e.preventDefault();
+          focusFileList();
         }
       }}
     ></textarea>
@@ -461,7 +501,8 @@
         onclick={() => {
           repo.stage(m.path);
           fileMenu = null;
-        }}>Stage</CtxItem
+        }}
+        shortcut="s">Stage</CtxItem
       >
     {/if}
     {#if m.inStaged}
@@ -470,7 +511,8 @@
         onclick={() => {
           repo.unstage(m.path);
           fileMenu = null;
-        }}>Unstage</CtxItem
+        }}
+        shortcut="u">Unstage</CtxItem
       >
     {/if}
     {#if m.inUnstaged}
@@ -480,7 +522,8 @@
         onclick={() => {
           requestDiscard(m.path);
           fileMenu = null;
-        }}>Discard changes…</CtxItem
+        }}
+        shortcut="d">Discard changes…</CtxItem
       >
     {/if}
     <CtxSep />

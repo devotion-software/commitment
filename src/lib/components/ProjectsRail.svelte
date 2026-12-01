@@ -3,7 +3,6 @@
   import type { RecentRepo } from '$lib/commands/config';
   import HomeIcon from '$lib/components/icons/HomeIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
-  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
@@ -52,6 +51,18 @@
       ? Math.min(railCursor, Math.max(0, railProjects.length - 1))
       : Math.max(0, railIndexOf(activePath)),
   );
+  // Arrowing onto a project opens it — no Enter needed. A short pause first,
+  // so running the cursor past several projects only opens the one you stop
+  // on (each open loads the repository).
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  function openSoon(path: string) {
+    clearTimeout(openTimer);
+    openTimer = setTimeout(() => {
+      if (path !== activePath) onOpen(path);
+    }, 180);
+  }
+  $effect(() => () => clearTimeout(openTimer));
+
   function onRailKeydown(e: KeyboardEvent) {
     handleListKeydown(e, {
       count: railProjects.length,
@@ -59,8 +70,12 @@
       select: (i) => {
         railCursor = i;
         focusListItem(railEl, i);
+        openSoon(railProjects[i].path);
       },
-      activate: (i) => onOpen(railProjects[i].path),
+      activate: (i) => {
+        clearTimeout(openTimer);
+        onOpen(railProjects[i].path);
+      },
     });
   }
 </script>
@@ -138,21 +153,6 @@
           {/each}
         {/if}
       {/each}
-    </div>
-
-    <!-- Switches expanded ⇄ compact. It sits in a footer at the same spot in
-         both states, so it never jumps under the pointer. (Hiding the rail
-         entirely is the status bar's left button, the View menu or ⇧⌘E.) -->
-    <div class="rail-foot">
-      <button
-        class="rail-collapse"
-        title={collapsed ? 'Expand projects' : 'Compact projects'}
-        aria-label={collapsed ? 'Expand projects rail' : 'Compact projects rail'}
-        aria-expanded={!collapsed}
-        onclick={() => panels.toggleCollapsed('rail')}
-      >
-        <SidebarLeftIcon />
-      </button>
     </div>
   </div>
   {#if !collapsed && !panels.railHidden}
@@ -262,28 +262,6 @@
     font-weight: var(--font-weight-medium);
   }
   .rail-btn.home:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-
-  .rail-foot {
-    display: flex;
-    /* (48px collapsed width − 26px button) / 2 = 11px: the same inset in both
-       states keeps the button stationary while the rail resizes. */
-    padding: var(--spacing-2) 11px;
-  }
-
-  .rail-collapse {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-    flex-shrink: 0;
-  }
-  .rail-collapse:hover {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
   }

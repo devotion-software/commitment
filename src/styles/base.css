@@ -161,3 +161,57 @@ li:has(> [data-nav-index][aria-selected='true']),
   overflow: hidden;
   border-radius: inherit;
 }
+
+/* ── Active panel (keyboard mode) ─────────────────────────────────────────────
+   While the keyboard is in use (`data-input="keyboard"`, set by
+   lib/keyboard/inputMode.ts), the panel holding focus gets a soft accent
+   outline, so it's always clear where the next key goes. Panels are the
+   `data-focus-region` elements: projects rail, file list / commit list, diff /
+   commit detail, and the side panel's content. */
+[data-focus-region] {
+  position: relative;
+}
+[data-focus-region]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: inset 0 0 0 1.5px transparent;
+  transition: box-shadow var(--transition-fast);
+}
+html[data-input='keyboard'] [data-focus-region]:focus-within::after {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+/* The outline follows each panel's rounded corners. A region's corners are
+   rounded only where it meets its floating panel's corners — inside the 1px
+   panel border, hence radius − 1px. */
+:root {
+  --region-radius: calc(var(--panel-radius) - 1px);
+}
+.rail[data-focus-region] {
+  --outline-radius: var(--region-radius);
+}
+/* Left-hand column of the center panel: file list / commit list. */
+[data-focus-region='changes'],
+[data-focus-region='commits'] {
+  --outline-radius: var(--region-radius) 0 0 var(--region-radius);
+}
+/* Right-hand column of the center panel: diff / commit detail. */
+[data-focus-region='diff'],
+[data-focus-region='detail'] {
+  --outline-radius: 0 var(--region-radius) var(--region-radius) 0;
+}
+/* Side panel content sits under the tab strip (bottom corners only), or
+   fills the whole panel when there are no tabs. */
+[data-focus-region='sidebar'],
+[data-focus-region='pr'] {
+  --outline-radius: 0 0 var(--region-radius) var(--region-radius);
+}
+.right-panel:not(:has(.tabs)) [data-focus-region] {
+  --outline-radius: var(--region-radius);
+}
+[data-focus-region]::after {
+  border-radius: var(--outline-radius, 0);
+}

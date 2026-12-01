@@ -1,0 +1,255 @@
+/**
+ * Keyboard-first behaviour: input-mode tracking (drives the active-panel
+ * outline), focus handed back when overlays close, the `?` help overlay, and
+ * single-key file actions / Esc in the changes view.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/svelte';
+import type { DiffViewerActions, FileDiff, RepoStatus } from '$lib/types';
+
+vi.mock('$lib/commands/advanced', () => ({
+  stashList: vi.fn().mockResolvedValue([]),
+  listWorktrees: vi.fn().mockResolvedValue([]),
+  listSubmodules: vi.fn().mockResolvedValue([]),
+  lfsStatus: vi.fn().mockResolvedValue({ patterns: [] }),
+  getSigningConfig: vi
+    .fn()
+    .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
+  bisectState: vi
+    .fn()
+    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
+}));
+
+// The accounts store (used for the commit-author picker) loads over IPC.
+vi.mock('$lib/commands/credentials', () => ({
+  listAccounts: vi.fn().mockResolvedValue([]),
+}));
+
+import { trackInputMode } from '$lib/keyboard/inputMode';
+import { restoreFocus } from '$lib/actions/restoreFocus';
+import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
+import ChangesView from '$lib/components/ChangesView.svelte';
+import DiffViewer from '$lib/components/DiffViewer.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+
+describe('input mode', () => {
+  it('switches to keyboard on a key press and back to pointer on a click', () => {
+    const stop = trackInputMode();
+    const html = document.documentElement;
+    expect(html.dataset.input).toBe('pointer');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(html.dataset.input).toBe('keyboard');
+    // A lone modifier doesn't count (e.g. holding ⌘ before clicking).
+    window.dispatchEvent(new Event('pointerdown'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta' }));
+    expect(html.dataset.input).toBe('pointer');
+    stop();
+  });
+});
+
+describe('restoreFocus', () => {
+  it('hands focus back to what had it when the overlay closes', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const overlay = document.createElement('div');
+    const action = restoreFocus(overlay);
+    opener.blur(); // the overlay took focus, then went away
+    action.destroy();
+    await nextFrame();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+});
+
+describe('keyboard help', () => {
+  it('lists keys and puts the current panel first', () => {
+    render(KeyboardHelp, { props: { open: true, region: 'changes' } });
+    const sections = screen.getAllByRole('heading', { level: 3 });
+    expect(sections[0]).toHaveTextContent('Changed files');
+    expect(sections[0]).toHaveTextContent('This panel');
+    expect(screen.getByText('Discard changes')).toBeInTheDocument();
+  });
+});
+
+describe('changes view keys', () => {
+  beforeEach(() => localStorage.clear());
+
+  function setup() {
+    const repo = new RepoStore('/repo');
+    repo.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [{ path: 'b.ts', status: 'modified' }],
+      unstaged: [{ path: 'a.ts', status: 'modified' }],
+    } as RepoStatus;
+    repo.selection = { file: 'a.ts', staged: false };
+    vi.spyOn(repo, 'select').mockResolvedValue();
+    const stage = vi.spyOn(repo, 'stage').mockResolvedValue();
+    const unstage = vi.spyOn(repo, 'unstage').mockResolvedValue();
+    const discard = vi.spyOn(repo, 'discard').mockResolvedValue();
+    render(ChangesView, { props: { repo } });
+    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    return { repo, list, stage, unstage, discard };
+  }
+
+  it('s stages and u unstages the selected file', async () => {
+    const { repo, list, stage, unstage } = setup();
+    await fireEvent.keyDown(list, { key: 's' });
+    expect(stage).toHaveBeenCalledWith('a.ts');
+    repo.selection = { file: 'b.ts', staged: true };
+    await fireEvent.keyDown(list, { key: 'u' });
+    expect(unstage).toHaveBeenCalledWith('b.ts');
+  });
+
+  it('d asks before discarding the selected file', async () => {
+    const { list, discard } = setup();
+    await fireEvent.keyDown(list, { key: 'd' });
+    expect(discard).not.toHaveBeenCalled();
+    expect(screen.getByText(/Discard all changes to “a.ts”/)).toBeInTheDocument();
+  });
+
+  it('Esc in the commit message steps back to the file list', async () => {
+    setup();
+    const box = screen.getByPlaceholderText('Commit message (c)');
+    box.focus();
+    await fireEvent.keyDown(box, { key: 'Escape' });
+    expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();
+  });
+});
+
+function twoHunkDiff(): FileDiff {
+  const ctx = (n: number) => ({
+    kind: 'context' as const,
+    oldLineno: n,
+    newLineno: n,
+    content: `l${n}\n`,
+    staged: false,
+  });
+  const add = (n: number) => ({
+    kind: 'addition' as const,
+    oldLineno: null,
+    newLineno: n,
+    content: `add${n}\n`,
+    staged: false,
+  });
+  return {
+    path: 'f.ts',
+    oldPath: null,
+    status: 'modified',
+    binary: false,
+    hunks: [
+      {
+        header: '@@ -1,2 +1,4 @@',
+        oldStart: 1,
+        oldLines: 2,
+        newStart: 1,
+        newLines: 4,
+        lines: [ctx(1), add(2), add(3), ctx(4)],
+      },
+      {
+        header: '@@ -20,2 +22,3 @@',
+        oldStart: 20,
+        oldLines: 2,
+        newStart: 22,
+        newLines: 3,
+        lines: [ctx(22), add(23), ctx(24)],
+      },
+    ],
+  };
+}
+
+describe('diff keyboard', () => {
+  function setup(view: 'unified' | 'split' = 'unified') {
+    const actions: DiffViewerActions = { setStaged: vi.fn(), discardLines: vi.fn() };
+    const r = render(DiffViewer, { props: { diff: twoHunkDiff(), actions, view } });
+    const focused = () => document.activeElement as HTMLElement;
+    const start = r.container.querySelector('tr[tabindex="0"]') as HTMLElement;
+    start.focus();
+    return { actions, focused, ...r };
+  }
+
+  it('starts on the first change; ] and [ jump between hunks', async () => {
+    const { focused } = setup();
+    expect(focused().dataset.navKey).toBe('0:1');
+    await fireEvent.keyDown(focused(), { key: ']' });
+    expect(focused().dataset.navKey).toBe('1:1');
+    await fireEvent.keyDown(focused(), { key: '[' });
+    expect(focused().dataset.navKey).toBe('0:1');
+  });
+
+  it('h stages the whole hunk under the cursor', async () => {
+    const { actions, focused } = setup();
+    await fireEvent.keyDown(focused(), { key: 'h' });
+    expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2] }]);
+  });
+
+  it('⇧↓ selects a range and Space stages every change in it', async () => {
+    const { actions, focused, container } = setup();
+    await fireEvent.keyDown(focused(), { key: 'ArrowDown', shiftKey: true });
+    expect(container.querySelectorAll('.line-row.in-range')).toHaveLength(2);
+    await fireEvent.keyDown(focused(), { key: ' ' });
+    expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2] }]);
+  });
+
+  it('Esc clears a range first', async () => {
+    const { focused, container } = setup();
+    await fireEvent.keyDown(focused(), { key: 'ArrowDown', shiftKey: true });
+    await fireEvent.keyDown(focused(), { key: 'Escape' });
+    expect(container.querySelectorAll('.line-row.in-range')).toHaveLength(0);
+  });
+
+  it('split view rows are navigable and Space stages the row', async () => {
+    const { actions, focused } = setup('split');
+    expect(focused().dataset.navKey).toBe('0:r1');
+    await fireEvent.keyDown(focused(), { key: ' ' });
+    expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1] }]);
+    await fireEvent.keyDown(focused(), { key: 'ArrowDown' });
+    expect(focused().dataset.navKey).toBe('0:r2');
+  });
+});
+
+describe('projects rail', () => {
+  it('arrowing onto a project opens it after a short pause (no Enter)', async () => {
+    vi.useFakeTimers();
+    const { default: ProjectsRail } = await import('$lib/components/ProjectsRail.svelte');
+    const { useProjects } = await import('$lib/stores/projects.svelte');
+    const projects = useProjects();
+    projects.projects = [
+      { path: '/a', name: 'alpha', lastOpened: 0, groupId: null, sortOrder: 0 },
+      { path: '/b', name: 'beta', lastOpened: 0, groupId: null, sortOrder: 1 },
+      { path: '/c', name: 'gamma', lastOpened: 0, groupId: null, sortOrder: 2 },
+    ];
+    const onOpen = vi.fn();
+    render(ProjectsRail, { props: { activePath: '/a', onOpen, onHome: vi.fn() } });
+    const list = screen.getByRole('listbox', { name: 'Projects' });
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    // Ran past beta without stopping: nothing opened yet.
+    expect(onOpen).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith('/c');
+    vi.useRealTimers();
+  });
+
+  it('views that appear do not pull focus out of the rail', async () => {
+    const { mayGrabFocus } = await import('$lib/util/listNav');
+    const rail = document.createElement('nav');
+    rail.dataset.focusRegion = 'rail';
+    const item = document.createElement('button');
+    rail.appendChild(item);
+    document.body.appendChild(rail);
+    item.focus();
+    expect(mayGrabFocus()).toBe(false);
+    item.blur();
+    expect(mayGrabFocus()).toBe(true);
+    rail.remove();
+  });
+});

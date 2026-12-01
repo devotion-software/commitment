@@ -14,6 +14,8 @@ export interface PaletteContext {
   onOpenSettings?: () => void;
   onManageAccounts?: () => void;
   onEditKeybindings?: () => void;
+  /** Open the keyboard help overlay (also `?`). */
+  onShowKeyHelp?: () => void;
   /** Resolve a command id to its raw chord (e.g. `Mod+k`), for the palette. */
   chordFor?: (_commandId: string) => string;
 }
@@ -73,6 +75,17 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       run: onManageAccounts,
     });
   }
+  if (ctx.onShowKeyHelp) {
+    items.push({
+      id: 'action:key-help',
+      title: 'Keyboard Help',
+      subtitle: 'Every key, and which work in the current panel',
+      group: 'Actions',
+      shortcut: '?',
+      keywords: ['keyboard', 'keys', 'shortcuts', 'help', 'cheat sheet'],
+      run: ctx.onShowKeyHelp,
+    });
+  }
   if (onEditKeybindings) {
     items.push({
       id: 'action:keybindings',
@@ -104,7 +117,8 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       const toggle = ctx.onTogglePanel;
       items.push({
         id: 'action:toggle-projects',
-        title: 'Show / Hide Projects',
+        title: 'Cycle Projects Panel',
+        subtitle: 'Expanded → compact → hidden',
         group: 'Actions',
         shortcut: chord('toggle-projects'),
         keywords: ['projects', 'rail', 'repositories', 'hide', 'show', 'panel', 'left'],

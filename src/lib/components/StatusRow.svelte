@@ -5,6 +5,8 @@
   import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
   import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
 
   /**
    * The bottom row, matching Rowmance: a status bar card with the left-panel
@@ -22,8 +24,16 @@
 
   const panels = usePanels();
   const prefs = usePreferences();
+  const kb = useKeybindings();
+  const hint = (id: string) => {
+    const k = displayChord(kb.chordFor(id));
+    return k ? ` (${k})` : '';
+  };
 
   const showBar = $derived(prefs.current.showStatusBar);
+  const nextRail = $derived(
+    ({ expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const)[panels.railMode],
+  );
   const showToggles = $derived(prefs.current.showStatusBar && prefs.current.showPanelToggles);
 
   const status = $derived(repo?.status ?? null);
@@ -66,12 +76,12 @@
     {#if showToggles}
       <button
         class="toggle"
-        class:active={!panels.railHidden}
-        title={panels.railHidden ? 'Show projects' : 'Hide projects'}
-        aria-label={panels.railHidden ? 'Show projects panel' : 'Hide projects panel'}
-        aria-pressed={!panels.railHidden}
+        class:active={panels.railMode !== 'hidden'}
+        class:half={panels.railMode === 'compact'}
+        title={`Projects: ${panels.railMode} — click for ${nextRail}${hint('toggle-projects')}`}
+        aria-label={`Projects panel ${panels.railMode}; switch to ${nextRail}`}
         disabled={!repo}
-        onclick={() => panels.toggleRailHidden()}
+        onclick={() => panels.cycleRailMode()}
       >
         <SidebarLeftIcon />
       </button>
@@ -135,7 +145,7 @@
       <button
         class="toggle"
         class:active={!panels.collapsed.sidebar}
-        title={panels.collapsed.sidebar ? 'Show side panel' : 'Hide side panel'}
+        title={`${panels.collapsed.sidebar ? 'Show' : 'Hide'} side panel${hint('toggle-sidebar')}`}
         aria-label={panels.collapsed.sidebar ? 'Show side panel' : 'Hide side panel'}
         aria-pressed={!panels.collapsed.sidebar}
         disabled={!repo}
@@ -180,6 +190,10 @@
   }
   .toggle.active {
     color: var(--color-accent);
+  }
+  /* Compact: on, but dimmer than fully expanded. */
+  .toggle.half {
+    color: color-mix(in srgb, var(--color-accent) 55%, var(--color-text-muted));
   }
   .toggle:disabled {
     color: var(--color-text-disabled);

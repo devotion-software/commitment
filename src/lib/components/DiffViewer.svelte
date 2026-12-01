@@ -8,7 +8,7 @@
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
-  import { handleListKeydown, focusListItem } from '$lib/util/listNav';
+  import { handleListKeydown, focusListItem, moveRegionFocus } from '$lib/util/listNav';
 
   const prefs = usePreferences();
 
@@ -110,11 +110,6 @@
       });
   }
 
-  function toggleLineStaged(thi: number, tli: number, line: DiffLine) {
-    if (!actions || !isChange(line)) return;
-    applyStaged((hi, li, shown) => (hi === thi && li === tli ? !shown : shown));
-  }
-
   function hunkState(hi: number, hunk: DiffHunk): { all: boolean; some: boolean } {
     let total = 0;
     let staged = 0;
@@ -211,64 +206,181 @@
     requestDiscard([{ hunk: hi, lines }], `the ${lines.length} changed lines in this hunk`);
   }
 
-  // ── Keyboard line navigation (unified view) ──────────────────────────────────
-  // Lines are roving-focus items so you can move with ↑/↓ and stage the focused
-  // line with Space. Split view keeps whole-panel focus (no per-line nav).
-  let diffEl = $state<HTMLElement>();
-  let cursor = $state<{ hi: number; li: number } | null>(null);
-  let lastPath = $state<string | null>(null);
+  // ── Keyboard navigation ──────────────────────────────────────────────────────
+  // Both views share one model: a flat list of navigable rows — each line in
+  // unified view, each side-by-side row in split view — that are roving-focus
+  // items. Keys:
+  //   ↑ / ↓          move row by row          Space   stage / unstage the row
+  //   ⇧↑ / ⇧↓        extend a range            Space   …or the whole range
+  //   [ / ]          previous / next hunk      h       stage / unstage the hunk
+  //   Esc            clear the range, else back to the file list
+  interface NavItem {
+    hi: number;
+    /** Line indices (within the hunk) shown on this row. */
+    lines: number[];
+    /** The changed ones among them — what Space stages. */
+    changed: number[];
+    key: string;
+  }
 
-  const navLines = $derived.by(() => {
-    const out: { hi: number; li: number; line: DiffLine }[] = [];
-    diff?.hunks.forEach((hunk, hi) => hunk.lines.forEach((line, li) => out.push({ hi, li, line })));
+  let diffEl = $state<HTMLElement>();
+  let cursorKey = $state<string | null>(null);
+  /** Where a ⇧-arrow range started; null when there's no range. */
+  let anchorKey = $state<string | null>(null);
+  let lastPath: string | null = null;
+
+  const navItems = $derived.by<NavItem[]>(() => {
+    const out: NavItem[] = [];
+    diff?.hunks.forEach((hunk, hi) => {
+      if (view === 'split') {
+        splitRows(hunk.lines).forEach((row, ri) => {
+          const lines = [
+            ...new Set([row.left?.index, row.right?.index].filter((x) => x !== undefined)),
+          ] as number[];
+          out.push({
+            hi,
+            lines,
+            changed: lines.filter((li) => isChange(hunk.lines[li])),
+            key: `${hi}:r${ri}`,
+          });
+        });
+      } else {
+        hunk.lines.forEach((line, li) =>
+          out.push({ hi, lines: [li], changed: isChange(line) ? [li] : [], key: `${hi}:${li}` }),
+        );
+      }
+    });
     return out;
   });
-  // Flat index of the first line of each hunk, so a (hi, li) maps to a nav index.
-  const hunkOffsets = $derived.by(() => {
-    const offs: number[] = [];
-    let acc = 0;
-    diff?.hunks.forEach((h, hi) => {
-      offs[hi] = acc;
-      acc += h.lines.length;
-    });
-    return offs;
-  });
-  const cursorIndex = $derived.by(() => {
-    const c = cursor;
-    return c ? navLines.findIndex((n) => n.hi === c.hi && n.li === c.li) : -1;
-  });
-  const navIndexOf = (hi: number, li: number) => (hunkOffsets[hi] ?? 0) + li;
+  const navIndex = $derived(new Map(navItems.map((n, i) => [n.key, i])));
+  const cursorIndex = $derived(cursorKey ? (navIndex.get(cursorKey) ?? -1) : -1);
+  const anchorIndex = $derived(anchorKey ? (navIndex.get(anchorKey) ?? -1) : -1);
+  /** The ⇧-arrow range as [from, to] nav indices, or null. */
+  const range = $derived(
+    anchorIndex >= 0 && cursorIndex >= 0 && anchorIndex !== cursorIndex
+      ? ([Math.min(anchorIndex, cursorIndex), Math.max(anchorIndex, cursorIndex)] as const)
+      : null,
+  );
+  const inRange = (key: string) => {
+    if (!range) return false;
+    const i = navIndex.get(key) ?? -1;
+    return i >= range[0] && i <= range[1];
+  };
 
-  // On file change, place the cursor on the first changed line (else the top),
-  // so entering the diff lands somewhere useful. Guarded by path so staging a
-  // line (which reloads the diff) doesn't yank the cursor back to the top.
+  function firstChangeFrom(start: number, hi?: number): number {
+    for (let i = start; i < navItems.length; i += 1) {
+      if (hi !== undefined && navItems[i].hi !== hi) break;
+      if (navItems[i].changed.length) return i;
+    }
+    return -1;
+  }
+
+  // On a new file (or a switch between unified and split, which changes the
+  // rows), put the cursor on the first change so entering the diff lands
+  // somewhere useful. Staging reloads the diff with the same path and rows,
+  // so the cursor stays put.
   $effect(() => {
     const p = diff?.path ?? null;
-    if (p === lastPath) return;
+    const known = cursorKey !== null && navIndex.has(cursorKey);
+    if (p === lastPath && known) return;
     lastPath = p;
-    const first = navLines.findIndex((n) => isChange(n.line));
+    anchorKey = null;
+    const first = firstChangeFrom(0);
     const idx = first >= 0 ? first : 0;
-    cursor = navLines[idx] ? { hi: navLines[idx].hi, li: navLines[idx].li } : null;
+    cursorKey = navItems[idx]?.key ?? null;
   });
 
+  function moveTo(i: number) {
+    const item = navItems[i];
+    if (!item) return;
+    cursorKey = item.key;
+    focusListItem(diffEl, i);
+  }
+
+  /** Stage the given changed lines, or unstage them if they're all staged. */
+  function toggleLines(target: { hi: number; li: number }[]) {
+    if (!actions || !diff || target.length === 0) return;
+    const keys = new Set(target.map((t) => key(t.hi, t.li)));
+    const allStaged = target.every((t) => shownStaged(t.hi, t.li, diff!.hunks[t.hi].lines[t.li]));
+    applyStaged((hi, li, shown) => (keys.has(key(hi, li)) ? !allStaged : shown));
+  }
+
+  function jumpHunk(dir: 1 | -1) {
+    const cur = navItems[cursorIndex];
+    if (!cur || !diff) return;
+    const target = cur.hi + dir;
+    if (target < 0 || target >= diff.hunks.length) return;
+    const start = navItems.findIndex((n) => n.hi === target);
+    const change = firstChangeFrom(start, target);
+    moveTo(change >= 0 ? change : start);
+  }
+
+  /** Esc out of the diff: back to the panel on the left (file / commit list). */
+  function stepBack() {
+    const workspace = diffEl?.closest<HTMLElement>('.workspace');
+    if (workspace) moveRegionFocus(workspace, document.activeElement, -1);
+  }
+
   function onDiffKeydown(e: KeyboardEvent) {
-    if (view !== 'unified' || navLines.length === 0) return;
+    if (navItems.length === 0) return;
+    const mod = e.metaKey || e.ctrlKey || e.altKey;
+
+    if (e.key === 'Escape' && !mod) {
+      e.preventDefault();
+      if (anchorKey) anchorKey = null;
+      else stepBack();
+      return;
+    }
+    if (!mod && (e.key === ']' || e.key === '[')) {
+      e.preventDefault();
+      jumpHunk(e.key === ']' ? 1 : -1);
+      return;
+    }
+    if (!mod && e.key === 'h' && actions && diff) {
+      const cur = navItems[cursorIndex];
+      if (cur) {
+        e.preventDefault();
+        toggleHunkStaged(cur.hi, diff.hunks[cur.hi]);
+      }
+      return;
+    }
+    // ⇧↑ / ⇧↓ grow or shrink a range from where it started.
+    if (e.shiftKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      if (!anchorKey) anchorKey = cursorKey;
+      const next = cursorIndex + (e.key === 'ArrowDown' ? 1 : -1);
+      if (next >= 0 && next < navItems.length) moveTo(next);
+      return;
+    }
+    // Space with a range stages (or unstages) every change in it.
+    if (e.key === ' ' && !mod && actions && range) {
+      e.preventDefault();
+      const lines = navItems
+        .slice(range[0], range[1] + 1)
+        .flatMap((n) => n.changed.map((li) => ({ hi: n.hi, li })));
+      toggleLines(lines);
+      return;
+    }
+    // Plain movement ends a range.
+    if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) anchorKey = null;
     handleListKeydown(e, {
-      count: navLines.length,
+      count: navItems.length,
       index: cursorIndex,
-      select: (i) => {
-        cursor = { hi: navLines[i].hi, li: navLines[i].li };
-        focusListItem(diffEl, i);
-      },
-      // Space stages/unstages the focused line — only when staging is available,
-      // so read-only diffs keep Space's native scroll.
+      select: moveTo,
+      // Only when staging is available, so read-only diffs keep native Space.
       toggle: actions
         ? (i) => {
-            const n = navLines[i];
-            if (isChange(n.line)) toggleLineStaged(n.hi, n.li, n.line);
+            const n = navItems[i];
+            toggleLines(n.changed.map((li) => ({ hi: n.hi, li })));
           }
         : undefined,
     });
+  }
+
+  /** Keep the cursor on whichever row gets focus (e.g. by clicking it). */
+  function onDiffFocusin(e: FocusEvent) {
+    const row = (e.target as Element | null)?.closest<HTMLElement>('[data-nav-key]');
+    if (row?.dataset.navKey) cursorKey = row.dataset.navKey;
   }
 
   interface SplitRow {
@@ -317,6 +429,7 @@
   data-focus-target
   bind:this={diffEl}
   onkeydown={onDiffKeydown}
+  onfocusin={onDiffFocusin}
 >
   {#if !diff}
     <div class="placeholder">Select a file to view its diff.</div>
@@ -344,7 +457,15 @@
           <table class="diff-table split">
             <tbody>
               {#each rows as row, ri (ri)}
-                <tr>
+                {@const nk = `${hi}:r${ri}`}
+                <tr
+                  class="line-row"
+                  class:in-range={inRange(nk)}
+                  data-nav-key={nk}
+                  data-nav-index={navIndex.get(nk)}
+                  tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
+                  aria-label={`Row ${row.left?.line.oldLineno ?? ''} / ${row.right?.line.newLineno ?? ''}`}
+                >
                   {#if ri === 0}{@render hunkCol(hi, hunk, rows.length)}{/if}
                   {@render gutter(hi, row.left, 'old')}
                   <td
@@ -374,10 +495,13 @@
           <table class="diff-table">
             <tbody>
               {#each hunk.lines as line, li (li)}
+                {@const nk = `${hi}:${li}`}
                 <tr
                   class="line-row {line.kind}"
-                  data-nav-index={navIndexOf(hi, li)}
-                  tabindex={cursorIndex === navIndexOf(hi, li) ? 0 : -1}
+                  class:in-range={inRange(nk)}
+                  data-nav-key={nk}
+                  data-nav-index={navIndex.get(nk)}
+                  tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
                   aria-label={`${
                     line.kind === 'addition' ? 'Added' : line.kind === 'deletion' ? 'Removed' : ''
                   } line ${line.newLineno ?? line.oldLineno ?? ''}${
@@ -440,7 +564,7 @@
           ? `Unstage all changes in hunk ${hi + 1}`
           : `Stage all changes in hunk ${hi + 1}`}
         tabindex="-1"
-        title={st.all ? 'Unstage this hunk' : 'Stage this hunk'}
+        title={st.all ? 'Unstage this hunk (H)' : 'Stage this hunk (H)'}
         onpointerdown={(e) => {
           if (e.button > 0) return;
           e.preventDefault();
@@ -477,8 +601,8 @@
       tabindex={stageable ? -1 : undefined}
       title={stageable
         ? staged
-          ? 'Click to unstage · drag for more lines'
-          : 'Click to stage · drag for more lines'
+          ? 'Click to unstage · drag for more lines · Space'
+          : 'Click to stage · drag for more lines · Space'
         : undefined}
       onpointerdown={(e) => cell && gutterDown(e, hi, cell.index, cell.line)}
       onpointerenter={() => cell && gutterEnter(hi, cell.index, cell.line)}
@@ -808,6 +932,11 @@
      strip. Space stages/unstages this line. */
   .diff-viewer .line-row:focus {
     outline: none;
+  }
+  /* A ⇧-arrow range: tinted so you can see what Space will stage. */
+  .diff-viewer .line-row.in-range .line,
+  .diff-viewer .line-row.in-range .gutter {
+    background-image: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle));
   }
   /* Only for keyboard focus: clicking a line focuses its row (so arrows and
      Space keep working) but shouldn't paint a highlight. */

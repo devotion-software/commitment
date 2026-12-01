@@ -579,6 +579,15 @@ export class RepoStore {
     return this.mutate(() => git.addRemote(this.path, name, url));
   }
 
+  /** The remote to sync with: the current branch's upstream remote, else
+   *  `origin`, else the first remote. Shared by the sync button and keys. */
+  get syncRemote(): string {
+    const upstream = this.status?.upstream;
+    if (upstream && upstream.includes('/')) return upstream.split('/')[0];
+    if (this.remotes.some((r) => r.name === 'origin')) return 'origin';
+    return this.remotes[0]?.name ?? 'origin';
+  }
+
   fetch(remote = 'origin'): Promise<void> {
     return this.mutate(() => git.fetch(this.path, remote));
   }

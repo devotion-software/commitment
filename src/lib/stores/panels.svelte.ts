@@ -121,6 +121,17 @@ export class PanelsStore {
     this.#persist();
   }
 
+  /** One control for all three states: expanded → compact → hidden →
+   *  expanded. Used by the status bar's projects button, ⇧⌘E and the menu. */
+  cycleRailMode(): void {
+    const next: Record<RailMode, RailMode> = {
+      expanded: 'compact',
+      compact: 'hidden',
+      hidden: 'expanded',
+    };
+    this.setRailMode(next[this.railMode]);
+  }
+
   /** Show or hide the rail; showing restores whichever of expanded/compact
    *  it was in before. */
   toggleRailHidden(): void {

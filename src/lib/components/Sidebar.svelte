@@ -144,7 +144,25 @@
 
 <div class="sidebar" data-focus-region="sidebar">
   <div class="filter-row">
-    <input class="filter" placeholder="Filter branches" bind:value={filter} />
+    <input
+      class="filter"
+      placeholder="Filter branches (/)"
+      aria-label="Filter branches"
+      data-region-filter
+      bind:value={filter}
+      onkeydown={(e) => {
+        if (e.key === 'Escape') {
+          // Clear the filter and step back to the branch list.
+          e.preventDefault();
+          filter = '';
+          focusListItem(branchEl, 0);
+        } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+          // Straight from the filter into the (filtered) list.
+          e.preventDefault();
+          focusListItem(branchEl, 0);
+        }
+      }}
+    />
     <button
       class="icon-btn"
       title="New…"

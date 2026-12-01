@@ -319,7 +319,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let toggle_projects = MenuItem::with_id(
         app,
         "toggle-projects",
-        "Show / Hide Projects",
+        "Cycle Projects Panel",
         true,
         None::<&str>,
     )?;

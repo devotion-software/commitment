@@ -13,13 +13,8 @@
   let menu = $state<{ x: number; y: number } | null>(null);
   let groupEl = $state<HTMLElement>();
 
-  /** The remote to sync with: the upstream's remote, else origin, else the first. */
-  const remote = $derived.by(() => {
-    const upstream = repo.status?.upstream;
-    if (upstream && upstream.includes('/')) return upstream.split('/')[0];
-    if (repo.remotes.some((r) => r.name === 'origin')) return 'origin';
-    return repo.remotes[0]?.name ?? 'origin';
-  });
+  /** The remote to sync with (see RepoStore.syncRemote). */
+  const remote = $derived(repo.syncRemote);
 
   type Mode = 'link' | 'publish' | 'pull' | 'push' | 'fetch';
 
@@ -55,7 +50,8 @@
       pull: `Pull ${behind} commit${behind === 1 ? '' : 's'} from ${repo.status?.upstream}`,
       push: `Push ${ahead} commit${ahead === 1 ? '' : 's'} to ${repo.status?.upstream}`,
       fetch: `Fetch ${remote}`,
-    }[mode],
+    }[mode] +
+      ({ link: '', publish: ' (P)', pull: ' (⇧P)', push: ' (P)', fetch: ' (F)' } as const)[mode],
   );
 
   function run() {
@@ -124,21 +120,24 @@
       onclick={() => {
         repo.fetch(remote);
         menu = null;
-      }}>Fetch {remote}</CtxItem
+      }}
+      shortcut="f">Fetch {remote}</CtxItem
     >
     <CtxItem
       disabled={!repo.status?.branch}
       onclick={() => {
         repo.pull(remote);
         menu = null;
-      }}>Pull{behind > 0 ? ` (${behind})` : ''}</CtxItem
+      }}
+      shortcut="Shift+p">Pull{behind > 0 ? ` (${behind})` : ''}</CtxItem
     >
     <CtxItem
       disabled={!repo.status?.branch}
       onclick={() => {
         repo.push(remote);
         menu = null;
-      }}>Push{ahead > 0 ? ` (${ahead})` : ''}</CtxItem
+      }}
+      shortcut="p">Push{ahead > 0 ? ` (${ahead})` : ''}</CtxItem
     >
   </ContextMenu>
 {/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { portal } from '$lib/actions/portal';
+  import { restoreFocus } from '$lib/actions/restoreFocus';
 
   interface Props {
     zindex?: number;
@@ -30,6 +31,7 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) onbackdropclick?.();
   }}
   use:portal
+  use:restoreFocus
 >
   {@render children()}
 </div>

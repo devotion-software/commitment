@@ -42,7 +42,7 @@ describe('RightPanel', () => {
   it('without a forge, shows branches with no tab strip', () => {
     render(RightPanel, { props: { repo: repo(false) } });
     expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.getByPlaceholderText('Filter branches')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Filter branches' })).toBeInTheDocument();
   });
 
   it('with a forge, switches between the Branches and Pull requests tabs', async () => {
@@ -53,13 +53,13 @@ describe('RightPanel', () => {
 
     await fireEvent.click(prsTab);
     expect(prsTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByPlaceholderText('Filter branches')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Filter branches' })).toBeNull();
     expect(usePanels().rightTab).toBe('prs');
   });
 
   it('falls back to branches when the remembered tab is not available', () => {
     usePanels().setRightTab('prs');
     render(RightPanel, { props: { repo: repo(false) } });
-    expect(screen.getByPlaceholderText('Filter branches')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Filter branches' })).toBeInTheDocument();
   });
 });

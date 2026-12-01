@@ -11,7 +11,7 @@
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
   import { copyText } from '$lib/util/os';
-  import { handleListKeydown, focusListItem, isTextEntry } from '$lib/util/listNav';
+  import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { onMount } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
@@ -98,7 +98,7 @@
   $effect(() => {
     if (grabFocus && commits.length > 0) {
       grabFocus = false;
-      if (!isTextEntry(document.activeElement)) {
+      if (mayGrabFocus()) {
         focusListItem(commitListEl, commitIndex >= 0 ? commitIndex : 0);
       }
     }

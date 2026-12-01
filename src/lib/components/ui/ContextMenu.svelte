@@ -1,5 +1,6 @@
 <script lang="ts">
   import { portal } from '$lib/actions/portal';
+  import { restoreFocus } from '$lib/actions/restoreFocus';
   import type { Snippet } from 'svelte';
 
   interface Props {
@@ -106,6 +107,7 @@
     onclick={(e) => e.stopPropagation()}
     onmousedown={(e) => e.preventDefault()}
     use:portal
+    use:restoreFocus
   >
     {@render children()}
   </div>

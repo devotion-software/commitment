@@ -122,3 +122,34 @@ export function moveRegionFocus(
   }
   return false;
 }
+
+/**
+ * Like `moveRegionFocus`, but wraps around at the ends — Tab / ⇧Tab cycle
+ * through the panels. Returns true if focus moved.
+ */
+export function cycleRegionFocus(
+  container: HTMLElement,
+  active: Element | null,
+  dir: 1 | -1,
+): boolean {
+  const regions = Array.from(container.querySelectorAll<HTMLElement>('[data-focus-region]'));
+  if (regions.length === 0) return false;
+  const idx = active ? regions.findIndex((r) => r.contains(active)) : -1;
+  for (let step = 1; step <= regions.length; step += 1) {
+    const i = (((idx + dir * step) % regions.length) + regions.length) % regions.length;
+    if (i === idx) break;
+    if (focusRegionEntry(regions[i])) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a view that just appeared may take focus for itself: not while the
+ * user is typing, and not while they're browsing the projects rail (arrowing
+ * through projects opens each one — its view mustn't pull focus away).
+ */
+export function mayGrabFocus(): boolean {
+  const active = document.activeElement;
+  if (isTextEntry(active)) return false;
+  return !active?.closest('[data-focus-region="rail"]');
+}
