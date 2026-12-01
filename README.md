@@ -28,8 +28,11 @@ Milestones **M0–M4** are implemented:
   merge / cherry-pick / revert.
 - **M6 — credentials, accounts & SSH**: OS-keychain secret storage, linked forge
   accounts with per-remote credential resolution (used automatically by
-  fetch/pull/push), OAuth device-flow scaffolding for GitHub/GitLab, and SSH key
-  detection / ed25519 generation / agent registration / upload-to-forge.
+  fetch/pull/push), OAuth device-flow sign-in for GitHub/GitLab (client IDs from
+  `.env` — see `.env.example` — or per-host in Settings → Accounts for
+  self-hosted instances) alongside personal-access-token linking, per-repo
+  account selection, and SSH key detection / ed25519 generation / agent
+  registration / upload-to-forge.
 - **M7 — secret detection**: pre-commit scanning of staged changes (regex rules
   for AWS/GitHub/GitLab/Slack/Stripe/Google keys, private-key blocks, JWTs,
   generic assignments, plus a Shannon-entropy heuristic), non-blocking
