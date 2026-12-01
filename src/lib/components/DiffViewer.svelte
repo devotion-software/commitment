@@ -683,7 +683,12 @@
     font-size: var(--font-size-sm);
   }
   /* Keyboard-focus styling (entered via ← / → panel navigation) is defined
-     globally in base.css via [data-focus-target]. */
+     globally in base.css via [data-focus-target]. That draws a left bar, which
+     on the whole viewer (focused when there's no file or no rows) reads as a
+     stray border; its rows show focus themselves. */
+  .diff-viewer:focus-visible {
+    box-shadow: none;
+  }
 
   .placeholder {
     padding: var(--spacing-6);
