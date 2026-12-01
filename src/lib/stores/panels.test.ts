@@ -18,6 +18,12 @@ describe('PanelsStore', () => {
     expect(store.widths.rail).toBe(PANEL_CONFIG.rail.default);
     expect(store.widths.sidebar).toBe(PANEL_CONFIG.sidebar.default);
     expect(store.widths.changes).toBe(PANEL_CONFIG.changes.default);
+    expect(store.widths.history).toBe(PANEL_CONFIG.history.default);
+  });
+
+  it('remembers the history commit list width', () => {
+    new PanelsStore().set('history', 600);
+    expect(new PanelsStore().widths.history).toBe(600);
   });
 
   it('clamps a set below the minimum', () => {

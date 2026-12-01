@@ -5,8 +5,9 @@
  * CSS variables high in the layout; collapse animates a panel's width to zero.
  */
 
-/** `sidebar` is the tabbed right panel (branches, pull requests, …). */
-export type PanelKey = 'rail' | 'sidebar' | 'changes';
+/** `sidebar` is the tabbed right panel (branches, pull requests, …);
+ *  `history` is the commit list beside the commit detail. */
+export type PanelKey = 'rail' | 'sidebar' | 'changes' | 'history';
 
 /** The tabs of the right panel. */
 export type RightTab = 'branches' | 'prs';
@@ -42,9 +43,10 @@ export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   rail: { min: 140, max: 360, default: 200 },
   sidebar: { min: 200, max: 520, default: 280 },
   changes: { min: 220, max: 640, default: 320 },
+  history: { min: 280, max: 1200, default: 480 },
 };
 
-const PANEL_KEYS: PanelKey[] = ['rail', 'sidebar', 'changes'];
+const PANEL_KEYS: PanelKey[] = ['rail', 'sidebar', 'changes', 'history'];
 
 const STORAGE_KEY = 'commitment_panels';
 const TAB_KEY = 'commitment_right_tab';
@@ -79,11 +81,12 @@ function defaultWidths(): Widths {
     rail: PANEL_CONFIG.rail.default,
     sidebar: PANEL_CONFIG.sidebar.default,
     changes: PANEL_CONFIG.changes.default,
+    history: PANEL_CONFIG.history.default,
   };
 }
 
 function defaultCollapsed(): Collapsed {
-  return { rail: false, sidebar: false, changes: false };
+  return { rail: false, sidebar: false, changes: false, history: false };
 }
 
 function clamp(key: PanelKey, value: number): number {

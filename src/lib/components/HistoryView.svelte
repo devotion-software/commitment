@@ -13,10 +13,16 @@
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { onMount } from 'svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
   const ROW_HEIGHT = 28;
+  /** Lane width in the graph (CommitGraph's default). */
+  const GRAPH_COL_WIDTH = 14;
+
+  const panels = usePanels();
 
   let graphMode = $state<'graph' | 'list'>('graph');
   let selectedFile = $state<string | null>(null);
@@ -49,6 +55,10 @@
   }
 
   const commits = $derived(repo.graph?.commits ?? []);
+  // In graph mode each row's content starts just past the graph's lanes.
+  const graphWidth = $derived(
+    graphMode === 'graph' && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
+  );
   const detail = $derived(repo.commitDetail);
 
   const currentDiff = $derived<FileDiff | null>(
@@ -106,7 +116,7 @@
 </script>
 
 <div class="history">
-  <div class="commit-pane" data-focus-region="commits">
+  <div class="commit-pane" style:width="{panels.widths.history}px" data-focus-region="commits">
     <div class="history-toolbar">
       <SegmentedControl
         options={[
@@ -128,12 +138,13 @@
         <div class="commit-rows" style={`position: relative;`}>
           {#if graphMode === 'graph' && repo.graph}
             <div class="graph-layer">
-              <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} />
+              <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} colWidth={GRAPH_COL_WIDTH} />
             </div>
           {/if}
           <ul
             class="rows"
             class:with-graph={graphMode === 'graph'}
+            style:--graph-w="{graphWidth}px"
             role="listbox"
             aria-label="Commit history"
             bind:this={commitListEl}
@@ -166,6 +177,7 @@
         </div>
       {/if}
     </div>
+    <PanelResizer panel="history" edge="right" label="Resize commit list" />
   </div>
 
   <div class="detail-pane" data-focus-region="detail">
@@ -292,10 +304,13 @@
   }
 
   .commit-pane {
+    position: relative;
     display: flex;
     flex-direction: column;
-    width: 44%;
-    min-width: 320px;
+    flex-shrink: 0;
+    /* Width is the user's (resizable, remembered); always leave the commit
+       detail some room. */
+    max-width: calc(100% - 240px);
     /* Same treatment as the changes file list: themed background, divided
        from the commit detail by a line. */
     border-right: 1px solid var(--color-border);
@@ -337,8 +352,9 @@
     list-style: none;
   }
   .rows.with-graph .commit-row {
-    /* Leave room for the graph overlay; padding computed generously. */
-    padding-left: 8px;
+    /* Content starts just past the graph (which sits at spacing-2 from the
+       left), so ref badges never sit under it and messages line up. */
+    padding-left: calc(var(--spacing-2) + var(--graph-w, 0px) + var(--spacing-1));
   }
 
   .commit-row {
@@ -353,14 +369,6 @@
     background: var(--list-row-hover);
   }
   /* Selected-row styling is centralised in base.css (role/aria-selected). */
-
-  .rows.with-graph {
-    /* Shift text right of the graph via a spacer margin. */
-    margin-left: 0;
-  }
-  .rows.with-graph .summary {
-    margin-left: 90px;
-  }
 
   .summary {
     flex: 1;
