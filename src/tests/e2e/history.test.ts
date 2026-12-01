@@ -23,6 +23,8 @@ vi.mock('$lib/commands/advanced', () => ({
 import HistoryView from '$lib/components/HistoryView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { usePanels, __resetPanelsStore, PANEL_CONFIG } from '$lib/stores/panels.svelte';
+import { usePreferences, __resetPreferencesStore } from '$lib/stores/preferences.svelte';
+import type { FileDiff } from '$lib/types';
 
 function commit(oid: string, column = 0, refs: GraphCommit['refs'] = []): GraphCommit {
   return {
@@ -38,7 +40,7 @@ function commit(oid: string, column = 0, refs: GraphCommit['refs'] = []): GraphC
   };
 }
 
-function setup(columns = 2) {
+function setup(columns = 2, withDetail = false) {
   const repo = new RepoStore('/repo');
   repo.graph = {
     commits: [
@@ -48,6 +50,13 @@ function setup(columns = 2) {
     edges: [],
     columns,
   } as CommitGraph;
+  if (withDetail) {
+    repo.commitDetail = {
+      info: { oid: 'aaaaaaa1', summary: 'Commit aaaaaaa1', body: '', author: 'A' },
+      diffs: [{ path: 'src/a.ts', status: 'modified', hunks: [] } as unknown as FileDiff],
+      signature: null,
+    } as unknown as RepoStore['commitDetail'];
+  }
   render(HistoryView, { props: { repo } });
   return repo;
 }
@@ -56,6 +65,7 @@ describe('HistoryView', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetPanelsStore();
+    __resetPreferencesStore();
   });
 
   it('rows start just past the graph, however many lanes it has', () => {
@@ -70,5 +80,25 @@ describe('HistoryView', () => {
     expect(handle).toHaveAttribute('aria-valuenow', String(PANEL_CONFIG.history.default));
     await fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(usePanels().widths.history).toBe(PANEL_CONFIG.history.default + 8);
+  });
+
+  it('has no Graph / List toggle; the graph follows the setting', () => {
+    usePreferences().current.showCommitGraph = false;
+    setup();
+    expect(screen.queryByRole('tab', { name: 'Graph' })).toBeNull();
+    const list = screen.getByRole('listbox', { name: 'Commit history' });
+    expect(list.classList.contains('with-graph')).toBe(false);
+  });
+
+  it('commit actions live in a menu, and the diff has no file-name header', async () => {
+    setup(1, true);
+    expect(screen.queryByRole('button', { name: 'Cherry-pick' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Commit actions' }));
+    expect(screen.getByText('Cherry-pick onto current')).toBeInTheDocument();
+    expect(screen.getByText('Rebase children…')).toBeInTheDocument();
+    // The selected file is only named in the file list, not again above the diff.
+    await fireEvent.click(screen.getByRole('option', { name: /src\/a\.ts/ }));
+    expect(screen.queryByText('Select a file to view its diff.')).toBeNull();
+    expect(screen.getAllByText('src/a.ts')).toHaveLength(1);
   });
 });

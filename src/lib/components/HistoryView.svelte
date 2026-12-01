@@ -4,12 +4,13 @@
   import CommitGraph from './CommitGraph.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import RebaseDialog from './RebaseDialog.svelte';
-  import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
+  import DotsIcon from '$lib/components/icons/DotsIcon.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { onMount } from 'svelte';
@@ -23,8 +24,10 @@
   const GRAPH_COL_WIDTH = 14;
 
   const panels = usePanels();
+  const prefs = usePreferences();
+  /** Graph or plain list: a setting (Appearance › Show Commit Graph). */
+  const showGraph = $derived(prefs.current.showCommitGraph);
 
-  let graphMode = $state<'graph' | 'list'>('graph');
   let selectedFile = $state<string | null>(null);
   let rebaseBase = $state<string | null>(null);
 
@@ -48,6 +51,19 @@
     fileMenu = null;
     commitMenu = { x: e.clientX, y: e.clientY, oid, shortOid, summary };
   }
+  /** The detail header's Actions button opens the commit menu beneath it. */
+  function openActionsMenu(e: MouseEvent) {
+    if (!detail) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    fileMenu = null;
+    commitMenu = {
+      x: r.left,
+      y: r.bottom + 4,
+      oid: detail.info.oid,
+      shortOid: detail.info.oid.slice(0, 7),
+      summary: detail.info.summary,
+    };
+  }
   function openFileMenu(e: MouseEvent, path: string) {
     e.preventDefault();
     commitMenu = null;
@@ -57,7 +73,7 @@
   const commits = $derived(repo.graph?.commits ?? []);
   // In graph mode each row's content starts just past the graph's lanes.
   const graphWidth = $derived(
-    graphMode === 'graph' && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
+    showGraph && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
   );
   const detail = $derived(repo.commitDetail);
 
@@ -117,33 +133,27 @@
 
 <div class="history">
   <div class="commit-pane" style:width="{panels.widths.history}px" data-focus-region="commits">
-    <div class="history-toolbar">
-      <SegmentedControl
-        options={[
-          { value: 'graph', label: 'Graph' },
-          { value: 'list', label: 'List' },
-        ]}
-        value={graphMode}
-        onchange={(v) => (graphMode = v as 'graph' | 'list')}
-      />
-      {#if repo.graphLoading}
+    <!-- Graph vs plain list is a setting now (Appearance › Show Commit Graph);
+         this strip only appears while history loads. -->
+    {#if repo.graphLoading}
+      <div class="history-toolbar">
         <span class="loading"><Spinner size={12} /> Loading…</span>
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     <div class="commit-scroll">
       {#if commits.length === 0 && !repo.graphLoading}
         <div class="placeholder">No commits yet.</div>
       {:else}
         <div class="commit-rows" style={`position: relative;`}>
-          {#if graphMode === 'graph' && repo.graph}
+          {#if showGraph && repo.graph}
             <div class="graph-layer">
               <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} colWidth={GRAPH_COL_WIDTH} />
             </div>
           {/if}
           <ul
             class="rows"
-            class:with-graph={graphMode === 'graph'}
+            class:with-graph={showGraph}
             style:--graph-w="{graphWidth}px"
             role="listbox"
             aria-label="Commit history"
@@ -184,33 +194,28 @@
     {#if detail}
       <div class="detail-header selectable">
         <div class="detail-summary">
-          {detail.info.summary}
+          <span class="detail-summary-text">{detail.info.summary}</span>
           {#if detail.signature?.signed}
             <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
               <KeyIcon width={11} height={11} />
               {detail.signature.kind ?? 'signed'}
             </span>
           {/if}
+          <button
+            class="actions-btn"
+            title="Commit actions"
+            aria-label="Commit actions"
+            aria-haspopup="menu"
+            onclick={openActionsMenu}
+          >
+            <DotsIcon width={14} height={14} />
+          </button>
         </div>
         <div class="detail-meta">
           {detail.info.author} &lt;{detail.info.authorEmail}&gt; · {fmtDate(detail.info.timestamp)}
         </div>
         <div class="detail-oid mono">{detail.info.oid}</div>
         {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
-        <div class="detail-ops">
-          <button
-            class="op-btn"
-            disabled={repo.busy}
-            title="Cherry-pick this commit onto the current branch"
-            onclick={() => repo.cherryPick(detail.info.oid)}>Cherry-pick</button
-          >
-          <button
-            class="op-btn"
-            disabled={repo.busy}
-            title="Interactively rebase the commits after this one"
-            onclick={() => (rebaseBase = detail.info.oid)}>Rebase children…</button
-          >
-        </div>
       </div>
       <div
         class="detail-files"
@@ -236,7 +241,8 @@
           </button>
         {/each}
       </div>
-      <div class="detail-diff"><DiffViewer diff={currentDiff} /></div>
+      <!-- No file-name header: the selected file in the list above says which. -->
+      <div class="detail-diff"><DiffViewer diff={currentDiff} showHeader={false} /></div>
     {:else}
       <div class="placeholder">Select a commit to view its changes.</div>
     {/if}
@@ -420,8 +426,27 @@
     border-bottom: 1px solid var(--color-border);
   }
   .detail-summary {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-2);
     font-weight: var(--font-weight-semibold);
     font-size: var(--font-size-md);
+  }
+  .detail-summary-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .actions-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin: -2px 0;
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+  }
+  .actions-btn:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .sig-badge {
     display: inline-flex;
@@ -446,33 +471,14 @@
     margin-top: var(--spacing-1);
   }
   .detail-body {
+    /* Long descriptions scroll instead of pushing the files and diff away. */
+    max-height: 160px;
+    overflow-y: auto;
     margin-top: var(--spacing-2);
     white-space: pre-wrap;
     font-family: var(--font-family-mono);
     font-size: var(--font-size-md);
     color: var(--color-text-secondary);
-  }
-
-  .detail-ops {
-    display: flex;
-    gap: var(--spacing-2);
-    margin-top: var(--spacing-3);
-  }
-  .op-btn {
-    padding: var(--spacing-1) var(--spacing-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-secondary);
-  }
-  .op-btn:hover:not(:disabled) {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .op-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .detail-files {

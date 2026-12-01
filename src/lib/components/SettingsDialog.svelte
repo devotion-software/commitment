@@ -100,6 +100,7 @@
       prefs.isDefault('defaultDiffView') &&
       prefs.isDefault('showStatusBar') &&
       prefs.isDefault('showPanelToggles') &&
+      prefs.isDefault('showCommitGraph') &&
       theme.current === 'system',
   );
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
@@ -117,6 +118,7 @@
     await prefs.reset('defaultDiffView');
     await prefs.reset('showStatusBar');
     await prefs.reset('showPanelToggles');
+    await prefs.reset('showCommitGraph');
     theme.set('system');
   }
 
@@ -462,6 +464,20 @@
                   checked={prefs.current.showPanelToggles}
                   disabled={!prefs.current.showStatusBar}
                   onchange={(c) => prefs.set('showPanelToggles', c)}
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Show Commit Graph</span>
+                  <span class="label-hint"
+                    >Draw the branch graph beside the commits in history; off shows a plain list</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Show Commit Graph"
+                  checked={prefs.current.showCommitGraph}
+                  onchange={(c) => prefs.set('showCommitGraph', c)}
                 />
               </div>
             </div>

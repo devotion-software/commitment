@@ -17,11 +17,15 @@
     view = 'unified',
     actions = null,
     busy = false,
+    showHeader = true,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
     actions?: DiffViewerActions | null;
     busy?: boolean;
+    /** The file-name header. Off where the selected file is already shown
+     *  (history); a rename's old → new path still shows. */
+    showHeader?: boolean;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
@@ -441,13 +445,15 @@
   {:else if diff.hunks.length === 0}
     <div class="placeholder">No changes to display.</div>
   {:else}
-    <div class="diff-header">
-      {#if diff.oldPath && diff.oldPath !== diff.path}
+    {#if diff.oldPath && diff.oldPath !== diff.path}
+      <div class="diff-header">
         <span class="mono">{diff.oldPath} → {diff.path}</span>
-      {:else}
+      </div>
+    {:else if showHeader}
+      <div class="diff-header">
         <span class="mono">{diff.path}</span>
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     {#each diff.hunks as hunk, hi (hi)}
       <div class="hunk">

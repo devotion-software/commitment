@@ -26,6 +26,8 @@ export interface AppPreferences {
   /** Show the show/hide buttons for the left and right panels at either end
    *  of the status bar (only while the status bar is shown). */
   showPanelToggles: boolean;
+  /** Draw the branch graph beside the commits in history. */
+  showCommitGraph: boolean;
 }
 
 /** The out-of-the-box preference values. */
@@ -39,6 +41,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   separateStagingSections: false,
   showStatusBar: true,
   showPanelToggles: true,
+  showCommitGraph: true,
 };
 
 /**
