@@ -36,8 +36,6 @@
   let repoBtn = $state<HTMLButtonElement>();
   let branchBtn = $state<HTMLButtonElement>();
 
-  const prsShown = $derived(!panels.collapsed.sidebar && panels.rightTab === 'prs');
-
   const branchLabel = $derived(
     repo.status?.branch ?? (repo.status?.detached ? 'Detached HEAD' : 'No branch'),
   );
@@ -76,7 +74,9 @@
     <SmallChevronIcon />
   </button>
 
-  {#if !repo.inConflict}
+  <!-- In single panel mode History is its own panel (h, and the panel
+       switcher), so this toggle would just duplicate it. -->
+  {#if !repo.inConflict && !panels.singlePanel}
     <div class="views">
       <SegmentedControl
         value={repo.view}
@@ -90,23 +90,6 @@
   {/if}
 
   <span class="spacer" data-tauri-drag-region></span>
-
-  {#if repo.hasForge}
-    <!-- Shows how many PRs are open; opens the right panel on its Pull
-         requests tab (or hides it if that's already showing). -->
-    <button
-      class="hdr-btn"
-      class:active={prsShown}
-      title={`${prsShown ? 'Hide' : 'Show'} pull requests${keyHint('toggle-pr-panel')}`}
-      aria-pressed={prsShown}
-      onclick={() => panels.toggleRightTab('prs')}
-    >
-      Pull requests
-      {#if repo.pullRequests.length > 0}
-        <span class="pr-count">{repo.pullRequests.length}</span>
-      {/if}
-    </button>
-  {/if}
 
   <SyncButton {repo} />
 </div>
@@ -205,33 +188,5 @@
   .spacer {
     flex: 1;
     align-self: stretch;
-  }
-
-  .hdr-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    height: 26px;
-    padding: 0 var(--spacing-2);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  .hdr-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .hdr-btn.active {
-    color: var(--color-text-primary);
-  }
-  .pr-count {
-    min-width: 18px;
-    padding: 0 5px;
-    border-radius: 9px;
-    background: var(--color-accent-subtle);
-    color: var(--color-accent);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    text-align: center;
   }
 </style>

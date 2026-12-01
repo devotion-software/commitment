@@ -1,7 +1,6 @@
 /**
  * UI tests for the tabbed right panel: branches and pull requests share one
- * panel, the PR tab only exists for forge-backed repos, and the header's
- * "Pull requests" button opens (and closes) that tab.
+ * panel, and the PR tab only exists for forge-backed repos.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';

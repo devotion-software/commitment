@@ -23,7 +23,9 @@ vi.mock('$lib/commands/advanced', () => ({
 
 import SyncButton from '$lib/components/header/SyncButton.svelte';
 import BranchPicker from '$lib/components/header/BranchPicker.svelte';
-import { RepoStore } from '$lib/stores/repo.svelte';
+import RepoHeader from '$lib/components/header/RepoHeader.svelte';
+import { usePanels, __resetPanelsStore } from '$lib/stores/panels.svelte';
+import { RepoStore, useRepo } from '$lib/stores/repo.svelte';
 
 function status(over: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -139,5 +141,36 @@ describe('BranchPicker', () => {
     // main is pinned by default and listed first; one step down is the next branch.
     expect(checkout).toHaveBeenCalledTimes(1);
     expect(checkout.mock.calls[0][0]).not.toBe('main');
+  });
+});
+
+describe('RepoHeader', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    __resetPanelsStore();
+  });
+
+  const props = {
+    tab: { id: 't1', path: '/repo', name: 'repo' },
+    onOpenProject: vi.fn(),
+    onHome: vi.fn(),
+  };
+
+  it('shows the Changes / History toggle normally', () => {
+    render(RepoHeader, { props });
+    expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
+  });
+
+  it('has no Pull requests button (the right panel tab and r cover it)', () => {
+    const repo = useRepo('/repo');
+    repo.hasForge = true;
+    render(RepoHeader, { props });
+    expect(screen.queryByRole('button', { name: /Pull requests/ })).toBeNull();
+  });
+
+  it('hides it in single panel mode, where History is its own panel', () => {
+    usePanels().setSinglePanel(true);
+    render(RepoHeader, { props });
+    expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
   });
 });
