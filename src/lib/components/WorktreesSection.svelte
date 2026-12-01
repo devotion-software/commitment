@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { WorktreeInfo } from '$lib/types';
-  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import SidebarSection from '$lib/components/ui/SidebarSection.svelte';
+  import { useSidebarSections } from '$lib/stores/sidebarSections.svelte';
   import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
   import LockIcon from '$lib/components/icons/LockIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
@@ -11,9 +12,7 @@
   import { copyText, revealPath } from '$lib/util/os';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
-  let { repo }: { repo: RepoStore } = $props();
-
-  let adding = $state(false);
+  let { repo, adding = $bindable(false) }: { repo: RepoStore; adding?: boolean } = $props();
   let name = $state('');
   let path = $state('');
   let pendingRemove = $state<string | null>(null);
@@ -23,6 +22,13 @@
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, wt };
   }
+
+  // Starting an add (from the sidebar's "+" menu) expands the section so the
+  // form is visible even if the user had collapsed it.
+  const sections = useSidebarSections();
+  $effect(() => {
+    if (adding) sections.setCollapsed('worktrees', false);
+  });
 
   // Arrow keys move a highlight; Enter reveals the worktree in the file manager.
   let listEl = $state<HTMLUListElement>();
@@ -49,53 +55,46 @@
   }
 </script>
 
-<div class="section-title row">
-  <span>Worktrees</span>
-  <button
-    class="icon-btn"
-    title="Add worktree"
-    aria-label="Add worktree"
-    onclick={() => (adding = !adding)}><PlusIcon width={14} height={14} /></button
-  >
-</div>
+{#if repo.worktrees.length > 0 || adding}
+  <SidebarSection id="worktrees" title="Worktrees" count={repo.worktrees.length}>
+    {#if adding}
+      <div class="add-form">
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="field" autofocus placeholder="Name (branch)" bind:value={name} />
+        <input class="field" placeholder="Path for the new worktree" bind:value={path} />
+        <div class="add-actions">
+          <button class="mini" onclick={() => (adding = false)}>Cancel</button>
+          <button class="mini primary" disabled={repo.busy} onclick={confirm}>Add</button>
+        </div>
+      </div>
+    {/if}
 
-{#if adding}
-  <div class="add-form">
-    <input class="field" placeholder="Name (branch)" bind:value={name} />
-    <input class="field" placeholder="Path for the new worktree" bind:value={path} />
-    <div class="add-actions">
-      <button class="mini" onclick={() => (adding = false)}>Cancel</button>
-      <button class="mini primary" disabled={repo.busy} onclick={confirm}>Add</button>
-    </div>
-  </div>
+    <ul class="list" role="listbox" aria-label="Worktrees" bind:this={listEl} onkeydown={onKeydown}>
+      {#each repo.worktrees as wt, i (wt.name)}
+        <li class="row-item" oncontextmenu={(e) => openMenu(e, wt)}>
+          <span
+            class="item-name"
+            role="option"
+            aria-selected={cursorClamped === i}
+            data-nav-index={i}
+            tabindex={cursorClamped === i ? 0 : -1}
+            title={`${wt.path} — Enter to reveal in file manager`}
+          >
+            <span class="wt-name">{wt.name}</span>
+            {#if wt.locked}<LockIcon width={11} height={11} />{/if}
+          </span>
+          <button
+            class="mini icon-only row-action"
+            title="Remove worktree"
+            aria-label="Remove worktree"
+            disabled={repo.busy}
+            onclick={() => (pendingRemove = wt.name)}><TrashSmIcon width={12} height={12} /></button
+          >
+        </li>
+      {/each}
+    </ul>
+  </SidebarSection>
 {/if}
-
-<ul class="list" role="listbox" aria-label="Worktrees" bind:this={listEl} onkeydown={onKeydown}>
-  {#each repo.worktrees as wt, i (wt.name)}
-    <li class="row-item" oncontextmenu={(e) => openMenu(e, wt)}>
-      <span
-        class="item-name"
-        role="option"
-        aria-selected={cursorClamped === i}
-        data-nav-index={i}
-        tabindex={cursorClamped === i ? 0 : -1}
-        title={`${wt.path} — Enter to reveal in file manager`}
-      >
-        <span class="wt-name">{wt.name}</span>
-        {#if wt.locked}<LockIcon width={11} height={11} />{/if}
-      </span>
-      <button
-        class="mini icon-only"
-        title="Remove worktree"
-        aria-label="Remove worktree"
-        disabled={repo.busy}
-        onclick={() => (pendingRemove = wt.name)}><TrashSmIcon width={12} height={12} /></button
-      >
-    </li>
-  {:else}
-    <li class="empty">No worktrees</li>
-  {/each}
-</ul>
 
 {#if menu}
   {@const wt = menu.wt}
@@ -140,32 +139,6 @@
 {/if}
 
 <style>
-  .section-title {
-    padding: var(--spacing-2) var(--spacing-3) var(--spacing-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--color-text-muted);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .icon-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 22px;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-  }
-  .icon-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
   .add-form {
     display: flex;
     flex-direction: column;
@@ -215,11 +188,6 @@
     white-space: nowrap;
     color: var(--color-text-primary);
   }
-  .empty {
-    padding: var(--spacing-2) var(--spacing-3);
-    color: var(--color-text-disabled);
-    font-size: var(--font-size-sm);
-  }
   .mini {
     padding: 0 var(--spacing-2);
     border: 1px solid var(--color-border);
@@ -231,6 +199,13 @@
   .mini:hover:not(:disabled) {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
+  }
+  .row-action {
+    opacity: 0;
+  }
+  .row-item:hover .row-action,
+  .row-item:focus-within .row-action {
+    opacity: 1;
   }
   .mini.icon-only {
     display: flex;

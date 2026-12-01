@@ -318,6 +318,29 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let toggle_sidebar =
         MenuItem::with_id(app, "toggle-sidebar", "Toggle Sidebar", true, None::<&str>)?;
+    // No native accelerators on the panel toggles: their shortcuts are
+    // user-remappable in-app keybindings, so the menu just mirrors the action.
+    let toggle_file_list = MenuItem::with_id(
+        app,
+        "toggle-file-list",
+        "Toggle File List",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_pr_panel = MenuItem::with_id(
+        app,
+        "toggle-pr-panel",
+        "Toggle Pull Requests Panel",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_diff_layout = MenuItem::with_id(
+        app,
+        "toggle-diff-layout",
+        "Toggle Unified / Split Diff",
+        true,
+        None::<&str>,
+    )?;
     let cycle_theme =
         MenuItem::with_id(app, "cycle-theme", "Cycle Theme", true, Some("cmd+shift+t"))?;
     let view_menu = Submenu::with_items(
@@ -329,7 +352,11 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &show_history,
             &PredefinedMenuItem::separator(app)?,
             &command_palette,
+            &PredefinedMenuItem::separator(app)?,
             &toggle_sidebar,
+            &toggle_file_list,
+            &toggle_pr_panel,
+            &toggle_diff_layout,
             &PredefinedMenuItem::separator(app)?,
             &cycle_theme,
         ],

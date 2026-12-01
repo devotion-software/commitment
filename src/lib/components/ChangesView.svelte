@@ -717,7 +717,9 @@
     color: var(--color-text-muted);
     opacity: 0;
   }
-  .file-row:hover .row-action {
+  .file-row:hover .row-action,
+  .file-row:focus-within .row-action,
+  .file-row.selected .row-action {
     opacity: 1;
   }
   .row-action:hover {

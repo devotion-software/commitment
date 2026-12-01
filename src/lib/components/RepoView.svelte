@@ -16,8 +16,6 @@
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
-  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
-  import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import type { ViewMode } from '$lib/stores/repo.svelte';
 
@@ -57,16 +55,6 @@
       <div class="split"><ConflictView {repo} /></div>
     {:else}
       <div class="view-tabs">
-        <button
-          class="tool-btn icon"
-          class:active={panels.collapsed.sidebar}
-          title={panels.collapsed.sidebar ? 'Show sidebar' : 'Hide sidebar'}
-          aria-label={panels.collapsed.sidebar ? 'Show sidebar' : 'Hide sidebar'}
-          aria-pressed={panels.collapsed.sidebar}
-          onclick={() => panels.toggleCollapsed('sidebar')}
-        >
-          <SidebarLeftIcon />
-        </button>
         <SegmentedControl
           value={repo.view}
           onchange={(v) => repo.setView(v as ViewMode)}
@@ -76,28 +64,20 @@
           ]}
         />
         <span class="tabs-spacer"></span>
-        {#if repo.view === 'changes'}
-          <button
-            class="tool-btn icon"
-            class:active={panels.collapsed.changes}
-            title={panels.collapsed.changes ? 'Show file list' : 'Hide file list'}
-            aria-label={panels.collapsed.changes ? 'Show file list' : 'Hide file list'}
-            aria-pressed={panels.collapsed.changes}
-            onclick={() => panels.toggleCollapsed('changes')}
-          >
-            <SidebarLeftIcon />
-          </button>
-        {/if}
         {#if repo.hasForge}
+          <!-- The PR panel starts hidden; this shows how many PRs are open
+               and opens/closes the panel. -->
           <button
-            class="tool-btn icon"
-            class:active={panels.collapsed.pr}
-            title={panels.collapsed.pr ? 'Show PR panel' : 'Hide PR panel'}
-            aria-label={panels.collapsed.pr ? 'Show PR panel' : 'Hide PR panel'}
-            aria-pressed={panels.collapsed.pr}
+            class="pr-toggle"
+            class:active={!panels.collapsed.pr}
+            title={panels.collapsed.pr ? 'Show pull requests' : 'Hide pull requests'}
+            aria-pressed={!panels.collapsed.pr}
             onclick={() => panels.toggleCollapsed('pr')}
           >
-            <SidebarRightIcon />
+            Pull requests
+            {#if repo.pullRequests.length > 0}
+              <span class="pr-count">{repo.pullRequests.length}</span>
+            {/if}
           </button>
         {/if}
       </div>
@@ -116,16 +96,6 @@
             {/if}
           </div>
           <div class="diff-col" data-focus-region="diff">
-            <div class="diff-toolbar">
-              <SegmentedControl
-                value={repo.diffView}
-                onchange={(v) => (repo.diffView = v as 'unified' | 'split')}
-                options={[
-                  { value: 'unified', label: 'Unified' },
-                  { value: 'split', label: 'Split' },
-                ]}
-              />
-            </div>
             <div class="diff-body">
               <DiffViewer
                 diff={repo.diff}
@@ -184,40 +154,37 @@
     background: var(--color-bg-secondary);
     border-bottom: 1px solid var(--color-border);
   }
-  .view-tabs button {
-    padding: var(--spacing-1) var(--spacing-3);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
 
   .tabs-spacer {
     flex: 1;
   }
 
-  .tool-btn {
+  .pr-toggle {
     display: inline-flex;
     align-items: center;
-    padding: var(--spacing-1) var(--spacing-2);
+    gap: var(--spacing-1);
+    height: 24px;
+    padding: 0 var(--spacing-2);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
-  .tool-btn:hover:not(:disabled) {
+  .pr-toggle:hover {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
   }
-  .tool-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+  .pr-toggle.active {
+    color: var(--color-text-primary);
   }
-  .tool-btn.icon {
-    padding: var(--spacing-1);
-  }
-  /* Highlighted while its panel is collapsed, so the toggle reads as "off". */
-  .tool-btn.icon.active {
+  .pr-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
     background: var(--color-accent-subtle);
     color: var(--color-accent);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
   }
 
   .split {
@@ -247,14 +214,6 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-  }
-
-  .diff-toolbar {
-    display: flex;
-    align-items: center;
-    padding: var(--spacing-1) var(--spacing-2);
-    background: var(--color-bg-secondary);
-    border-bottom: 1px solid var(--color-border);
   }
 
   .diff-body {

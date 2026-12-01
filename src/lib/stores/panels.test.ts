@@ -70,13 +70,14 @@ describe('PanelsStore', () => {
 
   it('toggles and persists collapsed state', () => {
     const a = new PanelsStore();
-    expect(a.collapsed.pr).toBe(false);
-    a.toggleCollapsed('pr');
+    // The PR panel starts hidden by default.
     expect(a.collapsed.pr).toBe(true);
+    a.toggleCollapsed('pr');
+    expect(a.collapsed.pr).toBe(false);
     // Widths survive alongside collapse state.
     a.set('sidebar', 280);
     const b = new PanelsStore();
-    expect(b.collapsed.pr).toBe(true);
+    expect(b.collapsed.pr).toBe(false);
     expect(b.widths.sidebar).toBe(280);
   });
 

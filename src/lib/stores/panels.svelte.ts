@@ -44,7 +44,9 @@ function defaultWidths(): Widths {
 }
 
 function defaultCollapsed(): Collapsed {
-  return { rail: false, sidebar: false, changes: false, pr: false };
+  // The PR panel starts hidden — it's opened from the "Pull requests" button
+  // in the view bar when needed, keeping the default layout uncluttered.
+  return { rail: false, sidebar: false, changes: false, pr: true };
 }
 
 function clamp(key: PanelKey, value: number): number {

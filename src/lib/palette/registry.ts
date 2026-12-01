@@ -8,6 +8,8 @@ export interface PaletteContext {
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
+  /** Show/hide a layout panel (sidebar, file list, PR panel). */
+  onTogglePanel?: (_key: 'sidebar' | 'changes' | 'pr') => void;
   onOpenSettings?: () => void;
   onManageAccounts?: () => void;
   onEditKeybindings?: () => void;
@@ -96,6 +98,45 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       shortcut: chord('show-history'),
       keywords: ['graph', 'log', 'commits'],
       run: () => repo.setView('history'),
+    });
+    if (ctx.onTogglePanel) {
+      const toggle = ctx.onTogglePanel;
+      items.push({
+        id: 'action:toggle-sidebar',
+        title: 'Toggle Sidebar',
+        group: 'Actions',
+        shortcut: chord('toggle-sidebar'),
+        keywords: ['branches', 'hide', 'show', 'panel'],
+        run: () => toggle('sidebar'),
+      });
+      items.push({
+        id: 'action:toggle-file-list',
+        title: 'Toggle File List',
+        group: 'Actions',
+        shortcut: chord('toggle-file-list'),
+        keywords: ['files', 'changes', 'hide', 'show', 'panel'],
+        run: () => toggle('changes'),
+      });
+      if (repo.hasForge) {
+        items.push({
+          id: 'action:toggle-pr-panel',
+          title: 'Toggle Pull Requests Panel',
+          group: 'Actions',
+          shortcut: chord('toggle-pr-panel'),
+          keywords: ['pr', 'pull request', 'merge request', 'hide', 'show', 'panel'],
+          run: () => toggle('pr'),
+        });
+      }
+    }
+    items.push({
+      id: 'action:toggle-diff-layout',
+      title: repo.diffView === 'unified' ? 'Use Split Diff' : 'Use Unified Diff',
+      group: 'Actions',
+      shortcut: chord('toggle-diff-layout'),
+      keywords: ['diff', 'side by side', 'split', 'unified', 'layout'],
+      run: () => {
+        repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
+      },
     });
     items.push({
       id: 'action:refresh',

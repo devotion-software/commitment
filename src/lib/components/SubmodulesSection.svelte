@@ -1,16 +1,15 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { SubmoduleInfo } from '$lib/types';
-  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import SidebarSection from '$lib/components/ui/SidebarSection.svelte';
+  import { useSidebarSections } from '$lib/stores/sidebarSections.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
 
-  let { repo }: { repo: RepoStore } = $props();
-
-  let adding = $state(false);
+  let { repo, adding = $bindable(false) }: { repo: RepoStore; adding?: boolean } = $props();
   let url = $state('');
   let subPath = $state('');
   let menu = $state<{ x: number; y: number; sm: SubmoduleInfo } | null>(null);
@@ -19,6 +18,13 @@
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, sm };
   }
+
+  // Starting an add (from the sidebar's "+" menu) expands the section so the
+  // form is visible even if the user had collapsed it.
+  const sections = useSidebarSections();
+  $effect(() => {
+    if (adding) sections.setCollapsed('submodules', false);
+  });
 
   // Arrow keys move a highlight; Enter updates the submodule (inits if needed).
   let listEl = $state<HTMLUListElement>();
@@ -49,56 +55,55 @@
   }
 </script>
 
-<div class="section-title row">
-  <span>Submodules</span>
-  <button
-    class="icon-btn"
-    title="Add submodule"
-    aria-label="Add submodule"
-    onclick={() => (adding = !adding)}><PlusIcon width={14} height={14} /></button
-  >
-</div>
+{#if repo.submodules.length > 0 || adding}
+  <SidebarSection id="submodules" title="Submodules" count={repo.submodules.length}>
+    {#if adding}
+      <div class="add-form">
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="field" autofocus placeholder="Repository URL" bind:value={url} />
+        <input class="field" placeholder="Path within this repo" bind:value={subPath} />
+        <div class="add-actions">
+          <button class="mini" onclick={() => (adding = false)}>Cancel</button>
+          <button class="mini primary" disabled={repo.busy} onclick={confirm}>Add</button>
+        </div>
+      </div>
+    {/if}
 
-{#if adding}
-  <div class="add-form">
-    <input class="field" placeholder="Repository URL" bind:value={url} />
-    <input class="field" placeholder="Path within this repo" bind:value={subPath} />
-    <div class="add-actions">
-      <button class="mini" onclick={() => (adding = false)}>Cancel</button>
-      <button class="mini primary" disabled={repo.busy} onclick={confirm}>Add</button>
-    </div>
-  </div>
-{/if}
-
-<ul class="list" role="listbox" aria-label="Submodules" bind:this={listEl} onkeydown={onKeydown}>
-  {#each repo.submodules as sm, i (sm.name)}
-    <li class="row-item" oncontextmenu={(e) => openMenu(e, sm)}>
-      <span
-        class="item-name"
-        role="option"
-        aria-selected={cursorClamped === i}
-        data-nav-index={i}
-        tabindex={cursorClamped === i ? 0 : -1}
-        title={`${sm.url ?? sm.path} — Enter to ${sm.initialized ? 'update' : 'init'}`}
-      >
-        {sm.path}
-        {#if !sm.initialized}<span class="badge">uninit</span>{/if}
-      </span>
-      <span class="actions">
-        {#if !sm.initialized}
-          <button class="mini" disabled={repo.busy} onclick={() => repo.initSubmodule(sm.name)}
-            >Init</button
+    <ul
+      class="list"
+      role="listbox"
+      aria-label="Submodules"
+      bind:this={listEl}
+      onkeydown={onKeydown}
+    >
+      {#each repo.submodules as sm, i (sm.name)}
+        <li class="row-item" oncontextmenu={(e) => openMenu(e, sm)}>
+          <span
+            class="item-name"
+            role="option"
+            aria-selected={cursorClamped === i}
+            data-nav-index={i}
+            tabindex={cursorClamped === i ? 0 : -1}
+            title={`${sm.url ?? sm.path} — Enter to ${sm.initialized ? 'update' : 'init'}`}
           >
-        {/if}
-        <button class="mini" disabled={repo.busy} onclick={() => repo.updateSubmodule(sm.name)}
-          >Update</button
-        >
-      </span>
-    </li>
-  {:else}
-    <li class="empty">No submodules</li>
-  {/each}
-</ul>
+            {sm.path}
+            {#if !sm.initialized}<span class="badge">uninit</span>{/if}
+          </span>
+          <span class="actions">
+            {#if !sm.initialized}
+              <button class="mini" disabled={repo.busy} onclick={() => repo.initSubmodule(sm.name)}
+                >Init</button
+              >
+            {/if}
+            <button class="mini" disabled={repo.busy} onclick={() => repo.updateSubmodule(sm.name)}
+              >Update</button
+            >
+          </span>
+        </li>
+      {/each}
+    </ul>
+  </SidebarSection>
+{/if}
 
 {#if menu}
   {@const sm = menu.sm}
@@ -138,32 +143,6 @@
 {/if}
 
 <style>
-  .section-title {
-    padding: var(--spacing-2) var(--spacing-3) var(--spacing-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--color-text-muted);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .icon-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 22px;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-  }
-  .icon-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
   .add-form {
     display: flex;
     flex-direction: column;
@@ -220,13 +199,9 @@
     gap: 2px;
     opacity: 0;
   }
-  .row-item:hover .actions {
+  .row-item:hover .actions,
+  .row-item:focus-within .actions {
     opacity: 1;
-  }
-  .empty {
-    padding: var(--spacing-2) var(--spacing-3);
-    color: var(--color-text-disabled);
-    font-size: var(--font-size-sm);
   }
   .mini {
     padding: 0 var(--spacing-2);

@@ -17,7 +17,13 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
-  import { openRepoDialog, openRepo, initRepo, closeRepo, findParentRepo } from '$lib/commands/repo';
+  import {
+    openRepoDialog,
+    openRepo,
+    initRepo,
+    closeRepo,
+    findParentRepo,
+  } from '$lib/commands/repo';
   import { loadSession, saveSession } from '$lib/commands/config';
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
@@ -174,6 +180,7 @@
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
+      onTogglePanel: (key) => panels.toggleCollapsed(key),
       onOpenSettings: () => openSettings('general'),
       onManageAccounts: () => openSettings('accounts'),
       onEditKeybindings: () => openSettings('keyboard'),
@@ -339,15 +346,16 @@
           case 'command-palette':
             paletteOpen = true;
             break;
-          case 'toggle-sidebar':
-            panels.toggleCollapsed('sidebar');
-            break;
           case 'cycle-theme':
             theme.cycle();
             break;
           // Shared with in-app keybindings — delegate to the action map.
           case 'stage-all':
           case 'refresh':
+          case 'toggle-sidebar':
+          case 'toggle-file-list':
+          case 'toggle-pr-panel':
+          case 'toggle-diff-layout':
           case 'show-changes':
           case 'show-history':
             actions[e.payload]?.();
@@ -386,6 +394,14 @@
     'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
     'show-history': () => tabs.active && useRepo(tabs.active.path).setView('history'),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
+    'toggle-sidebar': () => panels.toggleCollapsed('sidebar'),
+    'toggle-file-list': () => panels.toggleCollapsed('changes'),
+    'toggle-pr-panel': () => panels.toggleCollapsed('pr'),
+    'toggle-diff-layout': () => {
+      if (!tabs.active) return;
+      const repo = useRepo(tabs.active.path);
+      repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
+    },
     'stage-all': () => {
       if (!tabs.active) return;
       const repo = useRepo(tabs.active.path);

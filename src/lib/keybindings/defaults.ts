@@ -32,6 +32,25 @@ export const COMMANDS: CommandDef[] = [
   { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'Mod+1' },
   { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'Mod+2' },
   { id: 'refresh', label: 'Refresh', category: 'View', defaultChord: 'Mod+r' },
+  { id: 'toggle-sidebar', label: 'Toggle Sidebar', category: 'View', defaultChord: 'Mod+b' },
+  {
+    id: 'toggle-file-list',
+    label: 'Toggle File List',
+    category: 'View',
+    defaultChord: 'Mod+Shift+l',
+  },
+  {
+    id: 'toggle-pr-panel',
+    label: 'Toggle Pull Requests Panel',
+    category: 'View',
+    defaultChord: 'Mod+Shift+p',
+  },
+  {
+    id: 'toggle-diff-layout',
+    label: 'Toggle Unified / Split Diff',
+    category: 'View',
+    defaultChord: 'Mod+Shift+d',
+  },
   {
     id: 'stage-all',
     label: 'Stage All / Unstage All',

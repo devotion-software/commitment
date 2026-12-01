@@ -4,14 +4,13 @@
   import WorktreesSection from './WorktreesSection.svelte';
   import SubmodulesSection from './SubmodulesSection.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
-  import DownloadIcon from '$lib/components/icons/DownloadIcon.svelte';
-  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import PinIcon from '$lib/components/icons/PinIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import SidebarSection from '$lib/components/ui/SidebarSection.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
@@ -51,15 +50,29 @@
   // Context-menu state (one menu at a time).
   let branchMenu = $state<{ x: number; y: number; branch: BranchInfo } | null>(null);
   let stashMenu = $state<{ x: number; y: number; index: number; message: string } | null>(null);
+  // The "+" menu: one entry point for creating branches, stashes, worktrees
+  // and submodules, so their section headers don't each need an add button.
+  let addMenu = $state<{ x: number; y: number } | null>(null);
+  let addingWorktree = $state(false);
+  let addingSubmodule = $state(false);
+
+  function openAddMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    branchMenu = null;
+    stashMenu = null;
+    addMenu = { x: r.left, y: r.bottom + 4 };
+  }
 
   function openBranchMenu(e: MouseEvent, branch: BranchInfo) {
     e.preventDefault();
     stashMenu = null;
+    addMenu = null;
     branchMenu = { x: e.clientX, y: e.clientY, branch };
   }
   function openStashMenu(e: MouseEvent, index: number, message: string) {
     e.preventDefault();
     branchMenu = null;
+    addMenu = null;
     stashMenu = { x: e.clientX, y: e.clientY, index, message };
   }
 
@@ -144,16 +157,19 @@
     <input class="filter" placeholder="Filter branches" bind:value={filter} />
     <button
       class="icon-btn"
-      title="New branch"
-      aria-label="New branch"
-      onclick={() => (creating = !creating)}><PlusIcon width={14} height={14} /></button
+      title="New…"
+      aria-label="New branch, stash, worktree or submodule"
+      aria-haspopup="menu"
+      onclick={openAddMenu}><PlusIcon width={14} height={14} /></button
     >
   </div>
 
   {#if creating}
     <div class="new-branch">
+      <!-- svelte-ignore a11y_autofocus -->
       <input
         class="filter"
+        autofocus
         placeholder="New branch name"
         bind:value={newBranchName}
         onkeydown={(e) => {
@@ -165,157 +181,122 @@
   {/if}
 
   <div class="scroll">
-    <div class="section-title">Local</div>
-    <ul
-      class="branch-list"
-      role="listbox"
-      aria-label="Local branches"
-      bind:this={branchEl}
-      onkeydown={onBranchKeydown}
-    >
-      {#each localBranches as b, i (b.name)}
-        <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
-          {#if renaming === b.shorthand}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="filter rename-input"
-              autofocus
-              bind:value={renameValue}
-              onblur={confirmRename}
-              onkeydown={(e) => {
-                if (e.key === 'Enter') confirmRename();
-                if (e.key === 'Escape') renaming = null;
-              }}
-            />
-          {:else}
-            <button
-              class="branch"
-              class:head={b.isHead}
-              disabled={repo.busy}
-              role="option"
-              aria-selected={branchCursorClamped === i}
-              data-nav-index={i}
-              tabindex={branchCursorClamped === i ? 0 : -1}
-              ondblclick={() => repo.checkout(b.shorthand)}
-              title={`Double-click (or Enter) to checkout ${b.shorthand}`}
-            >
-              <span class="dot" class:on={b.isHead}></span>
-              <span class="branch-name">{b.shorthand}</span>
-            </button>
-            <button
-              class="branch-action pin-action"
-              class:pinned={repo.isPinned(b)}
-              title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-              aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-              onclick={() => repo.togglePin(b)}
-              ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
-            >
-            {#if !b.isHead}
-              <button
-                class="branch-action"
-                title={`Compare ${b.shorthand} with current branch`}
-                aria-label={`Compare ${b.shorthand} with current branch`}
-                onclick={() => repo.compareWith(b.shorthand)}>⇄</button
-              >
-            {/if}
-          {/if}
-        </li>
-      {:else}
-        <li class="empty">No branches</li>
-      {/each}
-    </ul>
-
-    {#if remoteBranches.length > 0}
-      <div class="section-title">Remote</div>
+    <SidebarSection id="local" title="Branches" count={localBranches.length}>
       <ul
         class="branch-list"
         role="listbox"
-        aria-label="Remote branches"
-        bind:this={remoteEl}
-        onkeydown={onRemoteKeydown}
+        aria-label="Local branches"
+        bind:this={branchEl}
+        onkeydown={onBranchKeydown}
       >
-        {#each remoteBranches as b, i (b.name)}
+        {#each localBranches as b, i (b.name)}
           <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
-            <span
-              class="branch remote"
-              role="option"
-              aria-selected={remoteCursorClamped === i}
-              data-nav-index={i}
-              tabindex={remoteCursorClamped === i ? 0 : -1}
-              title={`Enter to compare ${b.shorthand} with current branch`}
-            >
-              <span class="branch-name">{b.shorthand}</span>
-            </span>
-            <button
-              class="branch-action pin-action"
-              class:pinned={repo.isPinned(b)}
-              title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-              aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-              onclick={() => repo.togglePin(b)}
-              ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
-            >
+            {#if renaming === b.shorthand}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input
+                class="filter rename-input"
+                autofocus
+                bind:value={renameValue}
+                onblur={confirmRename}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') confirmRename();
+                  if (e.key === 'Escape') renaming = null;
+                }}
+              />
+            {:else}
+              <button
+                class="branch"
+                class:head={b.isHead}
+                disabled={repo.busy}
+                role="option"
+                aria-selected={branchCursorClamped === i}
+                data-nav-index={i}
+                tabindex={branchCursorClamped === i ? 0 : -1}
+                ondblclick={() => repo.checkout(b.shorthand)}
+                title={`Double-click (or Enter) to checkout ${b.shorthand}`}
+              >
+                <span class="dot" class:on={b.isHead}></span>
+                <span class="branch-name">{b.shorthand}</span>
+              </button>
+              <button
+                class="branch-action pin-action"
+                class:pinned={repo.isPinned(b)}
+                title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                onclick={() => repo.togglePin(b)}
+                ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+              >
+            {/if}
           </li>
+        {:else}
+          <li class="empty">{filter ? 'No matching branches' : 'No branches'}</li>
         {/each}
       </ul>
+    </SidebarSection>
+
+    {#if remoteBranches.length > 0}
+      <SidebarSection id="remote" title="Remote" count={remoteBranches.length}>
+        <ul
+          class="branch-list"
+          role="listbox"
+          aria-label="Remote branches"
+          bind:this={remoteEl}
+          onkeydown={onRemoteKeydown}
+        >
+          {#each remoteBranches as b, i (b.name)}
+            <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
+              <span
+                class="branch remote"
+                role="option"
+                aria-selected={remoteCursorClamped === i}
+                data-nav-index={i}
+                tabindex={remoteCursorClamped === i ? 0 : -1}
+                title={`Enter to compare ${b.shorthand} with current branch`}
+              >
+                <span class="dot"></span>
+                <span class="branch-name">{b.shorthand}</span>
+              </span>
+              <button
+                class="branch-action pin-action"
+                class:pinned={repo.isPinned(b)}
+                title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                onclick={() => repo.togglePin(b)}
+                ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+              >
+            </li>
+          {/each}
+        </ul>
+      </SidebarSection>
     {/if}
 
-    <div class="section-title stash-title">
-      <span>Stashes</span>
-      <button
-        class="icon-btn"
-        title="Stash all changes"
-        aria-label="Stash all changes"
-        disabled={repo.busy}
-        onclick={() => repo.stashSave(null, true)}><DownloadIcon width={13} height={13} /></button
-      >
-    </div>
-    <ul
-      class="branch-list"
-      role="listbox"
-      aria-label="Stashes"
-      bind:this={stashEl}
-      onkeydown={onStashKeydown}
-    >
-      {#each repo.stashes as s, i (s.oid)}
-        <li class="stash-row" oncontextmenu={(e) => openStashMenu(e, s.index, s.message)}>
-          <span
-            class="branch-name stash-msg"
-            role="option"
-            aria-selected={stashCursorClamped === i}
-            data-nav-index={i}
-            tabindex={stashCursorClamped === i ? 0 : -1}
-            title={`${s.message} — Enter to apply`}>{s.message}</span
-          >
-          <span class="stash-actions">
-            <button
-              class="mini"
-              title="Apply"
-              disabled={repo.busy}
-              onclick={() => repo.stashApply(s.index)}>Apply</button
-            >
-            <button
-              class="mini"
-              title="Pop"
-              disabled={repo.busy}
-              onclick={() => repo.stashPop(s.index)}>Pop</button
-            >
-            <button
-              class="mini icon-only"
-              title="Drop"
-              aria-label="Drop stash"
-              disabled={repo.busy}
-              onclick={() => (pendingStashDrop = { index: s.index, message: s.message })}
-              ><CloseIcon width={11} height={11} /></button
-            >
-          </span>
-        </li>
-      {:else}
-        <li class="empty">No stashes</li>
-      {/each}
-    </ul>
+    {#if repo.stashes.length > 0}
+      <SidebarSection id="stashes" title="Stashes" count={repo.stashes.length}>
+        <ul
+          class="branch-list"
+          role="listbox"
+          aria-label="Stashes"
+          bind:this={stashEl}
+          onkeydown={onStashKeydown}
+        >
+          {#each repo.stashes as s, i (s.oid)}
+            <li class="stash-row" oncontextmenu={(e) => openStashMenu(e, s.index, s.message)}>
+              <span
+                class="branch-name stash-msg"
+                role="option"
+                aria-selected={stashCursorClamped === i}
+                data-nav-index={i}
+                tabindex={stashCursorClamped === i ? 0 : -1}
+                title={`${s.message} — Enter to apply, right-click for more`}>{s.message}</span
+              >
+            </li>
+          {/each}
+        </ul>
+      </SidebarSection>
+    {/if}
 
-    <WorktreesSection {repo} />
-    <SubmodulesSection {repo} />
+    <WorktreesSection {repo} bind:adding={addingWorktree} />
+    <SubmodulesSection {repo} bind:adding={addingSubmodule} />
   </div>
 
   <div class="sync-bar">
@@ -336,6 +317,37 @@
     <PanelResizer panel="sidebar" edge="right" label="Resize sidebar" />
   {/if}
 </aside>
+
+{#if addMenu}
+  <ContextMenu x={addMenu.x} y={addMenu.y} open onclose={() => (addMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        creating = true;
+        addMenu = null;
+      }}>New branch…</CtxItem
+    >
+    <CtxItem
+      disabled={repo.busy}
+      onclick={() => {
+        repo.stashSave(null, true);
+        addMenu = null;
+      }}>Stash all changes</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        addingWorktree = true;
+        addMenu = null;
+      }}>Add worktree…</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        addingSubmodule = true;
+        addMenu = null;
+      }}>Add submodule…</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 {#if branchMenu}
   {@const b = branchMenu.branch}
@@ -524,15 +536,6 @@
     height: var(--row-height);
   }
 
-  .section-title {
-    padding: var(--spacing-2) var(--spacing-3) var(--spacing-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--color-text-muted);
-  }
-
   .scroll {
     flex: 1;
     min-height: 0;
@@ -559,7 +562,8 @@
     color: var(--color-text-muted);
     flex-shrink: 0;
   }
-  .branch-row:hover .branch-action {
+  .branch-row:hover .branch-action,
+  .branch-row:focus-within .branch-action {
     opacity: 1;
   }
   .branch-action:hover {
@@ -622,12 +626,6 @@
     font-size: var(--font-size-sm);
   }
 
-  .stash-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
   .stash-row {
     display: flex;
     align-items: center;
@@ -639,38 +637,6 @@
     flex: 1;
     font-size: var(--font-size-sm);
   }
-  .stash-actions {
-    display: flex;
-    gap: 2px;
-    opacity: 0;
-  }
-  .stash-row:hover .stash-actions {
-    opacity: 1;
-  }
-  .mini {
-    padding: 0 var(--spacing-1);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-secondary);
-  }
-  .mini:hover:not(:disabled) {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .mini.icon-only {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 var(--spacing-1);
-    min-height: 20px;
-  }
-  .mini:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   .sync-bar {
     display: flex;
     gap: var(--spacing-1);
