@@ -79,6 +79,9 @@ pub fn run() {
             // Branches
             commands::git::list_branches,
             commands::git::branch_stats,
+            commands::git::project_info,
+            commands::git::project_line_counts,
+            commands::git::project_readme,
             commands::git::create_branch,
             commands::git::checkout_branch,
             commands::git::delete_branch,

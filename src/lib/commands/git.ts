@@ -3,6 +3,9 @@ import type {
   BranchComparison,
   BranchInfo,
   BranchStats,
+  LineCounts,
+  ProjectInfo,
+  Readme,
   CommitGraph,
   CommitInfo,
   FileDiff,
@@ -149,6 +152,20 @@ export function listBranches(path: string): Promise<BranchInfo[]> {
 
 export function branchStats(path: string): Promise<BranchStats[]> {
   return invoke<BranchStats[]>('branch_stats', { path });
+}
+
+// ── Project overview ──────────────────────────────────────────────────────────
+
+export function projectInfo(path: string): Promise<ProjectInfo> {
+  return invoke<ProjectInfo>('project_info', { path });
+}
+
+export function projectLineCounts(path: string): Promise<LineCounts> {
+  return invoke<LineCounts>('project_line_counts', { path });
+}
+
+export function projectReadme(path: string): Promise<Readme | null> {
+  return invoke<Readme | null>('project_readme', { path });
 }
 
 export function createBranch(

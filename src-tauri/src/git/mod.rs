@@ -24,6 +24,7 @@ pub mod dto;
 pub mod history;
 pub mod hunk;
 pub mod lfs;
+pub mod project_info;
 pub mod rebase;
 pub mod remote;
 pub mod signing;

@@ -94,6 +94,53 @@ export interface BranchStats {
   createdTime: number | null;
 }
 
+/** Overview of a saved project for the full-size projects page. */
+export interface ProjectInfo {
+  branch: string | null;
+  detached: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  /** Files with staged changes. */
+  staged: number;
+  /** Tracked files with unstaged changes. */
+  modified: number;
+  untracked: number;
+  conflicted: number;
+  remotes: RemoteInfo[];
+  localBranches: number;
+  tags: number;
+  stashes: number;
+  /** Unix seconds. */
+  lastCommitTime: number | null;
+  lastCommitAuthor: string | null;
+  lastCommitSummary: string | null;
+  /** Commits reachable from HEAD; a lower bound when `commitCountCapped`. */
+  commitCount: number;
+  commitCountCapped: boolean;
+  /** Most frequent committers, most commits first. */
+  committers: { name: string; commits: number }[];
+  committerCount: number;
+  /** README file name at the top of the working tree. */
+  readme: string | null;
+}
+
+/** Lines of code in a project's tracked files, by language. */
+export interface LineCounts {
+  totalLines: number;
+  files: number;
+  /** Most lines first, with an "Other" bucket last. */
+  languages: { name: string; files: number; lines: number }[];
+  /** Stopped at the file limit, so the counts are a lower bound. */
+  capped: boolean;
+}
+
+/** A project's README. */
+export interface Readme {
+  name: string;
+  content: string;
+}
+
 /** A single commit summary for history views. */
 export interface CommitInfo {
   oid: string;

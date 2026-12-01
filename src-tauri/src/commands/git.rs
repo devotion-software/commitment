@@ -7,7 +7,10 @@ use crate::error::AppResult;
 use crate::git::combined::{self, LineSelection};
 use crate::git::dto::{BranchInfo, FileDiff, RemoteInfo, RepoStatus};
 use crate::git::remote::PullOutcome;
-use crate::git::{branch, branch_stats, commit, diff, hunk, remote, stage, status, RepoRegistry};
+use crate::git::{
+    branch, branch_stats, commit, diff, hunk, project_info as pinfo, remote, stage, status,
+    RepoRegistry,
+};
 use crate::watcher::WatcherManager;
 
 fn now_secs() -> i64 {
@@ -404,4 +407,35 @@ pub async fn push(
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
     let force = force.unwrap_or(false);
     Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds, force))?)
+}
+
+// ── Project overview (full-size projects page) ───────────────────────────────
+// Async + spawn_blocking: a page of cards asks for every saved project at
+// once, and the line count reads every tracked file.
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, crate::error::CommitmentError> + Send + 'static,
+) -> AppResult<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| crate::error::AppError::new("internal", e.to_string()))?
+        .map_err(Into::into)
+}
+
+/// Status, remotes, committers and README name for a saved project.
+#[tauri::command]
+pub async fn project_info(path: String) -> AppResult<pinfo::ProjectInfo> {
+    blocking(move || pinfo::project_info(&pinfo::open(&path)?)).await
+}
+
+/// Lines of code by language across a project's tracked files.
+#[tauri::command]
+pub async fn project_line_counts(path: String) -> AppResult<pinfo::LineCounts> {
+    blocking(move || pinfo::line_counts(&pinfo::open(&path)?)).await
+}
+
+/// The project's README, if it has one.
+#[tauri::command]
+pub async fn project_readme(path: String) -> AppResult<Option<pinfo::Readme>> {
+    blocking(move || pinfo::read_readme(&pinfo::open(&path)?)).await
 }

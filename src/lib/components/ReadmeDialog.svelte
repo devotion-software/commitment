@@ -1,0 +1,270 @@
+<script lang="ts">
+  import { open as openShell } from '@tauri-apps/plugin-shell';
+  import Modal from '$lib/components/Modal.svelte';
+  import Spinner from '$lib/components/ui/Spinner.svelte';
+  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import { projectReadme } from '$lib/commands/git';
+  import { renderMarkdown } from '$lib/util/markdown';
+  import type { Readme } from '$lib/types';
+
+  let {
+    path,
+    projectName,
+    onclose,
+  }: {
+    path: string;
+    projectName: string;
+    onclose: () => void;
+  } = $props();
+
+  let readme = $state<Readme | null>(null);
+  let error = $state<string | null>(null);
+  let loading = $state(true);
+
+  $effect(() => {
+    const p = path;
+    loading = true;
+    error = null;
+    projectReadme(p)
+      .then((r) => {
+        readme = r;
+        if (!r) error = 'This project has no README.';
+      })
+      .catch((e) => (error = e?.message ?? String(e)))
+      .finally(() => (loading = false));
+  });
+
+  const isMarkdown = $derived(!!readme && /\.(md|markdown|mdx)$/i.test(readme.name));
+  // renderMarkdown escapes everything from the file; see its module docs.
+  const html = $derived(readme && isMarkdown ? renderMarkdown(readme.content) : '');
+
+  // Links open in the browser, never inside the app's own window. (A
+  // listener rather than onclick: links are the only interactive parts, and
+  // Enter on a focused link fires click too.)
+  let bodyEl = $state<HTMLDivElement>();
+  $effect(() => {
+    const el = bodyEl;
+    el?.addEventListener('click', onContentClick);
+    return () => el?.removeEventListener('click', onContentClick);
+  });
+  function onContentClick(e: MouseEvent) {
+    const a = (e.target as HTMLElement).closest('a');
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (href) openShell(href).catch(() => {});
+  }
+</script>
+
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onclose();
+    }
+  }}
+/>
+
+<Modal label={`README for ${projectName}`} onbackdropclick={onclose}>
+  <div class="readme-card">
+    <header class="readme-head">
+      <div class="readme-title">
+        <span class="readme-project">{projectName}</span>
+        {#if readme}<span class="readme-file">{readme.name}</span>{/if}
+      </div>
+      <button class="readme-close" aria-label="Close README" title="Close (Esc)" onclick={onclose}>
+        <CloseIcon width={13} height={13} />
+      </button>
+    </header>
+    <div class="readme-body" bind:this={bodyEl}>
+      {#if loading}
+        <div class="readme-state"><Spinner /></div>
+      {:else if error}
+        <p class="readme-state">{error}</p>
+      {:else if readme && isMarkdown}
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped by renderMarkdown -->
+        <article class="md">{@html html}</article>
+      {:else if readme}
+        <pre class="readme-plain">{readme.content}</pre>
+      {/if}
+    </div>
+  </div>
+</Modal>
+
+<style>
+  .readme-card {
+    display: flex;
+    flex-direction: column;
+    width: 760px;
+    max-width: 92vw;
+    height: 82vh;
+    background: var(--color-bg-overlay);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+    animation: modal-in 140ms ease both;
+  }
+
+  .readme-head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: var(--spacing-3) var(--spacing-4);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .readme-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--spacing-2);
+    flex: 1;
+    min-width: 0;
+  }
+  .readme-project {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+  .readme-file {
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .readme-close {
+    display: inline-flex;
+    padding: var(--spacing-1);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+  }
+  .readme-close:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+
+  .readme-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--spacing-4) var(--spacing-6, 24px);
+  }
+  .readme-state {
+    display: flex;
+    justify-content: center;
+    padding: var(--spacing-6, 24px);
+    color: var(--color-text-muted);
+  }
+  .readme-plain {
+    margin: 0;
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-sm);
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--color-text-primary);
+  }
+
+  /* Rendered Markdown. */
+  .md {
+    color: var(--color-text-primary);
+    font-size: var(--font-size-md);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .md :global(h1),
+  .md :global(h2),
+  .md :global(h3),
+  .md :global(h4),
+  .md :global(h5),
+  .md :global(h6) {
+    margin: 1.3em 0 0.5em;
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.25;
+  }
+  .md :global(h1) {
+    font-size: 1.6em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .md :global(h2) {
+    font-size: 1.3em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .md :global(h3) {
+    font-size: 1.1em;
+  }
+  .md :global(:first-child) {
+    margin-top: 0;
+  }
+  .md :global(p),
+  .md :global(ul),
+  .md :global(ol),
+  .md :global(pre),
+  .md :global(table),
+  .md :global(blockquote) {
+    margin: 0 0 0.9em;
+  }
+  .md :global(ul),
+  .md :global(ol) {
+    padding-left: 1.6em;
+  }
+  .md :global(ul ul),
+  .md :global(ol ol),
+  .md :global(ul ol),
+  .md :global(ol ul) {
+    margin: 0.2em 0 0;
+  }
+  .md :global(ul) {
+    list-style: disc;
+  }
+  .md :global(ol) {
+    list-style: decimal;
+  }
+  .md :global(a) {
+    color: var(--color-accent);
+    text-decoration: none;
+  }
+  .md :global(a:hover) {
+    text-decoration: underline;
+  }
+  .md :global(code) {
+    font-family: var(--font-family-mono);
+    font-size: 0.88em;
+    padding: 0.1em 0.35em;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-tertiary);
+  }
+  .md :global(pre) {
+    padding: var(--spacing-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-secondary);
+    overflow-x: auto;
+  }
+  .md :global(pre code) {
+    padding: 0;
+    background: none;
+    font-size: var(--font-size-sm);
+  }
+  .md :global(blockquote) {
+    padding: 0 1em;
+    border-left: 3px solid var(--color-border-strong);
+    color: var(--color-text-secondary);
+  }
+  .md :global(hr) {
+    border: 0;
+    border-top: 1px solid var(--color-border);
+    margin: 1.4em 0;
+  }
+  .md :global(table) {
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+  }
+  .md :global(th),
+  .md :global(td) {
+    padding: 0.35em 0.8em;
+    border: 1px solid var(--color-border);
+  }
+  .md :global(th) {
+    font-weight: var(--font-weight-semibold);
+    background: var(--color-bg-secondary);
+  }
+</style>

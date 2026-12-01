@@ -133,7 +133,7 @@ pub fn current_branch(repo: &Repository) -> Result<(Option<String>, bool), Commi
 }
 
 /// Compute (upstream shorthand, ahead, behind) for the current branch.
-fn upstream_divergence(
+pub(crate) fn upstream_divergence(
     repo: &Repository,
 ) -> Result<(Option<String>, usize, usize), CommitmentError> {
     let head = match repo.head() {
