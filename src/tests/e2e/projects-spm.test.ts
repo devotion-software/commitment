@@ -69,6 +69,28 @@ describe('Projects panel (single panel mode)', () => {
   });
 });
 
+describe('Projects panel search and settings', () => {
+  beforeEach(() => __resetProjectsStore());
+
+  it('each card has a repository settings button', () => {
+    setup();
+    expect(screen.getByRole('button', { name: 'Settings for alpha' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Settings for beta' })).toBeInTheDocument();
+  });
+
+  it('search filters the cards by name or path and hides folders with no match', async () => {
+    setup();
+    const search = screen.getByRole('searchbox', { name: 'Search projects' });
+    await fireEvent.input(search, { target: { value: 'bet' } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByText('Work')).toBeNull();
+    await fireEvent.input(search, { target: { value: 'nothing-like-this' } });
+    expect(screen.getByText(/No projects match/)).toBeInTheDocument();
+    await fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+});
+
 describe('Projects page without folders', () => {
   beforeEach(() => __resetProjectsStore());
 

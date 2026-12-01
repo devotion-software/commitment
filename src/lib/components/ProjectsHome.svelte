@@ -49,6 +49,28 @@
 
   const projects = useProjects();
 
+  // ── Search ───────────────────────────────────────────────────────────────────
+  let query = $state('');
+  let searchEl = $state<HTMLInputElement>();
+  /** Every word of the query appears in the project's name or path. */
+  function matches(p: RecentRepo): boolean {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return true;
+    const hay = `${p.name} ${p.path}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  }
+  /** Sections with only matching projects; while searching, folders with no
+   *  match are left out. */
+  const shownSections = $derived.by(() => {
+    const searching = query.trim() !== '';
+    return projects.sections
+      .map((s) => ({ ...s, projects: s.projects.filter(matches) }))
+      .filter((s) => !searching || s.projects.length > 0);
+  });
+  const noMatches = $derived(
+    query.trim() !== '' && projects.projects.length > 0 && shownSections.length === 0,
+  );
+
   // ── Detailed mode ────────────────────────────────────────────────────────────
   let readmeFor = $state<RecentRepo | null>(null);
 
@@ -74,7 +96,7 @@
   let sectionsEl = $state<HTMLDivElement>();
   let navCursor = $state(-1);
   const navProjects = $derived(
-    projects.sections
+    shownSections
       .filter((s) => isFlat(s.group) || !collapsed[keyOf(s.group)])
       .flatMap((s) => s.projects),
   );
@@ -208,6 +230,31 @@
       <h1>Projects</h1>
       <span class="ph-count">{projects.projects.length}</span>
     </div>
+    {#if projects.projects.length > 0}
+      <input
+        class="ph-search"
+        type="search"
+        placeholder={detailed ? 'Search projects (/)' : 'Search projects'}
+        aria-label="Search projects"
+        spellcheck="false"
+        autocomplete="off"
+        data-region-filter
+        bind:this={searchEl}
+        bind:value={query}
+        onkeydown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            if (query) query = '';
+            else searchEl?.blur();
+            if (detailed && navProjects.length) moveTo(0);
+          } else if (detailed && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+            // Straight from the search into the (filtered) cards.
+            e.preventDefault();
+            if (navProjects.length) moveTo(0);
+          }
+        }}
+      />
+    {/if}
     <div class="ph-actions">
       <button class="ph-btn" onclick={addFolder}>
         <FolderPlusIcon width={14} height={14} /> New folder
@@ -225,6 +272,10 @@
       <p>No projects yet.</p>
       <p class="muted">Add a repository to keep it here for one-click access.</p>
     </div>
+  {:else if noMatches}
+    <div class="ph-empty">
+      <p>No projects match “{query.trim()}”.</p>
+    </div>
   {/if}
 
   <div
@@ -234,7 +285,7 @@
     aria-label={detailed ? 'Projects' : undefined}
     onkeydown={onCardsKeydown}
   >
-    {#each projects.sections as section (keyOf(section.group))}
+    {#each shownSections as section (keyOf(section.group))}
       {@const key = keyOf(section.group)}
       {@const flat = isFlat(section.group)}
       {@const isOpen = flat || !collapsed[key]}
@@ -363,6 +414,7 @@
                     onOpen={() => activate(project.path)}
                     onMenu={(e) => openCardMenu(e, project)}
                     onReadme={() => (readmeFor = project)}
+                    onSettings={() => openRepoSettings(project.path)}
                   />
                 </div>
               {:else}
@@ -581,6 +633,24 @@
   .ph-count {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+
+  .ph-search {
+    flex: 1;
+    min-width: 180px;
+    max-width: 360px;
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-md);
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .ph-search:focus {
+    outline: none;
+    border-color: var(--color-accent);
   }
 
   .ph-actions {

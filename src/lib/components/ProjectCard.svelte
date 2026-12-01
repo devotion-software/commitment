@@ -7,6 +7,7 @@
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import FileDocIcon from '$lib/components/icons/FileDocIcon.svelte';
   import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
+  import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import RefreshIcon from '$lib/components/icons/RefreshIcon.svelte';
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
 
@@ -18,6 +19,7 @@
     onOpen,
     onMenu,
     onReadme,
+    onSettings,
   }: {
     project: RecentRepo;
     /** The project open in the current tab. */
@@ -28,6 +30,8 @@
     onOpen: () => void;
     onMenu: (_e: MouseEvent) => void;
     onReadme: () => void;
+    /** Open this repository's settings. */
+    onSettings: () => void;
   } = $props();
 
   const store = useProjectInfo();
@@ -96,6 +100,14 @@
           <FileDocIcon size={13} /> README
         </button>
       {/if}
+      <button
+        class="tool icon"
+        title="Repository settings"
+        aria-label={`Settings for ${project.name}`}
+        onclick={(e) => (stop(e), onSettings())}
+      >
+        <GearIcon width={13} height={13} />
+      </button>
       <button
         class="tool icon"
         title="Reveal in file manager"

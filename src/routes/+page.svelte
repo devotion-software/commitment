@@ -817,7 +817,11 @@
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
     {#if tabs.active && !showHome}
-      <RepoHeader tab={tabs.active} onOpenProject={openProject} onHome={() => (showHome = true)} />
+      <RepoHeader
+        tab={tabs.active}
+        onOpenProject={openProject}
+        onHome={() => (panels.singlePanel ? void jumpToPanel('projects') : (showHome = true))}
+      />
     {:else}
       <span class="title" data-tauri-drag-region>Commitment</span>
     {/if}
