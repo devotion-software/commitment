@@ -537,10 +537,12 @@
         <tbody>
           <tr>
             {#if actions}<td class="hunk-col filler"></td>{/if}
-            <td class="gutter gutter--{view === 'split' ? 'old' : 'both'}"></td>
+            <!-- The same (empty) gutter cells as the rows above, so the
+                 column lines continue exactly in line with them. -->
+            {@render gutter(-1, null, view === 'split' ? 'old' : 'both')}
             <td class="line"></td>
             {#if view === 'split'}
-              <td class="gutter gutter--new"></td>
+              {@render gutter(-1, null, 'new')}
               <td class="line"></td>
             {/if}
           </tr>
