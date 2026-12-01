@@ -75,11 +75,11 @@ describe('ProjectsStore.sections', () => {
     expect(store.sections.some((s) => s.group === null)).toBe(false);
   });
 
-  it('always shows the ungrouped section when there are no folders', () => {
+  it('has no sections when there are no projects or folders', () => {
     const store = new ProjectsStore();
     store.groups = [];
     store.projects = [];
-    expect(store.sections).toEqual([{ group: null, projects: [] }]);
+    expect(store.sections).toEqual([]);
   });
 });
 

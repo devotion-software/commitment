@@ -47,7 +47,9 @@ export class ProjectsStore {
       projects: order(byGroup.get(group.id) ?? []),
     }));
     const ungrouped = order(byGroup.get(null) ?? []);
-    if (ungrouped.length > 0 || this.groups.length === 0) {
+    // An empty Ungrouped section adds nothing: with folders it's noise, and
+    // with no projects at all the page already shows its own empty state.
+    if (ungrouped.length > 0) {
       sections.push({ group: null, projects: ungrouped });
     }
     return sections;
