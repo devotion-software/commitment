@@ -112,6 +112,9 @@
   .right-panel.fill {
     flex: 1;
     width: auto;
+    /* Stay window-wide: without this the wide branch table stretches the
+       whole panel (filter included) off-screen instead of scrolling inside. */
+    min-width: 0;
     transition: none;
   }
   /* Suppress the transition while a resize drag is tracking the pointer. */

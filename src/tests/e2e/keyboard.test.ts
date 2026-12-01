@@ -270,6 +270,17 @@ describe('projects rail', () => {
     vi.useRealTimers();
   });
 
+  it('in single panel mode the Projects title is a heading, not a button', async () => {
+    const { default: ProjectsRail } = await import('$lib/components/ProjectsRail.svelte');
+    const props = { activePath: null, onOpen: vi.fn(), onHome: vi.fn() };
+    const normal = render(ProjectsRail, { props });
+    expect(screen.getByRole('button', { name: 'Projects home' })).toBeInTheDocument();
+    normal.unmount();
+    render(ProjectsRail, { props: { ...props, fill: true } });
+    expect(screen.getByRole('heading', { name: /Projects/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Projects home' })).toBeNull();
+  });
+
   it('views that appear do not pull focus out of the rail', async () => {
     const { mayGrabFocus } = await import('$lib/util/listNav');
     const rail = document.createElement('nav');

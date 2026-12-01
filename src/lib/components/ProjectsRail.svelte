@@ -128,15 +128,23 @@
 >
   <div class="panel-clip">
     <div class="rail-head">
-      <button
-        class="rail-btn home"
-        title="Projects home"
-        aria-label="Projects home"
-        onclick={onHome}
-      >
-        <HomeIcon width={16} height={16} />
-        {#if !collapsed}<span>Projects</span>{/if}
-      </button>
+      {#if fill}
+        <!-- Single panel mode: this is the page title, not a way out (the repo
+             menu still has Projects home). -->
+        <h2 class="rail-title">
+          Projects <span class="rail-count">{projects.projects.length}</span>
+        </h2>
+      {:else}
+        <button
+          class="rail-btn home"
+          title="Projects home"
+          aria-label="Projects home"
+          onclick={onHome}
+        >
+          <HomeIcon width={16} height={16} />
+          {#if !collapsed}<span>Projects</span>{/if}
+        </button>
+      {/if}
     </div>
 
     <div
@@ -348,6 +356,20 @@
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
   }
+  .rail-title {
+    margin: 0;
+    padding: var(--spacing-2) var(--spacing-2) 0;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+  .rail-count {
+    margin-left: var(--spacing-1);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text-muted);
+  }
+
   .rail-btn.home:hover {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
