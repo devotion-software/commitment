@@ -7,7 +7,7 @@ use crate::error::AppResult;
 use crate::git::combined::{self, LineSelection};
 use crate::git::dto::{BranchInfo, FileDiff, RemoteInfo, RepoStatus};
 use crate::git::remote::PullOutcome;
-use crate::git::{branch, commit, diff, hunk, remote, stage, status, RepoRegistry};
+use crate::git::{branch, branch_stats, commit, diff, hunk, remote, stage, status, RepoRegistry};
 use crate::watcher::WatcherManager;
 
 fn now_secs() -> i64 {
@@ -289,6 +289,15 @@ pub fn list_branches(registry: State<RepoRegistry>, path: String) -> AppResult<V
     Ok(registry.with_repo(&path, branch::list_branches)?)
 }
 
+/// Per-branch stats for the full-size branch view (single panel mode).
+#[tauri::command]
+pub fn branch_stats(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Vec<branch_stats::BranchStats>> {
+    Ok(registry.with_repo(&path, branch_stats::branch_stats)?)
+}
+
 #[tauri::command]
 pub fn create_branch(
     registry: State<RepoRegistry>,
@@ -390,7 +399,9 @@ pub async fn push(
     keychain: State<'_, crate::commands::credentials::AppKeychain>,
     path: String,
     remote: String,
+    force: Option<bool>,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds))?)
+    let force = force.unwrap_or(false);
+    Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds, force))?)
 }

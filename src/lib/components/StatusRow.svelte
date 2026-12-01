@@ -242,11 +242,12 @@
     min-width: 0;
   }
 
+  /* Always the full branch name: the other segments drop out first. */
   .branch {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-width: 0;
+    flex-shrink: 0;
   }
   .dot {
     width: 7px;
@@ -261,8 +262,7 @@
   .branch-name {
     color: var(--color-text-secondary);
     font-weight: var(--font-weight-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .item {

@@ -134,3 +134,41 @@ describe('PanelsStore', () => {
     expect(store.railMode).toBe('expanded');
   });
 });
+
+describe('single panel mode', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    __resetPanelsStore();
+  });
+
+  it('is off by default and remembers the chosen panel', () => {
+    const p = usePanels();
+    expect(p.singlePanel).toBe(false);
+    p.setSinglePanel(true);
+    p.showPanel('diff');
+    __resetPanelsStore();
+    const again = usePanels();
+    expect(again.singlePanel).toBe(true);
+    expect(again.panel).toBe('diff');
+  });
+
+  it('reveals hidden panels when jumping outside single panel mode', () => {
+    const p = usePanels();
+    p.setRailMode('hidden');
+    p.setCollapsed('sidebar', true);
+    p.showPanel('projects');
+    expect(p.railMode).toBe('expanded');
+    p.showPanel('prs');
+    expect(p.collapsed.sidebar).toBe(false);
+    expect(p.rightTab).toBe('prs');
+  });
+
+  it('leaves the layout alone in single panel mode', () => {
+    const p = usePanels();
+    p.setSinglePanel(true);
+    p.setCollapsed('sidebar', true);
+    p.showPanel('branches');
+    expect(p.panel).toBe('branches');
+    expect(p.collapsed.sidebar).toBe(true);
+  });
+});

@@ -11,6 +11,21 @@ export type PanelKey = 'rail' | 'sidebar' | 'changes';
 /** The tabs of the right panel. */
 export type RightTab = 'branches' | 'prs';
 
+/**
+ * The panels you can jump to (single-key: p b f d s r). In single panel mode
+ * exactly one of them fills the workspace; otherwise the key just focuses it.
+ */
+export type FocusPanel = 'projects' | 'branches' | 'files' | 'diff' | 'split' | 'prs';
+
+export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
+  { id: 'projects', key: 'p', label: 'Projects' },
+  { id: 'branches', key: 'b', label: 'Branches' },
+  { id: 'files', key: 'f', label: 'File changes' },
+  { id: 'diff', key: 'd', label: 'Diff' },
+  { id: 'split', key: 's', label: 'Files + diff' },
+  { id: 'prs', key: 'r', label: 'Pull requests' },
+];
+
 /** The projects rail's three states. `compact` shows initials only. */
 export type RailMode = 'expanded' | 'compact' | 'hidden';
 
@@ -32,6 +47,20 @@ const PANEL_KEYS: PanelKey[] = ['rail', 'sidebar', 'changes'];
 
 const STORAGE_KEY = 'commitment_panels';
 const TAB_KEY = 'commitment_right_tab';
+const SINGLE_KEY = 'commitment_single_panel';
+
+function loadSingle(): { on: boolean; panel: FocusPanel } {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SINGLE_KEY) ?? 'null') as {
+      on?: unknown;
+      panel?: unknown;
+    } | null;
+    const panel = FOCUS_PANELS.find((p) => p.id === parsed?.panel)?.id ?? 'split';
+    return { on: parsed?.on === true, panel };
+  } catch {
+    return { on: false, panel: 'split' };
+  }
+}
 
 type Widths = Record<PanelKey, number>;
 type Collapsed = Record<PanelKey, boolean>;
@@ -101,12 +130,58 @@ export class PanelsStore {
   /** True while a resize drag is in progress — panels suppress their width
    *  transition so dragging tracks the pointer instead of lagging behind it. */
   dragging = $state(false);
+  /** Single panel mode: the workspace shows only `panel`, full size. */
+  singlePanel = $state(false);
+  /** The panel shown in single panel mode (also the last one jumped to). */
+  panel = $state<FocusPanel>('split');
 
   constructor() {
     const loaded = load();
     this.widths = loaded.widths;
     this.collapsed = loaded.collapsed;
     this.railHidden = loaded.railHidden;
+    const single = loadSingle();
+    this.singlePanel = single.on;
+    this.panel = single.panel;
+  }
+
+  setSinglePanel(on: boolean): void {
+    this.singlePanel = on;
+    this.#persistSingle();
+  }
+
+  toggleSinglePanel(): void {
+    this.setSinglePanel(!this.singlePanel);
+  }
+
+  /** Show `panel` — in single panel mode it replaces the visible panel;
+   *  otherwise any collapsed panel it lives in is revealed. */
+  showPanel(panel: FocusPanel): void {
+    this.panel = panel;
+    this.#persistSingle();
+    if (this.singlePanel) return;
+    switch (panel) {
+      case 'projects':
+        if (this.railHidden) this.setRailMode('expanded');
+        break;
+      case 'branches':
+      case 'prs':
+        this.setRightTab(panel);
+        this.setCollapsed('sidebar', false);
+        break;
+      case 'files':
+      case 'split':
+        this.setCollapsed('changes', false);
+        break;
+    }
+  }
+
+  #persistSingle(): void {
+    try {
+      localStorage.setItem(SINGLE_KEY, JSON.stringify({ on: this.singlePanel, panel: this.panel }));
+    } catch {
+      // Storage unavailable — the mode still applies this session.
+    }
   }
 
   /** The rail's state: hidden, else compact (initials) or expanded. */

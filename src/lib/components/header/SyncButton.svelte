@@ -7,6 +7,8 @@
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -43,6 +45,12 @@
     }[mode],
   );
 
+  const kb = useKeybindings();
+  const chordHint = (id: string) => {
+    const chord = kb.chordFor(id);
+    return chord ? ` (${displayChord(chord)})` : '';
+  };
+
   const hint = $derived(
     {
       link: 'Link this repository to a remote on GitHub, GitLab, etc.',
@@ -51,7 +59,13 @@
       push: `Push ${ahead} commit${ahead === 1 ? '' : 's'} to ${repo.status?.upstream}`,
       fetch: `Fetch ${remote}`,
     }[mode] +
-      ({ link: '', publish: ' (P)', pull: ' (⇧P)', push: ' (P)', fetch: ' (F)' } as const)[mode],
+      {
+        link: '',
+        publish: chordHint('push'),
+        pull: chordHint('pull'),
+        push: chordHint('push'),
+        fetch: '',
+      }[mode],
   );
 
   function run() {
@@ -120,8 +134,7 @@
       onclick={() => {
         repo.fetch(remote);
         menu = null;
-      }}
-      shortcut="f">Fetch {remote}</CtxItem
+      }}>Fetch {remote}</CtxItem
     >
     <CtxItem
       disabled={!repo.status?.branch}
@@ -129,7 +142,7 @@
         repo.pull(remote);
         menu = null;
       }}
-      shortcut="Shift+p">Pull{behind > 0 ? ` (${behind})` : ''}</CtxItem
+      shortcut={kb.chordFor('pull')}>Pull{behind > 0 ? ` (${behind})` : ''}</CtxItem
     >
     <CtxItem
       disabled={!repo.status?.branch}
@@ -137,7 +150,7 @@
         repo.push(remote);
         menu = null;
       }}
-      shortcut="p">Push{ahead > 0 ? ` (${ahead})` : ''}</CtxItem
+      shortcut={kb.chordFor('push')}>Push{ahead > 0 ? ` (${ahead})` : ''}</CtxItem
     >
   </ContextMenu>
 {/if}

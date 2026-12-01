@@ -14,6 +14,7 @@ use crate::error::CommitmentError;
 
 pub mod bisect;
 pub mod branch;
+pub mod branch_stats;
 pub mod cherrypick;
 pub mod combined;
 pub mod commit;
@@ -255,7 +256,12 @@ mod tests {
         let root_key = reg.open(&path).unwrap();
         assert_eq!(found, Some(root_key));
         // Discovery must not register the repo on its own.
-        assert_eq!(reg.find_parent_repo(sub.to_str().unwrap()).unwrap().is_some(), true);
+        assert_eq!(
+            reg.find_parent_repo(sub.to_str().unwrap())
+                .unwrap()
+                .is_some(),
+            true
+        );
     }
 
     #[test]

@@ -1,6 +1,5 @@
 /**
- * Keyboard-first behaviour: input-mode tracking (drives the active-panel
- * outline), focus handed back when overlays close, the `?` help overlay, and
+ * Keyboard-first behaviour: input-mode tracking, focus handed back when overlays close, the `?` help overlay, and
  * single-key file actions / Esc in the changes view.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -99,18 +98,26 @@ describe('changes view keys', () => {
     return { repo, list, stage, unstage, discard };
   }
 
-  it('s stages and u unstages the selected file', async () => {
-    const { repo, list, stage, unstage } = setup();
+  it('s and d are left for the panel-jump keys', async () => {
+    const { list, stage, discard } = setup();
     await fireEvent.keyDown(list, { key: 's' });
+    await fireEvent.keyDown(list, { key: 'd' });
+    expect(stage).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('Space stages and u unstages the selected file', async () => {
+    const { repo, list, stage, unstage } = setup();
+    await fireEvent.keyDown(list, { key: ' ' });
     expect(stage).toHaveBeenCalledWith('a.ts');
     repo.selection = { file: 'b.ts', staged: true };
     await fireEvent.keyDown(list, { key: 'u' });
     expect(unstage).toHaveBeenCalledWith('b.ts');
   });
 
-  it('d asks before discarding the selected file', async () => {
+  it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
-    await fireEvent.keyDown(list, { key: 'd' });
+    await fireEvent.keyDown(list, { key: 'Backspace' });
     expect(discard).not.toHaveBeenCalled();
     expect(screen.getByText(/Discard all changes to “a.ts”/)).toBeInTheDocument();
   });

@@ -110,10 +110,12 @@ pub fn fetch(
 /// does not yet exist (refs/heads/<branch>:refs/heads/<branch>), and — when the
 /// local branch has no upstream yet — sets `<remote>/<branch>` as its upstream,
 /// so a freshly published branch reports ahead/behind like any other.
+/// `force` overwrites the remote branch even when it isn't a fast-forward.
 pub fn push(
     repo: &Repository,
     remote_name: &str,
     creds: RemoteCreds,
+    force: bool,
 ) -> Result<(), CommitmentError> {
     let head = repo.head()?;
     if !head.is_branch() {
@@ -122,7 +124,8 @@ pub fn push(
     let ref_name = head
         .name()
         .ok_or_else(|| CommitmentError::InvalidPath("HEAD has no ref name".into()))?;
-    let refspec = format!("{ref_name}:{ref_name}");
+    let plus = if force { "+" } else { "" };
+    let refspec = format!("{plus}{ref_name}:{ref_name}");
 
     let mut remote = repo.find_remote(remote_name)?;
     let mut opts = PushOptions::new();
@@ -287,7 +290,7 @@ mod tests {
         )
         .unwrap();
         commit_file(&repo, "c.txt", "three\n", "third");
-        push(&repo, "backup", None).unwrap();
+        push(&repo, "backup", None, false).unwrap();
 
         let bare = Repository::open_bare(bare_tmp.path()).unwrap();
         assert!(
@@ -313,7 +316,7 @@ mod tests {
         let tip = repo.head().unwrap().peel_to_commit().unwrap();
         repo.branch("feature", &tip, false).unwrap();
         repo.set_head("refs/heads/feature").unwrap();
-        push(&repo, "backup", None).unwrap();
+        push(&repo, "backup", None, false).unwrap();
         let feature = repo
             .find_branch("feature", git2::BranchType::Local)
             .unwrap();

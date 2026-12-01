@@ -16,15 +16,22 @@
     activePath,
     onOpen,
     onHome,
+    fill = false,
+    onActivate,
   }: {
     activePath: string | null;
     onOpen: (_path: string) => void;
     onHome: () => void;
+    /** Single panel mode: fill the workspace, always expanded. */
+    fill?: boolean;
+    /** A project was deliberately chosen (Enter / click), not just arrowed to. */
+    onActivate?: () => void;
   } = $props();
 
   const projects = useProjects();
   const panels = usePanels();
-  const collapsed = $derived(panels.collapsed.rail);
+  const collapsed = $derived(!fill && panels.collapsed.rail);
+  const hidden = $derived(!fill && panels.railHidden);
 
   let menu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
 
@@ -75,6 +82,7 @@
       activate: (i) => {
         clearTimeout(openTimer);
         onOpen(railProjects[i].path);
+        onActivate?.();
       },
     });
   }
@@ -83,11 +91,12 @@
 <nav
   class="rail"
   class:collapsed
-  class:hidden={panels.railHidden}
+  class:hidden
+  class:fill
   class:no-anim={panels.dragging}
   aria-label="Projects"
-  aria-hidden={panels.railHidden ? 'true' : undefined}
-  inert={panels.railHidden}
+  aria-hidden={hidden ? 'true' : undefined}
+  inert={hidden}
   data-focus-region="rail"
 >
   <div class="panel-clip">
@@ -141,7 +150,10 @@
               data-nav-index={railIndexOf(project.path)}
               tabindex={railIndex === railIndexOf(project.path) ? 0 : -1}
               title={project.path}
-              onclick={() => onOpen(project.path)}
+              onclick={() => {
+                onOpen(project.path);
+                onActivate?.();
+              }}
               oncontextmenu={(e) => openMenu(e, project)}
             >
               {#if collapsed}
@@ -155,7 +167,7 @@
       {/each}
     </div>
   </div>
-  {#if !collapsed && !panels.railHidden}
+  {#if !collapsed && !hidden && !fill}
     <PanelResizer panel="rail" edge="right" placement="border" label="Resize projects rail" />
   {/if}
 </nav>
@@ -238,6 +250,12 @@
     width: 0;
     border-width: 0;
     margin-right: calc(-1 * var(--panel-spacing));
+  }
+  /* Single panel mode: the whole workspace. */
+  .rail.fill {
+    flex: 1;
+    width: auto;
+    transition: none;
   }
   .rail.no-anim {
     transition: none;

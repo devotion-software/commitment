@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { relTime } from '$lib/util/time';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
   import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
@@ -73,20 +74,6 @@
 
   function keyOf(group: ProjectGroup | null): string {
     return group ? `g${group.id}` : 'ungrouped';
-  }
-
-  function relTime(epochSeconds: number): string {
-    const secs = Math.floor(Date.now() / 1000) - epochSeconds;
-    if (secs < 60) return 'just now';
-    const mins = Math.floor(secs / 60);
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    const days = Math.floor(hrs / 24);
-    if (days < 30) return `${days}d ago`;
-    const months = Math.floor(days / 30);
-    if (months < 12) return `${months}mo ago`;
-    return `${Math.floor(months / 12)}y ago`;
   }
 
   async function addFolder() {

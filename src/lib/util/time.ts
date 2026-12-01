@@ -1,0 +1,19 @@
+/** Compact relative time for a unix-seconds timestamp: `5m ago`, `3d ago`. */
+export function relTime(epochSeconds: number, now = Date.now()): string {
+  const secs = Math.floor(now / 1000) - epochSeconds;
+  if (secs < 60) return 'just now';
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+/** Full local date and time for a tooltip. */
+export function fullTime(epochSeconds: number): string {
+  return new Date(epochSeconds * 1000).toLocaleString();
+}

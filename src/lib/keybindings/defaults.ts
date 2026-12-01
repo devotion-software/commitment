@@ -64,6 +64,27 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+d',
   },
   {
+    id: 'toggle-single-panel',
+    label: 'Single Panel Mode',
+    category: 'View',
+    defaultChord: 'Mod+Shift+f',
+  },
+  { id: 'commit', label: 'Commit…', category: 'Changes', defaultChord: 'Mod+c' },
+  {
+    id: 'commit-all',
+    label: 'Stage All and Commit…',
+    category: 'Changes',
+    defaultChord: 'Mod+Shift+c',
+  },
+  { id: 'push', label: 'Push', category: 'Repository', defaultChord: 'Mod+ArrowUp' },
+  {
+    id: 'force-push',
+    label: 'Force Push…',
+    category: 'Repository',
+    defaultChord: 'Mod+Shift+ArrowUp',
+  },
+  { id: 'pull', label: 'Fetch and Pull', category: 'Repository', defaultChord: 'Mod+ArrowDown' },
+  {
     id: 'stage-all',
     label: 'Stage All / Unstage All',
     category: 'Changes',

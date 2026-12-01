@@ -63,6 +63,37 @@ export interface BranchInfo {
   targetOid: string | null;
 }
 
+/** Per-branch stats for the full-size branch view (single panel mode). */
+export interface BranchStats {
+  name: string;
+  isHead: boolean;
+  /** Unix seconds. */
+  lastCommitTime: number | null;
+  lastCommitAuthor: string | null;
+  lastCommitSummary: string | null;
+  /** Authors of the branch's own commits (vs `base`), most commits first. */
+  authors: { name: string; commits: number }[];
+  base: string | null;
+  baseAhead: number | null;
+  baseBehind: number | null;
+  /** Whether all its changes are in the base — `squashed` covers squash and
+   *  rebase merges. Null for the base itself / no base. */
+  mergeState: 'merged' | 'squashed' | 'notMerged' | null;
+  /** The ref it was found merged into (`main` or `origin/main`). */
+  mergedInto: string | null;
+  upstream: string | null;
+  /** An upstream is configured but the remote branch is gone. */
+  upstreamGone: boolean;
+  ahead: number | null;
+  behind: number | null;
+  checkedOutAt: string | null;
+  /** Uncommitted changes where it's checked out; null when not checked out. */
+  dirty: boolean | null;
+  stashes: number;
+  /** Oldest local reflog entry (unix seconds) — roughly when it was created. */
+  createdTime: number | null;
+}
+
 /** A single commit summary for history views. */
 export interface CommitInfo {
   oid: string;

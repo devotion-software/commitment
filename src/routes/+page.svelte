@@ -16,7 +16,8 @@
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
-  import { usePanels } from '$lib/stores/panels.svelte';
+  import { usePanels, FOCUS_PANELS, type FocusPanel } from '$lib/stores/panels.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import {
     openRepoDialog,
@@ -65,6 +66,8 @@
   let restored = $state(false);
   /** When true, show the projects home screen even if a repo tab is active. */
   let showHome = $state(false);
+  /** Force push waiting on confirmation: the repo path, branch and remote. */
+  let forcePush = $state<{ path: string; branch: string; remote: string } | null>(null);
   /** The workspace element — spans the projects rail + repo panels for ←/→ nav. */
   let workspaceEl = $state<HTMLElement>();
 
@@ -378,6 +381,10 @@
           case 'toggle-diff-layout':
           case 'show-changes':
           case 'show-history':
+          case 'toggle-single-panel':
+          case 'commit':
+          case 'commit-all':
+          case 'force-push':
             actions[e.payload]?.();
             break;
         }
@@ -417,7 +424,14 @@
       if (tabs.activeId) handleCloseTab(tabs.activeId);
     },
     'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
-    'show-history': () => tabs.active && useRepo(tabs.active.path).setView('history'),
+    'show-history': () => {
+      if (!tabs.active) return;
+      useRepo(tabs.active.path).setView('history');
+      // History lives in the center panel; bring it up in single panel mode.
+      if (panels.singlePanel && !['files', 'diff', 'split'].includes(panels.panel)) {
+        panels.showPanel('split');
+      }
+    },
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
       if (!tabs.active || showHome) return;
@@ -433,6 +447,12 @@
       const repo = useRepo(tabs.active.path);
       repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
     },
+    'toggle-single-panel': toggleSinglePanel,
+    commit: () => openCommit('staged'),
+    'commit-all': () => openCommit('all'),
+    push: () => void remoteAction('push'),
+    'force-push': () => void remoteAction('force-push'),
+    pull: () => void remoteAction('pull'),
     'stage-all': () => {
       if (!tabs.active) return;
       const repo = useRepo(tabs.active.path);
@@ -440,6 +460,134 @@
       repo.toggleStageAll();
     },
   };
+
+  // ── Panels: single panel mode + jumping between them ─────────────────────────
+
+  /** The repo shown in the workspace (null on the projects home screen). */
+  function activeRepo() {
+    return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
+  }
+
+  const PANEL_REGION: Record<FocusPanel, string> = {
+    projects: 'rail',
+    branches: 'sidebar',
+    files: 'changes',
+    diff: 'diff',
+    split: 'changes',
+    prs: 'pr',
+  };
+
+  /** Focus the panel's list (or the diff) once it has rendered. */
+  async function focusPanel(panel: FocusPanel) {
+    await tick();
+    const region = workspaceEl?.querySelector<HTMLElement>(
+      `[data-focus-region="${PANEL_REGION[panel]}"]`,
+    );
+    if (region) focusRegionEntry(region);
+  }
+
+  /**
+   * p / b / f / d / s / r: jump to a panel. In single panel mode it replaces
+   * the visible panel; otherwise it's revealed (if hidden) and focused.
+   */
+  async function jumpToPanel(panel: FocusPanel) {
+    const repo = tabs.active ? useRepo(tabs.active.path) : null;
+    if (!repo) return;
+    if (panel === 'prs' && !repo.hasForge) {
+      toast.addToast(
+        'No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.',
+        'info',
+        3000,
+      );
+      return;
+    }
+    showHome = false;
+    if (panel === 'files' || panel === 'diff' || panel === 'split') {
+      if (repo.view !== 'changes') await repo.setView('changes');
+    }
+    panels.showPanel(panel);
+    await focusPanel(panel);
+  }
+
+  /** Entering single panel mode keeps you in the panel you were using. */
+  function toggleSinglePanel() {
+    if (!panels.singlePanel) {
+      const fromRegion: Record<string, FocusPanel> = {
+        rail: 'projects',
+        sidebar: 'branches',
+        pr: 'prs',
+        diff: 'diff',
+      };
+      panels.panel = (lastRegionName && fromRegion[lastRegionName]) || 'split';
+    }
+    panels.toggleSinglePanel();
+    void focusPanel(panels.panel);
+  }
+
+  // ── Commit / push / pull from the keyboard ──────────────────────────────────
+
+  function openCommit(mode: 'staged' | 'all') {
+    const repo = activeRepo();
+    if (!repo || repo.inConflict) return;
+    repo.commitDialog = mode;
+  }
+
+  async function remoteAction(kind: 'push' | 'force-push' | 'pull') {
+    const repo = activeRepo();
+    if (!repo) return;
+    if (!repo.remotes.length) {
+      toast.addToast('This repository has no remote yet.', 'info', 3000);
+      return;
+    }
+    const remote = repo.syncRemote;
+    const branch = repo.status?.branch ?? 'HEAD';
+    // Failures land in repo.error, which the status bar shows; only success
+    // needs a word here.
+    try {
+      if (kind === 'force-push') {
+        forcePush = { path: repo.path, branch, remote };
+      } else if (kind === 'push') {
+        await repo.push(remote);
+        toast.addToast(`Pushed ${branch} to ${remote}.`, 'success', 2500);
+      } else if (!repo.status?.upstream) {
+        // Nothing to pull from yet: fetch so remote branches are current.
+        await repo.fetch(remote);
+        toast.addToast(`Fetched ${remote}. ${branch} has no upstream to pull from.`, 'info', 3000);
+      } else {
+        const outcome = await repo.pull(remote);
+        const message = {
+          upToDate: 'Already up to date.',
+          fastForwarded: `Pulled ${repo.status?.upstream}.`,
+          merged: `Merged ${repo.status?.upstream}.`,
+          conflicts: 'Pull stopped on conflicts — resolve them to finish the merge.',
+        }[outcome];
+        toast.addToast(message, outcome === 'conflicts' ? 'error' : 'success', 3000);
+      }
+    } catch {
+      // Already surfaced via repo.error.
+    }
+  }
+
+  async function confirmForcePush() {
+    const target = forcePush;
+    forcePush = null;
+    if (!target) return;
+    try {
+      await useRepo(target.path).push(target.remote, true);
+      toast.addToast(`Force pushed ${target.branch} to ${target.remote}.`, 'success', 2500);
+    } catch {
+      // Already surfaced via repo.error.
+    }
+  }
+
+  /** Commands that leave the key alone while you're typing (⌘C copies, ⌘↑/↓
+   *  move the caret) or have text selected (⌘C copies it). */
+  const TEXT_SAFE = new Set(['commit', 'commit-all', 'push', 'force-push', 'pull']);
+  function yieldToText(commandId: string): boolean {
+    if (!TEXT_SAFE.has(commandId)) return false;
+    if (isTextEntry(document.activeElement) || overlayOpen()) return true;
+    return window.getSelection()?.isCollapsed === false;
+  }
 
   // Horizontal panel navigation: ← / → move focus between adjacent panels
   // (projects rail ↔ sidebar ↔ list ↔ diff ↔ PR panel). Only hijacked when a
@@ -580,18 +728,24 @@
     const active = tabs.active && !showHome ? tabs.active : null;
     if (!active) return false;
     const repo = useRepo(active.path);
+    const jump = FOCUS_PANELS.find((p) => p.key === e.key);
+    if (jump) {
+      e.preventDefault();
+      await jumpToPanel(jump.id);
+      return true;
+    }
     switch (e.key) {
       case 'c': {
         e.preventDefault();
         await repo.setView('changes');
+        // The commit box is in the file list; bring it up in single panel mode.
+        if (panels.singlePanel && panels.panel !== 'files' && panels.panel !== 'split') {
+          panels.showPanel('split');
+        }
         await tick();
         document.querySelector<HTMLElement>('[data-commit-message]')?.focus();
         return true;
       }
-      case 'b':
-        e.preventDefault();
-        repo.branchPickerOpen = true;
-        return true;
       case '/': {
         e.preventDefault();
         let input = lastRegion?.querySelector<HTMLElement>('[data-region-filter]') ?? null;
@@ -607,18 +761,6 @@
         input?.focus();
         return true;
       }
-      case 'f':
-        e.preventDefault();
-        if (repo.remotes.length) repo.fetch(repo.syncRemote);
-        return true;
-      case 'p':
-        e.preventDefault();
-        if (repo.remotes.length) repo.push(repo.syncRemote);
-        return true;
-      case 'P':
-        e.preventDefault();
-        if (repo.remotes.length) repo.pull(repo.syncRemote);
-        return true;
     }
     return false;
   }
@@ -628,7 +770,7 @@
     if (handleTabNav(e)) return;
     if (handleRegionNav(e)) return;
     const commandId = keybindings.resolve(e);
-    const run = commandId ? actions[commandId] : undefined;
+    const run = commandId && !yieldToText(commandId) ? actions[commandId] : undefined;
     if (run) {
       e.preventDefault();
       run();
@@ -652,6 +794,16 @@
   onCancel={resolveCancel}
 />
 <SettingsDialog bind:open={settingsOpen} bind:section={settingsSection} />
+{#if forcePush}
+  <ConfirmDialog
+    title="Force push {forcePush.branch}?"
+    message="This overwrites {forcePush.remote}/{forcePush.branch} with your local branch. Commits on the remote that you don't have locally will be lost."
+    confirmText="Force push"
+    danger
+    onconfirm={confirmForcePush}
+    oncancel={() => (forcePush = null)}
+  />
+{/if}
 <KeyboardHelp
   bind:open={helpOpen}
   region={lastRegionName}
@@ -669,6 +821,23 @@
       <span class="title" data-tauri-drag-region>Commitment</span>
     {/if}
     <div class="titlebar-actions">
+      {#if panels.singlePanel && tabs.active && !showHome}
+        {@const hasForge = useRepo(tabs.active.path).hasForge}
+        <div class="panel-switch" role="group" aria-label="Panel">
+          {#each FOCUS_PANELS.filter((p) => p.id !== 'prs' || hasForge) as p (p.id)}
+            <button
+              class="panel-btn"
+              class:active={panels.panel === p.id}
+              aria-pressed={panels.panel === p.id}
+              title="{p.label} ({p.key.toUpperCase()})"
+              onclick={() => jumpToPanel(p.id)}
+            >
+              <span class="panel-key">{p.key.toUpperCase()}</span>
+              {#if panels.panel === p.id}<span class="panel-label">{p.label}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <button
         class="ghost-btn"
         title="Settings"
@@ -700,12 +869,19 @@
         onClone={() => (cloneOpen = true)}
       />
     {:else}
-      <ProjectsRail
-        activePath={tabs.active.path}
-        onOpen={openProject}
-        onHome={() => (showHome = true)}
-      />
-      <div class="repo-region">
+      {@const single = panels.singlePanel ? panels.panel : null}
+      {#if !single || single === 'projects'}
+        <ProjectsRail
+          activePath={tabs.active.path}
+          onOpen={openProject}
+          onHome={() => (showHome = true)}
+          fill={single === 'projects'}
+          onActivate={single === 'projects' ? () => jumpToPanel('split') : undefined}
+        />
+      {/if}
+      <!-- Kept mounted (just hidden) while the projects panel fills the
+           window, so the repo's dialogs and list state carry on. -->
+      <div class="repo-region" class:gone={single === 'projects'} inert={single === 'projects'}>
         {#key tabs.active.id}
           <RepoView tab={tabs.active} />
         {/key}
@@ -779,6 +955,38 @@
     color: var(--color-text-primary);
   }
 
+  .panel-switch {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-right: var(--spacing-2);
+  }
+  .panel-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .panel-btn:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .panel-btn.active {
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
+  }
+  .panel-key {
+    font-family: var(--font-family-mono);
+    font-weight: var(--font-weight-semibold);
+  }
+  .panel-label {
+    font-weight: var(--font-weight-medium);
+  }
+
   .workspace {
     flex: 1;
     overflow: hidden;
@@ -795,5 +1003,8 @@
     display: flex;
     min-width: 0;
     overflow: hidden;
+  }
+  .repo-region.gone {
+    display: none;
   }
 </style>

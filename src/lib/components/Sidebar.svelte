@@ -12,8 +12,72 @@
   import SidebarSection from '$lib/components/ui/SidebarSection.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
+  import { relTime, fullTime } from '$lib/util/time';
+  import type { BranchStats } from '$lib/types';
 
-  let { repo }: { repo: RepoStore } = $props();
+  let {
+    repo,
+    detailed = false,
+  }: {
+    repo: RepoStore;
+    /** Full-size branch view (single panel mode): each local branch shows its
+     *  stats in columns. */
+    detailed?: boolean;
+  } = $props();
+
+  // Stats load the first time the detailed view shows; the repo store keeps
+  // them fresh on every refresh after that.
+  $effect(() => {
+    if (detailed && repo.branchStats === null) repo.loadBranchStats();
+  });
+  const statsByName = $derived(new Map((repo.branchStats ?? []).map((st) => [st.name, st])));
+  const statsBase = $derived(repo.branchStats?.find((st) => st.base)?.base ?? null);
+
+  const isMerged = (st: BranchStats) => st.mergeState === 'merged' || st.mergeState === 'squashed';
+
+  function remoteText(st: BranchStats): string {
+    if (st.upstreamGone) return isMerged(st) ? 'Gone · merged' : 'Gone · not merged';
+    if (!st.upstream) return 'Local only';
+    const parts = [];
+    if (st.ahead) parts.push(`↑${st.ahead}`);
+    if (st.behind) parts.push(`↓${st.behind}`);
+    return parts.length ? parts.join(' ') : 'In sync';
+  }
+
+  function remoteTitle(st: BranchStats): string | undefined {
+    if (!st.upstreamGone) return st.upstream ?? undefined;
+    return isMerged(st)
+      ? `The remote branch was deleted, and everything on it is already in ${st.mergedInto}.`
+      : `The remote branch was deleted, but this branch has changes that aren't in ${st.base ?? 'the base branch'}.`;
+  }
+
+  function baseTitle(st: BranchStats): string | undefined {
+    const counts = `${st.baseAhead ?? 0} ahead, ${st.baseBehind ?? 0} behind ${st.base}`;
+    if (st.mergeState === 'merged') return `Merged into ${st.mergedInto} (${counts})`;
+    if (st.mergeState === 'squashed')
+      return `All changes are already in ${st.mergedInto} — squash or rebase merged (${counts})`;
+    if (st.mergeState === 'notMerged') return `Not merged: ${counts}`;
+    return undefined;
+  }
+
+  function baseText(st: BranchStats): string {
+    if (st.base === st.name) return 'Base';
+    if (st.mergeState === 'merged') return 'Merged';
+    if (st.mergeState === 'squashed') return 'Squash-merged';
+    if (st.baseAhead === null) return '—';
+    if (!st.baseAhead && !st.baseBehind) return 'Even';
+    const parts = [];
+    if (st.baseAhead) parts.push(`↑${st.baseAhead}`);
+    if (st.baseBehind) parts.push(`↓${st.baseBehind}`);
+    return parts.join(' ');
+  }
+
+  function authorsText(st: BranchStats): string {
+    if (!st.authors.length) return '—';
+    const shown = st.authors.slice(0, 2).map((a) => `${a.name} (${a.commits})`);
+    const more = st.authors.length - shown.length;
+    return shown.join(', ') + (more > 0 ? ` +${more}` : '');
+  }
 
   let filter = $state('');
   // Roving cursors for arrow-key navigation of each sidebar list.
@@ -142,7 +206,7 @@
   }
 </script>
 
-<div class="sidebar" data-focus-region="sidebar">
+<div class="sidebar" class:detailed data-focus-region="sidebar">
   <div class="filter-row">
     <input
       class="filter"
@@ -190,6 +254,22 @@
 
   <div class="scroll">
     <SidebarSection id="local" title="Branches" count={localBranches.length}>
+      {#if detailed}
+        <div class="cols col-head" aria-hidden="true">
+          <span>Branch</span>
+          <span>Last commit</span>
+          <span>Commits by</span>
+          <span>Remote</span>
+          <span title="Commits ahead (↑) of / behind (↓) the base branch"
+            >vs {statsBase ?? 'base'}</span
+          >
+          <span>Changes</span>
+          <span>Stashes</span>
+          <span title="From the local reflog: when the branch was created or first fetched here"
+            >Created</span
+          >
+        </div>
+      {/if}
       <ul
         class="branch-list"
         role="listbox"
@@ -223,8 +303,61 @@
                 ondblclick={() => repo.checkout(b.shorthand)}
                 title={`Double-click (or Enter) to checkout ${b.shorthand}`}
               >
-                <span class="dot" class:on={b.isHead}></span>
-                <span class="branch-name">{b.shorthand}</span>
+                {#if detailed}
+                  {@const st = statsByName.get(b.shorthand)}
+                  <span class="cols">
+                    <span class="cell name-cell">
+                      <span class="dot" class:on={b.isHead}></span>
+                      <span class="branch-name">{b.shorthand}</span>
+                    </span>
+                    {#if st}
+                      <span class="cell commit-cell">
+                        <span class="ellipsis">{st.lastCommitSummary ?? '—'}</span>
+                        {#if st.lastCommitTime !== null}
+                          <span class="sub" title={fullTime(st.lastCommitTime)}
+                            >{st.lastCommitAuthor ?? 'Unknown'} · {relTime(st.lastCommitTime)}</span
+                          >
+                        {/if}
+                      </span>
+                      <span
+                        class="cell ellipsis muted"
+                        title={st.authors.map((a) => `${a.name}: ${a.commits}`).join('\n') ||
+                          undefined}>{authorsText(st)}</span
+                      >
+                      <span
+                        class="cell ellipsis"
+                        class:warn={st.upstreamGone && !isMerged(st)}
+                        class:ok={st.upstreamGone && isMerged(st)}
+                        class:muted={!st.upstream && !st.upstreamGone}
+                        title={remoteTitle(st)}>{remoteText(st)}</span
+                      >
+                      <span
+                        class="cell"
+                        class:ok={isMerged(st)}
+                        class:muted={!isMerged(st)}
+                        title={baseTitle(st)}>{baseText(st)}</span
+                      >
+                      <span
+                        class="cell"
+                        class:warn={st.dirty}
+                        class:muted={!st.dirty}
+                        title={st.checkedOutAt ? `Checked out at ${st.checkedOutAt}` : undefined}
+                        >{st.dirty === null ? '—' : st.dirty ? 'Uncommitted' : 'Clean'}</span
+                      >
+                      <span class="cell muted">{st.stashes || '—'}</span>
+                      <span
+                        class="cell muted"
+                        title={st.createdTime !== null ? fullTime(st.createdTime) : undefined}
+                        >{st.createdTime !== null ? relTime(st.createdTime) : '—'}</span
+                      >
+                    {:else}
+                      <span class="cell muted loading">Loading…</span>
+                    {/if}
+                  </span>
+                {:else}
+                  <span class="dot" class:on={b.isHead}></span>
+                  <span class="branch-name">{b.shorthand}</span>
+                {/if}
               </button>
               <button
                 class="branch-action pin-action"
@@ -559,8 +692,9 @@
     gap: var(--spacing-2);
     flex: 1;
     min-width: 0;
-    height: var(--row-height);
-    padding: 0 var(--spacing-3);
+    /* Grows when a long name wraps: the full branch name is always shown. */
+    min-height: var(--row-height);
+    padding: 3px var(--spacing-3);
     text-align: left;
     font-size: var(--font-size-md);
   }
@@ -577,6 +711,7 @@
   }
 
   .dot {
+    flex-shrink: 0;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -590,6 +725,90 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Branch names never truncate — they wrap (at any character, since names
+     like feature/very-long-thing have few spaces). Stash messages still do. */
+  .branch .branch-name {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Detailed (single panel) branch table ── */
+  .detailed .scroll {
+    overflow-x: auto;
+  }
+  .detailed .branch-list,
+  .detailed .col-head {
+    min-width: 960px;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns:
+      minmax(150px, 1.3fr) minmax(220px, 2.4fr) minmax(130px, 1.3fr) minmax(130px, 1fr)
+      110px 100px 64px 84px;
+    gap: var(--spacing-3);
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+  }
+  .col-head {
+    /* Lines up with the rows: same left padding, room for the pin button. */
+    padding: var(--spacing-1) calc(22px + var(--spacing-1) + var(--spacing-3)) var(--spacing-1)
+      var(--spacing-3);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .detailed .branch {
+    min-height: 44px;
+    padding-top: var(--spacing-1);
+    padding-bottom: var(--spacing-1);
+  }
+  .cell {
+    min-width: 0;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text-primary);
+  }
+  .name-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    font-size: var(--font-size-md);
+  }
+  .branch.head .name-cell {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-accent);
+  }
+  .commit-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ellipsis,
+  .sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sub {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .cell.muted {
+    color: var(--color-text-muted);
+  }
+  .cell.warn {
+    color: var(--color-warning);
+  }
+  .cell.ok {
+    color: var(--color-success);
+  }
+  .loading {
+    grid-column: 2 / -1;
   }
 
   .empty {

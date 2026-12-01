@@ -179,9 +179,13 @@
     font-weight: var(--font-weight-semibold);
     max-width: 220px;
   }
+  /* The branch name is always shown in full; the repo name shrinks instead. */
   .crumb.branch {
-    max-width: 260px;
+    flex-shrink: 0;
     color: var(--color-text-secondary);
+  }
+  .crumb.branch .crumb-text {
+    overflow: visible;
   }
   .crumb-text {
     overflow: hidden;

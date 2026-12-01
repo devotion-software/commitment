@@ -51,10 +51,13 @@
   // History, to another branch or project, and app restarts.
   let message = $state('');
   let draftPath: string | null = null;
+  let draftVersion = -1;
   $effect.pre(() => {
     const path = repo.path;
-    if (path !== draftPath) {
+    const version = repo.draftVersion;
+    if (path !== draftPath || version !== draftVersion) {
       draftPath = path;
+      draftVersion = version;
       message = getCommitDraft(path);
     }
   });
@@ -166,15 +169,16 @@
   }
 
   /**
-   * Single-key file actions (no modifiers): `s` stage, `u` unstage, `d`
-   * discard (asks first when that setting is on). Returns true if handled.
+   * Single-key file actions (no modifiers): `u` unstage, ⌫ discard (asks
+   * first when that setting is on). Space stages / unstages via the list;
+   * `s` / `d` are the panel-jump keys, so they aren't used here.
    */
+  const DISCARD_KEYS = ['Backspace', 'Delete'];
   function fileKeys(e: KeyboardEvent, path: string, inStaged: boolean, inUnstaged: boolean) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || repo.busy) return false;
-    if (e.key === 's' && inUnstaged) repo.stage(path);
-    else if (e.key === 'u' && inStaged) repo.unstage(path);
-    else if (e.key === 'd' && inUnstaged) requestDiscard(path);
-    else if (!['s', 'u', 'd'].includes(e.key)) return false;
+    if (e.key === 'u' && inStaged) repo.unstage(path);
+    else if (DISCARD_KEYS.includes(e.key) && inUnstaged) requestDiscard(path);
+    else if (e.key !== 'u' && !DISCARD_KEYS.includes(e.key)) return false;
     e.preventDefault();
     return true;
   }
@@ -502,7 +506,7 @@
           repo.stage(m.path);
           fileMenu = null;
         }}
-        shortcut="s">Stage</CtxItem
+        shortcut="Space">Stage</CtxItem
       >
     {/if}
     {#if m.inStaged}
@@ -523,7 +527,7 @@
           requestDiscard(m.path);
           fileMenu = null;
         }}
-        shortcut="d">Discard changes…</CtxItem
+        shortcut="Backspace">Discard changes…</CtxItem
       >
     {/if}
     <CtxSep />

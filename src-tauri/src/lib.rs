@@ -78,6 +78,7 @@ pub fn run() {
             commands::git::amend_commit,
             // Branches
             commands::git::list_branches,
+            commands::git::branch_stats,
             commands::git::create_branch,
             commands::git::checkout_branch,
             commands::git::delete_branch,
@@ -268,6 +269,15 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let fetch = MenuItem::with_id(app, "fetch", "Fetch", true, None::<&str>)?;
     let pull = MenuItem::with_id(app, "pull", "Pull", true, None::<&str>)?;
     let push = MenuItem::with_id(app, "push", "Push", true, None::<&str>)?;
+    let force_push = MenuItem::with_id(app, "force-push", "Force Push…", true, None::<&str>)?;
+    let commit = MenuItem::with_id(app, "commit", "Commit…", true, None::<&str>)?;
+    let commit_all = MenuItem::with_id(
+        app,
+        "commit-all",
+        "Stage All and Commit…",
+        true,
+        None::<&str>,
+    )?;
     let stage_all = MenuItem::with_id(
         app,
         "stage-all",
@@ -295,7 +305,10 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &fetch,
             &pull,
             &push,
+            &force_push,
             &PredefinedMenuItem::separator(app)?,
+            &commit,
+            &commit_all,
             &stage_all,
             &stash,
             &stash_pop,
@@ -353,6 +366,13 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let toggle_single_panel = MenuItem::with_id(
+        app,
+        "toggle-single-panel",
+        "Single Panel Mode",
+        true,
+        None::<&str>,
+    )?;
     let cycle_theme =
         MenuItem::with_id(app, "cycle-theme", "Cycle Theme", true, Some("cmd+shift+t"))?;
     let view_menu = Submenu::with_items(
@@ -370,6 +390,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &toggle_file_list,
             &toggle_pr_panel,
             &toggle_diff_layout,
+            &toggle_single_panel,
             &PredefinedMenuItem::separator(app)?,
             &cycle_theme,
         ],

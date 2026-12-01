@@ -11,7 +11,14 @@
    * instead of each opening its own panel. To add a tab, extend `RightTab`
    * in the panels store and the `tabs` list below.
    */
-  let { repo }: { repo: RepoStore } = $props();
+  let {
+    repo,
+    fill = null,
+  }: {
+    repo: RepoStore;
+    /** Single panel mode: fill the workspace showing only this tab. */
+    fill?: RightTab | null;
+  } = $props();
 
   const panels = usePanels();
 
@@ -25,19 +32,22 @@
   // A remembered tab that isn't available here (e.g. pull requests in a repo
   // with no forge remote) falls back to the first tab.
   const active = $derived(
-    tabs.some((t) => t.id === panels.rightTab) ? panels.rightTab : 'branches',
+    fill ?? (tabs.some((t) => t.id === panels.rightTab) ? panels.rightTab : 'branches'),
   );
+  const collapsed = $derived(!fill && panels.collapsed.sidebar);
+  const showTabs = $derived(!fill && tabs.length > 1);
 </script>
 
 <aside
   class="right-panel"
-  class:collapsed={panels.collapsed.sidebar}
+  class:collapsed
+  class:fill={!!fill}
   class:no-anim={panels.dragging}
   aria-label="Side panel"
-  inert={panels.collapsed.sidebar}
+  inert={collapsed}
 >
   <div class="panel-clip">
-    {#if tabs.length > 1}
+    {#if showTabs}
       <div class="tabs" role="tablist" aria-label="Side panel">
         {#each tabs as tab (tab.id)}
           <button
@@ -59,17 +69,17 @@
     <div
       class="tab-body"
       id="right-tabpanel"
-      role={tabs.length > 1 ? 'tabpanel' : undefined}
-      aria-labelledby={tabs.length > 1 ? `right-tab-${active}` : undefined}
+      role={showTabs ? 'tabpanel' : undefined}
+      aria-labelledby={showTabs ? `right-tab-${active}` : undefined}
     >
       {#if active === 'prs'}
         <PrPanel {repo} />
       {:else}
-        <Sidebar {repo} />
+        <Sidebar {repo} detailed={fill === 'branches'} />
       {/if}
     </div>
   </div>
-  {#if !panels.collapsed.sidebar}
+  {#if !collapsed && !fill}
     <PanelResizer panel="sidebar" edge="left" placement="border" label="Resize side panel" />
   {/if}
 </aside>
@@ -97,6 +107,12 @@
     width: 0;
     border-width: 0;
     margin-left: calc(-1 * var(--panel-spacing));
+  }
+  /* Single panel mode: the whole workspace. */
+  .right-panel.fill {
+    flex: 1;
+    width: auto;
+    transition: none;
   }
   /* Suppress the transition while a resize drag is tracking the pointer. */
   .right-panel.no-anim {

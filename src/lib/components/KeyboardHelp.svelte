@@ -2,6 +2,7 @@
   import Modal from './Modal.svelte';
   import Kbd from './ui/Kbd.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { FOCUS_PANELS } from '$lib/stores/panels.svelte';
 
   /**
    * The `?` overlay: every key, with the section for the panel you're in shown
@@ -45,9 +46,8 @@
       regions: ['changes'],
       rows: [
         { keys: ['Space'], label: 'Stage / unstage the file' },
-        { keys: ['s'], label: 'Stage' },
         { keys: ['u'], label: 'Unstage' },
-        { keys: ['d'], label: 'Discard changes' },
+        { keys: ['Backspace'], label: 'Discard changes' },
         { keys: [bound('stage-all')], label: 'Stage / unstage everything' },
       ],
     },
@@ -81,16 +81,27 @@
       rows: [{ keys: ['ArrowUp', 'ArrowDown'], label: 'Browse commits' }],
     },
     {
+      id: 'panels',
+      title: 'Jump to a panel',
+      regions: [],
+      rows: [
+        ...FOCUS_PANELS.map((p) => ({ keys: [p.key], label: p.label })),
+        { keys: [bound('toggle-single-panel')], label: 'Single panel mode: one panel at a time' },
+      ],
+    },
+    {
       id: 'anywhere',
       title: 'Anywhere (when not typing)',
       regions: [],
       rows: [
-        { keys: ['c'], label: 'Write a commit message' },
-        { keys: ['b', bound('switch-branch')], label: 'Switch or create a branch' },
+        { keys: [bound('commit')], label: 'Commit staged changes' },
+        { keys: [bound('commit-all')], label: 'Stage everything and commit' },
+        { keys: [bound('push')], label: 'Push' },
+        { keys: [bound('force-push')], label: 'Force push' },
+        { keys: [bound('pull')], label: 'Fetch and pull' },
+        { keys: ['c'], label: 'Write in the commit box' },
+        { keys: [bound('switch-branch')], label: 'Switch or create a branch' },
         { keys: ['/'], label: 'Filter the current list' },
-        { keys: ['f'], label: 'Fetch' },
-        { keys: ['p'], label: 'Push' },
-        { keys: ['Shift+p'], label: 'Pull' },
         { keys: [bound('command-palette')], label: 'Command palette' },
         { keys: [bound('show-changes'), bound('show-history')], label: 'Changes / History' },
         { keys: [bound('toggle-projects')], label: 'Projects: expanded / compact / hidden' },

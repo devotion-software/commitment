@@ -1,0 +1,519 @@
+//! Per-branch statistics for the full-size branch view: last commit, who
+//! commits there, remote tracking state, divergence from the main branch,
+//! uncommitted changes in whichever worktree has it checked out, stashes made
+//! on it, and (from the local reflog) roughly when it was created.
+
+use std::collections::HashMap;
+
+use git2::{BranchType, Oid, Repository, Sort, StatusOptions};
+use serde::Serialize;
+
+use crate::error::CommitmentError;
+
+/// Commits walked per branch when counting authors — keeps big histories fast.
+const AUTHOR_WALK_LIMIT: usize = 500;
+/// Commits compared by patch id when looking for a squash / rebase merge.
+const PATCH_WALK_LIMIT: usize = 1000;
+
+/// Whether everything on a branch is already in the base branch.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeState {
+    /// The branch tip is part of the base's history (a normal merge or
+    /// fast-forward).
+    Merged,
+    /// Different commits, same changes: squash-merged or rebased onto the base.
+    Squashed,
+    /// The branch has changes the base doesn't.
+    NotMerged,
+}
+/// Authors reported per branch.
+const TOP_AUTHORS: usize = 5;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthorCount {
+    pub name: String,
+    pub commits: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchStats {
+    /// Local branch short name.
+    pub name: String,
+    pub is_head: bool,
+    /// Tip commit: unix seconds, author, summary.
+    pub last_commit_time: Option<i64>,
+    pub last_commit_author: Option<String>,
+    pub last_commit_summary: Option<String>,
+    /// Who made the commits that are on this branch but not on `base` (or the
+    /// recent history, for the base branch itself), most commits first.
+    pub authors: Vec<AuthorCount>,
+    /// The branch the others are compared with (main / master / …).
+    pub base: Option<String>,
+    pub base_ahead: Option<usize>,
+    pub base_behind: Option<usize>,
+    /// Whether all of the branch's changes are in the base (None for the base
+    /// itself, or when there's no base).
+    pub merge_state: Option<MergeState>,
+    /// The ref it was found merged into (`main` or `origin/main`).
+    pub merged_into: Option<String>,
+    /// Tracking branch (e.g. `origin/feature`), when it exists.
+    pub upstream: Option<String>,
+    /// An upstream is configured but the remote branch no longer exists.
+    pub upstream_gone: bool,
+    pub ahead: Option<usize>,
+    pub behind: Option<usize>,
+    /// Path of the worktree it's checked out in (this repo's own included).
+    pub checked_out_at: Option<String>,
+    /// Uncommitted changes in that worktree; None when not checked out.
+    pub dirty: Option<bool>,
+    /// Stashes whose message says they were made on this branch.
+    pub stashes: usize,
+    /// Oldest reflog entry for the branch: about when it was created here.
+    /// None for branches without a local reflog (e.g. never touched locally).
+    pub created_time: Option<i64>,
+}
+
+/// Stats for every local branch.
+pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentError> {
+    let base = base_branch(repo);
+    let base_oid = base
+        .as_deref()
+        .and_then(|b| repo.find_branch(b, BranchType::Local).ok())
+        .and_then(|b| b.get().target());
+    // Merges usually land on the remote first, so check its copy of the base
+    // too (`origin/main`), not just the local one.
+    let merge_targets: Vec<(String, Oid)> = base
+        .as_deref()
+        .and_then(|b| repo.find_branch(b, BranchType::Local).ok())
+        .map(|b| {
+            let mut targets = Vec::new();
+            if let (Some(name), Some(oid)) = (b.name().ok().flatten(), b.get().target()) {
+                targets.push((name.to_string(), oid));
+            }
+            if let Ok(up) = b.upstream() {
+                if let (Some(name), Some(oid)) = (up.name().ok().flatten(), up.get().target()) {
+                    if !targets.iter().any(|t| t.1 == oid) {
+                        targets.push((name.to_string(), oid));
+                    }
+                }
+            }
+            targets
+        })
+        .unwrap_or_default();
+    let mut patch_ids = PatchIdCache::default();
+    let stashes = stash_branches(repo);
+    let checkouts = checkouts(repo);
+
+    let mut out = Vec::new();
+    for item in repo.branches(Some(BranchType::Local))? {
+        let (branch, _) = item?;
+        let Some(name) = branch.name()?.map(str::to_string) else {
+            continue;
+        };
+        let tip = branch.get().target();
+        let tip_commit = tip.and_then(|oid| repo.find_commit(oid).ok());
+
+        let (upstream, upstream_gone, ahead, behind) = match branch.upstream() {
+            Ok(up) => {
+                let up_name = up.name().ok().flatten().map(str::to_string);
+                let div = match (tip, up.get().target()) {
+                    (Some(a), Some(b)) => repo.graph_ahead_behind(a, b).ok(),
+                    _ => None,
+                };
+                (up_name, false, div.map(|d| d.0), div.map(|d| d.1))
+            }
+            Err(_) => {
+                let configured = repo
+                    .config()
+                    .and_then(|c| c.get_string(&format!("branch.{name}.merge")))
+                    .is_ok();
+                (None, configured, None, None)
+            }
+        };
+
+        let is_base = base.as_deref() == Some(name.as_str());
+        let (base_ahead, base_behind) = match (tip, base_oid) {
+            (Some(a), Some(b)) if !is_base => match repo.graph_ahead_behind(a, b) {
+                Ok((x, y)) => (Some(x), Some(y)),
+                Err(_) => (None, None),
+            },
+            _ => (None, None),
+        };
+        let authors = tip
+            .map(|t| top_authors(repo, t, if is_base { None } else { base_oid }))
+            .unwrap_or_default();
+
+        let (merge_state, merged_into) = match tip {
+            Some(t) if !is_base && !merge_targets.is_empty() => {
+                match merge_state(repo, t, &merge_targets, &mut patch_ids) {
+                    Some((state, into)) => (Some(state), Some(into)),
+                    None => (Some(MergeState::NotMerged), None),
+                }
+            }
+            _ => (None, None),
+        };
+
+        let checkout = checkouts.get(&name);
+        out.push(BranchStats {
+            is_head: branch.is_head(),
+            last_commit_time: tip_commit.as_ref().map(|c| c.time().seconds()),
+            last_commit_author: tip_commit
+                .as_ref()
+                .and_then(|c| c.author().name().map(str::to_string)),
+            last_commit_summary: tip_commit
+                .as_ref()
+                .and_then(|c| c.summary().map(str::to_string)),
+            authors,
+            base: base.clone(),
+            base_ahead,
+            base_behind,
+            merge_state,
+            merged_into,
+            upstream,
+            upstream_gone,
+            ahead,
+            behind,
+            checked_out_at: checkout.map(|c| c.0.clone()),
+            dirty: checkout.map(|c| c.1),
+            stashes: stashes.get(&name).copied().unwrap_or(0),
+            created_time: created_time(repo, &name),
+            name,
+        });
+    }
+    // Most recently committed first.
+    out.sort_by_key(|s| std::cmp::Reverse(s.last_commit_time));
+    Ok(out)
+}
+
+/// The branch others are measured against: the remote's default branch when
+/// known (`origin/HEAD`), else a local `main` / `master` / `develop` / `trunk`.
+fn base_branch(repo: &Repository) -> Option<String> {
+    let exists = |n: &str| repo.find_branch(n, BranchType::Local).is_ok();
+    if let Ok(r) = repo.find_reference("refs/remotes/origin/HEAD") {
+        if let Some(target) = r.symbolic_target() {
+            if let Some(short) = target.strip_prefix("refs/remotes/origin/") {
+                if exists(short) {
+                    return Some(short.to_string());
+                }
+            }
+        }
+    }
+    ["main", "master", "develop", "trunk"]
+        .into_iter()
+        .find(|n| exists(n))
+        .map(str::to_string)
+}
+
+/// Authors of the commits reachable from `tip` but not from `hide`, by count.
+fn top_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
+    let Ok(mut walk) = repo.revwalk() else {
+        return Vec::new();
+    };
+    let _ = walk.set_sorting(Sort::TIME);
+    if walk.push(tip).is_err() {
+        return Vec::new();
+    }
+    if let Some(h) = hide {
+        let _ = walk.hide(h);
+    }
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for oid in walk.take(AUTHOR_WALK_LIMIT).flatten() {
+        if let Ok(c) = repo.find_commit(oid) {
+            let name = c.author().name().unwrap_or("Unknown").to_string();
+            *counts.entry(name).or_default() += 1;
+        }
+    }
+    let mut authors: Vec<AuthorCount> = counts
+        .into_iter()
+        .map(|(name, commits)| AuthorCount { name, commits })
+        .collect();
+    authors.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.name.cmp(&b.name)));
+    authors.truncate(TOP_AUTHORS);
+    authors
+}
+
+/// Whether everything on `tip` is already in one of `targets`, and which.
+/// Tries, per target: ancestry (normal merge), then two content checks that
+/// also catch squash and rebase merges — merging the branch in would change
+/// nothing, or its changes match commits on the target by patch id.
+fn merge_state(
+    repo: &Repository,
+    tip: Oid,
+    targets: &[(String, Oid)],
+    cache: &mut PatchIdCache,
+) -> Option<(MergeState, String)> {
+    for (name, target) in targets {
+        if tip == *target || repo.graph_descendant_of(*target, tip).unwrap_or(false) {
+            return Some((MergeState::Merged, name.clone()));
+        }
+    }
+    for (name, target) in targets {
+        if content_merged(repo, tip, *target, cache).unwrap_or(false) {
+            return Some((MergeState::Squashed, name.clone()));
+        }
+    }
+    None
+}
+
+fn content_merged(
+    repo: &Repository,
+    tip: Oid,
+    target: Oid,
+    cache: &mut PatchIdCache,
+) -> Result<bool, git2::Error> {
+    let fork = repo.merge_base(tip, target)?;
+    let fork_tree = repo.find_commit(fork)?.tree()?;
+    let tip_tree = repo.find_commit(tip)?.tree()?;
+    let target_tree = repo.find_commit(target)?.tree()?;
+
+    // 1. Merging the branch into the target would change nothing.
+    let mut index = repo.merge_trees(&fork_tree, &target_tree, &tip_tree, None)?;
+    if !index.has_conflicts() && index.write_tree_to(repo)? == target_tree.id() {
+        return Ok(true);
+    }
+
+    // 2. Patch ids: the branch's whole change (a squash) or each of its
+    //    commits (a rebase) appears on the target since the fork point. This
+    //    catches merges the target has edited further since.
+    let mut on_target = std::collections::HashSet::new();
+    for oid in walk(repo, target, fork)? {
+        if let Some(id) = cache.commit(repo, oid) {
+            on_target.insert(id);
+        }
+    }
+    if on_target.is_empty() {
+        return Ok(false);
+    }
+    let squash = repo.diff_tree_to_tree(Some(&fork_tree), Some(&tip_tree), None)?;
+    if on_target.contains(&squash.patchid(None)?) {
+        return Ok(true);
+    }
+    let mut any = false;
+    for oid in walk(repo, tip, fork)? {
+        match cache.commit(repo, oid) {
+            Some(id) if on_target.contains(&id) => any = true,
+            // Merge commits carry no patch of their own; skip them.
+            None => {}
+            Some(_) => return Ok(false),
+        }
+    }
+    Ok(any)
+}
+
+/// Commits reachable from `from` but not `hide`, newest first, capped.
+fn walk(repo: &Repository, from: Oid, hide: Oid) -> Result<Vec<Oid>, git2::Error> {
+    let mut w = repo.revwalk()?;
+    w.set_sorting(Sort::TIME)?;
+    w.push(from)?;
+    w.hide(hide)?;
+    Ok(w.take(PATCH_WALK_LIMIT).flatten().collect())
+}
+
+/// Patch ids of single-parent commits, computed once per run.
+#[derive(Default)]
+struct PatchIdCache(HashMap<Oid, Option<Oid>>);
+
+impl PatchIdCache {
+    fn commit(&mut self, repo: &Repository, oid: Oid) -> Option<Oid> {
+        *self.0.entry(oid).or_insert_with(|| {
+            let commit = repo.find_commit(oid).ok()?;
+            if commit.parent_count() != 1 {
+                return None;
+            }
+            let parent = commit.parent(0).ok()?.tree().ok()?;
+            let tree = commit.tree().ok()?;
+            let diff = repo
+                .diff_tree_to_tree(Some(&parent), Some(&tree), None)
+                .ok()?;
+            diff.patchid(None).ok()
+        })
+    }
+}
+
+/// Stash counts per branch, parsed from the stash messages git writes:
+/// `WIP on <branch>: …` and `On <branch>: …`.
+fn stash_branches(repo: &Repository) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    let Ok(reflog) = repo.reflog("refs/stash") else {
+        return counts;
+    };
+    for entry in reflog.iter() {
+        if let Some(branch) = entry.message().and_then(stash_branch) {
+            *counts.entry(branch.to_string()).or_default() += 1;
+        }
+    }
+    counts
+}
+
+fn stash_branch(message: &str) -> Option<&str> {
+    let rest = message
+        .strip_prefix("WIP on ")
+        .or_else(|| message.strip_prefix("On "))?;
+    let branch = rest.split(':').next()?;
+    (!branch.is_empty() && branch != "(no branch)").then_some(branch)
+}
+
+/// Where each branch is checked out — this repo's working tree and any linked
+/// worktrees — and whether that checkout has uncommitted changes.
+fn checkouts(repo: &Repository) -> HashMap<String, (String, bool)> {
+    let mut out = HashMap::new();
+    let mut add = |r: &Repository| {
+        let Ok(head) = r.head() else { return };
+        if !head.is_branch() {
+            return;
+        }
+        let (Some(name), Some(dir)) = (head.shorthand(), r.workdir()) else {
+            return;
+        };
+        out.insert(
+            name.to_string(),
+            (dir.to_string_lossy().into_owned(), is_dirty(r)),
+        );
+    };
+    add(repo);
+    if let Ok(names) = repo.worktrees() {
+        for name in names.iter().flatten() {
+            if let Ok(wt) = repo.find_worktree(name) {
+                if let Ok(r) = Repository::open_from_worktree(&wt) {
+                    add(&r);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn is_dirty(repo: &Repository) -> bool {
+    let mut opts = StatusOptions::new();
+    opts.include_untracked(true).include_ignored(false);
+    repo.statuses(Some(&mut opts))
+        .map(|s| !s.is_empty())
+        .unwrap_or(false)
+}
+
+/// The oldest reflog entry's time (the reflog is newest first).
+fn created_time(repo: &Repository, name: &str) -> Option<i64> {
+    let reflog = repo.reflog(&format!("refs/heads/{name}")).ok()?;
+    let len = reflog.len();
+    if len == 0 {
+        return None;
+    }
+    reflog.get(len - 1).map(|e| e.committer().when().seconds())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::branch::{checkout_branch, create_branch};
+    use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    fn find<'a>(stats: &'a [BranchStats], name: &str) -> &'a BranchStats {
+        stats.iter().find(|s| s.name == name).unwrap()
+    }
+
+    /// Commit `files` on top of `parent` without moving HEAD.
+    fn commit_on(repo: &Repository, parent: Oid, files: &[(&str, &str)], msg: &str) -> Oid {
+        let parent = repo.find_commit(parent).unwrap();
+        let mut builder = repo.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+        for (path, contents) in files {
+            let blob = repo.blob(contents.as_bytes()).unwrap();
+            builder.insert(path, blob, 0o100644).unwrap();
+        }
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let sig = crate::git::test_support::sig();
+        repo.commit(None, &sig, &sig, msg, &tree, &[&parent])
+            .unwrap()
+    }
+
+    fn state_of(repo: &Repository, branch: Oid, base: Oid) -> MergeState {
+        let targets = vec![("main".to_string(), base)];
+        merge_state(repo, branch, &targets, &mut PatchIdCache::default())
+            .map(|s| s.0)
+            .unwrap_or(MergeState::NotMerged)
+    }
+
+    #[test]
+    fn detects_normal_squash_and_unmerged_branches() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+
+        // A feature branch with two commits.
+        let f1 = commit_on(&repo, root, &[("b", "feature\n")], "f1");
+        let feature = commit_on(&repo, f1, &[("c", "more\n")], "f2");
+
+        // Normal merge: main fast-forwards to the branch.
+        assert_eq!(state_of(&repo, feature, feature), MergeState::Merged);
+
+        // Squash merge: one commit on main with the same changes, then main
+        // moves on (even touching the same file afterwards).
+        let other = commit_on(&repo, root, &[("z", "unrelated\n")], "other work");
+        let squashed = commit_on(
+            &repo,
+            other,
+            &[("b", "feature\n"), ("c", "more\n")],
+            "squash",
+        );
+        assert_eq!(state_of(&repo, feature, squashed), MergeState::Squashed);
+        let later = commit_on(&repo, squashed, &[("b", "feature, edited since\n")], "edit");
+        assert_eq!(state_of(&repo, feature, later), MergeState::Squashed);
+
+        // Not merged: main only has part of the work.
+        let partial = commit_on(&repo, other, &[("b", "feature\n")], "half");
+        assert_eq!(state_of(&repo, feature, partial), MergeState::NotMerged);
+    }
+
+    #[test]
+    fn parses_stash_messages() {
+        assert_eq!(stash_branch("WIP on main: abc123 msg"), Some("main"));
+        assert_eq!(stash_branch("On feature/x: my stash"), Some("feature/x"));
+        assert_eq!(stash_branch("WIP on (no branch): abc"), None);
+        assert_eq!(stash_branch("something else"), None);
+    }
+
+    #[test]
+    fn reports_divergence_authors_and_checkout() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a", "1", "init");
+        let base = repo.head().unwrap().shorthand().unwrap().to_string();
+        // Make sure there's a recognised base branch name.
+        if base != "main" && base != "master" {
+            repo.branch(
+                "main",
+                &repo.head().unwrap().peel_to_commit().unwrap(),
+                false,
+            )
+            .unwrap();
+        }
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "b", "2", "feature work");
+        commit_file(&repo, "c", "3", "more work");
+        write_file(repo.workdir().unwrap(), "d", "dirty");
+
+        let stats = branch_stats(&repo).unwrap();
+        let feature = find(&stats, "feature");
+        assert!(feature.is_head);
+        assert_eq!(feature.base_ahead, Some(2));
+        assert_eq!(feature.base_behind, Some(0));
+        assert_eq!(
+            feature.authors,
+            vec![AuthorCount {
+                name: "Tester".into(),
+                commits: 2
+            }]
+        );
+        assert_eq!(feature.last_commit_summary.as_deref(), Some("more work"));
+        assert_eq!(feature.dirty, Some(true));
+        assert!(feature.upstream.is_none());
+        assert!(!feature.upstream_gone);
+
+        let other = stats.iter().find(|s| s.name != "feature").unwrap();
+        assert_eq!(other.dirty, None);
+        assert!(other.checked_out_at.is_none());
+    }
+}

@@ -116,6 +116,15 @@ export class RepoStore {
   addRemoteOpen = $state(false);
   /** The header's branch picker popover (also opened by keybinding). */
   branchPickerOpen = $state(false);
+  /** The commit-message modal (⌘C commits what's staged; ⇧⌘C stages
+   *  everything first). Null when closed. */
+  commitDialog = $state<'staged' | 'all' | null>(null);
+  /** Bumped when the saved commit draft changes outside the commit box (the
+   *  modal), so the box re-reads it. */
+  draftVersion = $state(0);
+  /** Per-branch stats for the full-size branch view; null until that view
+   *  first asks for them, then kept fresh on every refresh. */
+  branchStats = $state<import('$lib/types').BranchStats[] | null>(null);
 
   // Conflict-resolution state.
   operation = $state<OperationState>(CLEAN_OP);
@@ -278,11 +287,21 @@ export class RepoStore {
       // Keep the graph fresh when the history view is active/loaded.
       if (this.graph !== null) await this.loadGraph();
       await this.loadAdvanced();
+      if (this.branchStats !== null) await this.loadBranchStats();
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
       this.loading = false;
       this.loadedOnce = true;
+    }
+  }
+
+  /** Load per-branch stats (best-effort: a failure leaves the old ones). */
+  async loadBranchStats(): Promise<void> {
+    try {
+      this.branchStats = await git.branchStats(this.path);
+    } catch {
+      this.branchStats ??= [];
     }
   }
 
@@ -600,8 +619,9 @@ export class RepoStore {
     return outcome;
   }
 
-  push(remote = 'origin'): Promise<void> {
-    return this.mutate(() => git.push(this.path, remote));
+  /** Push the current branch; `force` overwrites a diverged remote branch. */
+  push(remote = 'origin', force = false): Promise<void> {
+    return this.mutate(() => git.push(this.path, remote, force));
   }
 
   // ── Stash ────────────────────────────────────────────────────────────────

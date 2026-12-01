@@ -191,8 +191,8 @@
     display: flex;
     align-items: center;
     gap: var(--spacing-2);
-    height: var(--row-height);
-    padding: 0 var(--spacing-2);
+    min-height: var(--row-height);
+    padding: 3px var(--spacing-2);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-md);
     cursor: pointer;
@@ -211,10 +211,10 @@
     color: var(--color-accent);
   }
 
+  /* Full branch names, wrapped when long. */
   .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .name.head {
     font-weight: var(--font-weight-semibold);

@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   BranchComparison,
   BranchInfo,
+  BranchStats,
   CommitGraph,
   CommitInfo,
   FileDiff,
@@ -146,6 +147,10 @@ export function listBranches(path: string): Promise<BranchInfo[]> {
   return invoke<BranchInfo[]>('list_branches', { path });
 }
 
+export function branchStats(path: string): Promise<BranchStats[]> {
+  return invoke<BranchStats[]>('branch_stats', { path });
+}
+
 export function createBranch(
   path: string,
   name: string,
@@ -189,8 +194,8 @@ export function pull(path: string, remote: string): Promise<PullOutcome> {
   return invoke<PullOutcome>('pull', { path, remote });
 }
 
-export function push(path: string, remote: string): Promise<void> {
-  return invoke('push', { path, remote });
+export function push(path: string, remote: string, force = false): Promise<void> {
+  return invoke('push', { path, remote, force });
 }
 
 // ── History / graph ─────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@
   import BisectDialog from './BisectDialog.svelte';
   import AddRemoteDialog from './AddRemoteDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
+  import CommitDialog from './CommitDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
@@ -33,6 +34,16 @@
     }
   });
 
+  // Single panel mode: one of the jumpable panels fills the workspace. The
+  // repo-level panels (projects) are handled by the page; here we decide which
+  // of the center columns / right panel show.
+  const single = $derived(panels.singlePanel ? panels.panel : null);
+  const showCenter = $derived(!single || ['files', 'diff', 'split'].includes(single));
+  const showFiles = $derived(!single || single !== 'diff');
+  const showDiff = $derived(!single || single !== 'files');
+  const showRight = $derived(!single || single === 'branches' || single === 'prs');
+  const rightTab = $derived(single === 'branches' || single === 'prs' ? single : null);
+
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.
   const diffActions = $derived.by<DiffViewerActions | null>(() => {
@@ -49,50 +60,60 @@
 <!-- Changes/history sit in the middle; the tabbed right panel (branches, pull
      requests) is on the right, so the main work area is centred. -->
 <div class="repo-view">
-  <div class="center">
-    <BisectBar {repo} />
-    {#if repo.inConflict}
-      <div class="split"><ConflictView {repo} /></div>
-    {:else if repo.view === 'changes'}
-      <div class="split">
-        <div
-          class="changes-col"
-          class:collapsed={panels.collapsed.changes}
-          class:no-anim={panels.dragging}
-          data-focus-region="changes"
-        >
-          <ChangesView {repo} />
-          {#if !panels.collapsed.changes}
-            <PanelResizer panel="changes" edge="right" label="Resize file list" />
+  {#if showCenter}
+    <div class="center">
+      <BisectBar {repo} />
+      {#if repo.inConflict}
+        <div class="split"><ConflictView {repo} /></div>
+      {:else if repo.view === 'changes'}
+        <div class="split">
+          {#if showFiles}
+            <div
+              class="changes-col"
+              class:collapsed={!single && panels.collapsed.changes}
+              class:fill={single === 'files'}
+              class:no-anim={panels.dragging}
+              data-focus-region="changes"
+            >
+              <ChangesView {repo} />
+              {#if !single && !panels.collapsed.changes}
+                <PanelResizer panel="changes" edge="right" label="Resize file list" />
+              {/if}
+            </div>
+          {/if}
+          {#if showDiff}
+            <div class="diff-col" data-focus-region="diff">
+              <div class="diff-body">
+                <DiffViewer
+                  diff={repo.diff}
+                  view={repo.diffView}
+                  actions={diffActions}
+                  busy={repo.busy}
+                />
+              </div>
+            </div>
           {/if}
         </div>
-        <div class="diff-col" data-focus-region="diff">
-          <div class="diff-body">
-            <DiffViewer
-              diff={repo.diff}
-              view={repo.diffView}
-              actions={diffActions}
-              busy={repo.busy}
-            />
-          </div>
-        </div>
-      </div>
-    {:else}
-      <div class="split"><HistoryView {repo} /></div>
-    {/if}
-    {#if !prefs.current.showStatusBar}
-      <!-- With the bottom status bar hidden, conflicts and errors still need
+      {:else}
+        <div class="split"><HistoryView {repo} /></div>
+      {/if}
+      {#if !prefs.current.showStatusBar}
+        <!-- With the bottom status bar hidden, conflicts and errors still need
            somewhere to show: a slim strip at the foot of the center panel. -->
-      <StatusBar {repo} />
-    {/if}
-  </div>
-  <RightPanel {repo} />
+        <StatusBar {repo} />
+      {/if}
+    </div>
+  {/if}
+  {#if showRight}
+    <RightPanel {repo} fill={rightTab} />
+  {/if}
 </div>
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
 <BisectDialog {repo} bind:open={repo.bisectDialogOpen} />
 <AddRemoteDialog {repo} bind:open={repo.addRemoteOpen} />
 <BranchCompareDialog {repo} />
+<CommitDialog {repo} />
 
 <style>
   .repo-view {
@@ -137,6 +158,12 @@
   }
   .changes-col.collapsed {
     width: 0;
+    border-right-width: 0;
+  }
+  /* Single panel mode, file list only: it takes the whole width. */
+  .changes-col.fill {
+    flex: 1;
+    width: auto;
     border-right-width: 0;
   }
   .changes-col.no-anim {
