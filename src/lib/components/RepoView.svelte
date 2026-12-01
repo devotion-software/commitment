@@ -18,7 +18,7 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { focusRegionEntry } from '$lib/util/listNav';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
@@ -40,11 +40,33 @@
   // repo-level panels (projects) are handled by the page; here we decide which
   // of the center columns / right panel show.
   const single = $derived(panels.singlePanel ? panels.panel : null);
-  const showCenter = $derived(!single || ['files', 'diff', 'split'].includes(single));
+  const showCenter = $derived(!single || ['files', 'diff', 'split', 'history'].includes(single));
   const showFiles = $derived(!single || single !== 'diff');
   const showDiff = $derived(!single || single !== 'files');
   const showRight = $derived(!single || single === 'branches' || single === 'prs');
   const rightTab = $derived(single === 'branches' || single === 'prs' ? single : null);
+
+  // Single panel mode: History is its own panel, so switching the view by
+  // other means (the header's Changes / History control, ⌘1 / ⌘2, the palette)
+  // moves to the matching panel. Only the view is tracked here.
+  // On first show (app start, or switching to this tab) the remembered panel
+  // wins instead: a History panel brings up this repo's history.
+  let syncedOnce = false;
+  $effect(() => {
+    const view = repo.view;
+    untrack(() => {
+      const first = !syncedOnce;
+      syncedOnce = true;
+      if (!panels.singlePanel) return;
+      if (first && panels.panel === 'history' && view !== 'history') {
+        repo.setView('history');
+      } else if (view === 'history' && ['files', 'diff', 'split'].includes(panels.panel)) {
+        panels.showPanel('history');
+      } else if (view === 'changes' && panels.panel === 'history') {
+        panels.showPanel('split');
+      }
+    });
+  });
 
   // Single panel mode, file list only: choosing a file opens its diff.
   let viewEl = $state<HTMLDivElement>();

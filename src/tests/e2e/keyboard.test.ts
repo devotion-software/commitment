@@ -207,10 +207,18 @@ describe('diff keyboard', () => {
     expect(focused().dataset.navKey).toBe('0:1');
   });
 
-  it('h stages the whole hunk under the cursor', async () => {
+  it('⇧Space stages the whole hunk under the cursor', async () => {
     const { actions, focused } = setup();
-    await fireEvent.keyDown(focused(), { key: 'h' });
+    await fireEvent.keyDown(focused(), { key: ' ', shiftKey: true });
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2] }]);
+  });
+
+  it('h is left for the History panel key', async () => {
+    const { actions, focused } = setup();
+    const e = new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true });
+    focused().dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(actions.setStaged).not.toHaveBeenCalled();
   });
 
   it('⇧↓ selects a range and Space stages every change in it', async () => {

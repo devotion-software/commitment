@@ -12,10 +12,10 @@ export type PanelKey = 'rail' | 'sidebar' | 'changes';
 export type RightTab = 'branches' | 'prs';
 
 /**
- * The panels you can jump to (single-key: p b f d s r). In single panel mode
+ * The panels you can jump to (single-key: p b f d s h r). In single panel mode
  * exactly one of them fills the workspace; otherwise the key just focuses it.
  */
-export type FocusPanel = 'projects' | 'branches' | 'files' | 'diff' | 'split' | 'prs';
+export type FocusPanel = 'projects' | 'branches' | 'files' | 'diff' | 'split' | 'history' | 'prs';
 
 export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
   { id: 'projects', key: 'p', label: 'Projects' },
@@ -23,6 +23,7 @@ export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
   { id: 'files', key: 'f', label: 'File changes' },
   { id: 'diff', key: 'd', label: 'Diff' },
   { id: 'split', key: 's', label: 'Files + diff' },
+  { id: 'history', key: 'h', label: 'History' },
   { id: 'prs', key: 'r', label: 'Pull requests' },
 ];
 

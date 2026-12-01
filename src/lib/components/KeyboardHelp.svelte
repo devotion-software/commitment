@@ -60,7 +60,7 @@
         { keys: ['Space'], label: 'Stage / unstage the line, or the selected range' },
         { keys: ['Shift+ArrowUp', 'Shift+ArrowDown'], label: 'Select a range of lines' },
         { keys: ['[', ']'], label: 'Previous / next hunk' },
-        { keys: ['h'], label: 'Stage / unstage the whole hunk' },
+        { keys: ['Shift+Space'], label: 'Stage / unstage the whole hunk' },
         { keys: ['Escape'], label: 'Clear the range, else back to the file list' },
         { keys: [bound('toggle-diff-layout')], label: 'Unified / split' },
       ],

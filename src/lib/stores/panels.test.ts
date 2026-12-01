@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PanelsStore, PANEL_CONFIG, usePanels, __resetPanelsStore } from './panels.svelte';
+import {
+  PanelsStore,
+  PANEL_CONFIG,
+  FOCUS_PANELS,
+  usePanels,
+  __resetPanelsStore,
+} from './panels.svelte';
 
 describe('PanelsStore', () => {
   beforeEach(() => {
@@ -161,6 +167,16 @@ describe('single panel mode', () => {
     p.showPanel('prs');
     expect(p.collapsed.sidebar).toBe(false);
     expect(p.rightTab).toBe('prs');
+  });
+
+  it('History is its own panel on h, and is remembered', () => {
+    expect(FOCUS_PANELS.find((f) => f.key === 'h')?.id).toBe('history');
+    expect(new Set(FOCUS_PANELS.map((f) => f.key)).size).toBe(FOCUS_PANELS.length);
+    const p = usePanels();
+    p.setSinglePanel(true);
+    p.showPanel('history');
+    __resetPanelsStore();
+    expect(usePanels().panel).toBe('history');
   });
 
   it('leaves the layout alone in single panel mode', () => {

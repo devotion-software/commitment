@@ -425,12 +425,7 @@
     },
     'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
     'show-history': () => {
-      if (!tabs.active) return;
-      useRepo(tabs.active.path).setView('history');
-      // History lives in the center panel; bring it up in single panel mode.
-      if (panels.singlePanel && !['files', 'diff', 'split'].includes(panels.panel)) {
-        panels.showPanel('split');
-      }
+      if (tabs.active && !showHome) void jumpToPanel('history');
     },
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
@@ -474,6 +469,7 @@
     files: 'changes',
     diff: 'diff',
     split: 'changes',
+    history: 'commits',
     prs: 'pr',
   };
 
@@ -504,6 +500,8 @@
     showHome = false;
     if (panel === 'files' || panel === 'diff' || panel === 'split') {
       if (repo.view !== 'changes') await repo.setView('changes');
+    } else if (panel === 'history') {
+      if (repo.view !== 'history') await repo.setView('history');
     }
     panels.showPanel(panel);
     await focusPanel(panel);
@@ -517,8 +515,11 @@
         sidebar: 'branches',
         pr: 'prs',
         diff: 'diff',
+        commits: 'history',
+        detail: 'history',
       };
-      panels.panel = (lastRegionName && fromRegion[lastRegionName]) || 'split';
+      const viewPanel = activeRepo()?.view === 'history' ? 'history' : 'split';
+      panels.panel = (lastRegionName && fromRegion[lastRegionName]) || viewPanel;
     }
     panels.toggleSinglePanel();
     void focusPanel(panels.panel);

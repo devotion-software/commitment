@@ -336,7 +336,10 @@
       jumpHunk(e.key === ']' ? 1 : -1);
       return;
     }
-    if (!mod && e.key === 'h' && actions && diff) {
+    // ⇧Space stages / unstages the whole hunk (plain Space does the line). With
+    // a range selected it still does the range, below, since Shift is often
+    // still held from extending it. (h is the History panel key.)
+    if (!mod && e.shiftKey && e.key === ' ' && !range && actions && diff) {
       const cur = navItems[cursorIndex];
       if (cur) {
         e.preventDefault();
