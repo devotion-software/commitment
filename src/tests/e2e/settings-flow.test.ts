@@ -32,14 +32,14 @@ describe('E2E: settings page', () => {
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByText('Restore Previous Session')).toBeInTheDocument();
     // Every section is reachable from the nav.
-    for (const label of ['General', 'Appearance', 'Keyboard', 'Accounts', 'About']) {
+    for (const label of ['General', 'Appearance', 'Keyboard shortcuts', 'Accounts', 'About']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
   });
 
   it('switches to the Keyboard section and shows a bound command', async () => {
     render(SettingsDialog, { props: { open: true } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Keyboard' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
     expect(await screen.findByText('Command Palette')).toBeInTheDocument();
     expect(screen.getByText('Open Repository')).toBeInTheDocument();
   });
@@ -63,6 +63,30 @@ describe('E2E: settings page', () => {
     // The persisted blob reflects the toggle.
     const call = mockInvoke.mock.calls.find((c) => c[0] === 'set_setting');
     expect(JSON.parse((call![1] as { value: string }).value).restoreSession).toBe(false);
+  });
+
+  it('Appearance stores each choice as soon as it is made', async () => {
+    render(SettingsDialog, { props: { open: true, section: 'appearance' } });
+    const last = () =>
+      JSON.parse(
+        (
+          mockInvoke.mock.calls.filter((c) => c[0] === 'set_setting').at(-1)![1] as {
+            value: string;
+          }
+        ).value,
+      );
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Violet' }));
+    await waitFor(() => expect(last().accent).toBe('violet'));
+    await fireEvent.click(screen.getByRole('radio', { name: 'Roomy' }));
+    await waitFor(() => expect(last().density).toBe('roomy'));
+    expect(screen.getByRole('radio', { name: 'Roomy' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByLabelText('Live preview')).toBeInTheDocument();
+  });
+
+  it('Done closes the page', async () => {
+    render(SettingsDialog, { props: { open: true } });
+    await fireEvent.click(await screen.findByRole('button', { name: /Done/ }));
+    expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull();
   });
 
   it('shows the app version on the About section', async () => {

@@ -205,6 +205,7 @@ pub fn run() {
             commands::notifications::poll_now,
             // Themes
             commands::themes::themes_list,
+            commands::themes::themes_open,
             commands::themes::themes_read,
             commands::themes::themes_write,
             commands::themes::themes_delete,

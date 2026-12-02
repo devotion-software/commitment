@@ -34,3 +34,8 @@ export async function themesExport(name: string, filePath: string): Promise<void
 export async function themesImport(filePath: string): Promise<ThemeMeta> {
   return invoke<ThemeMeta>('themes_import', { filePath });
 }
+
+/** Open a user theme's JSON file in the default editor. */
+export async function themesOpen(name: string): Promise<void> {
+  return invoke<void>('themes_open', { name });
+}

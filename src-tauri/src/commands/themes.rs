@@ -108,6 +108,21 @@ pub(crate) fn delete_in_dir(dir: &Path, name: &str) -> AppResult<()> {
 
 // ── Public Tauri commands ───────────────────────────────────────────────────────
 
+/// Open a user theme's JSON file in the default editor.
+#[tauri::command]
+pub fn themes_open(name: String) -> AppResult<()> {
+    validate_name(&name)?;
+    let path = theme_path(&themes_dir()?, &name);
+    if !path.exists() {
+        return Err(AppError::new(
+            "NOT_FOUND",
+            format!("theme \"{name}\" not found"),
+        ));
+    }
+    tauri_plugin_opener::open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| AppError::new("OPEN_FAILED", e.to_string()))
+}
+
 /// List all user themes (metadata only), sorted by name.
 #[tauri::command]
 pub fn themes_list() -> AppResult<Vec<ThemeMeta>> {

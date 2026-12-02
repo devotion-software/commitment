@@ -9,6 +9,7 @@
   import '$lib/../styles/themes/espresso.css';
   import '$lib/../styles/themes/daylight.css';
   import '$lib/../styles/themes/appearance.css';
+  import '$lib/../styles/fonts';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { applyAppearance } from '$lib/appearance';
