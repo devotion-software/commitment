@@ -23,6 +23,21 @@ export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
   { id: 'diff', key: 'd', label: 'Diff' },
 ];
 
+/** The views sidebar: full (names, counts, keys), compact (icons only) or
+ *  hidden. ⌘B and the title-bar button cycle full → compact → hidden. */
+export type SidebarMode = 'full' | 'compact' | 'hidden';
+const SIDEBAR_CYCLE: SidebarMode[] = ['full', 'compact', 'hidden'];
+
+function loadSidebar(): SidebarMode {
+  try {
+    const v = localStorage.getItem(SIDEBAR_KEY);
+    if (v === 'compact' || v === 'hidden') return v;
+  } catch {
+    // Storage unavailable — default.
+  }
+  return 'full'; // Also the old 'shown'.
+}
+
 export interface PanelConfig {
   min: number;
   max: number;
@@ -111,8 +126,8 @@ export class PanelsStore {
   /** The current view's right-hand details panel (⌘I): the diff in Changes,
    *  the commit detail in History. */
   details = $state(true);
-  /** The views sidebar on the left (⌘B). */
-  sidebar = $state(true);
+  /** The views sidebar on the left (⌘B cycles it). */
+  sidebar = $state<SidebarMode>('full');
   /** True while a resize drag is in progress — panels suppress their width
    *  transition so dragging tracks the pointer instead of lagging behind it. */
   dragging = $state(false);
@@ -122,7 +137,7 @@ export class PanelsStore {
     this.widths = loaded.widths;
     this.collapsed = loaded.collapsed;
     this.details = loadShown(DETAILS_KEY);
-    this.sidebar = loadShown(SIDEBAR_KEY);
+    this.sidebar = loadSidebar();
   }
 
   setDetails(on: boolean): void {
@@ -130,13 +145,19 @@ export class PanelsStore {
     saveShown(DETAILS_KEY, on);
   }
 
-  setSidebar(on: boolean): void {
-    this.sidebar = on;
-    saveShown(SIDEBAR_KEY, on);
+  setSidebar(mode: SidebarMode): void {
+    this.sidebar = mode;
+    try {
+      localStorage.setItem(SIDEBAR_KEY, mode);
+    } catch {
+      // Storage unavailable — still applies this session.
+    }
   }
 
-  toggleSidebar(): void {
-    this.setSidebar(!this.sidebar);
+  /** Full → compact → hidden → full. */
+  cycleSidebar(): void {
+    const i = SIDEBAR_CYCLE.indexOf(this.sidebar);
+    this.setSidebar(SIDEBAR_CYCLE[(i + 1) % SIDEBAR_CYCLE.length]);
   }
 
   toggleDetails(): void {

@@ -69,8 +69,10 @@ History, Branches, Stashes, Pull requests.
   sidebar); ⏎ or a click opens it and moves into its list. Settings opens
   only on ⏎ or a click.
 - Bottom: **Settings** ⌘, and **All shortcuts ?** (existing `KeyboardHelp`).
-- Collapsible: ⌘B (`toggle-sidebar`) or the sidebar icon button at the left of
-  the title bar hides / shows it; remembered between launches.
+- Three states, cycled by ⌘B (`toggle-sidebar`) or the sidebar icon button at
+  the left of the title bar: **full** → **compact** (a 56px rail of icons; each
+  item's name, count and key in its tooltip, counts as small badges) →
+  **hidden**. Remembered between launches.
 
 Map to code: `Sidebar.svelte` (views), `header/` (title bar), `RepoView.svelte`
 (view switching), `KeyboardHelp`, `CommandPalette`.

@@ -119,6 +119,13 @@
     };
   });
 
+  /** What the sidebar button does next (it cycles full → compact → hidden). */
+  const SIDEBAR_NEXT = {
+    full: 'Make sidebar compact',
+    compact: 'Hide sidebar',
+    hidden: 'Show sidebar',
+  } as const;
+
   const branchLabel = $derived(
     repo?.status?.branch ?? (repo?.status?.detached ? 'Detached HEAD' : 'No branch'),
   );
@@ -134,10 +141,10 @@
   {#if repo}
     <button
       class="btn icon"
-      aria-pressed={panels.sidebar}
-      aria-label={panels.sidebar ? 'Hide sidebar' : 'Show sidebar'}
-      title={`${panels.sidebar ? 'Hide' : 'Show'} the sidebar${keyHint('toggle-sidebar')}`}
-      onclick={() => panels.toggleSidebar()}
+      aria-pressed={panels.sidebar !== 'hidden'}
+      aria-label={SIDEBAR_NEXT[panels.sidebar]}
+      title={`Sidebar: ${panels.sidebar} — click to ${SIDEBAR_NEXT[panels.sidebar].toLowerCase()}${keyHint('toggle-sidebar')}`}
+      onclick={() => panels.cycleSidebar()}
     >
       <SidebarLeftIcon />
     </button>

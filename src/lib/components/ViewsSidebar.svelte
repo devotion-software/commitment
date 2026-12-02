@@ -1,7 +1,8 @@
 <!--
   ViewsSidebar — the left column of a repository window (SPEC §2): the five
   views with their counts and keycaps, then Settings and All shortcuts at the
-  bottom. ↑/↓ open each view as they reach it (the keyboard stays here);
+  bottom. Compact shows just an icon per item (name, count and key in its
+  tooltip). ↑/↓ open each view as they reach it (the keyboard stays here);
   Enter or a click opens one and moves into it. Settings only opens on Enter
   or a click.
 -->
@@ -10,6 +11,7 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { onMount } from 'svelte';
 
@@ -19,9 +21,17 @@
     onView: (_view: ViewMode, _focus: boolean) => void;
     onSettings: () => void;
     onShortcuts: () => void;
+    /** Icons only, in a narrow rail. */
+    compact?: boolean;
   }
 
-  let { repo, onView, onSettings, onShortcuts }: Props = $props();
+  let { repo, onView, onSettings, onShortcuts, compact = false }: Props = $props();
+
+  /** "Changes · 4 (C)": the compact rail's tooltip. */
+  function tip(label: string, count: number | null | undefined, command: string): string {
+    const key = displayChord(kb.chordFor(command));
+    return `${label}${count ? ` · ${count}` : ''}${key ? ` (${key})` : ''}`;
+  }
 
   const kb = useKeybindings();
   const accounts = useAccounts();
@@ -107,7 +117,7 @@
   }
 </script>
 
-<nav class="views-nav" aria-label="Views" data-focus-region="views">
+<nav class="views-nav" class:compact aria-label="Views" data-focus-region="views">
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul
     class="items"
@@ -128,24 +138,79 @@
           aria-current={item.id === repo.view ? 'page' : undefined}
           data-nav-index={i}
           tabindex={focusIndex === i ? 0 : -1}
+          aria-label={compact ? item.label : undefined}
+          title={compact ? tip(item.label, item.count, item.command) : undefined}
           onclick={() => activate(i)}
         >
-          <span class="label">
-            {item.label}
-            {#if item.count != null && (item.count > 0 || item.id === 'changes')}
-              <span class="count">{item.count}</span>
-            {/if}
-          </span>
-          <Kbd single chord={kb.chordFor(item.command)} />
+          {#if compact}
+            <span class="icon" aria-hidden="true">
+              {@render viewIcon(item.id)}
+              {#if item.count}<span class="dot-count">{item.count}</span>{/if}
+            </span>
+          {:else}
+            <span class="label">
+              {item.label}
+              {#if item.count != null && (item.count > 0 || item.id === 'changes')}
+                <span class="count">{item.count}</span>
+              {/if}
+            </span>
+            <Kbd single chord={kb.chordFor(item.command)} />
+          {/if}
         </button>
       </li>
     {/each}
   </ul>
-  <button class="shortcuts" onclick={onShortcuts}>
-    <span>All shortcuts</span>
+  <button
+    class="shortcuts"
+    aria-label={compact ? 'All shortcuts' : undefined}
+    title={compact ? 'All shortcuts (?)' : undefined}
+    onclick={onShortcuts}
+  >
+    {#if !compact}<span>All shortcuts</span>{/if}
     <Kbd single chord="?" />
   </button>
 </nav>
+
+{#snippet viewIcon(id: string)}
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    {#if id === 'changes'}
+      <!-- A page with an edit mark -->
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h4" />
+    {:else if id === 'history'}
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    {:else if id === 'branches'}
+      <circle cx="6.5" cy="5.5" r="2" />
+      <circle cx="6.5" cy="18.5" r="2" />
+      <circle cx="17.5" cy="7.5" r="2" />
+      <path d="M6.5 7.5v9M17.5 9.5c0 4-11 3-11 7" />
+    {:else if id === 'stashes'}
+      <!-- A box: things put aside -->
+      <path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 4h18v4H3zM10 12h4" />
+    {:else if id === 'prs'}
+      <circle cx="6.5" cy="5.5" r="2" />
+      <circle cx="6.5" cy="18.5" r="2" />
+      <circle cx="17.5" cy="18.5" r="2" />
+      <path d="M6.5 7.5v9M17.5 16.5V9a3 3 0 0 0-3-3H11M13 3.5 10.5 6 13 8.5" />
+    {:else}
+      <!-- Settings: a gear -->
+      <circle cx="12" cy="12" r="3" />
+      <path
+        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+      />
+    {/if}
+  </svg>
+{/snippet}
 
 <style>
   .views-nav {
@@ -153,6 +218,7 @@
     flex-direction: column;
     flex-shrink: 0;
     width: var(--nav-width);
+    transition: width var(--duration-panel) var(--ease-out);
     padding: var(--spacing-3) var(--spacing-2);
     background: var(--color-bg-chrome);
     border-right: 1px solid var(--color-border);
@@ -229,5 +295,36 @@
   .shortcuts:hover {
     background: var(--color-divider);
     color: var(--color-text-primary);
+  }
+
+  /* Compact: a narrow rail of icons, each with its count as a small badge. */
+  .views-nav.compact {
+    width: var(--nav-width-compact, 56px);
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .compact .item,
+  .compact .shortcuts {
+    justify-content: center;
+    padding: 9px 0;
+  }
+  .icon {
+    position: relative;
+    display: inline-flex;
+  }
+  .dot-count {
+    position: absolute;
+    top: -6px;
+    right: -9px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--color-bg-active);
+    color: var(--color-text-secondary);
+    font-size: 10px;
+    font-weight: var(--font-weight-semibold);
+    line-height: 15px;
+    text-align: center;
   }
 </style>

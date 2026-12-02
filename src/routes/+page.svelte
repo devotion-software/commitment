@@ -212,7 +212,7 @@
       onShowView: (view) => void showView(view),
       onRepositories: toggleRepositories,
       onToggleDetails: () => panels.toggleDetails(),
-      onToggleSidebar: () => panels.toggleSidebar(),
+      onToggleSidebar: () => panels.cycleSidebar(),
       projects: projects.projects,
       onOpenProject: openProject,
       onOpenSettings: () => openSettings('appearance'),
@@ -445,7 +445,7 @@
     'show-stashes': () => void showViewByKey('stashes'),
     'show-prs': () => void showViewByKey('prs'),
     'toggle-details': () => panels.toggleDetails(),
-    'toggle-sidebar': () => panels.toggleSidebar(),
+    'toggle-sidebar': () => panels.cycleSidebar(),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
       if (!tabs.active || showHome) return;
@@ -910,10 +910,11 @@
       <!-- Kept mounted (just hidden) while the Repositories page shows, so the
            repo's dialogs and list state carry on. -->
       <div class="repo-region motion-rise" class:gone={showHome} inert={showHome}>
-        {#if panels.sidebar}
+        {#if panels.sidebar !== 'hidden'}
           <div class="sidebar-slot" transition:panelSlide={{ edge: 'left' }}>
             <ViewsSidebar
               {repo}
+              compact={panels.sidebar === 'compact'}
               onView={(v, focus) => void (focus ? showViewByKey(v) : showView(v))}
               onSettings={() => openSettings('appearance')}
               onShortcuts={() => (helpOpen = true)}
@@ -955,7 +956,8 @@
     display: none;
   }
 
-  /* The views sidebar; slides in and out when hidden or shown (⌘B). */
+  /* The views sidebar; slides in and out when hidden or shown (⌘B cycles
+     full → compact → hidden). */
   .sidebar-slot {
     display: flex;
     flex-shrink: 0;

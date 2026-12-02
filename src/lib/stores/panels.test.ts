@@ -105,11 +105,20 @@ describe('PanelsStore', () => {
     expect(new PanelsStore().details).toBe(true);
   });
 
-  it('the sidebar is shown by default and remembers being hidden', () => {
+  it('the sidebar cycles full → compact → hidden and remembers where it is', () => {
     const p = new PanelsStore();
-    expect(p.sidebar).toBe(true);
-    p.toggleSidebar();
-    expect(new PanelsStore().sidebar).toBe(false);
+    expect(p.sidebar).toBe('full');
+    p.cycleSidebar();
+    expect(new PanelsStore().sidebar).toBe('compact');
+    p.cycleSidebar();
+    expect(new PanelsStore().sidebar).toBe('hidden');
+    p.cycleSidebar();
+    expect(p.sidebar).toBe('full');
+  });
+
+  it('an old shown/hidden sidebar setting still loads', () => {
+    localStorage.setItem('commitment_sidebar', 'shown');
+    expect(new PanelsStore().sidebar).toBe('full');
   });
 
   it('usePanels returns a stable singleton', () => {

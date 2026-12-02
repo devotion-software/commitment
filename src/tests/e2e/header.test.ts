@@ -212,7 +212,7 @@ describe('TitleBar', () => {
 });
 
 describe('ViewsSidebar', () => {
-  function setup() {
+  function setup(compact = false) {
     const repo = new RepoStore('/repo');
     repo.status = status({
       staged: [entry('a.ts')],
@@ -226,9 +226,17 @@ describe('ViewsSidebar', () => {
     const onView = vi.fn();
     const onSettings = vi.fn();
     const onShortcuts = vi.fn();
-    render(ViewsSidebar, { props: { repo, onView, onSettings, onShortcuts } });
+    render(ViewsSidebar, { props: { repo, onView, onSettings, onShortcuts, compact } });
     return { repo, onView, onSettings, onShortcuts };
   }
+
+  it('compact: icons only, with the name, count and key in each tooltip', () => {
+    setup(true);
+    const changes = screen.getByRole('button', { name: 'Changes' });
+    expect(changes).toHaveAttribute('title', 'Changes · 2 (C)');
+    expect(changes).not.toHaveTextContent('Changes');
+    expect(screen.getByRole('button', { name: 'All shortcuts' })).toBeInTheDocument();
+  });
 
   it('lists the views with counts, marking the current one', () => {
     setup();
