@@ -81,9 +81,15 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'stage-all',
-    label: 'Stage All / Unstage All',
+    label: 'Stage All',
     category: 'Changes',
     defaultChord: 'Mod+Shift+s',
+  },
+  {
+    id: 'unstage-all',
+    label: 'Unstage All',
+    category: 'Changes',
+    defaultChord: 'Mod+Shift+u',
   },
   {
     id: 'revert-commit',

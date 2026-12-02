@@ -386,6 +386,7 @@
             break;
           // Shared with in-app keybindings — delegate to the action map.
           case 'stage-all':
+          case 'unstage-all':
           case 'refresh':
           case 'switch-branch':
           case 'toggle-projects':
@@ -493,10 +494,18 @@
       if (repo && !repo.inConflict) void repo.stashSave(null, true);
     },
     'stage-all': () => {
-      if (!tabs.active) return;
-      const repo = useRepo(tabs.active.path);
-      repo.setView('changes');
-      repo.toggleStageAll();
+      const repo = activeRepo();
+      const files = repo?.status?.unstaged ?? [];
+      if (!repo || !files.length || repo.busy) return;
+      void repo.setView('changes');
+      void repo.stageAll(files.map((e) => e.path));
+    },
+    'unstage-all': () => {
+      const repo = activeRepo();
+      const files = repo?.status?.staged ?? [];
+      if (!repo || !files.length || repo.busy) return;
+      void repo.setView('changes');
+      void repo.unstageAll(files.map((e) => e.path));
     },
   };
 

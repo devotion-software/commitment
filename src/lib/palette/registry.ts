@@ -188,13 +188,24 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
     items.push({
       id: 'action:stage-all',
-      title: 'Stage All / Unstage All',
+      title: 'Stage All',
       group: 'Actions',
       shortcut: chord('stage-all'),
-      keywords: ['stage', 'unstage', 'add', 'reset', 'all'],
+      keywords: ['stage', 'add', 'all'],
       run: () => {
         repo.setView('changes');
-        repo.toggleStageAll();
+        repo.stageAll((repo.status?.unstaged ?? []).map((e) => e.path));
+      },
+    });
+    items.push({
+      id: 'action:unstage-all',
+      title: 'Unstage All',
+      group: 'Actions',
+      shortcut: chord('unstage-all'),
+      keywords: ['unstage', 'reset', 'all'],
+      run: () => {
+        repo.setView('changes');
+        repo.unstageAll((repo.status?.staged ?? []).map((e) => e.path));
       },
     });
     items.push({

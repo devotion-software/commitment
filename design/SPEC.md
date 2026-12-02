@@ -482,7 +482,7 @@ resolution:
 | Push (⌘P) / Pull (⌘⇧P) | ⌘↑ push, ⌘↓ fetch+pull, ⌘⇧P PR panel | keep existing; show ⌘↑ / ⌘↓ in buttons |
 | Fetch only (⌘⇧F) | ⌘⇧F = single panel mode | add `fetch` ⌘⌥↓ |
 | Commit (⌘↵) | ⌘C = Commit… | composer commits with ⌘⏎; recommend rebinding `commit` (focus composer) off ⌘C, which clashes with Copy |
-| Stage all ⌘A / Unstage all ⌘⇧A | ⌘⇧S toggles stage/unstage all; ⌘⇧A = accounts | use ⌘⇧S for both buttons (show it on whichever applies) |
+| Stage all ⌘A / Unstage all ⌘⇧A | ⌘⇧A = accounts | Stage all ⌘⇧S, Unstage all ⌘⇧U, each shown on its button |
 | Stash all (⌘S) | — | add `stash` ⌘⌥S (⌘S reserved for "save" conventions) — owner's call |
 | Toggle description | ⌘⇧D = unified/split diff | no chord; ⏎ in summary opens the description |
 | Split diff (⌘\\) | ⌘⇧D | keep ⌘⇧D |

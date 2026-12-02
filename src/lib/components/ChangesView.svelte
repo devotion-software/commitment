@@ -303,10 +303,6 @@
           ? `↓ ${behind} to pull`
           : 'nothing new to pull',
   );
-
-  /** ⇧⌘S stages everything when anything is unstaged, else unstages all;
-   *  its keycap shows on whichever button it would press. */
-  const stageAllChord = $derived(kb.chordFor('stage-all'));
 </script>
 
 <div class="changes" bind:this={rootEl}>
@@ -328,7 +324,7 @@
           onclick={() => moveSelected('changed')}>Stage</ActionButton
         >
         <ActionButton
-          chord={changed.length ? stageAllChord : null}
+          chord={kb.chordFor('stage-all')}
           disabled={!changed.length || repo.busy}
           onclick={() => repo.stageAll(changed.map((e) => e.path))}>Stage all</ActionButton
         >
@@ -369,7 +365,7 @@
           onclick={() => moveSelected('staged')}>Unstage</ActionButton
         >
         <ActionButton
-          chord={!changed.length && staged.length ? stageAllChord : null}
+          chord={kb.chordFor('unstage-all')}
           disabled={!staged.length || repo.busy}
           onclick={() => repo.unstageAll(staged.map((e) => e.path))}>Unstage all</ActionButton
         >

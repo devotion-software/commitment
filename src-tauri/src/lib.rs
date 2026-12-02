@@ -306,13 +306,9 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let stage_all = MenuItem::with_id(
-        app,
-        "stage-all",
-        "Stage All / Unstage All",
-        true,
-        Some("cmd+shift+s"),
-    )?;
+    let stage_all = MenuItem::with_id(app, "stage-all", "Stage All", true, Some("cmd+shift+s"))?;
+    let unstage_all =
+        MenuItem::with_id(app, "unstage-all", "Unstage All", true, Some("cmd+shift+u"))?;
     let stash = MenuItem::with_id(app, "stash", "Stash All Changes", true, None::<&str>)?;
     let stash_pop = MenuItem::with_id(app, "stash-pop", "Pop Latest Stash", true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", "Refresh", true, Some("cmd+r"))?;
@@ -338,6 +334,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &commit,
             &commit_all,
             &stage_all,
+            &unstage_all,
             &stash,
             &stash_pop,
             &PredefinedMenuItem::separator(app)?,
