@@ -885,12 +885,10 @@
     display: none;
   }
 
-  /* The current view. On the classic floating themes it sits inset in the
-     backdrop; the flat themes set --panel-spacing to 0. */
+  /* The current view, edge to edge beside the sidebar. */
   .view-area {
     flex: 1;
     display: flex;
     min-width: 0;
-    padding: var(--panel-spacing);
   }
 </style>

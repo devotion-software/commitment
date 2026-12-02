@@ -143,13 +143,9 @@
     flex-direction: column;
     flex: 1;
     min-width: 0;
-    /* Floating panel. */
-    background: var(--color-bg-primary);
-    border: 1px solid var(--color-border);
-    border-radius: var(--panel-radius);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    opacity: var(--panel-opacity);
+    /* No panel around the view (SPEC §2): the cards sit straight on the
+       window background and the details panel runs the full height. */
+    background: var(--color-bg-opaque);
     overflow: hidden;
   }
 
