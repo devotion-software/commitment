@@ -227,7 +227,8 @@
 
   // Keep a file selected so the diff panel and roving focus have a target:
   // the first file in an open section, once the status first arrives and
-  // whenever the selected file leaves its list. A collapsed section holds no
+  // whenever the selected file leaves the lists (a file that moved to the
+  // other list stays selected there). A collapsed section holds no
   // selection: collapsing it clears the selection, and ↑/↓ (below) picks
   // the first file again.
   const changedOpen = $derived(isOpen('changed', changed.length > 0));
@@ -243,7 +244,17 @@
       if (sel) {
         pickedOnce = true;
         const side: Side = sel.staged ? 'staged' : 'changed';
-        if (!lists[side].some((e) => e.path === sel.file)) return pickFirst(open);
+        if (!lists[side].some((e) => e.path === sel.file)) {
+          // Staging its last lines (or unstaging them) moved the file to the
+          // other list: follow it there rather than jumping to another file.
+          const other: Side = sel.staged ? 'changed' : 'staged';
+          if (lists[other].some((e) => e.path === sel.file)) {
+            if (!open[other]) repo.sectionOverrides = { ...repo.sectionOverrides, [other]: true };
+            void repo.select(sel.file, other === 'staged');
+            return;
+          }
+          return pickFirst(open);
+        }
         if (!open[side]) repo.clearSelection();
         return;
       }

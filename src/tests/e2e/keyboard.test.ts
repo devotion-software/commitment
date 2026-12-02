@@ -213,6 +213,17 @@ describe('changes view keys', () => {
     expect(row).toHaveAttribute('aria-selected', 'false');
   });
 
+  it('a file whose last lines were staged stays selected, now in Staged', async () => {
+    const { repo } = setup();
+    repo.status = {
+      ...repo.status!,
+      unstaged: [entry('c.ts', false)],
+      staged: [entry('a.ts', true)],
+    };
+    await tick();
+    expect(repo.selection).toEqual({ file: 'a.ts', staged: true });
+  });
+
   it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });
