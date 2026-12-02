@@ -12,6 +12,8 @@ vi.mock('$lib/commands/git', () => ({
   setStagedLines: vi.fn(),
   stageFile: vi.fn(),
   unstageFile: vi.fn(),
+  stageFiles: vi.fn(),
+  unstageFiles: vi.fn(),
   discardChanges: vi.fn(),
   stageHunk: vi.fn(),
   unstageHunk: vi.fn(),

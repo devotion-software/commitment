@@ -704,17 +704,13 @@ export class RepoStore {
   /** Stage every given file, refreshing once after the batch. */
   stageAll(files: string[]): Promise<void> {
     this.resetSections();
-    return this.mutate(async () => {
-      for (const f of files) await git.stageFile(this.path, f);
-    });
+    return this.mutate(() => git.stageFiles(this.path, files));
   }
 
   /** Unstage every given file, refreshing once after the batch. */
   unstageAll(files: string[]): Promise<void> {
     this.resetSections();
-    return this.mutate(async () => {
-      for (const f of files) await git.unstageFile(this.path, f);
-    });
+    return this.mutate(() => git.unstageFiles(this.path, files));
   }
 
   /**

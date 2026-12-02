@@ -34,6 +34,16 @@ export function unstageFile(path: string, file: string): Promise<void> {
   return invoke('unstage_file', { path, file });
 }
 
+/** Stage several files with one index write. */
+export function stageFiles(path: string, files: string[]): Promise<void> {
+  return invoke('stage_files', { path, files });
+}
+
+/** Unstage several files at once. */
+export function unstageFiles(path: string, files: string[]): Promise<void> {
+  return invoke('unstage_files', { path, files });
+}
+
 export function discardChanges(path: string, file: string): Promise<void> {
   return invoke('discard_changes', { path, file });
 }

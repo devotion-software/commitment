@@ -115,6 +115,24 @@ pub fn stage_file(registry: State<RepoRegistry>, path: String, file: String) -> 
 }
 
 #[tauri::command(async)]
+pub fn stage_files(
+    registry: State<RepoRegistry>,
+    path: String,
+    files: Vec<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| stage::stage_files(repo, &files))?)
+}
+
+#[tauri::command(async)]
+pub fn unstage_files(
+    registry: State<RepoRegistry>,
+    path: String,
+    files: Vec<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| stage::unstage_files(repo, &files))?)
+}
+
+#[tauri::command(async)]
 pub fn unstage_file(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| stage::unstage_file(repo, &file))?)
 }

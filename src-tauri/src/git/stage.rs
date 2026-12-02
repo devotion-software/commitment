@@ -27,6 +27,58 @@ pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentErr
     Ok(())
 }
 
+/// Stage several paths with one index write (Stage all).
+pub fn stage_files(repo: &Repository, rel_paths: &[String]) -> Result<(), CommitmentError> {
+    let mut index = repo.index()?;
+    let workdir = repo.workdir().map(Path::to_path_buf);
+    for rel in rel_paths {
+        let path = Path::new(rel);
+        let exists = workdir
+            .as_ref()
+            .map(|w| w.join(rel).exists())
+            .unwrap_or(false);
+        if exists {
+            index.add_path(path)?;
+        } else {
+            index.remove_path(path)?;
+        }
+    }
+    index.write()?;
+    Ok(())
+}
+
+/// Unstage several paths (Unstage all): one reset for the paths in HEAD, one
+/// index write for those that aren't.
+pub fn unstage_files(repo: &Repository, rel_paths: &[String]) -> Result<(), CommitmentError> {
+    let head_commit = match repo.head() {
+        Ok(head) => Some(head.peel_to_commit()?),
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
+        Err(e) => return Err(e.into()),
+    };
+    let head_tree = head_commit.as_ref().map(|c| c.tree()).transpose()?;
+    let (in_head, not_in_head): (Vec<&String>, Vec<&String>) = rel_paths.iter().partition(|p| {
+        head_tree
+            .as_ref()
+            .is_some_and(|t| t.get_path(Path::new(p)).is_ok())
+    });
+    if let (Some(commit), false) = (&head_commit, in_head.is_empty()) {
+        repo.reset_default(
+            Some(commit.as_object()),
+            in_head.iter().map(|p| Path::new(p.as_str())),
+        )?;
+    }
+    if !not_in_head.is_empty() {
+        let mut index = repo.index()?;
+        for p in not_in_head {
+            if index.get_path(Path::new(p), 0).is_some() {
+                index.remove_path(Path::new(p))?;
+            }
+        }
+        index.write()?;
+    }
+    Ok(())
+}
+
 /// Unstage a path: reset its index entry back to the HEAD version. A path that
 /// exists in HEAD is reset to that version; a path absent from HEAD is removed
 /// from the index. A path that is in neither HEAD nor the index (purely
@@ -113,6 +165,28 @@ mod tests {
         assert_eq!(status.staged.len(), 1);
         assert_eq!(status.staged[0].path, "a.txt");
         assert!(status.unstaged.is_empty());
+    }
+
+    #[test]
+    fn stage_files_and_unstage_files_move_several_at_once() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        let w = repo.workdir().unwrap().to_path_buf();
+        write_file(&w, "a.txt", "a");
+        write_file(&w, "seed", "changed");
+        std::fs::remove_file(w.join("seed")).unwrap();
+        let files = vec!["a.txt".to_string(), "seed".to_string()];
+
+        stage_files(&repo, &files).unwrap();
+        let status = get_status(&repo).unwrap();
+        assert_eq!(status.staged.len(), 2);
+        assert!(status.unstaged.is_empty());
+
+        unstage_files(&repo, &files).unwrap();
+        let status = get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
+        assert_eq!(status.unstaged.len(), 2);
     }
 
     #[test]

@@ -61,6 +61,8 @@ pub fn run() {
             commands::git::get_status,
             commands::git::stage_file,
             commands::git::unstage_file,
+            commands::git::stage_files,
+            commands::git::unstage_files,
             commands::git::discard_changes,
             commands::git::stage_hunk,
             commands::git::unstage_hunk,
