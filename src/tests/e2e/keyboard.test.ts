@@ -185,6 +185,34 @@ describe('changes view keys', () => {
     expect(repo.selection).toEqual({ file: 'a.ts', staged: false });
   });
 
+  it('↓ off the last file carries on into Committed, and ↑ comes back', async () => {
+    const { repo } = setup({ ahead: 1 });
+    repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/shop.git' }] as never;
+    repo.unpushed = [
+      {
+        oid: 'a41c9e2aaaa',
+        shortOid: 'a41c9e2',
+        summary: 'Validate postcode',
+        timestamp: 0,
+        additions: 1,
+        deletions: 0,
+      },
+    ] as never;
+    repo.selection = { file: 'b.ts', staged: true };
+    await tick();
+    const stagedList = screen.getByRole('listbox', { name: 'Staged files' });
+    await fireEvent.keyDown(stagedList, { key: 'ArrowDown' });
+    await tick();
+    const row = screen.getByRole('option', { name: /Validate postcode/ });
+    expect(repo.selection).toBeNull();
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(row);
+    await fireEvent.keyDown(row, { key: 'ArrowUp' });
+    await tick();
+    expect(repo.selection).toEqual({ file: 'b.ts', staged: true });
+    expect(row).toHaveAttribute('aria-selected', 'false');
+  });
+
   it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });

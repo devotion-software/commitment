@@ -184,15 +184,22 @@
         return;
       }
     }
-    if (plain && e.key === 'ArrowDown' && side === 'changed' && i === list.length - 1) {
-      if (staged.length && isOpen('staged', staged.length > 0)) {
+    // One keyboard focus down the page: ↓ off the end of a list carries on
+    // into the next open list (Changed → Staged → Committed), ↑ back.
+    if (plain && e.key === 'ArrowDown' && i === list.length - 1) {
+      if (side === 'changed' && staged.length && stagedOpen) {
         e.preventDefault();
         void selectAndFocus('staged', 0);
         return;
       }
+      if (commitsOpen) {
+        e.preventDefault();
+        enterCommits(0);
+        return;
+      }
     }
     if (plain && e.key === 'ArrowUp' && side === 'staged' && i <= 0) {
-      if (changed.length && isOpen('changed', changed.length > 0)) {
+      if (changed.length && changedOpen) {
         e.preventDefault();
         void selectAndFocus('changed', changed.length - 1);
         return;
@@ -303,8 +310,27 @@
     repo.remotes.length === 0 ? 0 : unpublished ? repo.unpushed.length : ahead,
   );
 
-  // Committed rows: ↑/↓ move, ⏎ or a click opens the commit in History.
-  let commitCursor = $state(0);
+  // Committed rows share the page's one keyboard focus with the file lists:
+  // the cursor is null while a file is selected. ↑/↓ move, ⏎ or a click
+  // opens the commit in History; ↑ off the top goes back to the files.
+  let commitCursor = $state<number | null>(null);
+  const commitsOpen = $derived(
+    repo.remotes.length > 0 && repo.unpushed.length > 0 && isOpen('committed', pushCount > 0),
+  );
+  $effect(() => {
+    if (repo.selection) untrack(() => (commitCursor = null));
+  });
+  /** With no files at all, the first commit is the list's way in by Tab. */
+  const commitTabStop = $derived(!changed.length && !staged.length ? 0 : -1);
+
+  function enterCommits(i: number) {
+    repo.clearSelection();
+    commitCursor = i;
+    void tick().then(() =>
+      focusListItem(rootEl?.querySelector<HTMLElement>('[data-commit-list]'), i),
+    );
+  }
+
   async function openCommit(i: number) {
     const c = repo.unpushed[i];
     if (!c) return;
@@ -313,14 +339,23 @@
     await repo.selectCommit(c.oid);
   }
   function onCommitsKeydown(e: KeyboardEvent) {
+    const i = Math.min(commitCursor ?? 0, repo.unpushed.length - 1);
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (plain && e.key === 'ArrowUp' && i <= 0) {
+      const side: Side | null =
+        staged.length && stagedOpen ? 'staged' : changed.length && changedOpen ? 'changed' : null;
+      if (side) {
+        e.preventDefault();
+        commitCursor = null;
+        void selectAndFocus(side, entries(side).length - 1);
+        return;
+      }
+    }
     handleListKeydown(e, {
       count: repo.unpushed.length,
-      index: Math.min(commitCursor, repo.unpushed.length - 1),
-      select: (i) => {
-        commitCursor = i;
-        focusListItem(rootEl?.querySelector<HTMLElement>('[data-commit-list]'), i);
-      },
-      activate: (i) => void openCommit(i),
+      index: i,
+      select: (j) => enterCommits(j),
+      activate: (j) => void openCommit(j),
     });
   }
 
@@ -467,7 +502,7 @@
                   role="option"
                   aria-selected={commitCursor === i}
                   data-nav-index={i}
-                  tabindex={commitCursor === i ? 0 : -1}
+                  tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
                   title="{c.summary} — open in History"
                   onclick={() => openCommit(i)}
                 >
