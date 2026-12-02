@@ -96,8 +96,14 @@ export class RepoStore {
   busy = $state(false);
   error = $state<string | null>(null);
 
-  // Diff rendering preference (persisted app-wide by the UI layer).
-  diffView = $state<'unified' | 'split'>('unified');
+  /** Unified or split diffs: the app-wide setting (Settings › Diff & editor,
+   *  or ⌘⇧D), the same in every repository. */
+  get diffView(): 'unified' | 'split' {
+    return usePreferences().current.defaultDiffView;
+  }
+  set diffView(v: 'unified' | 'split') {
+    void usePreferences().set('defaultDiffView', v);
+  }
 
   /** Sections the user opened or closed by hand, overriding the automatic
    *  open-when-there's-something-to-do rule (SPEC §3.2). Cleared by the next
@@ -233,7 +239,6 @@ export class RepoStore {
     // Seed per-repo view state from the user's app-wide defaults (preferences
     // are loaded at startup before any repo is opened).
     const prefs = usePreferences().current;
-    this.diffView = prefs.defaultDiffView;
     this.view = prefs.defaultView;
     this.#loadAuthor();
   }

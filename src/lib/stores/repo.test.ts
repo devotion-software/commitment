@@ -80,6 +80,7 @@ import * as adv from '$lib/commands/advanced';
 import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
 import * as notify from '$lib/commands/notifications';
+import { usePreferences } from '$lib/stores/preferences.svelte';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
@@ -117,6 +118,17 @@ function diff(): FileDiff {
 }
 
 const noRemotes: RemoteInfo[] = [];
+
+describe('diff layout', () => {
+  it('is the app-wide setting, shared by every repository', () => {
+    const a = new RepoStore('/a');
+    const b = new RepoStore('/b');
+    a.diffView = 'split';
+    expect(usePreferences().current.defaultDiffView).toBe('split');
+    expect(b.diffView).toBe('split');
+    b.diffView = 'unified';
+  });
+});
 
 describe('RepoStore', () => {
   beforeEach(() => {

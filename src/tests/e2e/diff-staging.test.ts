@@ -124,18 +124,16 @@ describe('Diff viewer gutter staging', () => {
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
   });
 
-  it('as the Changes panel: path, staged-lines count, Split and Close (Esc)', async () => {
+  it('as the Changes panel: path, staged-lines count and Close (Esc); no Split button', async () => {
     const onClose = vi.fn();
-    const onToggleView = vi.fn();
     const actions: DiffViewerActions = { setStaged: vi.fn(), discardLines: vi.fn() };
     const { container } = render(DiffViewer, {
-      props: { diff: fileDiff([true, false, false]), actions, onClose, onToggleView },
+      props: { diff: fileDiff([true, false, false]), actions, onClose },
     });
     const head = container.querySelector('.panel-head') as HTMLElement;
     expect(head).toHaveTextContent('src/app.ts');
     expect(head).toHaveTextContent('1 of 3 changed lines staged');
-    await fireEvent.click(within(head).getByRole('button', { name: /Split/ }));
-    expect(onToggleView).toHaveBeenCalled();
+    expect(within(head).queryByRole('button', { name: /Split|Unified/ })).toBeNull();
     await fireEvent.click(within(head).getByRole('button', { name: /Close/ }));
     expect(onClose).toHaveBeenCalledTimes(1);
     await fireEvent.keyDown(container.querySelector('.diff-viewer') as HTMLElement, {

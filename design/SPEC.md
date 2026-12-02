@@ -139,7 +139,8 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
 ### 3.4 Diff panel (⌘I / ⇧⏎) — line & hunk staging
 - Right panel, 620px, `--color-bg-tertiary`, slides in (§10).
 - Header: path (dir faint, file bold, mono) · "**12 of 16 changed lines
-  staged**" (accent text) · Split (existing `toggle-diff-layout`) · Close (Esc).
+  staged**" (accent text) · Close (Esc). Unified / split is a setting
+  (Settings › Diff & editor › Diff Layout, ⌘⇧D), the same in every repo.
 - Each **hunk header** row: tri-state checkbox (✓ all / – some / empty none) ·
   `@@` header text · "X of Y lines staged". No hunk buttons: the checkbox
   and S / U (listed in the key strip) stage or unstage the whole hunk.

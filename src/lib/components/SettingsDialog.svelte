@@ -10,6 +10,7 @@
   import AppearancePanel from '$lib/components/settings/AppearancePanel.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
   import KeybindingsPanel from '$lib/components/settings/KeybindingsPanel.svelte';
   import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
@@ -276,12 +277,16 @@
             <div class="setting-group">
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="label-text">Default Diff Layout</span>
-                  <span class="label-hint">How diffs render when a repository opens</span>
+                  <span class="label-text">Diff Layout</span>
+                  <span class="label-hint"
+                    >One column, or old and new side by side ({displayChord(
+                      kb.chordFor('toggle-diff-layout'),
+                    )} switches)</span
+                  >
                 </div>
                 <Select
                   value={prefs.current.defaultDiffView}
-                  aria-label="Default diff layout"
+                  aria-label="Diff layout"
                   options={[
                     { value: 'unified', label: 'Unified' },
                     { value: 'split', label: 'Split' },

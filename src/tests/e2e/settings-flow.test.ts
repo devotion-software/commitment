@@ -56,7 +56,7 @@ describe('E2E: settings page', () => {
     expect(await screen.findByText('Confirm Before Discarding')).toBeInTheDocument();
     expect(screen.getByText('Show Commit Graph')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Diff & editor' }));
-    expect(await screen.findByText('Default Diff Layout')).toBeInTheDocument();
+    expect(await screen.findByText('Diff Layout')).toBeInTheDocument();
   });
 
   it('persists a preference toggle through the backend', async () => {

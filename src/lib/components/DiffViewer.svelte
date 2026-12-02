@@ -9,13 +9,11 @@
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
-  import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { copyText } from '$lib/util/os';
   import { fileParts } from '$lib/util/wording';
   import { handleListKeydown, focusListItem, moveRegionFocus } from '$lib/util/listNav';
 
   const prefs = usePreferences();
-  const kb = useKeybindings();
 
   let {
     diff,
@@ -24,7 +22,6 @@
     busy = false,
     showHeader = true,
     onClose,
-    onToggleView,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
@@ -34,11 +31,9 @@
      *  (history); a rename's old → new path still shows. */
     showHeader?: boolean;
     /** The Changes view's diff panel (SPEC §3.4): with this set, the header
-     *  becomes the panel header (path, staged-lines count, Split, Close) and
-     *  Esc closes the panel. */
+     *  becomes the panel header (path, staged-lines count, Close) and Esc
+     *  closes the panel. Unified / split is a setting (⌘⇧D). */
     onClose?: () => void;
-    /** Switch unified ↔ split (the panel header's Split button). */
-    onToggleView?: () => void;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
@@ -527,11 +522,6 @@
         </span>
       {/if}
       <span class="panel-spacer"></span>
-      {#if onToggleView}
-        <ActionButton chord={kb.chordFor('toggle-diff-layout')} onclick={onToggleView}
-          >{view === 'split' ? 'Unified' : 'Split'}</ActionButton
-        >
-      {/if}
       <ActionButton chord="Escape" title="Close the diff panel" onclick={onClose}
         >Close</ActionButton
       >

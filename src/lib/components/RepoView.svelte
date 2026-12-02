@@ -99,8 +99,6 @@
                 actions={diffActions}
                 busy={repo.busy}
                 onClose={() => panels.setDetails(false)}
-                onToggleView={() =>
-                  (repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified')}
               />
             </div>
           </div>
