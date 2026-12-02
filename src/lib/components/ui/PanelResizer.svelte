@@ -142,14 +142,14 @@
     left: 0;
   }
 
-  /* The visible line: a quiet 2px rule on the panel's edge, stopping short of
-     the rounded corners, shown only while hovered, dragged or focused
-     (matching Rowmance's split dividers). */
+  /* The visible line: a quiet 2px rule down the panel's whole edge (the
+     panels it resizes run the full height, square-cornered), shown only while
+     hovered, dragged or focused. */
   .resizer::after {
     content: '';
     position: absolute;
-    top: var(--panel-radius);
-    bottom: var(--panel-radius);
+    top: 0;
+    bottom: 0;
     width: 2px;
     border-radius: var(--radius-xs);
     background: var(--color-accent);
