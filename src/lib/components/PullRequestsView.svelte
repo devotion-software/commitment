@@ -867,7 +867,8 @@
   .toolbar {
     display: flex;
     align-items: center;
-    gap: var(--spacing-3);
+    flex-wrap: wrap;
+    gap: 8px var(--spacing-3);
     min-width: 0;
   }
   .toolbar > :global(*) {
