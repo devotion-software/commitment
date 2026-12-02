@@ -81,16 +81,70 @@ describe('Diff viewer gutter staging', () => {
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
   });
 
-  it('the hunk column (left of the line ticks) toggles every changed line', async () => {
+  it('the hunk row has a tri-state checkbox, a count and a Stage hunk button', async () => {
     const { actions, container } = setup([true, false, false]);
-    const hunk = screen.getByRole('checkbox', { name: 'Stage all changes in hunk 1' });
+    const bar = container.querySelector('.hunk-bar') as HTMLElement;
+    const hunk = within(bar).getByRole('checkbox', { name: 'Stage all changes in hunk 1' });
     expect(hunk).toHaveAttribute('aria-checked', 'mixed');
-    // It sits before the first line's gutter and spans the whole hunk.
-    const firstRow = container.querySelector('.line-row') as HTMLElement;
-    expect(firstRow.firstElementChild).toBe(hunk);
-    expect(hunk).toHaveAttribute('rowspan', '4');
-    await fireEvent.pointerDown(hunk, { button: 0 });
+    expect(bar).toHaveTextContent('1 of 3 lines staged');
+    await fireEvent.click(hunk);
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+    await fireEvent.click(within(bar).getByRole('button', { name: /Stage hunk/ }));
+    expect(actions.setStaged).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+  });
+
+  it('a fully staged hunk offers Unstage hunk', () => {
+    const { container } = setup([true, true, true]);
+    const bar = container.querySelector('.hunk-bar') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: /Unstage hunk/ })).toBeInTheDocument();
+    expect(within(bar).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('S and U stage and unstage the hunk under the cursor', async () => {
+    const { actions, container } = setup([true, false, false]);
+    const viewer = container.querySelector('.diff-viewer') as HTMLElement;
+    await fireEvent.keyDown(viewer, { key: 's' });
+    expect(actions.setStaged).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+    await fireEvent.keyDown(viewer, { key: 'u' });
+    expect(actions.setStaged).toHaveBeenLastCalledWith([]);
+  });
+
+  it('changed lines that are not staged are drawn faded', () => {
+    const { container } = setup([true, false, false]);
+    const rows = container.querySelectorAll('.line-row');
+    expect(rows[0]).not.toHaveClass('unstaged'); // context
+    expect(rows[1]).not.toHaveClass('unstaged'); // staged deletion
+    expect(rows[2]).toHaveClass('unstaged');
+    expect(rows[3]).toHaveClass('unstaged');
+  });
+
+  it('⇧-click on a gutter stages every change from the cursor to there', async () => {
+    const { actions } = setup();
+    // The cursor starts on the first change (the deletion).
+    const last = screen.getByRole('checkbox', { name: 'Stage added line 3' });
+    await fireEvent.pointerDown(last, { button: 0, shiftKey: true });
+    expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+  });
+
+  it('as the Changes panel: path, staged-lines count, Split and Close (Esc)', async () => {
+    const onClose = vi.fn();
+    const onToggleView = vi.fn();
+    const actions: DiffViewerActions = { setStaged: vi.fn(), discardLines: vi.fn() };
+    const { container } = render(DiffViewer, {
+      props: { diff: fileDiff([true, false, false]), actions, onClose, onToggleView },
+    });
+    const head = container.querySelector('.panel-head') as HTMLElement;
+    expect(head).toHaveTextContent('src/app.ts');
+    expect(head).toHaveTextContent('1 of 3 changed lines staged');
+    await fireEvent.click(within(head).getByRole('button', { name: /Split/ }));
+    expect(onToggleView).toHaveBeenCalled();
+    await fireEvent.click(within(head).getByRole('button', { name: /Close/ }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(container.querySelector('.diff-viewer') as HTMLElement, {
+      key: 'Escape',
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Diff panel keys')).toHaveTextContent('Stage / unstage hunk');
   });
 
   it('clicking the code does nothing, so text can be selected normally', async () => {
@@ -169,9 +223,9 @@ describe('Diff viewer gutter staging', () => {
     expect(viewer.style.getPropertyValue('--digits')).toBe('2');
   });
 
-  it('puts the @@ header at the left edge, with no gutter-width spacer', () => {
-    const { container } = setup();
-    const bar = container.querySelector('.hunk-bar') as HTMLElement;
+  it('a read-only diff keeps a plain @@ header at the left edge', () => {
+    render(DiffViewer, { props: { diff: fileDiff() } });
+    const bar = document.querySelector('.hunk-bar') as HTMLElement;
     expect(bar.firstElementChild).toHaveClass('hunk-title');
     expect(bar).toHaveTextContent('@@ -1,3 +1,4 @@');
   });

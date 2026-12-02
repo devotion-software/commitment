@@ -6,11 +6,16 @@
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
+  import ActionButton from '$lib/components/ui/ActionButton.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { copyText } from '$lib/util/os';
+  import { fileParts } from '$lib/util/wording';
   import { handleListKeydown, focusListItem, moveRegionFocus } from '$lib/util/listNav';
 
   const prefs = usePreferences();
+  const kb = useKeybindings();
 
   let {
     diff,
@@ -18,6 +23,8 @@
     actions = null,
     busy = false,
     showHeader = true,
+    onClose,
+    onToggleView,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
@@ -26,6 +33,12 @@
     /** The file-name header. Off where the selected file is already shown
      *  (history); a rename's old → new path still shows. */
     showHeader?: boolean;
+    /** The Changes view's diff panel (SPEC §3.4): with this set, the header
+     *  becomes the panel header (path, staged-lines count, Split, Close) and
+     *  Esc closes the panel. */
+    onClose?: () => void;
+    /** Switch unified ↔ split (the panel header's Split button). */
+    onToggleView?: () => void;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
@@ -114,7 +127,10 @@
       });
   }
 
-  function hunkState(hi: number, hunk: DiffHunk): { all: boolean; some: boolean } {
+  function hunkState(
+    hi: number,
+    hunk: DiffHunk,
+  ): { all: boolean; some: boolean; staged: number; total: number } {
     let total = 0;
     let staged = 0;
     hunk.lines.forEach((line, li) => {
@@ -122,7 +138,30 @@
       total += 1;
       if (shownStaged(hi, li, line)) staged += 1;
     });
-    return { all: total > 0 && staged === total, some: staged > 0 && staged < total };
+    return {
+      all: total > 0 && staged === total,
+      some: staged > 0 && staged < total,
+      staged,
+      total,
+    };
+  }
+
+  /** "12 of 16 changed lines staged", for the panel header. */
+  const stagedSummary = $derived.by(() => {
+    let staged = 0;
+    let total = 0;
+    diff?.hunks.forEach((hunk, hi) => {
+      const st = hunkState(hi, hunk);
+      staged += st.staged;
+      total += st.total;
+    });
+    return { staged, total };
+  });
+
+  /** S / U: stage or unstage every change in a hunk. */
+  function setHunkStaged(thi: number, target: boolean) {
+    if (!actions) return;
+    applyStaged((hi, _li, shown) => (hi === thi ? target : shown));
   }
 
   function toggleHunkStaged(thi: number, hunk: DiffHunk) {
@@ -136,10 +175,22 @@
   // over while held previews that state. Releasing applies it in one update.
   let drag = $state<{ target: boolean; keys: Set<string> } | null>(null);
 
-  function gutterDown(e: PointerEvent, hi: number, li: number, line: DiffLine) {
+  function gutterDown(e: PointerEvent, hi: number, li: number, line: DiffLine, navKey: string) {
     // Primary button only (`button` is 0 for it; secondary opens the menu).
     if (!actions || !isChange(line) || e.button > 0) return;
     e.preventDefault(); // don't start a text selection from the gutter
+    // ⇧-click: stage (or unstage) every change from the cursor to here.
+    if (e.shiftKey && cursorKey && navIndex.has(navKey)) {
+      const from = navIndex.get(cursorKey) ?? 0;
+      const to = navIndex.get(navKey) ?? 0;
+      const [a, b] = from < to ? [from, to] : [to, from];
+      anchorKey = cursorKey;
+      cursorKey = navKey;
+      toggleLines(
+        navItems.slice(a, b + 1).flatMap((n) => n.changed.map((l) => ({ hi: n.hi, li: l }))),
+      );
+      return;
+    }
     drag = { target: !shownStaged(hi, li, line), keys: new Set([key(hi, li)]) };
     window.addEventListener('pointerup', endDrag, { once: true });
   }
@@ -158,6 +209,11 @@
     // preview in the same update — no frame showing the old state.
     applyStaged((hi, li, shown) => (d.keys.has(key(hi, li)) ? d.target : shown));
     drag = null;
+  }
+
+  /** A changed line that isn't going in the commit: drawn faded. */
+  function isUnstaged(hi: number, cell: { line: DiffLine; index: number } | null): boolean {
+    return !!actions && !!cell && isChange(cell.line) && !shownStaged(hi, cell.index, cell.line);
   }
 
   function gutterLabel(line: DiffLine, staged: boolean): string {
@@ -332,7 +388,21 @@
     if (e.key === 'Escape' && !mod) {
       e.preventDefault();
       if (anchorKey) anchorKey = null;
-      else stepBack();
+      else {
+        stepBack();
+        onClose?.();
+      }
+      return;
+    }
+    // S / U: stage / unstage the whole hunk under the cursor (scoped to the
+    // diff, so they never fire while typing).
+    const letter = e.key.toLowerCase();
+    if (!mod && !e.shiftKey && (letter === 's' || letter === 'u') && actions) {
+      const cur = navItems[cursorIndex];
+      if (cur) {
+        e.preventDefault();
+        setHunkStaged(cur.hi, letter === 's');
+      }
       return;
     }
     if (!mod && (e.key === ']' || e.key === '[')) {
@@ -429,6 +499,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="diff-viewer selectable"
+  class:stageable={!!actions}
   style:--digits={numberDigits}
   role="region"
   aria-label={diff ? `Diff for ${diff.path}` : 'Diff viewer'}
@@ -445,7 +516,31 @@
   {:else if diff.hunks.length === 0}
     <div class="placeholder">No changes to display.</div>
   {:else}
-    {#if diff.oldPath && diff.oldPath !== diff.path}
+    {#if onClose}
+      {@const parts = fileParts(diff.path)}
+      <div class="panel-head">
+        <span
+          class="panel-path mono"
+          title={diff.oldPath ? `${diff.oldPath} → ${diff.path}` : diff.path}
+        >
+          {#if parts.dir}<span class="dir">{parts.dir}/</span>{/if}<b>{parts.name}</b>
+        </span>
+        {#if actions && stagedSummary.total}
+          <span class="panel-count">
+            {stagedSummary.staged} of {stagedSummary.total} changed lines staged
+          </span>
+        {/if}
+        <span class="panel-spacer"></span>
+        {#if onToggleView}
+          <ActionButton chord={kb.chordFor('toggle-diff-layout')} onclick={onToggleView}
+            >{view === 'split' ? 'Unified' : 'Split'}</ActionButton
+          >
+        {/if}
+        <ActionButton chord="Escape" title="Close the diff panel" onclick={onClose}
+          >Close</ActionButton
+        >
+      </div>
+    {:else if diff.oldPath && diff.oldPath !== diff.path}
       <div class="diff-header">
         <span class="mono">{diff.oldPath} → {diff.path}</span>
       </div>
@@ -457,9 +552,41 @@
 
     {#each diff.hunks as hunk, hi (hi)}
       <div class="hunk">
-        <div class="hunk-bar">
-          <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
-        </div>
+        {#if actions}
+          {@const st = hunkState(hi, hunk)}
+          <div class="hunk-bar stageable">
+            <button
+              class="box hunk-box"
+              class:on={st.all}
+              class:some={st.some}
+              role="checkbox"
+              aria-checked={st.some ? 'mixed' : st.all}
+              aria-label={st.all
+                ? `Unstage all changes in hunk ${hi + 1}`
+                : `Stage all changes in hunk ${hi + 1}`}
+              tabindex="-1"
+              onclick={() => toggleHunkStaged(hi, hunk)}
+            >
+              {#if st.all}
+                <CheckIcon width={10} height={10} strokeWidth={3.5} />
+              {:else if st.some}
+                <span class="dash"></span>
+              {/if}
+            </button>
+            <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
+            <span class="hunk-count">{st.staged} of {st.total} lines staged</span>
+            <ActionButton
+              chord={st.all ? 'u' : 's'}
+              disabled={busy}
+              onclick={() => setHunkStaged(hi, !st.all)}
+              >{st.all ? 'Unstage hunk' : 'Stage hunk'}</ActionButton
+            >
+          </div>
+        {:else}
+          <div class="hunk-bar">
+            <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
+          </div>
+        {/if}
 
         {#if view === 'split'}
           {@const rows = splitRows(hunk.lines)}
@@ -475,10 +602,10 @@
                   tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
                   aria-label={`Row ${row.left?.line.oldLineno ?? ''} / ${row.right?.line.newLineno ?? ''}`}
                 >
-                  {#if ri === 0}{@render hunkCol(hi, hunk, rows.length)}{/if}
-                  {@render gutter(hi, row.left, 'old')}
+                  {@render gutter(hi, row.left, 'old', nk)}
                   <td
                     class="line {row.left?.line.kind ?? 'empty'}"
+                    class:unstaged={isUnstaged(hi, row.left)}
                     oncontextmenu={(e) =>
                       row.left && openLineMenu(e, hi, row.left.index, row.left.line)}
                     >{#if row.left}{@html highlightLine(
@@ -486,9 +613,10 @@
                         language,
                       )}{/if}</td
                   >
-                  {@render gutter(hi, row.right, 'new')}
+                  {@render gutter(hi, row.right, 'new', nk)}
                   <td
                     class="line {row.right?.line.kind ?? 'empty'}"
+                    class:unstaged={isUnstaged(hi, row.right)}
                     oncontextmenu={(e) =>
                       row.right && openLineMenu(e, hi, row.right.index, row.right.line)}
                     >{#if row.right}{@html highlightLine(
@@ -507,6 +635,7 @@
                 {@const nk = `${hi}:${li}`}
                 <tr
                   class="line-row {line.kind}"
+                  class:unstaged={isUnstaged(hi, { line, index: li })}
                   class:in-range={inRange(nk)}
                   data-nav-key={nk}
                   data-nav-index={navIndex.get(nk)}
@@ -522,8 +651,7 @@
                   }`}
                   oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                 >
-                  {#if li === 0}{@render hunkCol(hi, hunk, hunk.lines.length)}{/if}
-                  {@render gutter(hi, { line, index: li }, 'both')}
+                  {@render gutter(hi, { line, index: li }, 'both', nk)}
                   <td class="line"
                     >{@html highlightLine(line.content.replace(/\n$/, ''), language)}</td
                   >
@@ -542,56 +670,27 @@
       <table class="diff-table" class:split={view === 'split'}>
         <tbody>
           <tr>
-            {#if actions}<td class="hunk-col filler"></td>{/if}
             <!-- The same (empty) gutter cells as the rows above, so the
                  column lines continue exactly in line with them. -->
-            {@render gutter(-1, null, view === 'split' ? 'old' : 'both')}
+            {@render gutter(-1, null, view === 'split' ? 'old' : 'both', '')}
             <td class="line"></td>
             {#if view === 'split'}
-              {@render gutter(-1, null, 'new')}
+              {@render gutter(-1, null, 'new', '')}
               <td class="line"></td>
             {/if}
           </tr>
         </tbody>
       </table>
     </div>
-  {/if}
-
-  <!-- The hunk column, GitHub Desktop-style: a strip to the left of the line
-       ticks spanning the whole hunk. Click anywhere on it to stage/unstage
-       every change in the hunk. Styled like a line's gutter: tinted with a
-       check when all of it is staged, lighter with a dash when some is. -->
-  {#snippet hunkCol(hi: number, hunk: DiffHunk, span: number)}
-    {#if actions}
-      {@const st = hunkState(hi, hunk)}
-      <td
-        class="hunk-col"
-        class:staged={st.all}
-        class:partial={st.some}
-        rowspan={span}
-        role="checkbox"
-        aria-checked={st.some ? 'mixed' : st.all}
-        aria-label={st.all
-          ? `Unstage all changes in hunk ${hi + 1}`
-          : `Stage all changes in hunk ${hi + 1}`}
-        tabindex="-1"
-        title={st.all ? 'Unstage this hunk (H)' : 'Stage this hunk (H)'}
-        onpointerdown={(e) => {
-          if (e.button > 0) return;
-          e.preventDefault();
-          toggleHunkStaged(hi, hunk);
-        }}
-      >
-        <span class="hunk-mark" aria-hidden="true">
-          {#if st.all}
-            <CheckIcon width={10} height={10} strokeWidth={3.5} />
-          {:else if st.some}
-            <span class="dash"></span>
-          {/if}
-        </span>
-      </td>
+    {#if actions && onClose}
+      <div class="shortcut-strip" aria-label="Diff panel keys">
+        <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Move line</span>
+        <span><Kbd single chord="Space" /> Stage / unstage line</span>
+        <span><Kbd single chord="Shift" />-click Range</span>
+        <span><Kbd single chord="s" /> / <Kbd single chord="u" /> Stage / unstage hunk</span>
+      </div>
     {/if}
-  {/snippet}
+  {/if}
 
   <!-- A line's gutter: line number(s) plus, for a changed line in a stageable
        diff, the staging control (filled + ✓ when staged). -->
@@ -599,6 +698,7 @@
     hi: number,
     cell: { line: DiffLine; index: number } | null,
     numbers: 'old' | 'new' | 'both',
+    navKey: string,
   )}
     {@const stageable = !!actions && !!cell && isChange(cell.line)}
     {@const staged = !!cell && stageable && shownStaged(hi, cell.index, cell.line)}
@@ -612,14 +712,18 @@
       tabindex={stageable ? -1 : undefined}
       title={stageable
         ? staged
-          ? 'Click to unstage · drag for more lines · Space'
-          : 'Click to stage · drag for more lines · Space'
+          ? 'Click to unstage · drag or ⇧-click for more lines · Space'
+          : 'Click to stage · drag or ⇧-click for more lines · Space'
         : undefined}
-      onpointerdown={(e) => cell && gutterDown(e, hi, cell.index, cell.line)}
+      onpointerdown={(e) => cell && gutterDown(e, hi, cell.index, cell.line, navKey)}
       onpointerenter={() => cell && gutterEnter(hi, cell.index, cell.line)}
     >
       <span class="mark" aria-hidden="true">
-        {#if stageable}<CheckIcon width={10} height={10} strokeWidth={3.5} />{/if}
+        {#if stageable}
+          <span class="box" class:on={staged}>
+            {#if staged}<CheckIcon width={9} height={9} strokeWidth={3.5} />{/if}
+          </span>
+        {/if}
       </span>
       {#if numbers !== 'new'}<span class="no">{cell?.line.oldLineno ?? ''}</span>{/if}
       {#if numbers !== 'old'}<span class="no">{cell?.line.newLineno ?? ''}</span>{/if}
@@ -719,9 +823,8 @@
   }
 
   /* Gutter widths: a staging mark plus one (split) or two (unified) line-number
-     columns. The hunk handle spans the same width so it sits over the gutter. */
+     columns. */
   .diff-viewer {
-    --hunk-w: 18px;
     --mark-w: 14px;
     /* Digits of the widest line number (set inline) plus a little padding. */
     --no-w: calc(var(--digits, 3) * 1ch + 10px);
@@ -736,6 +839,98 @@
     align-items: stretch;
     background: var(--color-diff-hunk-header-bg);
     color: var(--color-diff-hunk-header-text);
+  }
+  /* The staging diff gets a roomier gutter (its checkbox column) and hunk
+     rows with their own checkbox, count and button. */
+  .diff-viewer.stageable {
+    --mark-w: 30px;
+  }
+  .hunk-bar.stageable {
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px 6px calc((var(--mark-w) - 16px) / 2);
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .hunk + .hunk .hunk-bar.stageable {
+    margin-top: 14px;
+  }
+  .hunk-bar.stageable .hunk-title {
+    padding: 0;
+    color: var(--color-text-faint);
+  }
+  .hunk-count {
+    flex-shrink: 0;
+    font-family: var(--font-family-ui);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
+  /* ── The Changes view's panel header and key strip (SPEC §3.4) ── */
+  .panel-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+    flex-shrink: 0;
+    min-height: 46px;
+    padding: 0 14px;
+    /* Opaque even where the card colour is translucent (classic themes):
+       lines scroll beneath it. */
+    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--color-bg-opaque);
+    border-bottom: 1px solid var(--color-border);
+    font-family: var(--font-family-ui);
+  }
+  .panel-head,
+  .panel-head * {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .panel-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-primary);
+  }
+  .panel-path .dir {
+    color: var(--color-text-faint);
+  }
+  .panel-count {
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-accent-text);
+    white-space: nowrap;
+  }
+  .panel-spacer {
+    flex: 1;
+  }
+  .shortcut-strip {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-1) var(--spacing-4);
+    flex-shrink: 0;
+    padding: 9px 14px;
+    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--color-bg-opaque);
+    border-top: 1px solid var(--color-border);
+    font-family: var(--font-family-ui);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .shortcut-strip > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
   }
   /* @@ header: from the left edge, selectable like the code. */
   .hunk-title {
@@ -754,59 +949,6 @@
   }
   .diff-fill .diff-table {
     height: 100%;
-  }
-  .hunk-col.filler,
-  .hunk-col.filler:hover {
-    cursor: default;
-    background: none;
-  }
-
-  /* ── Hunk column ──────────────────────────────────────────────────────────── */
-  .hunk-col {
-    width: var(--hunk-w);
-    min-width: var(--hunk-w);
-    vertical-align: top;
-    text-align: center;
-    cursor: pointer;
-    color: var(--color-accent);
-    border-right: 1px solid var(--color-border);
-    -webkit-user-select: none;
-    user-select: none;
-    transition: background-color var(--transition-fast);
-  }
-  .hunk-col:hover {
-    background-color: var(--color-accent-subtle);
-  }
-  /* Same language as a staged line's gutter. */
-  .hunk-col.staged {
-    background-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
-  }
-  .hunk-col.partial {
-    background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  }
-  .hunk-col.staged:hover {
-    background-color: color-mix(in srgb, var(--color-accent) 38%, transparent);
-  }
-  .hunk-col.partial:hover {
-    background-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
-  }
-  .hunk-mark {
-    position: sticky;
-    top: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 20px;
-  }
-  .hunk-mark .dash {
-    width: 8px;
-    height: 2px;
-    border-radius: 1px;
-    background: currentColor;
-  }
-  /* Hovering the hunk column previews which lines it affects. */
-  .hunk:has(.hunk-col:hover) .gutter.stageable {
-    background-image: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle));
   }
 
   .hunk-title {
@@ -857,9 +999,6 @@
     width: var(--mark-w);
     height: 1em;
     vertical-align: -1px;
-    color: var(--color-accent);
-    opacity: 0;
-    transition: opacity var(--transition-fast);
   }
   .gutter .no {
     display: inline-block;
@@ -877,35 +1016,72 @@
   .gutter.stageable {
     cursor: pointer;
     color: var(--color-text-muted);
+  }
+
+  /* ── Checkboxes (SPEC §3.4): a 14px box per changed line, 16px per hunk —
+     ✓ on accent when staged, – when a hunk is partly staged, else an empty
+     outline. ── */
+  .box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--color-line);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-text-on-accent);
     transition:
-      box-shadow var(--transition-fast),
-      color var(--transition-fast);
+      background-color var(--duration-state) var(--ease-out),
+      border-color var(--duration-state) var(--ease-out);
   }
-  /* Hover: a soft tint, with a faint check previewing what a click does. */
-  .gutter.stageable:hover {
-    background-image: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle));
+  .box.on {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
   }
-  .gutter.stageable:hover .mark {
-    opacity: 0.35;
+  .box.some {
+    background: var(--color-accent-strong);
+    border-color: var(--color-accent);
+    color: var(--color-accent-text);
   }
-  /* Staged: an accent-tinted gutter with a strip down its edge (runs of staged
-     lines join into one continuous bar), a check, and darker line numbers —
-     clearly "in" at a glance without a solid block of colour. */
-  .gutter.staged,
-  .gutter.staged.addition,
-  .gutter.staged.deletion {
-    background-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
-    box-shadow: inset 3px 0 0 var(--color-accent);
-    color: var(--color-text-primary);
-    font-weight: var(--font-weight-medium);
+  .box .dash {
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
   }
-  .gutter.staged:hover {
-    background-image: none;
-    background-color: color-mix(in srgb, var(--color-accent) 38%, transparent);
+  .gutter.stageable:hover .box:not(.on) {
+    border-color: var(--color-accent);
   }
-  .gutter.staged .mark,
-  .gutter.staged:hover .mark {
-    opacity: 1;
+  .hunk-box {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .hunk-box:hover:not(.on) {
+    border-color: var(--color-accent);
+  }
+
+  /* A changed line that isn't going in the commit: faded, on the unstaged
+     diff colours, so what will be committed reads at a glance. */
+  .line-row.unstaged > td,
+  .line.unstaged,
+  .split .line-row .gutter:has(+ .line.unstaged) {
+    opacity: 0.5;
+    transition: opacity var(--duration-state) var(--ease-out);
+  }
+  .line-row.unstaged:hover > td {
+    opacity: 0.8;
+  }
+  .line-row.addition.unstaged,
+  .line.addition.unstaged {
+    background: var(--color-diff-added-bg-unstaged);
+  }
+  .line-row.deletion.unstaged,
+  .line.deletion.unstaged {
+    background: var(--color-diff-removed-bg-unstaged);
   }
 
   /* The code cell: just code, clear of the gutter. Wrapped lines continue
@@ -937,9 +1113,6 @@
   }
   .gutter.deletion .sgn {
     color: var(--color-diff-removed-text);
-  }
-  .gutter.staged .sgn {
-    color: inherit;
   }
 
   /* Keyboard-focused line (↑/↓ navigation) — an accent bar on the code's left

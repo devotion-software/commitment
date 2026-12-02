@@ -8,18 +8,6 @@ import { tick } from 'svelte';
 import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
 import { usePanels, __resetPanelsStore } from '$lib/stores/panels.svelte';
 
-// jsdom has no PointerEvent; a MouseEvent carries the clientX the drag reads.
-if (typeof window.PointerEvent === 'undefined') {
-  class PointerEvent extends MouseEvent {
-    pointerId: number;
-    constructor(type: string, init: PointerEventInit = {}) {
-      super(type, init);
-      this.pointerId = init.pointerId ?? 0;
-    }
-  }
-  (window as unknown as { PointerEvent: typeof PointerEvent }).PointerEvent = PointerEvent;
-}
-
 describe('PanelResizer', () => {
   beforeEach(() => {
     localStorage.clear();
