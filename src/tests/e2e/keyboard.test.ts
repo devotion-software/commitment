@@ -259,6 +259,30 @@ describe('changes view keys', () => {
     expect(push).toHaveBeenCalledWith('origin');
   });
 
+  it('collapsing a section clears its selection and hides its Stage button', async () => {
+    const { repo } = setup();
+    expect(screen.getByRole('button', { name: /^Stage Space/ })).toBeInTheDocument();
+    // Nothing selected in Staged: no (useless) Unstage button.
+    expect(screen.queryByRole('button', { name: /^Unstage Space/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show or hide Changed' }));
+    await tick();
+    expect(repo.selection).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Stage Space/ })).toBeNull();
+  });
+
+  it('with no file selected, ↓ picks the first file and opens its section', async () => {
+    const { repo } = setup();
+    const chev = screen.getByRole('button', { name: 'Show or hide Changed' });
+    await fireEvent.click(chev);
+    await tick();
+    expect(repo.selection).toBeNull();
+    await fireEvent.keyDown(chev, { key: 'ArrowDown' });
+    await tick();
+    expect(chev).toHaveAttribute('aria-expanded', 'true');
+    expect(repo.selection).toEqual({ file: 'a.ts', staged: false });
+    expect(document.activeElement).toBe(screen.getByRole('option', { name: /a\.ts/ }));
+  });
+
   it('a section with nothing to do shows no buttons', () => {
     setup({ unstaged: [] });
     expect(screen.queryByRole('button', { name: /Stage all/ })).toBeNull();

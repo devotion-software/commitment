@@ -20,7 +20,7 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { copyText } from '$lib/util/os';
-  import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
+  import { handleListKeydown, focusListItem, isTextEntry, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
   import { fullTime, relTime, shortTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
@@ -219,22 +219,52 @@
   }
 
   // Keep a file selected so the diff panel and roving focus have a target:
-  // the first changed file (else the first staged) whenever the selection
-  // isn't in its list any more.
+  // the first file in an open section, once the status first arrives and
+  // whenever the selected file leaves its list. A collapsed section holds no
+  // selection: collapsing it clears the selection, and ↑/↓ (below) picks
+  // the first file again.
+  const changedOpen = $derived(isOpen('changed', changed.length > 0));
+  const stagedOpen = $derived(isOpen('staged', staged.length > 0));
+  let pickedOnce = false;
   $effect(() => {
-    // Read both lists up front so this re-runs when the status arrives (a
+    // Read everything up front so this re-runs when the status arrives (a
     // short-circuit on an empty selection would otherwise never track them).
     const lists = { changed, staged };
+    const open = { changed: changedOpen, staged: stagedOpen };
     const sel = repo.selection;
-    const valid =
-      !!sel && (sel.staged ? lists.staged : lists.changed).some((e) => e.path === sel.file);
-    if (valid) return;
     untrack(() => {
-      if (changed[0]) void repo.select(changed[0].path, false);
-      else if (staged[0]) void repo.select(staged[0].path, true);
-      else if (sel) repo.clearSelection();
+      if (sel) {
+        pickedOnce = true;
+        const side: Side = sel.staged ? 'staged' : 'changed';
+        if (!lists[side].some((e) => e.path === sel.file)) return pickFirst(open);
+        if (!open[side]) repo.clearSelection();
+        return;
+      }
+      if (!pickedOnce && (lists.changed.length || lists.staged.length)) pickFirst(open);
     });
   });
+
+  function pickFirst(open: Record<Side, boolean>) {
+    pickedOnce = true;
+    if (open.changed && changed[0]) void repo.select(changed[0].path, false);
+    else if (open.staged && staged[0]) void repo.select(staged[0].path, true);
+    else if (repo.selection) repo.clearSelection();
+  }
+
+  /** ↑/↓ with no file selected: the first file, opening its section. */
+  async function onRootKeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || repo.selection) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const target = e.target as HTMLElement;
+    if (isTextEntry(target) || target.closest('[data-commit-list], [role="listbox"]')) return;
+    const side: Side | null = changed.length ? 'changed' : staged.length ? 'staged' : null;
+    if (!side) return;
+    e.preventDefault();
+    if (!isOpen(side, true)) repo.sectionOverrides = { ...repo.sectionOverrides, [side]: true };
+    await tick();
+    await selectAndFocus(side, 0);
+  }
 
   // Grab focus once when the view first has rows (never mid-refresh, and
   // never while the user is typing a commit message).
@@ -305,7 +335,17 @@
   );
 </script>
 
-<div class="changes" bind:this={rootEl}>
+<!-- With no file selected, ↑/↓ anywhere here picks the first one
+     (data-arrow-entry: an arrow pressed with nothing focused lands here). -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="changes"
+  bind:this={rootEl}
+  tabindex="-1"
+  data-focus-target
+  data-arrow-entry
+  onkeydown={onRootKeydown}
+>
   <div class="column">
     <SectionCard
       {repo}
@@ -317,12 +357,14 @@
       hasAction={changed.length > 0}
     >
       {#snippet actions()}
-        <ActionButton
-          chord="Space"
-          disabled={selectedIndex('changed') < 0 || repo.busy}
-          title="Stage the selected file"
-          onclick={() => moveSelected('changed')}>Stage</ActionButton
-        >
+        {#if selectedIndex('changed') >= 0}
+          <ActionButton
+            chord="Space"
+            disabled={repo.busy}
+            title="Stage the selected file"
+            onclick={() => moveSelected('changed')}>Stage</ActionButton
+          >
+        {/if}
         <ActionButton
           chord={kb.chordFor('stage-all')}
           disabled={!changed.length || repo.busy}
@@ -358,12 +400,14 @@
       hasAction={staged.length > 0}
     >
       {#snippet actions()}
-        <ActionButton
-          chord="Space"
-          disabled={selectedIndex('staged') < 0 || repo.busy}
-          title="Unstage the selected file"
-          onclick={() => moveSelected('staged')}>Unstage</ActionButton
-        >
+        {#if selectedIndex('staged') >= 0}
+          <ActionButton
+            chord="Space"
+            disabled={repo.busy}
+            title="Unstage the selected file"
+            onclick={() => moveSelected('staged')}>Unstage</ActionButton
+          >
+        {/if}
         <ActionButton
           chord={kb.chordFor('unstage-all')}
           disabled={!staged.length || repo.busy}
@@ -655,6 +699,7 @@
     height: 100%;
     overflow-y: auto;
     padding: var(--spacing-6);
+    outline: none;
   }
   .column {
     display: flex;
@@ -849,10 +894,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .mono {
-    font-family: var(--font-family-mono);
   }
 
   .mono {

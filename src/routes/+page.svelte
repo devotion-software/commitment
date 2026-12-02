@@ -721,6 +721,12 @@
     for (const region of preferred) {
       if (region && focusRegionEntry(region)) {
         e.preventDefault();
+        // A panel that acts on the first arrow itself (Changes with no file
+        // selected picks the first file) gets the key too.
+        const entry = document.activeElement as HTMLElement | null;
+        if (entry?.hasAttribute('data-arrow-entry')) {
+          entry.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true }));
+        }
         return true;
       }
     }
