@@ -16,9 +16,7 @@
   const duplicate = $derived(
     repo.remotes.some((r) => r.name.toLowerCase() === name.trim().toLowerCase()),
   );
-  const canAdd = $derived(
-    !adding && name.trim().length > 0 && url.trim().length > 0 && !duplicate,
-  );
+  const canAdd = $derived(!adding && name.trim().length > 0 && url.trim().length > 0 && !duplicate);
 
   function reset() {
     name = 'origin';

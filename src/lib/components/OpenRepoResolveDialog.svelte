@@ -57,7 +57,9 @@
 
         <button class="choice primary-choice" onclick={onInit} disabled={busy}>
           <span class="choice-title">Initialize a repository here</span>
-          <span class="choice-sub">Run <span class="mono">git init</span> to turn this folder into a repository.</span>
+          <span class="choice-sub"
+            >Run <span class="mono">git init</span> to turn this folder into a repository.</span
+          >
         </button>
 
         <button class="choice" onclick={onUseParent} disabled={busy || !parentRepo}>
