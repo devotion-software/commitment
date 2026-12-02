@@ -130,7 +130,12 @@
     transform: translateX(-50%);
     border: 1px solid var(--color-border-strong);
     border-radius: 999px;
-    background: var(--color-bg-control);
+    /* Solid underneath (control colours can be translucent), plus a blur, so
+       the rows scrolling behind never show through the label. */
+    background:
+      linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
@@ -138,7 +143,8 @@
     animation: reveal var(--duration-reveal) var(--ease-out) both;
   }
   .more:hover {
-    background: var(--color-bg-hover);
+    background:
+      linear-gradient(var(--color-bg-hover), var(--color-bg-hover)), var(--color-bg-opaque);
     color: var(--color-text-primary);
   }
   @keyframes reveal {
