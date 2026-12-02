@@ -8,6 +8,7 @@
   import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
   import Sidebar from './Sidebar.svelte';
+  import BranchesView from './BranchesView.svelte';
   import PrPanel from './PrPanel.svelte';
   import BisectBar from './BisectBar.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
@@ -107,7 +108,7 @@
     {:else if repo.view === 'history'}
       <div class="split"><HistoryView {repo} /></div>
     {:else if repo.view === 'branches'}
-      <div class="split"><Sidebar {repo} detailed section="branches" /></div>
+      <div class="split"><BranchesView {repo} /></div>
     {:else if repo.view === 'stashes'}
       <div class="split"><Sidebar {repo} section="stashes" /></div>
     {:else if repo.view === 'prs'}

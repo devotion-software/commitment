@@ -261,6 +261,21 @@ export function contributors(path: string): Promise<Contributor[]> {
   return invoke<Contributor[]>('contributors', { path });
 }
 
+/** Push any local branch (Branches › Publish), setting its upstream. */
+export function pushBranch(path: string, remote: string, branch: string): Promise<void> {
+  return invoke('push_branch', { path, remote, branch });
+}
+
+/** Switch to a remote branch via a local tracking copy; returns its name. */
+export function checkoutRemoteBranch(path: string, branch: string): Promise<string> {
+  return invoke<string>('checkout_remote_branch', { path, branch });
+}
+
+/** Merge a branch into the current one. */
+export function mergeBranch(path: string, branch: string): Promise<PullOutcome> {
+  return invoke<PullOutcome>('merge_branch', { path, branch });
+}
+
 /** Where the current branch stands on its remote. */
 export function remoteOverview(path: string): Promise<RemoteOverview> {
   return invoke<RemoteOverview>('remote_overview', { path });

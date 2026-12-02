@@ -1,0 +1,1105 @@
+<!--
+  BranchesView — the Branches screen (SPEC §5): filter + chips over two cards,
+  "Local branches" (current first) and "Only on <forge>" (remote branches with
+  no local copy). Each row: name + badges, last commit, who, vs <forge>,
+  vs main, extras. The selected branch's details panel (⌘I) says in one
+  sentence where it stands, lists the facts, and offers the actions that make
+  sense for it.
+-->
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { BranchStats } from '$lib/types';
+  import { usePanels } from '$lib/stores/panels.svelte';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
+  import ActionButton from '$lib/components/ui/ActionButton.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
+  import { newPullRequestUrl, plural, remoteLabel, thisComputer } from '$lib/util/wording';
+  import { openExternal } from '$lib/util/os';
+  import { relTime } from '$lib/util/time';
+  import { onMount, tick, untrack } from 'svelte';
+
+  let { repo }: { repo: RepoStore } = $props();
+
+  const panels = usePanels();
+  const accounts = useAccounts();
+  const kb = useKeybindings();
+  const toast = useToast();
+
+  onMount(() => {
+    accounts.load();
+    if (repo.branchStats === null) void repo.loadBranchStats();
+  });
+
+  const STALE_DAYS = 30;
+  const now = () => Math.floor(Date.now() / 1000);
+
+  const forge = $derived(remoteLabel(repo.remotes, repo.status?.upstream));
+  const currentName = $derived(repo.status?.branch ?? null);
+  const stats = $derived(repo.branchStats ?? []);
+
+  /** How a branch is shown: remote-only ones without their `origin/`. */
+  const display = (b: BranchStats) =>
+    b.remoteOnly ? b.name.slice(b.name.indexOf('/') + 1) : b.name;
+
+  const isBase = (b: BranchStats) => !b.remoteOnly && b.base === b.name;
+  const isMerged = (b: BranchStats) =>
+    !isBase(b) && (b.mergeState === 'merged' || b.mergeState === 'squashed');
+  const isStale = (b: BranchStats) =>
+    !!b.lastCommitTime && now() - b.lastCommitTime > STALE_DAYS * 86_400;
+  const localOnly = (b: BranchStats) => !b.remoteOnly && !b.upstream && !b.upstreamGone;
+
+  /** My names: git config plus linked accounts (authors are known by name). */
+  const myNames = $derived(
+    new Set(
+      [repo.identity?.name, ...accounts.accounts.flatMap((a) => [a.displayName, a.username])]
+        .filter((n): n is string => !!n)
+        .map((n) => n.toLowerCase()),
+    ),
+  );
+  const isMine = (b: BranchStats) =>
+    b.authors.some((a) => myNames.has(a.name.toLowerCase())) ||
+    (!!b.lastCommitAuthor && myNames.has(b.lastCommitAuthor.toLowerCase()));
+
+  // ── Filters ────────────────────────────────────────────────────────────────
+  type Chip = 'all' | 'mine' | 'local' | 'merged' | 'stale';
+  let chip = $state<Chip>('all');
+  let query = $state('');
+  const CHIPS = $derived<{ id: Chip; label: string }[]>([
+    { id: 'all', label: 'All' },
+    { id: 'mine', label: 'Mine' },
+    { id: 'local', label: `Not on ${forge}` },
+    { id: 'merged', label: 'Merged · safe to delete' },
+    { id: 'stale', label: `Stale > ${STALE_DAYS} days` },
+  ]);
+  const passes = (b: BranchStats) => {
+    if (query.trim() && !display(b).toLowerCase().includes(query.trim().toLowerCase()))
+      return false;
+    switch (chip) {
+      case 'mine':
+        return isMine(b);
+      case 'local':
+        return localOnly(b);
+      case 'merged':
+        return isMerged(b) && !b.isHead;
+      case 'stale':
+        return isStale(b);
+      default:
+        return true;
+    }
+  };
+
+  const local = $derived(
+    stats
+      .filter((b) => !b.remoteOnly && passes(b))
+      .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+  );
+  const remoteOnly = $derived(stats.filter((b) => b.remoteOnly && passes(b)));
+  /** Both groups in order, for one keyboard list. */
+  const ordered = $derived([...local, ...remoteOnly]);
+
+  // ── Selection ──────────────────────────────────────────────────────────────
+  let selectedName = $state<string | null>(null);
+  const selected = $derived(ordered.find((b) => b.name === selectedName) ?? null);
+  const selectedIndex = $derived(ordered.findIndex((b) => b.name === selectedName));
+
+  // Keep something selected: the current branch first.
+  $effect(() => {
+    const list = ordered;
+    if (!list.length || list.some((b) => b.name === selectedName)) return;
+    untrack(() => (selectedName = list[0].name));
+  });
+
+  let rootEl = $state<HTMLDivElement>();
+  let filterEl = $state<HTMLInputElement>();
+  const rowEl = (i: number) => rootEl?.querySelector<HTMLElement>(`[data-branch-index="${i}"]`);
+
+  function selectAt(i: number) {
+    const b = ordered[i];
+    if (!b) return;
+    selectedName = b.name;
+    rowEl(i)?.focus();
+  }
+
+  let grabbed = false;
+  $effect(() => {
+    if (grabbed || !ordered.length) return;
+    grabbed = true;
+    if (mayGrabFocus()) void tick().then(() => selectAt(Math.max(0, selectedIndex)));
+  });
+
+  function onListKeydown(e: KeyboardEvent) {
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      filterEl?.focus();
+      return;
+    }
+    if (e.key === 'F2' && selected && !selected.remoteOnly) {
+      e.preventDefault();
+      startRename();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && selected && canDelete(selected)) {
+      e.preventDefault();
+      confirmDelete = selected.name;
+      return;
+    }
+    handleListKeydown(e, {
+      count: ordered.length,
+      index: selectedIndex,
+      select: selectAt,
+      activate: (i) => {
+        const b = ordered[i];
+        if (b && !b.isHead) void switchTo(b);
+      },
+    });
+  }
+
+  // ── Words ──────────────────────────────────────────────────────────────────
+  type Badge = { label: string; kind: 'current' | 'merged' | 'stale' | 'gone' };
+  function badges(b: BranchStats): Badge[] {
+    const out: Badge[] = [];
+    if (b.isHead) out.push({ label: 'Current', kind: 'current' });
+    if (isMerged(b)) out.push({ label: 'Merged', kind: 'merged' });
+    if (b.upstreamGone) out.push({ label: 'Remote deleted', kind: 'gone' });
+    if (isStale(b)) out.push({ label: 'Stale', kind: 'stale' });
+    return out;
+  }
+
+  /** The vs-<forge> column: short words and a tone. */
+  function vsRemote(b: BranchStats): { text: string; tone: string } {
+    if (b.remoteOnly) return { text: `↓ Not on ${thisComputer()}`, tone: 'muted' };
+    if (b.upstreamGone) return { text: `Deleted on ${forge}`, tone: 'danger' };
+    if (!b.upstream) return { text: `Only on ${thisComputer()}`, tone: 'warning' };
+    const parts = [];
+    if (b.ahead) parts.push(`↑${b.ahead} to push`);
+    if (b.behind) parts.push(`↓${b.behind} to pull`);
+    if (!parts.length) return { text: '✓ Up to date', tone: 'success' };
+    return { text: parts.join(' '), tone: b.ahead ? 'accent' : 'info' };
+  }
+
+  function vsMain(b: BranchStats): string {
+    if (!b.base) return '—';
+    if (isBase(b)) return `This is ${b.base}`;
+    if (b.baseAhead === null) return '—';
+    if (!b.baseAhead && !b.baseBehind) return `Same as ${b.base}`;
+    return `${b.baseAhead} ahead · ${b.baseBehind} behind`;
+  }
+
+  function initials(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    return (
+      parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2)
+    ).toUpperCase();
+  }
+  const COLOURS = [
+    'var(--color-accent)',
+    'var(--color-warning)',
+    'var(--color-success)',
+    'var(--color-info)',
+    'var(--color-danger)',
+  ];
+  function colour(seed: string): string {
+    let h = 0;
+    for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    return COLOURS[Math.abs(h) % COLOURS.length];
+  }
+
+  /** Uncommitted files in the working tree (only the current branch has them). */
+  const dirtyCount = $derived.by(() => {
+    const s = repo.status;
+    if (!s) return 0;
+    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
+  });
+
+  /** One plain sentence for where the branch stands (SPEC §5). */
+  function sentence(b: BranchStats): string {
+    if (b.isHead) {
+      if (localOnly(b)) return `You are working on this branch. It isn't on ${forge} yet.`;
+      if (b.ahead)
+        return `You are working on this branch. It has ${plural(b.ahead, 'commit')} that aren't on ${forge} yet.`;
+      return 'You are working on this branch.';
+    }
+    if (b.remoteOnly)
+      return "A teammate's branch. Check it out to get a local copy you can work on.";
+    if (isMerged(b))
+      return `Everything on this branch is already in ${b.base}. It's safe to delete.`;
+    if (b.upstreamGone)
+      return `${forge} deleted this branch, usually after its pull request was merged. You can probably delete it here too.`;
+    if (localOnly(b)) {
+      const n = b.baseAhead ?? 0;
+      return n
+        ? `This branch only exists on ${thisComputer()}. If you delete it or lose this computer, its ${plural(n, 'commit')} are gone.`
+        : `This branch only exists on ${thisComputer()}.`;
+    }
+    return `A local branch that is also on ${forge}.`;
+  }
+
+  function fullDate(ts: number): string {
+    return new Date(ts * 1000).toLocaleDateString(undefined, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+
+  // ── Actions ────────────────────────────────────────────────────────────────
+  const canDelete = (b: BranchStats) => !b.isHead && !b.remoteOnly;
+
+  async function switchTo(b: BranchStats) {
+    try {
+      if (b.remoteOnly) {
+        const name = await repo.switchToRemoteBranch(b.name);
+        selectedName = name;
+        toast.addToast(`Switched to ${name}, a local copy of ${b.name}.`, 'success', 3000);
+      } else {
+        await repo.checkout(b.name);
+        toast.addToast(`Switched to ${b.name}.`, 'success', 2500);
+      }
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store (repo.error).
+    }
+  }
+
+  async function publish(b: BranchStats) {
+    try {
+      await repo.publishBranch(b.name);
+      toast.addToast(`Published ${b.name} to ${forge}.`, 'success', 3000);
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  let confirmMerge = $state<string | null>(null);
+  async function merge(name: string) {
+    confirmMerge = null;
+    try {
+      const outcome = await repo.mergeIntoCurrent(name);
+      const text = {
+        upToDate: `${currentName} already has everything from ${name}.`,
+        fastForwarded: `${currentName} now includes ${name}.`,
+        merged: `Merged ${name} into ${currentName}.`,
+        conflicts: 'The merge stopped on conflicts — resolve them to finish.',
+      }[outcome];
+      toast.addToast(text, outcome === 'conflicts' ? 'error' : 'success', 3500);
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  async function push() {
+    try {
+      await repo.push(repo.syncRemote);
+      toast.addToast(`Pushed ${currentName} to ${forge}.`, 'success', 2500);
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  function openPullRequest(b: BranchStats) {
+    const remote =
+      repo.remotes.find((r) => r.name === b.upstream?.split('/')[0]) ??
+      repo.remotes.find((r) => r.name === 'origin') ??
+      repo.remotes[0];
+    const url = remote && newPullRequestUrl(remote.url, b.name, b.base ?? 'main');
+    if (url) void openExternal(url);
+    else toast.addToast(`Couldn't work out where to open a pull request for this remote.`, 'info');
+  }
+
+  let renaming = $state(false);
+  let renameValue = $state('');
+  let renameEl = $state<HTMLInputElement>();
+  async function startRename() {
+    if (!selected || selected.remoteOnly) return;
+    renameValue = selected.name;
+    renaming = true;
+    await tick();
+    renameEl?.select();
+  }
+  async function finishRename() {
+    const from = selected?.name;
+    const to = renameValue.trim();
+    renaming = false;
+    if (!from || !to || to === from) return;
+    try {
+      await repo.renameBranch(from, to);
+      selectedName = to;
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  let confirmDelete = $state<string | null>(null);
+  async function doDelete(name: string) {
+    confirmDelete = null;
+    try {
+      await repo.deleteBranch(name);
+      toast.addToast(`Deleted ${name}.`, 'success', 2500);
+      void repo.loadBranchStats();
+    } catch {
+      // Shown by the store.
+    }
+  }
+</script>
+
+<div class="branches" bind:this={rootEl}>
+  <div class="main-col" data-focus-region="sidebar">
+    <div class="toolbar">
+      <label class="filter">
+        <span class="sr-only">Filter branches</span>
+        <input
+          bind:this={filterEl}
+          bind:value={query}
+          placeholder="Filter branches"
+          data-region-filter
+          autocomplete="off"
+          spellcheck="false"
+          onkeydown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              query = '';
+              selectAt(Math.max(0, selectedIndex));
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+              e.preventDefault();
+              selectAt(0);
+            }
+          }}
+        />
+        <Kbd single chord="f" />
+      </label>
+      <div class="chips" role="radiogroup" aria-label="Show">
+        {#each CHIPS as c (c.id)}
+          <button
+            class="chip"
+            class:on={chip === c.id}
+            role="radio"
+            aria-checked={chip === c.id}
+            onclick={() => (chip = c.id)}>{c.label}</button
+          >
+        {/each}
+      </div>
+      <span class="grow"></span>
+      <ActionButton
+        size="md"
+        chord={kb.chordFor('switch-branch')}
+        title="Create a branch (type a new name in the branch picker)"
+        onclick={() => (repo.branchPickerOpen = true)}>New branch</ActionButton
+      >
+    </div>
+
+    <div class="col-head" aria-hidden="true">
+      <span class="grow">Branch · last commit</span>
+      <span class="c-by">By</span>
+      <span class="c-remote">vs {forge}</span>
+      <span class="c-main">vs {repo.remoteOverview?.base ?? 'main'}</span>
+      <span class="c-extras">Extras</span>
+    </div>
+
+    <div
+      class="groups"
+      role="listbox"
+      aria-label="Branches"
+      tabindex="-1"
+      onkeydown={onListKeydown}
+    >
+      {#if repo.branchStats === null}
+        <p class="empty">Loading branches…</p>
+      {:else}
+        {@render group('Local branches', `on ${thisComputer()}`, local, 0)}
+        {#if remoteOnly.length}
+          {@render group(
+            `Only on ${forge}`,
+            "your teammates' branches you haven't checked out",
+            remoteOnly,
+            local.length,
+          )}
+        {/if}
+        {#if !ordered.length}
+          <p class="empty">No branches match.</p>
+        {/if}
+      {/if}
+    </div>
+  </div>
+
+  {#if panels.details && selected}
+    {@const b = selected}
+    {@const remote = vsRemote(b)}
+    <aside class="detail" aria-label="Branch details" data-focus-region="detail">
+      <div class="detail-head">
+        {#if renaming}
+          <input
+            bind:this={renameEl}
+            bind:value={renameValue}
+            class="rename mono"
+            aria-label="New branch name"
+            onkeydown={(e) => {
+              if (e.key === 'Enter') void finishRename();
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                renaming = false;
+              }
+            }}
+            onblur={() => void finishRename()}
+          />
+        {:else}
+          <div class="detail-name mono">{display(b)}</div>
+        {/if}
+        <p class="sentence">{sentence(b)}</p>
+      </div>
+
+      <dl class="facts">
+        <div class="kv">
+          <dt>Last commit</dt>
+          <dd>
+            {b.lastCommitTime ? relTime(b.lastCommitTime) : '—'}{b.lastCommitAuthor
+              ? ` · ${b.lastCommitAuthor}`
+              : ''}
+          </dd>
+        </div>
+        <div class="kv">
+          <dt>Commits by</dt>
+          <dd>{b.authors.map((a) => a.name).join(', ') || '—'}</dd>
+        </div>
+        {#if !b.remoteOnly}
+          <div class="kv">
+            <dt>Created</dt>
+            <dd title="About when it was made on {thisComputer()} (from the branch's history here)">
+              {b.createdTime ? fullDate(b.createdTime) : '—'}{b.base && !isBase(b) && b.createdTime
+                ? `, from ${b.base}`
+                : ''}
+            </dd>
+          </div>
+        {/if}
+        <div class="kv">
+          <dt>On {forge}</dt>
+          <dd class="mono">{b.upstream ?? 'Not published'}</dd>
+        </div>
+        <div class="kv">
+          <dt>vs {forge}</dt>
+          <dd class="tone-{remote.tone}">{b.remoteOnly ? 'Not checked out here' : remote.text}</dd>
+        </div>
+        <div class="kv">
+          <dt>vs {b.base ?? 'main'}</dt>
+          <dd>{vsMain(b)}</dd>
+        </div>
+        {#if !b.remoteOnly}
+          <div class="kv">
+            <dt>Uncommitted changes</dt>
+            <dd>
+              {b.isHead
+                ? dirtyCount
+                  ? plural(dirtyCount, 'file')
+                  : 'None'
+                : '— only the checked-out branch has these'}
+            </dd>
+          </div>
+          <div class="kv">
+            <dt>Stashes</dt>
+            <dd>{b.stashes ? plural(b.stashes, 'stash', 'stashes') : 'None'}</dd>
+          </div>
+        {/if}
+      </dl>
+
+      <div class="actions">
+        <div class="label">Actions</div>
+        {#if !b.isHead}
+          {@render action(
+            'Switch to this branch',
+            b.remoteOnly
+              ? 'Creates a local copy and checks it out'
+              : dirtyCount
+                ? `Your ${plural(dirtyCount, 'uncommitted file')} come with you, or stash them first`
+                : '',
+            'Enter',
+            true,
+            () => switchTo(b),
+          )}
+        {/if}
+        {#if localOnly(b) && repo.remotes.length}
+          {@render action(
+            `Publish to ${forge}`,
+            "Push it so it's backed up and shareable",
+            null,
+            false,
+            () => publish(b),
+          )}
+        {/if}
+        {#if !b.isHead && currentName && !isMerged(b)}
+          {@render action(
+            `Merge into ${currentName}…`,
+            b.baseAhead ? `Brings its commits into ${currentName}` : '',
+            null,
+            false,
+            () => (confirmMerge = b.name),
+          )}
+        {/if}
+        {#if b.isHead && (b.ahead || localOnly(b)) && repo.remotes.length}
+          {@render action(
+            b.ahead ? `Push ${plural(b.ahead, 'commit')}` : `Publish to ${forge}`,
+            `Send them to ${forge}`,
+            kb.chordFor('push'),
+            true,
+            push,
+          )}
+        {/if}
+        {#if b.isHead && b.upstream && b.base && !isBase(b)}
+          {@render action(
+            'Open pull request',
+            `Ask to merge into ${b.base} on ${forge}`,
+            null,
+            false,
+            () => openPullRequest(b),
+          )}
+        {/if}
+        {#if !b.remoteOnly}
+          {@render action('Rename…', '', 'F2', false, startRename)}
+        {/if}
+        {#if canDelete(b)}
+          {@render action(
+            'Delete branch…',
+            b.stashes
+              ? `Its ${plural(b.stashes, 'stash', 'stashes')} are kept`
+              : "You'll be asked to confirm",
+            'Mod+Backspace',
+            false,
+            () => (confirmDelete = b.name),
+          )}
+        {/if}
+      </div>
+    </aside>
+  {/if}
+</div>
+
+{#if confirmMerge}
+  {@const name = confirmMerge}
+  <ConfirmDialog
+    title="Merge {name} into {currentName}?"
+    message="Brings {name}'s commits into {currentName} — a fast-forward when possible, otherwise a merge commit. If both changed the same lines you'll resolve the conflicts before it finishes."
+    confirmText="Merge"
+    onconfirm={() => merge(name)}
+    oncancel={() => (confirmMerge = null)}
+  />
+{/if}
+
+{#if confirmDelete}
+  {@const name = confirmDelete}
+  <ConfirmDialog
+    title="Delete {name}?"
+    message="Deletes the branch on {thisComputer()}{stats.find((s) => s.name === name)?.stashes
+      ? '. Its stashes are kept.'
+      : '.'}{stats.find((s) => s.name === name)?.upstream
+      ? ` The copy on ${forge} isn't touched.`
+      : ' It isn’t on ' + forge + ', so its commits will only be reachable from the reflog.'}"
+    confirmText="Delete"
+    danger
+    onconfirm={() => doDelete(name)}
+    oncancel={() => (confirmDelete = null)}
+  />
+{/if}
+
+{#snippet group(title: string, note: string, rows: BranchStats[], offset: number)}
+  <section class="card">
+    <div class="card-head">
+      <span class="card-title">{title}</span>
+      <span class="card-note">· {note}</span>
+    </div>
+    {#each rows as b, i (b.name)}
+      {@const remote = vsRemote(b)}
+      <button
+        class="row"
+        class:current={b.isHead}
+        class:remote-only={b.remoteOnly}
+        role="option"
+        aria-selected={selectedName === b.name}
+        data-nav-index={offset + i}
+        data-branch-index={offset + i}
+        tabindex={selectedName === b.name || (selectedIndex < 0 && offset + i === 0) ? 0 : -1}
+        onclick={() => (selectedName = b.name)}
+        ondblclick={() => !b.isHead && switchTo(b)}
+      >
+        <span class="name-col">
+          <span class="name-line">
+            <span class="name mono">{display(b)}</span>
+            {#each badges(b) as badge (badge.kind)}
+              <span class="badge {badge.kind}">{badge.label}</span>
+            {/each}
+          </span>
+          <span class="last">
+            {b.lastCommitTime ? relTime(b.lastCommitTime) : ''}{b.lastCommitSummary
+              ? ` · ${b.lastCommitSummary}`
+              : ''}
+            {#if b.createdTime}<span class="dim"> · created {relTime(b.createdTime)}</span>{/if}
+          </span>
+        </span>
+        <span class="c-by people">
+          {#each b.authors.slice(0, 3) as a (a.name)}
+            <span class="avatar" style:background={colour(a.name)} title={a.name}
+              >{initials(a.name)}</span
+            >
+          {/each}
+        </span>
+        <span class="c-remote tone-{remote.tone}">{remote.text}</span>
+        <span class="c-main">{vsMain(b)}</span>
+        <span class="c-extras">
+          {#if b.isHead && dirtyCount}
+            <span class="extra dirty" title="Uncommitted changes">✎{dirtyCount}</span>
+          {/if}
+          {#if b.stashes}
+            <span class="extra" title="Stashes made on this branch">≡{b.stashes}</span>
+          {/if}
+        </span>
+      </button>
+    {/each}
+  </section>
+{/snippet}
+
+{#snippet action(
+  label: string,
+  hint: string,
+  chord: string | null,
+  primary: boolean,
+  run: () => unknown,
+)}
+  <button class="act" class:primary disabled={repo.busy} onclick={() => run()}>
+    <span class="act-text">
+      <span>{label}</span>
+      {#if hint}<span class="act-hint">{hint}</span>{/if}
+    </span>
+    {#if chord}<Kbd single {chord} />{/if}
+  </button>
+{/snippet}
+
+<style>
+  .branches {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+  }
+  .main-col {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: var(--spacing-3);
+    padding: 20px var(--spacing-6) 0;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+  .filter {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    width: 240px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-tertiary);
+  }
+  .filter:focus-within {
+    border-color: var(--color-accent-border);
+  }
+  .filter input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text-primary);
+  }
+  .chips {
+    display: flex;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+  .chip {
+    height: var(--control-height-sm);
+    padding: 0 var(--spacing-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    background: var(--color-bg-control);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+  }
+  .chip:hover {
+    background: var(--color-bg-hover);
+  }
+  .chip.on {
+    background: var(--color-accent-subtle);
+    border-color: var(--color-accent-border);
+    color: var(--color-text-primary);
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .col-head {
+    white-space: nowrap;
+    overflow: hidden;
+    display: flex;
+    gap: var(--spacing-3);
+    padding: 0 14px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .c-by {
+    width: 64px;
+    flex-shrink: 0;
+  }
+  .c-remote {
+    width: 120px;
+    flex-shrink: 0;
+  }
+  .c-main {
+    width: 108px;
+    flex-shrink: 0;
+  }
+  .c-extras {
+    width: 58px;
+    flex-shrink: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .col-head .c-extras {
+    display: block;
+    text-align: right;
+  }
+
+  .groups {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 20px;
+    outline: none;
+  }
+  .card {
+    border: 1px solid var(--color-border-card);
+    border-radius: var(--radius-xl);
+    background: var(--color-bg-card);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .card-head {
+    padding: 9px 14px;
+    background: var(--color-bg-secondary);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .card-title {
+    font-weight: var(--font-weight-semibold);
+  }
+  .card-note {
+    color: var(--color-text-faint);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+    width: 100%;
+    padding: 9px 14px;
+    text-align: left;
+    font-size: var(--font-size-sm);
+    transition: background-color var(--duration-state) var(--ease-out);
+  }
+  .row + .row {
+    border-top: 1px solid var(--color-divider);
+  }
+  .row:hover {
+    background: var(--color-bg-row-hover);
+  }
+  /* Selected-row styling is centralised in base.css (role/aria-selected). */
+  .name-col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 140px;
+    gap: 2px;
+  }
+  .name-line {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+  /* Branch names are always shown in full (they wrap). */
+  .name {
+    font-size: var(--font-size-md);
+    color: var(--color-text-primary);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .row.current .name {
+    font-weight: var(--font-weight-semibold);
+  }
+  .row.remote-only .name {
+    color: var(--color-text-tertiary);
+  }
+  .badge {
+    flex-shrink: 0;
+    padding: 1px 7px;
+    border-radius: 9px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+  .badge.current {
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+  .badge.merged {
+    background: var(--color-success-subtle);
+    color: var(--color-success-text);
+  }
+  .badge.stale {
+    background: var(--color-bg-active);
+    color: var(--color-text-tertiary);
+  }
+  .badge.gone {
+    background: var(--color-diff-removed-bg);
+    color: var(--color-diff-removed-text);
+  }
+  .last {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+  }
+  .dim {
+    color: var(--color-text-disabled);
+  }
+  .people {
+    display: flex;
+  }
+  .avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--color-bg-card);
+    border-radius: 50%;
+    color: var(--color-text-on-accent);
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .avatar + .avatar {
+    margin-left: -6px;
+  }
+  .tone-success {
+    color: var(--color-success-text);
+  }
+  .tone-warning {
+    color: var(--color-warning-text);
+  }
+  .tone-danger {
+    color: var(--color-danger-text);
+  }
+  .tone-accent {
+    color: var(--color-accent-text);
+  }
+  .tone-info {
+    color: var(--color-info);
+  }
+  .tone-muted {
+    color: var(--color-text-tertiary);
+  }
+  .c-main {
+    color: var(--color-text-tertiary);
+  }
+  .extra {
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: var(--color-bg-active);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+  .extra.dirty {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning-text);
+  }
+  .empty {
+    margin: 0;
+    padding: var(--spacing-4);
+    color: var(--color-text-faint);
+  }
+
+  /* A narrow list (details panel open, small window) keeps the branch name
+     readable by dropping the lesser columns, least useful first. */
+  @container (max-width: 760px) {
+    .c-by,
+    .c-extras {
+      display: none !important;
+    }
+  }
+  @container (max-width: 600px) {
+    .c-main {
+      display: none !important;
+    }
+  }
+
+  /* ── Details ── */
+  .detail {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 380px;
+    max-width: 45%;
+    overflow: auto;
+    background: var(--color-bg-secondary);
+    border-left: 1px solid var(--color-border);
+  }
+  .detail-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    padding: 20px 20px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .detail-name {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .rename {
+    height: var(--control-height);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-accent-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+  }
+  .sentence {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-tertiary);
+  }
+  .facts {
+    margin: 0;
+    padding: 6px 20px 0;
+  }
+  .kv {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--spacing-3);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-divider);
+    font-size: var(--font-size-sm);
+  }
+  .kv:last-child {
+    border-bottom: 0;
+  }
+  .kv dt {
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+  }
+  .kv dd {
+    margin: 0;
+    min-width: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: auto;
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--color-border);
+  }
+  .label {
+    margin-bottom: 4px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .act {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-2);
+    width: 100%;
+    min-height: 38px;
+    padding: 4px 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    text-align: left;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
+  }
+  .act:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+  .act:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .act:disabled {
+    opacity: 0.5;
+  }
+  .act.primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+  .act.primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+  .act.primary :global(kbd) {
+    background: var(--color-accent-press);
+    border-color: var(--color-accent-press);
+    color: var(--color-text-on-accent);
+  }
+  .act-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .act-hint {
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-normal);
+    opacity: 0.75;
+  }
+  .mono {
+    font-family: var(--font-family-mono);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

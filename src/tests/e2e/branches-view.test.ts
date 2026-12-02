@@ -1,0 +1,181 @@
+/**
+ * The Branches view (SPEC §5): groups, plain-word columns, filters, and the
+ * details panel's sentence and state-dependent actions.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import type { BranchStats, RepoStatus } from '$lib/types';
+
+vi.mock('$lib/commands/credentials', () => ({
+  listAccounts: vi.fn().mockResolvedValue([]),
+}));
+
+import BranchesView from '$lib/components/BranchesView.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
+import { __resetPanelsStore } from '$lib/stores/panels.svelte';
+
+const NOW = Math.floor(Date.now() / 1000);
+
+function stats(over: Partial<BranchStats> & { name: string }): BranchStats {
+  return {
+    isHead: false,
+    lastCommitTime: NOW - 3600,
+    lastCommitAuthor: 'Ada',
+    lastCommitSummary: 'Do a thing',
+    authors: [{ name: 'Ada Lovelace', commits: 3 }],
+    base: 'main',
+    baseAhead: 0,
+    baseBehind: 0,
+    mergeState: 'notMerged',
+    mergedInto: null,
+    upstream: null,
+    upstreamGone: false,
+    ahead: null,
+    behind: null,
+    checkedOutAt: null,
+    dirty: null,
+    stashes: 0,
+    createdTime: NOW - 86_400 * 4,
+    remoteOnly: false,
+    ...over,
+  };
+}
+
+function setup() {
+  const repo = new RepoStore('/repo');
+  repo.status = {
+    branch: 'feature/checkout',
+    upstream: 'origin/feature/checkout',
+    ahead: 2,
+    behind: 0,
+    detached: false,
+    staged: [],
+    unstaged: [],
+  } as RepoStatus;
+  repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
+  repo.identity = { name: 'Ada Lovelace', email: 'ada@acme.com' };
+  repo.branchStats = [
+    stats({
+      name: 'feature/checkout',
+      isHead: true,
+      upstream: 'origin/feature/checkout',
+      ahead: 2,
+      behind: 0,
+      baseAhead: 5,
+    }),
+    stats({
+      name: 'main',
+      upstream: 'origin/main',
+      ahead: 0,
+      behind: 0,
+      mergeState: null,
+      authors: [{ name: 'Tom Ellis', commits: 9 }],
+      lastCommitAuthor: 'Tom Ellis',
+    }),
+    stats({ name: 'spike/apple-pay', baseAhead: 7, baseBehind: 42, stashes: 2 }),
+    stats({
+      name: 'fix/cart',
+      upstream: 'origin/fix/cart',
+      ahead: 0,
+      behind: 0,
+      mergeState: 'merged',
+    }),
+    stats({
+      name: 'chore/old',
+      upstream: null,
+      upstreamGone: true,
+      lastCommitTime: NOW - 86_400 * 60,
+    }),
+    stats({
+      name: 'origin/feature/gift-cards',
+      remoteOnly: true,
+      upstream: 'origin/feature/gift-cards',
+    }),
+  ];
+  render(BranchesView, { props: { repo } });
+  return repo;
+}
+
+const row = (name: string) =>
+  screen.getAllByRole('option').find((o) => o.querySelector('.name')?.textContent === name)!;
+
+describe('BranchesView', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    __resetPanelsStore();
+  });
+
+  it('groups local branches (current first) and those only on GitHub', () => {
+    setup();
+    expect(screen.getByText('Local branches')).toBeInTheDocument();
+    expect(screen.getByText('Only on GitHub')).toBeInTheDocument();
+    const names = screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent);
+    expect(names[0]).toBe('feature/checkout');
+    expect(names.at(-1)).toBe('feature/gift-cards');
+  });
+
+  it('says where each branch stands in plain words', () => {
+    setup();
+    expect(within(row('feature/checkout')).getByText('Current')).toBeInTheDocument();
+    expect(row('feature/checkout')).toHaveTextContent('↑2 to push');
+    expect(row('main')).toHaveTextContent('This is main');
+    expect(row('spike/apple-pay')).toHaveTextContent('Only on this');
+    expect(row('spike/apple-pay')).toHaveTextContent('7 ahead · 42 behind');
+    expect(row('spike/apple-pay')).toHaveTextContent('≡2');
+    expect(within(row('fix/cart')).getByText('Merged')).toBeInTheDocument();
+    expect(within(row('chore/old')).getByText('Remote deleted')).toBeInTheDocument();
+    expect(within(row('chore/old')).getByText('Stale')).toBeInTheDocument();
+    expect(row('feature/gift-cards')).toHaveTextContent('↓ Not on this');
+  });
+
+  it('chips filter: merged · safe to delete, and mine', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Merged · safe to delete' }));
+    expect(screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent)).toEqual(
+      ['fix/cart'],
+    );
+    await fireEvent.click(screen.getByRole('radio', { name: 'Mine' }));
+    expect(screen.queryByText('main', { selector: '.name' })).toBeNull();
+  });
+
+  it('the details panel explains the branch and offers the right actions', async () => {
+    const repo = setup();
+    const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+    const publish = vi.spyOn(repo, 'publishBranch').mockResolvedValue();
+    vi.spyOn(repo, 'loadBranchStats').mockResolvedValue();
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    expect(panel).toHaveTextContent('This branch only exists on this');
+    expect(panel).toHaveTextContent('its 7 commits are gone');
+    expect(within(panel).getByRole('button', { name: /Delete branch/ })).toHaveTextContent(
+      'Its 2 stashes are kept',
+    );
+    await fireEvent.click(within(panel).getByRole('button', { name: /Publish to GitHub/ }));
+    expect(publish).toHaveBeenCalledWith('spike/apple-pay');
+    await fireEvent.click(within(panel).getByRole('button', { name: /Switch to this branch/ }));
+    expect(checkout).toHaveBeenCalledWith('spike/apple-pay');
+  });
+
+  it("a teammate's branch switches via a local copy", async () => {
+    const repo = setup();
+    const sw = vi.spyOn(repo, 'switchToRemoteBranch').mockResolvedValue('feature/gift-cards');
+    vi.spyOn(repo, 'loadBranchStats').mockResolvedValue();
+    await fireEvent.click(row('feature/gift-cards'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    expect(panel).toHaveTextContent("A teammate's branch");
+    expect(within(panel).queryByRole('button', { name: /Delete branch/ })).toBeNull();
+    await fireEvent.click(within(panel).getByRole('button', { name: /Switch to this branch/ }));
+    expect(sw).toHaveBeenCalledWith('origin/feature/gift-cards');
+  });
+
+  it('the current branch offers Push and Open pull request, not Switch or Delete', async () => {
+    setup();
+    await fireEvent.click(row('feature/checkout'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    expect(panel).toHaveTextContent('It has 2 commits that aren');
+    expect(within(panel).getByRole('button', { name: /Push 2 commits/ })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: /Open pull request/ })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /Switch to this branch/ })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /Delete branch/ })).toBeNull();
+  });
+});

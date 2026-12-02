@@ -66,3 +66,29 @@ export function thisComputer(): string {
     typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent;
   return /Mac/i.test(platform) ? 'this Mac' : 'this computer';
 }
+
+/** A remote's web address (`https://host/owner/repo`) from its git URL. */
+export function webUrl(remoteUrl: string): string | null {
+  const url = remoteUrl.trim().replace(/\.git$/, '');
+  const scp = /^[\w.-]+@([^:/]+):(.+)$/.exec(url);
+  if (scp) return `https://${scp[1]}/${scp[2]}`;
+  const m = /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(url);
+  return m ? `https://${m[1]}/${m[2]}` : null;
+}
+
+/** The forge's "new pull request" page for `branch` into `base`, if known. */
+export function newPullRequestUrl(remoteUrl: string, branch: string, base: string): string | null {
+  const web = webUrl(remoteUrl);
+  if (!web) return null;
+  const e = encodeURIComponent;
+  switch (forgeFromUrl(remoteUrl)) {
+    case 'GitHub':
+      return `${web}/compare/${e(base)}...${e(branch)}?expand=1`;
+    case 'GitLab':
+      return `${web}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${e(branch)}&merge_request%5Btarget_branch%5D=${e(base)}`;
+    case 'Bitbucket':
+      return `${web}/pull-requests/new?source=${e(branch)}&dest=${e(base)}`;
+    default:
+      return null;
+  }
+}

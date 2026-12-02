@@ -40,7 +40,9 @@
   /** Views that have a details panel today (Branches, Stashes and Pull
    *  requests get theirs in later steps of the redesign). */
   const hasDetails = $derived(
-    !!repo && !repo.inConflict && (repo.view === 'changes' || repo.view === 'history'),
+    !!repo &&
+      !repo.inConflict &&
+      (repo.view === 'changes' || repo.view === 'history' || repo.view === 'branches'),
   );
 
   let branchBtn = $state<HTMLButtonElement>();

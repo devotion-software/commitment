@@ -105,6 +105,8 @@ export interface BranchStats {
   stashes: number;
   /** Oldest local reflog entry (unix seconds) — roughly when it was created. */
   createdTime: number | null;
+  /** A remote branch with no local copy; `name` is then e.g. `origin/x`. */
+  remoteOnly: boolean;
 }
 
 /** Overview of a saved project for the full-size projects page. */

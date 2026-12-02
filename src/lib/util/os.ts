@@ -19,3 +19,12 @@ export async function revealPath(path: string): Promise<void> {
     useToast().addToast('Could not open path', 'error');
   }
 }
+
+/** Open a web page in the user's browser. */
+export async function openExternal(url: string): Promise<void> {
+  try {
+    await openShell(url);
+  } catch {
+    useToast().addToast('Could not open the browser', 'error');
+  }
+}

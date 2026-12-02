@@ -784,6 +784,34 @@ export class RepoStore {
     return result;
   }
 
+  // ── Branches view actions (SPEC §5) ─────────────────────────────────────
+
+  /** Push a local branch (checked out or not) and track it. */
+  publishBranch(branch: string, remote = this.syncRemote): Promise<void> {
+    return this.mutate(() => git.pushBranch(this.path, remote, branch));
+  }
+
+  /** Switch to a teammate's remote branch via a local tracking copy. */
+  async switchToRemoteBranch(remoteBranch: string): Promise<string> {
+    let local = '';
+    this.resetSections();
+    await this.mutate(async () => {
+      local = await git.checkoutRemoteBranch(this.path, remoteBranch);
+      this.clearSelection();
+    });
+    return local;
+  }
+
+  /** Merge a branch into the current one. */
+  async mergeIntoCurrent(branch: string): Promise<git.PullOutcome> {
+    let outcome: git.PullOutcome = 'upToDate';
+    this.resetSections();
+    await this.mutate(async () => {
+      outcome = await git.mergeBranch(this.path, branch);
+    });
+    return outcome;
+  }
+
   // ── History's commit actions (SPEC §4) ──────────────────────────────────
 
   /** Look at the code as it was: a detached checkout of `oid`. */

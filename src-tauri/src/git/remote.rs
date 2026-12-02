@@ -121,9 +121,25 @@ pub fn push(
     if !head.is_branch() {
         return Err(CommitmentError::DetachedHead);
     }
-    let ref_name = head
-        .name()
-        .ok_or_else(|| CommitmentError::InvalidPath("HEAD has no ref name".into()))?;
+    let short = head
+        .shorthand()
+        .ok_or_else(|| CommitmentError::InvalidPath("HEAD has no ref name".into()))?
+        .to_string();
+    push_branch(repo, remote_name, &short, creds, force)
+}
+
+/// Push local branch `branch` (checked out or not) to `remote_name`, setting
+/// `<remote>/<branch>` as its upstream when it has none — the Branches view's
+/// "Publish to <forge>".
+pub fn push_branch(
+    repo: &Repository,
+    remote_name: &str,
+    branch_name: &str,
+    creds: RemoteCreds,
+    force: bool,
+) -> Result<(), CommitmentError> {
+    let ref_name = format!("refs/heads/{branch_name}");
+    repo.find_reference(&ref_name)?;
     let plus = if force { "+" } else { "" };
     let refspec = format!("{plus}{ref_name}:{ref_name}");
 
@@ -132,13 +148,11 @@ pub fn push(
     opts.remote_callbacks(callbacks(creds));
     remote.push(&[refspec.as_str()], Some(&mut opts))?;
 
-    if let Some(short) = head.shorthand() {
-        if let Ok(mut branch) = repo.find_branch(short, git2::BranchType::Local) {
-            if branch.upstream().is_err() {
-                // Best effort: the push itself succeeded, so a missing
-                // remote-tracking ref shouldn't turn it into an error.
-                let _ = branch.set_upstream(Some(&format!("{remote_name}/{short}")));
-            }
+    if let Ok(mut branch) = repo.find_branch(branch_name, git2::BranchType::Local) {
+        if branch.upstream().is_err() {
+            // Best effort: the push itself succeeded, so a missing
+            // remote-tracking ref shouldn't turn it into an error.
+            let _ = branch.set_upstream(Some(&format!("{remote_name}/{branch_name}")));
         }
     }
     Ok(())

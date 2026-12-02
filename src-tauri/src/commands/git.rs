@@ -427,6 +427,46 @@ pub async fn push(
     Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds, force))?)
 }
 
+/// Push any local branch (the Branches view's "Publish to <forge>").
+#[tauri::command]
+pub async fn push_branch(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+    branch: String,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry.with_repo(&path, |repo| {
+        remote::push_branch(repo, &remote, &branch, creds, false)
+    })?)
+}
+
+/// Switch to a remote branch via a local tracking copy; returns its name.
+#[tauri::command]
+pub fn checkout_remote_branch(
+    registry: State<RepoRegistry>,
+    path: String,
+    branch: String,
+) -> AppResult<String> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::branch_actions::checkout_remote_branch(repo, &branch)
+    })?)
+}
+
+/// Merge a branch into the current one.
+#[tauri::command]
+pub fn merge_branch(
+    registry: State<RepoRegistry>,
+    path: String,
+    branch: String,
+) -> AppResult<PullOutcome> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::branch_actions::merge_into_head(repo, &branch)
+    })?)
+}
+
 // ── Project overview (full-size projects page) ───────────────────────────────
 // Async + spawn_blocking: a page of cards asks for every saved project at
 // once, and the line count reads every tracked file.

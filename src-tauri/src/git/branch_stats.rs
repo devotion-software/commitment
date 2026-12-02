@@ -74,6 +74,9 @@ pub struct BranchStats {
     /// Oldest reflog entry for the branch: about when it was created here.
     /// None for branches without a local reflog (e.g. never touched locally).
     pub created_time: Option<i64>,
+    /// A remote branch with no local copy (its `name` is e.g. `origin/x`):
+    /// the Branches view's "Only on <forge>" group.
+    pub remote_only: bool,
 }
 
 /// Stats for every local branch.
@@ -180,6 +183,69 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             dirty: checkout.map(|c| c.1),
             stashes: stashes.get(&name).copied().unwrap_or(0),
             created_time: created_time(repo, &name),
+            remote_only: false,
+            name,
+        });
+    }
+
+    // Remote branches nobody has a local copy of (by tracking or by name).
+    let tracked: std::collections::HashSet<String> =
+        out.iter().filter_map(|s| s.upstream.clone()).collect();
+    let local_names: std::collections::HashSet<String> =
+        out.iter().map(|s| s.name.clone()).collect();
+    for item in repo.branches(Some(BranchType::Remote))? {
+        let (branch, _) = item?;
+        let Some(name) = branch.name()?.map(str::to_string) else {
+            continue;
+        };
+        let short = name.split_once('/').map(|(_, b)| b).unwrap_or(&name);
+        if short == "HEAD" || tracked.contains(&name) || local_names.contains(short) {
+            continue;
+        }
+        let tip = branch.get().target();
+        let tip_commit = tip.and_then(|oid| repo.find_commit(oid).ok());
+        let (base_ahead, base_behind) = match (tip, base_oid) {
+            (Some(a), Some(b)) => match repo.graph_ahead_behind(a, b) {
+                Ok((x, y)) => (Some(x), Some(y)),
+                Err(_) => (None, None),
+            },
+            _ => (None, None),
+        };
+        let (merge_state, merged_into) = match tip {
+            Some(t) if !merge_targets.is_empty() => {
+                match merge_state(repo, t, &merge_targets, &mut patch_ids) {
+                    Some((state, into)) => (Some(state), Some(into)),
+                    None => (Some(MergeState::NotMerged), None),
+                }
+            }
+            _ => (None, None),
+        };
+        out.push(BranchStats {
+            is_head: false,
+            last_commit_time: tip_commit.as_ref().map(|c| c.time().seconds()),
+            last_commit_author: tip_commit
+                .as_ref()
+                .and_then(|c| c.author().name().map(str::to_string)),
+            last_commit_summary: tip_commit
+                .as_ref()
+                .and_then(|c| c.summary().map(str::to_string)),
+            authors: tip
+                .map(|t| top_authors(repo, t, base_oid))
+                .unwrap_or_default(),
+            base: base.clone(),
+            base_ahead,
+            base_behind,
+            merge_state,
+            merged_into,
+            upstream: Some(name.clone()),
+            upstream_gone: false,
+            ahead: None,
+            behind: None,
+            checked_out_at: None,
+            dirty: None,
+            stashes: 0,
+            created_time: None,
+            remote_only: true,
             name,
         });
     }
@@ -464,6 +530,28 @@ mod tests {
         // Not merged: main only has part of the work.
         let partial = commit_on(&repo, other, &[("b", "feature\n")], "half");
         assert_eq!(state_of(&repo, feature, partial), MergeState::NotMerged);
+    }
+
+    #[test]
+    fn lists_remote_branches_without_a_local_copy() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+        let theirs = commit_on(&repo, root, &[("g", "gift\n")], "gift cards");
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.reference("refs/remotes/origin/gift-cards", theirs, true, "t")
+            .unwrap();
+        // A remote branch that has a local copy of the same name is not listed.
+        create_branch(&repo, "release", None).unwrap();
+        repo.reference("refs/remotes/origin/release", root, true, "t")
+            .unwrap();
+
+        let stats = branch_stats(&repo).unwrap();
+        let gift = find(&stats, "origin/gift-cards");
+        assert!(gift.remote_only);
+        assert_eq!(gift.last_commit_summary.as_deref(), Some("gift cards"));
+        assert!(!stats.iter().any(|s| s.name == "origin/release"));
+        assert!(!find(&stats, "release").remote_only);
     }
 
     #[test]

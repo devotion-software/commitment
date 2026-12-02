@@ -14,6 +14,7 @@ use crate::error::CommitmentError;
 
 pub mod bisect;
 pub mod branch;
+pub mod branch_actions;
 pub mod branch_stats;
 pub mod cherrypick;
 pub mod combined;
