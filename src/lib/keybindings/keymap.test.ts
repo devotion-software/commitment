@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { COMMANDS } from './defaults';
 import {
   chordFromEvent,
   displayChord,
@@ -110,5 +111,26 @@ describe('chordKeys', () => {
     expect(chordKeys('Mod+Alt+ArrowRight')).toEqual(['⌘', '⌥', '→']);
     expect(chordKeys('Mod+Shift+p', false)).toEqual(['Ctrl', 'Shift', 'P']);
     expect(chordKeys(null)).toEqual([]);
+  });
+});
+
+describe('default keymap', () => {
+  it('has no two commands on the same chord', () => {
+    const chords = COMMANDS.map((c) => c.defaultChord).filter(Boolean);
+    expect(new Set(chords).size).toBe(chords.length);
+  });
+
+  it('opens Repos and each view with a single letter', () => {
+    const chord = (id: string) => COMMANDS.find((c) => c.id === id)?.defaultChord;
+    expect(
+      [
+        'toggle-projects',
+        'show-changes',
+        'show-history',
+        'show-branches',
+        'show-stashes',
+        'show-prs',
+      ].map(chord),
+    ).toEqual(['r', 'c', 'h', 'b', 's', 'p']);
   });
 });

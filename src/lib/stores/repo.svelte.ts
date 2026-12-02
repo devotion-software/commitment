@@ -52,7 +52,7 @@ export interface Selection {
 }
 
 /** Center-panel mode. */
-/** The views in the sidebar (⌘1–⌘5). */
+/** The views in the sidebar (C H B S P). */
 export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs';
 
 /** The Changes view's section cards (SPEC §3.1). */

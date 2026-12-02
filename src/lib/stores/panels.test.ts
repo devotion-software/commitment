@@ -114,6 +114,6 @@ describe('FOCUS_PANELS', () => {
   it('each panel has its own single key', () => {
     const keys = FOCUS_PANELS.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toEqual(['p', 'b', 'f', 'd', 'h', 'r']);
+    expect(keys).toEqual(['f', 'd']);
   });
 });

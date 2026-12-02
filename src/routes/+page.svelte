@@ -107,12 +107,12 @@
     showHome = false;
   }
 
-  /** ⇧⌘E / the repo name: show the Repositories page, or go back from it. */
+  /** R / the repo name: show the Repositories page, or go back from it. */
   function toggleRepositories() {
     showHome = tabs.active ? !showHome : true;
   }
 
-  /** Switch the open repository to a view (⌘1–⌘5, the views sidebar). */
+  /** Switch the open repository to a view (C H B S P, the views sidebar). */
   async function showView(view: ViewMode) {
     if (!tabs.active) return;
     showHome = false;
@@ -397,12 +397,12 @@
           case 'show-branches':
           case 'show-stashes':
           case 'show-prs':
+          case 'force-push':
+            actions[e.payload]?.();
+            break;
           case 'commit':
           case 'commit-all':
             void openCommit(e.payload === 'commit' ? 'staged' : 'all', true);
-            break;
-          case 'force-push':
-            actions[e.payload]?.();
             break;
         }
       });
@@ -435,11 +435,11 @@
     'open-settings': () => openSettings('appearance'),
     'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
-    'show-changes': () => void showView('changes'),
-    'show-history': () => void showView('history'),
-    'show-branches': () => void showView('branches'),
-    'show-stashes': () => void showView('stashes'),
-    'show-prs': () => void showView('prs'),
+    'show-changes': () => void showViewByKey('changes'),
+    'show-history': () => void showViewByKey('history'),
+    'show-branches': () => void showViewByKey('branches'),
+    'show-stashes': () => void showViewByKey('stashes'),
+    'show-prs': () => void showViewByKey('prs'),
     'toggle-details': () => panels.toggleDetails(),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
@@ -507,47 +507,37 @@
     return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
   }
 
-  const PANEL_REGION: Partial<Record<FocusPanel, string>> = {
-    branches: 'sidebar',
-    files: 'changes',
-    diff: 'diff',
+  /** Each view's main list, focused when you reach the view by its key. */
+  const VIEW_REGION: Record<ViewMode, string> = {
+    changes: 'changes',
     history: 'commits',
-    prs: 'pr',
+    branches: 'sidebar',
+    stashes: 'sidebar',
+    prs: 'sidebar',
   };
 
-  /** Focus the panel's list (or the diff) once it has rendered. */
-  async function focusPanel(panel: FocusPanel) {
+  /** Focus a panel (`data-focus-region`) once it has rendered. */
+  async function focusRegion(name: string) {
     await tick();
-    const name = PANEL_REGION[panel];
-    const region = name
-      ? workspaceEl?.querySelector<HTMLElement>(`[data-focus-region="${name}"]`)
-      : null;
+    const region = workspaceEl?.querySelector<HTMLElement>(`[data-focus-region="${name}"]`);
     if (region) focusRegionEntry(region);
   }
 
-  /**
-   * p / b / f / d / h / r: p opens the Repositories page; the others switch to
-   * the view the panel lives in (revealing the diff if details are hidden) and
-   * focus it.
-   */
-  async function jumpToPanel(panel: FocusPanel) {
-    if (panel === 'projects') {
-      showHome = true;
-      return;
-    }
+  /** C / H / B / S / P: open a view and put the keyboard in its list. */
+  async function showViewByKey(view: ViewMode) {
     if (!tabs.active) return;
-    const view: ViewMode =
-      panel === 'files' || panel === 'diff'
-        ? 'changes'
-        : panel === 'history'
-          ? 'history'
-          : panel === 'branches'
-            ? 'branches'
-            : 'prs';
+    await showView(view);
+    await focusRegion(VIEW_REGION[view]);
+  }
+
+  /** f / d: the Changes view's file list or diff (revealing the diff if
+   *  details are hidden), focused. */
+  async function jumpToPanel(panel: FocusPanel) {
+    if (!tabs.active) return;
     if (panel === 'diff' && !panels.details) panels.setDetails(true);
     if (panel === 'files' && panels.collapsed.changes) panels.setCollapsed('changes', false);
-    await showView(view);
-    await focusPanel(panel);
+    await showView('changes');
+    await focusRegion(panel === 'files' ? 'changes' : 'diff');
   }
 
   /** Hand a commit action to the History view (it acts on the selected
@@ -778,20 +768,13 @@
       helpOpen = true;
       return true;
     }
-    if (e.key === 'p') {
-      e.preventDefault();
-      await jumpToPanel('projects');
-      return true;
-    }
     // Esc on the Repositories page goes back to the open repository.
     if (e.key === 'Escape' && showHome && tabs.active) {
       e.preventDefault();
       showHome = false;
       return true;
     }
-    const active = tabs.active && !showHome ? tabs.active : null;
-    if (!active) return false;
-    const repo = useRepo(active.path);
+    if (!tabs.active || showHome) return false;
     const jump = FOCUS_PANELS.find((p) => p.key === e.key);
     if (jump) {
       e.preventDefault();
@@ -799,13 +782,6 @@
       return true;
     }
     switch (e.key) {
-      case 'c': {
-        e.preventDefault();
-        await repo.setView('changes');
-        await tick();
-        document.querySelector<HTMLElement>('[data-commit-message]')?.focus();
-        return true;
-      }
       case '/': {
         e.preventDefault();
         let input = lastRegion?.querySelector<HTMLElement>('[data-region-filter]') ?? null;
@@ -824,12 +800,21 @@
     return false;
   }
 
+  /** Single-letter commands (no ⌘/⌥) step aside while you're typing, when a
+   *  dialog or menu owns the keyboard, or when the focused list already used
+   *  the key (s stages in a file list, r replies on a pull request). */
+  function yieldBareKey(e: KeyboardEvent): boolean {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    return e.defaultPrevented || isTextEntry(document.activeElement) || overlayOpen();
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (restoreFocus(e)) return;
     if (handleTabNav(e)) return;
     if (handleRegionNav(e)) return;
     const commandId = keybindings.resolve(e);
-    const run = commandId && !yieldToText(commandId) ? actions[commandId] : undefined;
+    const run =
+      commandId && !yieldToText(commandId) && !yieldBareKey(e) ? actions[commandId] : undefined;
     if (run) {
       e.preventDefault();
       run();

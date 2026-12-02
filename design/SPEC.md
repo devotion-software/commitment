@@ -58,9 +58,11 @@ History, Branches, Stashes, Pull requests.
 - Right: **Show details / Hide details** (⌘I) → toggles the screen's right panel.
 
 **Sidebar** (212px, `--color-bg-chrome`, 1px right border):
-- Views, each with a count and keycap: **Changes** (file count) ⌘1, **History**
-  ⌘2, **Branches** (local count) ⌘3, **Stashes** (count) ⌘4, **Pull requests**
-  (count needing your attention: yours + review requested) ⌘5.
+- Views, each with a count and keycap: **Changes** (file count) C, **History**
+  H, **Branches** (local count) B, **Stashes** (count) S, **Pull requests**
+  (count needing your attention: yours + review requested) P. Repos is R.
+  These single letters only fire when you're not typing and the focused list
+  doesn't use the key itself.
 - Current view: `--color-bg-active` background, semibold.
 - Bottom: **Settings** ⌘, and **All shortcuts ?** (existing `KeyboardHelp`).
 
@@ -473,9 +475,8 @@ resolution:
 
 | Action (mockup chord) | Existing | Proposal |
 |---|---|---|
-| Changes ⌘1, History ⌘2 | same | keep |
-| Branches ⌘3, Stashes ⌘4, Pull requests ⌘5 | — | add `show-branches`, `show-stashes`, `show-prs` |
-| Repositories (⌘R) | ⌘R = Refresh; ⌘⇧E = projects panel | open Repositories with `toggle-projects` (⌘⇧E); keep ⌘R = Refresh |
+| Changes ⌘1 … Pull requests ⌘5 | — | owner's call: single letters C H B S P (menu keeps ⌘1–⌘5) |
+| Repositories (⌘R) | ⌘R = Refresh | Repos is R (`toggle-projects`); keep ⌘R = Refresh |
 | Branch picker (⌘B) | ⌘B = side panel; ⌘⇧B = switch branch | keep existing ⌘⇧B; show ⌘⇧B on the title-bar branch |
 | Show/hide details (⌘I) | — | add `toggle-details` ⌘I |
 | Push (⌘P) / Pull (⌘⇧P) | ⌘↑ push, ⌘↓ fetch+pull, ⌘⇧P PR panel | keep existing; show ⌘↑ / ⌘↓ in buttons |

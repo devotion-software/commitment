@@ -3,7 +3,8 @@ import type { CommandDef } from './keymap';
 /**
  * The default command registry. Every binding here is user-overridable — there
  * is no hardcoded tier (plan §12). Action handlers are wired in the UI by
- * command id; this file is data only.
+ * command id; this file is data only. Chords without ⌘/⌥ (the single-letter
+ * view keys) only fire while you're not typing and nothing else took the key.
  */
 export const COMMANDS: CommandDef[] = [
   {
@@ -21,11 +22,11 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+a',
   },
   { id: 'cycle-theme', label: 'Cycle Theme', category: 'General', defaultChord: 'Mod+Shift+t' },
-  { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'Mod+1' },
-  { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'Mod+2' },
-  { id: 'show-branches', label: 'Show Branches', category: 'View', defaultChord: 'Mod+3' },
-  { id: 'show-stashes', label: 'Show Stashes', category: 'View', defaultChord: 'Mod+4' },
-  { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'Mod+5' },
+  { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'c' },
+  { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'h' },
+  { id: 'show-branches', label: 'Show Branches', category: 'View', defaultChord: 'b' },
+  { id: 'show-stashes', label: 'Show Stashes', category: 'View', defaultChord: 's' },
+  { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'p' },
   {
     id: 'toggle-details',
     label: 'Show / Hide Details',
@@ -43,7 +44,7 @@ export const COMMANDS: CommandDef[] = [
     id: 'toggle-projects',
     label: 'Repos',
     category: 'View',
-    defaultChord: 'Mod+Shift+e',
+    defaultChord: 'r',
   },
   {
     id: 'toggle-file-list',

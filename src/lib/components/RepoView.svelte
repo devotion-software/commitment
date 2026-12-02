@@ -40,7 +40,7 @@
     }
   });
 
-  // History needs the commit graph, however the view was reached (⌘2, the
+  // History needs the commit graph, however the view was reached (H, the
   // sidebar, or a repository opening on History by default).
   $effect(() => {
     if (repo.view === 'history' && repo.loadedOnce && repo.graph === null && !repo.graphLoading) {
@@ -64,7 +64,7 @@
   });
 </script>
 
-<!-- The current view (⌘1–⌘5) fills the area right of the views sidebar. -->
+<!-- The current view (C H B S P) fills the area right of the views sidebar. -->
 <div class="repo-view">
   <div class="center">
     <BisectBar {repo} />

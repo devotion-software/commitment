@@ -12,19 +12,15 @@
 export type PanelKey = 'changes' | 'diff' | 'history';
 
 /**
- * The panels you can jump to with a single key. Projects opens the
- * Repositories page; Branches and Pull requests switch to their views; the
- * rest focus a panel of the Changes or History view.
+ * The panels you can jump to with a single key: the Changes view's file list
+ * and diff. (The views themselves and Repos have their own remappable
+ * single-letter commands: R C H B S P.)
  */
-export type FocusPanel = 'projects' | 'branches' | 'files' | 'diff' | 'history' | 'prs';
+export type FocusPanel = 'files' | 'diff';
 
 export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
-  { id: 'projects', key: 'p', label: 'Repos' },
-  { id: 'branches', key: 'b', label: 'Branches' },
   { id: 'files', key: 'f', label: 'File changes' },
   { id: 'diff', key: 'd', label: 'Diff' },
-  { id: 'history', key: 'h', label: 'History' },
-  { id: 'prs', key: 'r', label: 'Pull requests' },
 ];
 
 export interface PanelConfig {
