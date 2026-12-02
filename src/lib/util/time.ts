@@ -13,19 +13,24 @@ export function relTime(epochSeconds: number, now = Date.now()): string {
   return `${Math.floor(months / 12)}y ago`;
 }
 
+// Formatters are costly to create; lists format hundreds of times per render.
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const DAY_MONTH = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+
 /** A short clock-style time: `10:42` today, `3 Dec` this year, else
  *  `3 Dec 2025`. */
 export function shortTime(epochSeconds: number, now = new Date()): string {
   const d = new Date(epochSeconds * 1000);
   if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return CLOCK.format(d);
   }
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return (d.getFullYear() === now.getFullYear() ? DAY_MONTH : DAY_MONTH_YEAR).format(d);
 }
 
 /** History's "when" column: `10:42` today, `Yesterday`, a weekday within
@@ -36,7 +41,7 @@ export function historyTime(epochSeconds: number, now = new Date()): string {
   const days = Math.round((day(now) - day(d)) / 86_400_000);
   if (days <= 0) return shortTime(epochSeconds, now);
   if (days === 1) return 'Yesterday';
-  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  if (days < 7) return WEEKDAY.format(d);
   return shortTime(epochSeconds, now);
 }
 

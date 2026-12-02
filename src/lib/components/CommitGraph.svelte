@@ -17,6 +17,10 @@
 
   /** The branch each line is for, shown when you hover it. */
   const branches = $derived(edgeBranches(graph, base));
+  /** Each edge's path, computed once for both the line and its hover target. */
+  const paths = $derived(
+    graph.edges.map((e) => edgePath(e.fromRow, e.fromColumn, e.toRow, e.toColumn)),
+  );
 
   /** The graph sits over the rows; a click on a line still picks the row. */
   function passClick(e: MouseEvent) {
@@ -61,23 +65,14 @@
   onclick={passClick}
 >
   {#each graph.edges as edge, i (i)}
-    <path
-      d={edgePath(edge.fromRow, edge.fromColumn, edge.toRow, edge.toColumn)}
-      fill="none"
-      stroke={laneColor(edge.toColumn)}
-      stroke-width="1.5"
-    />
+    <path d={paths[i]} fill="none" stroke={laneColor(edge.toColumn)} stroke-width="1.5" />
   {/each}
   <!-- Wider invisible copies of the lines: easy to hover, and they name the
        branch. Drawn over the dots so the label wins where they meet. -->
-  {#each graph.edges as edge, i (i)}
+  {#each paths as d, i (i)}
     {#if branches[i]}
-      <path
-        class="hit"
-        d={edgePath(edge.fromRow, edge.fromColumn, edge.toRow, edge.toColumn)}
-        fill="none"
-        stroke="transparent"
-        stroke-width="8"><title>{branches[i]}</title></path
+      <path class="hit" {d} fill="none" stroke="transparent" stroke-width="8"
+        ><title>{branches[i]}</title></path
       >
     {/if}
   {/each}

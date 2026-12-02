@@ -89,6 +89,11 @@
   const graphWidth = $derived(
     showGraph && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
   );
+  /** The list's width, and so the room in a row right of the graph, which
+   *  decides which columns fit (one measurement for the whole list, rather
+   *  than a size container on every row). */
+  let cardWidth = $state(0);
+  const rowRoom = $derived(cardWidth ? cardWidth - graphWidth - 40 : Infinity);
 
   // ── Uncommitted changes row ────────────────────────────────────────────────
   const dirtyCount = $derived.by(() => {
@@ -497,7 +502,7 @@
       </span>
     </div>
 
-    <section class="list-card" aria-label="History">
+    <section class="list-card" aria-label="History" bind:clientWidth={cardWidth}>
       {#if dirtyCount > 0 && repo.historyFilter !== 'mine' && !repo.fileHistory}
         <button
           class="wip-row"
@@ -539,6 +544,8 @@
           {/if}
           <ul
             class="rows"
+            class:hide-author={rowRoom < 420}
+            class:hide-when={rowRoom < 300}
             style:--graph-w="{graphWidth}px"
             role="listbox"
             aria-label="Commit history"
@@ -948,9 +955,6 @@
     text-align: left;
     font-size: var(--font-size-md);
     transition: background-color var(--duration-state) var(--ease-out);
-    /* Its content box (the space right of the graph) decides which columns
-       fit: the message always stays; the author goes first, then the time. */
-    container-type: inline-size;
   }
   .commit-row:hover {
     background: var(--color-bg-row-hover);
@@ -992,15 +996,11 @@
     color: var(--color-text-muted);
     white-space: nowrap;
   }
-  @container (max-width: 420px) {
-    .author {
-      display: none;
-    }
-  }
-  @container (max-width: 300px) {
-    .when {
-      display: none;
-    }
+  /* Narrow: the message always stays; the author goes first, then the time
+     (see rowRoom). */
+  .hide-author .author,
+  .hide-when .when {
+    display: none;
   }
 
   /* Ref pills in plain words. */

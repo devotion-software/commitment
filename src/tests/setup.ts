@@ -23,3 +23,15 @@ if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined')
   }
   (window as unknown as { PointerEvent: typeof PointerEvent }).PointerEvent = PointerEvent;
 }
+
+// jsdom has no ResizeObserver (Svelte's bind:clientWidth uses one); a no-op
+// stand-in leaves measured sizes at 0.
+if (typeof window !== 'undefined' && typeof window.ResizeObserver === 'undefined') {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (window as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+    ResizeObserverStub;
+}
