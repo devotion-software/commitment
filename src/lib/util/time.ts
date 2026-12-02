@@ -40,7 +40,9 @@ export function historyTime(epochSeconds: number, now = new Date()): string {
   return shortTime(epochSeconds, now);
 }
 
-/** Full local date and time for a tooltip. */
+/** Exact local date and time for a tooltip: `DD/MM/YYYY HH:mm`. */
 export function fullTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleString();
+  const d = new Date(epochSeconds * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
