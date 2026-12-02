@@ -8,6 +8,7 @@
   Merge / Check out / Open on the forge at the foot.
 -->
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type {
     CiStatus,
@@ -543,7 +544,12 @@
   {#if panels.details && selected}
     {@const pr = selected}
     {@const p = pill(pr)}
-    <aside class="detail motion-slide" aria-label="Pull request details" data-focus-region="detail">
+    <aside
+      class="detail"
+      transition:panelSlide
+      aria-label="Pull request details"
+      data-focus-region="detail"
+    >
       <div class="detail-head">
         <div class="head-line">
           <span class="pill {p.tone}">{p.label}</span>

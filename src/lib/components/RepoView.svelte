@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import type { RepoTab } from '$lib/types';
   import { useRepo } from '$lib/stores/repo.svelte';
   import ChangesView from './ChangesView.svelte';
@@ -82,7 +83,8 @@
         {/if}
         {#if showDiff}
           <div
-            class="diff-col motion-slide"
+            class="diff-col"
+            transition:panelSlide
             class:fill={diffFills}
             class:no-anim={panels.dragging}
             data-focus-region="diff"

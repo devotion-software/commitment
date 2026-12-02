@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import RepoView from '$lib/components/RepoView.svelte';
@@ -910,12 +911,14 @@
            repo's dialogs and list state carry on. -->
       <div class="repo-region" class:gone={showHome} inert={showHome}>
         {#if panels.sidebar}
-          <ViewsSidebar
-            {repo}
-            onView={(v, focus) => void (focus ? showViewByKey(v) : showView(v))}
-            onSettings={() => openSettings('appearance')}
-            onShortcuts={() => (helpOpen = true)}
-          />
+          <div class="sidebar-slot" transition:panelSlide={{ edge: 'left' }}>
+            <ViewsSidebar
+              {repo}
+              onView={(v, focus) => void (focus ? showViewByKey(v) : showView(v))}
+              onSettings={() => openSettings('appearance')}
+              onShortcuts={() => (helpOpen = true)}
+            />
+          </div>
         {/if}
         <div class="view-area">
           {#key tabs.active.id}
@@ -950,6 +953,12 @@
   }
   .repo-region.gone {
     display: none;
+  }
+
+  /* The views sidebar; slides in and out when hidden or shown (⌘B). */
+  .sidebar-slot {
+    display: flex;
+    flex-shrink: 0;
   }
 
   /* The current view, edge to edge beside the sidebar. */

@@ -6,6 +6,7 @@
   previews the change and offers the actions in plain words.
 -->
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, StashInfo } from '$lib/types';
   import { usePanels } from '$lib/stores/panels.svelte';
@@ -378,7 +379,12 @@
   {#if panels.details && selected}
     {@const s = selected}
     {@const f = fit(s)}
-    <aside class="detail motion-slide" aria-label="Stash details" data-focus-region="detail">
+    <aside
+      class="detail"
+      transition:panelSlide
+      aria-label="Stash details"
+      data-focus-region="detail"
+    >
       <div class="detail-head">
         {#if renaming}
           <input

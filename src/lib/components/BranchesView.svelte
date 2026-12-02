@@ -7,6 +7,7 @@
   sense for it.
 -->
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { BranchStats } from '$lib/types';
   import { usePanels } from '$lib/stores/panels.svelte';
@@ -473,7 +474,12 @@
   {#if panels.details && selected}
     {@const b = selected}
     {@const remote = vsRemote(b)}
-    <aside class="detail motion-slide" aria-label="Branch details" data-focus-region="detail">
+    <aside
+      class="detail"
+      transition:panelSlide
+      aria-label="Branch details"
+      data-focus-region="detail"
+    >
       <div class="detail-head">
         {#if renaming}
           <input

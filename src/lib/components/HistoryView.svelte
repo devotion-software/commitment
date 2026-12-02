@@ -6,6 +6,7 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
+  import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, GraphCommit, RefLabel } from '$lib/types';
   import CommitGraph from './CommitGraph.svelte';
@@ -587,7 +588,8 @@
   {#if panels.details}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <aside
-      class="detail-pane motion-slide"
+      class="detail-pane"
+      transition:panelSlide
       class:no-anim={panels.dragging}
       style:width="{panels.widths.history}px"
       aria-label="Commit details"

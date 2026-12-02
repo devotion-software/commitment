@@ -405,7 +405,7 @@ One curve (`--ease-out: cubic-bezier(.2,.8,.2,1)`), four durations:
 | State changes: colour, background, border, opacity, selection, chevron rotation, unstaged-line fade | 160ms | transition |
 | Hover (buttons, rows, sidebar) | 160ms | background/border; buttons scale to 0.97 while pressed |
 | Things unfolding: inline diff preview, History file diff, collapsible section body, repo group, warning boxes | 200ms | fade in + 4px slide down |
-| Side panels (diff, details, README drawer) | 260ms | fade in + 24px slide from the right |
+| Side panels (diff, details, views sidebar, README drawer) | 260ms | in and out: width grows from / shrinks to 0 (neighbours make room smoothly), fade + 24px slide from the outer edge |
 | Switching views | 260ms | main content fades in + 6px rise |
 | Menus / popovers (account menu, group ··· menu) | 140ms | fade + scale 0.96 → 1 from the anchor corner |
 | Overlay scrim | 200ms | fade |
