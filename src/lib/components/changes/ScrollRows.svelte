@@ -77,6 +77,12 @@
   .wrap {
     position: relative;
   }
+  /* At the foot of a card, clip to its rounded corners so a selected last
+     row's tint and accent bar don't poke past them. */
+  .wrap:last-child {
+    overflow: hidden;
+    border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  }
 
   /* Ten rows of `--row-height` plus their 1px dividers. */
   .scroller {
