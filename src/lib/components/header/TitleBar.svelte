@@ -39,7 +39,7 @@
 
   /** Views that have a details panel today (Branches, Stashes and Pull
    *  requests get theirs in later steps of the redesign). */
-  const hasDetails = $derived(!!repo && !repo.inConflict && repo.view !== 'prs');
+  const hasDetails = $derived(!!repo && !repo.inConflict && (repo.view !== 'prs' || repo.hasForge));
 
   let branchBtn = $state<HTMLButtonElement>();
   let branchText = $state<HTMLSpanElement>();

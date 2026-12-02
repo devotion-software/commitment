@@ -370,6 +370,10 @@ describe('RepoStore', () => {
         body: '',
         createdAt: '',
         updatedAt: '',
+        labels: [],
+        requestedReviewers: [],
+        commentCount: null,
+        hasConflicts: null,
       },
     ]);
     const store = new RepoStore('/repo');
@@ -418,6 +422,10 @@ describe('RepoStore', () => {
       body: '',
       createdAt: '',
       updatedAt: '',
+      labels: [],
+      requestedReviewers: [],
+      commentCount: null,
+      hasConflicts: null,
     };
     await store.selectPr(pr);
     expect(store.selectedPr?.number).toBe(2);

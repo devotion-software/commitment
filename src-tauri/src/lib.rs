@@ -195,6 +195,7 @@ pub fn run() {
             commands::forge::get_pr_diff,
             commands::forge::get_ci_status,
             commands::forge::get_pr_comments,
+            commands::forge::get_pr_reviews,
             commands::forge::post_pr_comment,
             commands::forge::merge_pr,
             commands::forge::create_pr,

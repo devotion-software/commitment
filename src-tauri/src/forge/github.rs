@@ -110,7 +110,54 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
+        labels: super::names_in(v, "labels", "name"),
+        requested_reviewers: super::names_in(v, "requested_reviewers", "login"),
+        comment_count: v.get("comments").and_then(Value::as_u64),
+        has_conflicts: v
+            .get("mergeable_state")
+            .and_then(Value::as_str)
+            .map(|s| s == "dirty"),
     }
+}
+
+/// Each reviewer's latest verdict from /pulls/{n}/reviews (a later approval or
+/// change request replaces an earlier one; a plain comment doesn't).
+pub fn parse_reviews(v: &Value) -> Vec<super::Review> {
+    let mut out: Vec<super::Review> = Vec::new();
+    for r in v.as_array().into_iter().flatten() {
+        let author = r
+            .get("user")
+            .and_then(|u| u.get("login"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let state = match r.get("state").and_then(Value::as_str).unwrap_or_default() {
+            "APPROVED" => "approved",
+            "CHANGES_REQUESTED" => "changes_requested",
+            "COMMENTED" => "commented",
+            _ => continue,
+        };
+        let review = super::Review {
+            author: author.clone(),
+            state: state.to_string(),
+            body: r
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            submitted_at: r
+                .get("submitted_at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        };
+        match out.iter_mut().find(|x| x.author == author) {
+            Some(prev) if state != "commented" || prev.state == "commented" => *prev = review,
+            Some(_) => {}
+            None => out.push(review),
+        }
+    }
+    out
 }
 
 /// Map a GitHub combined-status + check-runs response to a `CiStatus`.
@@ -254,6 +301,12 @@ impl ForgeProvider for GithubProvider {
         Ok(parse_ci(&combined, &check_runs))
     }
 
+    async fn list_reviews(&self, number: u64) -> Result<Vec<super::Review>, CommitmentError> {
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pulls/{number}/reviews?per_page=100"));
+        Ok(parse_reviews(&get_json(self.auth(client.get(url))).await?))
+    }
+
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
         let client = http_client()?;
         let url = self.repo_url(&format!("/issues/{number}/comments"));
@@ -356,6 +409,31 @@ mod tests {
             p.repo_url("/pulls"),
             "https://api.github.com/repos/octocat/Hello-World/pulls"
         );
+    }
+
+    #[test]
+    fn parse_pull_reads_labels_and_requested_reviewers() {
+        let v = serde_json::json!({
+            "number": 7, "state": "open", "labels": [{"name": "bug"}],
+            "requested_reviewers": [{"login": "tom"}], "comments": 3
+        });
+        let pr = parse_pull(&v);
+        assert_eq!(pr.labels, vec!["bug"]);
+        assert_eq!(pr.requested_reviewers, vec!["tom"]);
+        assert_eq!(pr.comment_count, Some(3));
+    }
+
+    #[test]
+    fn parse_reviews_keeps_each_reviewers_latest_verdict() {
+        let v = serde_json::json!([
+            {"user": {"login": "tom"}, "state": "CHANGES_REQUESTED", "body": "fix", "submitted_at": "1"},
+            {"user": {"login": "tom"}, "state": "COMMENTED", "body": "also", "submitted_at": "2"},
+            {"user": {"login": "mei"}, "state": "APPROVED", "body": "", "submitted_at": "3"}
+        ]);
+        let r = parse_reviews(&v);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].state, "changes_requested");
+        assert_eq!(r[1].state, "approved");
     }
 
     #[test]

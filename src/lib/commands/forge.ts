@@ -1,5 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { CiStatus, FileDiff, MergeMethod, PullRequest, ReviewComment } from '$lib/types';
+import type {
+  CiStatus,
+  FileDiff,
+  MergeMethod,
+  PullRequest,
+  Review,
+  ReviewComment,
+} from '$lib/types';
 
 export function hasForge(path: string): Promise<boolean> {
   return invoke<boolean>('has_forge', { path });
@@ -19,6 +26,10 @@ export function getCiStatus(path: string, gitRef: string): Promise<CiStatus> {
 
 export function getPrComments(path: string, number: number): Promise<ReviewComment[]> {
   return invoke<ReviewComment[]>('get_pr_comments', { path, number });
+}
+
+export function getPrReviews(path: string, number: number): Promise<Review[]> {
+  return invoke<Review[]>('get_pr_reviews', { path, number });
 }
 
 export function postPrComment(path: string, number: number, body: string): Promise<void> {

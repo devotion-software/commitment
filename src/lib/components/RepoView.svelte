@@ -9,7 +9,7 @@
   import StatusBar from './StatusBar.svelte';
   import StashesView from './StashesView.svelte';
   import BranchesView from './BranchesView.svelte';
-  import PrPanel from './PrPanel.svelte';
+  import PullRequestsView from './PullRequestsView.svelte';
   import BisectBar from './BisectBar.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
@@ -114,7 +114,7 @@
     {:else if repo.view === 'prs'}
       <div class="split" data-focus-region="pr">
         {#if repo.hasForge}
-          <PrPanel {repo} />
+          <PullRequestsView {repo} />
         {:else}
           <p class="empty-view">
             No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.

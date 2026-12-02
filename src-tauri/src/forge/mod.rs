@@ -35,6 +35,41 @@ pub struct PullRequest {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Label names.
+    pub labels: Vec<String>,
+    /// People asked to review who haven't yet (logins / usernames).
+    pub requested_reviewers: Vec<String>,
+    /// Comment count, when the list response includes it.
+    pub comment_count: Option<u64>,
+    /// Whether it conflicts with its target, when the forge says.
+    pub has_conflicts: Option<bool>,
+}
+
+/// One reviewer's latest verdict on a PR.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    pub author: String,
+    /// "approved" | "changes_requested" | "commented".
+    pub state: String,
+    pub body: String,
+    pub submitted_at: String,
+}
+
+/// The `field` of each object in array `key` (e.g. labels[].name).
+pub(crate) fn names_in(v: &serde_json::Value, key: &str, field: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| {
+                    x.as_str()
+                        .or_else(|| x.get(field).and_then(serde_json::Value::as_str))
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// A single CI check / status.
@@ -95,6 +130,10 @@ pub trait ForgeProvider: Send + Sync {
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError>;
     async fn post_comment(&self, number: u64, body: &str) -> Result<(), CommitmentError>;
     async fn merge_pr(&self, number: u64, method: MergeMethod) -> Result<(), CommitmentError>;
+    /// Each reviewer's latest verdict (none where the forge isn't supported).
+    async fn list_reviews(&self, _number: u64) -> Result<Vec<Review>, CommitmentError> {
+        Ok(Vec::new())
+    }
     async fn create_pr(
         &self,
         title: &str,

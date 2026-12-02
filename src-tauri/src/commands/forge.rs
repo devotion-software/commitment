@@ -117,6 +117,18 @@ pub async fn get_pr_comments(
 }
 
 #[tauri::command]
+pub async fn get_pr_reviews(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+) -> AppResult<Vec<crate::forge::Review>> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.list_reviews(number).await?)
+}
+
+#[tauri::command]
 pub async fn post_pr_comment(
     registry: State<'_, RepoRegistry>,
     config: State<'_, ConfigStore>,

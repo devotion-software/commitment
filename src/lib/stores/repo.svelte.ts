@@ -13,6 +13,7 @@ import type {
   CiStatus,
   PullRequest,
   RepoStatus,
+  Review,
   ReviewComment,
   SecretFinding,
   SigningConfig,
@@ -207,6 +208,9 @@ export class RepoStore {
   selectedPr = $state<PullRequest | null>(null);
   prComments = $state<ReviewComment[]>([]);
   prCiStatus = $state<CiStatus | null>(null);
+  prReviews = $state<Review[]>([]);
+  /** When the PR list was last fetched (epoch seconds). */
+  prSyncedAt = $state<number | null>(null);
   prDiffs = $state<FileDiff[]>([]);
   prDiffLoading = $state(false);
   prSelectedFile = $state<string | null>(null);
@@ -966,6 +970,7 @@ export class RepoStore {
     this.prLoading = true;
     try {
       this.pullRequests = await forge.listPullRequests(this.path);
+      this.prSyncedAt = Math.floor(Date.now() / 1000);
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
@@ -979,16 +984,20 @@ export class RepoStore {
     this.selectedPr = pr;
     this.prComments = [];
     this.prCiStatus = null;
+    this.prReviews = [];
     this.prDiffs = [];
     this.prSelectedFile = null;
     this.prDiffLoading = true;
     try {
-      const [comments, ci, diffs] = await Promise.all([
+      const [comments, ci, diffs, reviews] = await Promise.all([
         forge.getPrComments(this.path, pr.number),
         forge.getCiStatus(this.path, pr.sourceBranch).catch(() => null),
         forge.getPrDiff(this.path, pr.number).catch(() => []),
+        (async () => forge.getPrReviews(this.path, pr.number))().catch(() => []),
       ]);
+      if (this.selectedPr?.number !== pr.number) return;
       this.prComments = comments;
+      this.prReviews = reviews;
       this.prCiStatus = ci;
       this.prDiffs = diffs;
       this.prSelectedFile = diffs[0]?.path ?? null;
@@ -1007,6 +1016,7 @@ export class RepoStore {
   closePr(): void {
     this.selectedPr = null;
     this.prComments = [];
+    this.prReviews = [];
     this.prCiStatus = null;
     this.prDiffs = [];
     this.prSelectedFile = null;
@@ -1033,6 +1043,28 @@ export class RepoStore {
       this.closePr();
       await this.loadPullRequests();
     });
+  }
+
+  /** Check out a PR's branch: the local copy if there is one, else a
+   *  tracking copy of the remote branch (fetching first if needed). */
+  async checkoutPr(pr: PullRequest): Promise<string> {
+    const src = pr.sourceBranch;
+    if (this.status?.branch === src) return src;
+    if (this.branches.some((b) => !b.isRemote && b.shorthand === src)) {
+      await this.checkout(src);
+      return src;
+    }
+    const remote = () =>
+      this.branches.find(
+        (b) => b.isRemote && b.shorthand.slice(b.shorthand.indexOf('/') + 1) === src,
+      );
+    if (!remote()) await this.fetch();
+    const r = remote();
+    if (!r) {
+      this.error = `Couldn't find ${src} on the remote. It may be on someone's fork.`;
+      throw new Error(this.error);
+    }
+    return this.switchToRemoteBranch(r.shorthand);
   }
 
   createPr(title: string, body: string, source: string, target: string): Promise<PullRequest> {

@@ -488,6 +488,21 @@ export interface PullRequest {
   body: string;
   createdAt: string;
   updatedAt: string;
+  labels: string[];
+  /** Asked to review and haven't yet. */
+  requestedReviewers: string[];
+  commentCount: number | null;
+  /** Conflicts with its target, when the forge says. */
+  hasConflicts: boolean | null;
+}
+
+/** One reviewer's latest verdict. */
+export interface Review {
+  author: string;
+  /** 'approved' | 'changes_requested' | 'commented' */
+  state: string;
+  body: string;
+  submittedAt: string;
 }
 
 export interface CiCheck {

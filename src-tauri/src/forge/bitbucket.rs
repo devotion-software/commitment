@@ -109,6 +109,19 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
+        labels: Vec::new(),
+        requested_reviewers: v
+            .get("reviewers")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| r.get("display_name").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        comment_count: v.get("comment_count").and_then(Value::as_u64),
+        has_conflicts: None,
     }
 }
 

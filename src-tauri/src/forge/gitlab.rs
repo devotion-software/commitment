@@ -105,7 +105,29 @@ pub fn parse_mr(v: &Value) -> PullRequest {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
+        labels: super::names_in(v, "labels", "name"),
+        requested_reviewers: super::names_in(v, "reviewers", "username"),
+        comment_count: v.get("user_notes_count").and_then(Value::as_u64),
+        has_conflicts: v.get("has_conflicts").and_then(Value::as_bool),
     }
+}
+
+/// Approvals from /merge_requests/{iid}/approvals as reviews.
+pub fn parse_approvals(v: &Value) -> Vec<super::Review> {
+    v.get("approved_by")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| a.get("user")?.get("username")?.as_str())
+                .map(|u| super::Review {
+                    author: u.to_string(),
+                    state: "approved".into(),
+                    body: String::new(),
+                    submitted_at: String::new(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Map a GitLab pipelines array to a `CiStatus`.
@@ -228,6 +250,14 @@ impl ForgeProvider for GitlabProvider {
         Ok(parse_ci(&v))
     }
 
+    async fn list_reviews(&self, number: u64) -> Result<Vec<super::Review>, CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/merge_requests/{number}/approvals"));
+        Ok(parse_approvals(
+            &get_json(self.auth(client.get(url))).await?,
+        ))
+    }
+
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
         let client = http_client()?;
         let url = self.project_url(&format!("/merge_requests/{number}/notes"));
@@ -311,6 +341,22 @@ impl ForgeProvider for GitlabProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_mr_reads_conflicts_reviewers_and_notes() {
+        let v = serde_json::json!({
+            "iid": 3, "state": "opened", "labels": ["ui"], "reviewers": [{"username": "tom"}],
+            "user_notes_count": 5, "has_conflicts": true
+        });
+        let mr = parse_mr(&v);
+        assert_eq!(mr.labels, vec!["ui"]);
+        assert_eq!(mr.requested_reviewers, vec!["tom"]);
+        assert_eq!(mr.comment_count, Some(5));
+        assert_eq!(mr.has_conflicts, Some(true));
+        let approvals =
+            parse_approvals(&serde_json::json!({"approved_by": [{"user": {"username": "mei"}}]}));
+        assert_eq!(approvals[0].author, "mei");
+    }
 
     #[test]
     fn api_base_and_project() {
