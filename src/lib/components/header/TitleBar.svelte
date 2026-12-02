@@ -7,7 +7,8 @@
   keycap from the user's current bindings.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
@@ -90,14 +91,44 @@
     };
   });
 
+  /** In full screen macOS hides the window buttons, so their space goes too.
+   *  Re-checked on every resize (entering/leaving full screen resizes). */
+  let fullscreen = $state(false);
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    try {
+      const win = getCurrentWindow();
+      const check = () =>
+        win
+          .isFullscreen()
+          .then((f) => (fullscreen = f))
+          .catch(() => {});
+      void check();
+      void win
+        .onResized(check)
+        .then((u) => (gone ? u() : (unlisten = u)))
+        .catch(() => {});
+    } catch {
+      // Not running in Tauri (tests): keep the space.
+    }
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  });
+
   const branchLabel = $derived(
     repo?.status?.branch ?? (repo?.status?.detached ? 'Detached HEAD' : 'No branch'),
   );
 </script>
 
 <div class="titlebar" class:tight bind:this={barEl} data-tauri-drag-region>
-  <!-- Room for the macOS window buttons; the crumbs start right after. -->
-  <div class="lights" data-tauri-drag-region></div>
+  <!-- Room for the macOS window buttons; the crumbs start right after.
+       (None in full screen, where the buttons are hidden.) -->
+  {#if !fullscreen}
+    <div class="lights" data-tauri-drag-region></div>
+  {/if}
 
   <div class="crumbs" data-tauri-drag-region>
     {#if repo}
