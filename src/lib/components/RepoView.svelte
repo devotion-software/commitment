@@ -113,7 +113,7 @@
     {:else if repo.view === 'prs'}
       <div class="split motion-rise" data-focus-region="pr">
         {#if repo.hasForge}
-          <PullRequestsView {repo} />
+          <PullRequestsView {repo} {onManageAccounts} />
         {:else}
           <p class="empty-view">
             No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.

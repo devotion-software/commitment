@@ -30,7 +30,27 @@
   import { openExternal } from '$lib/util/os';
   import { onMount, tick, untrack } from 'svelte';
 
-  let { repo }: { repo: RepoStore } = $props();
+  let {
+    repo,
+    onManageAccounts,
+  }: {
+    repo: RepoStore;
+    /** Open Settings › Accounts (to link the forge account PRs need). */
+    onManageAccounts?: () => void;
+  } = $props();
+
+  // Linking an account (Settings › Accounts) makes the pull requests
+  // fetchable: try again when the account list changes.
+  $effect(() => {
+    void accounts.accounts.length;
+    if (untrack(() => repo.prNeedsAccount && !repo.prLoading)) void repo.loadPullRequests();
+  });
+
+  /** "GitHub", "GitLab"…: the forge of the origin remote. */
+  const forgeName = $derived.by(() => {
+    const origin = repo.remotes.find((r) => r.name === 'origin') ?? repo.remotes[0];
+    return (origin && forgeFromUrl(origin.url)) ?? 'your forge';
+  });
 
   const panels = usePanels();
   const accounts = useAccounts();
@@ -475,7 +495,18 @@
         <ActionButton size="md" onclick={newPullRequest}>New pull request</ActionButton>
       </div>
 
-      {#if !listLoaded}
+      {#if repo.prNeedsAccount}
+        <div class="needs-account">
+          <p class="empty">
+            Link your {forgeName} account to see this repository's pull requests.
+          </p>
+          {#if onManageAccounts}
+            <ActionButton size="md" variant="primary" onclick={onManageAccounts}
+              >Link an account…</ActionButton
+            >
+          {/if}
+        </div>
+      {:else if !listLoaded}
         <p class="empty">Loading pull requests…</p>
       {:else if !prs.length}
         <p class="empty">No {chip} pull requests.</p>
@@ -1150,6 +1181,12 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+  }
+  .needs-account {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-2);
   }
   .empty {
     margin: 0;

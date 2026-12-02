@@ -203,6 +203,30 @@ describe('RepoStore', () => {
     await vi.waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(2));
   });
 
+  it('pull requests with no linked account: a state to offer linking, not an error', async () => {
+    mockedForge.listPullRequests.mockRejectedValue({
+      code: 'NO_ACCOUNT',
+      message: 'no linked account for this forge',
+      detail: null,
+    });
+    const store = new RepoStore('/repo');
+    store.hasForge = true;
+    await store.loadPullRequests();
+    expect(store.prNeedsAccount).toBe(true);
+    expect(store.error).toBeNull();
+  });
+
+  it('a background pull-request load stays quiet when it fails off the Pull requests view', async () => {
+    mockedForge.listPullRequests.mockRejectedValue({ code: 'NETWORK', message: 'offline' });
+    const store = new RepoStore('/repo');
+    store.hasForge = true;
+    await store.loadPullRequests();
+    expect(store.error).toBeNull();
+    store.view = 'prs';
+    await store.loadPullRequests();
+    expect(store.error).toBe('offline');
+  });
+
   it('refresh records an error message on failure', async () => {
     mocked.getStatus.mockRejectedValue({ code: 'GIT_ERROR', message: 'boom', detail: null });
     const store = new RepoStore('/repo');

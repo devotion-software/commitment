@@ -1105,16 +1105,30 @@ export class RepoStore {
    *  result. */
   prLoaded = $state(false);
 
+  /** No account is linked for this repo's forge, so its pull requests can't
+   *  be fetched (the Pull requests view offers to link one). */
+  prNeedsAccount = $state(false);
+
   async loadPullRequests(): Promise<void> {
     if (!this.hasForge) return;
     this.prLoading = true;
     try {
       this.pullRequests = await forge.listPullRequests(this.path);
+      this.prNeedsAccount = false;
       this.prRowInfo = {};
       this.prSyncedAt = Math.floor(Date.now() / 1000);
       this.prOther = { merged: null, closed: null };
     } catch (e) {
-      this.error = errorMessage(e);
+      const code = (e as AppError | null)?.code;
+      if (code === 'NO_ACCOUNT' || code === 'NO_TOKEN') {
+        // Not an error: nothing's linked yet. (This also runs in the
+        // background on every open, for the sidebar's count.)
+        this.prNeedsAccount = true;
+        this.pullRequests = [];
+      } else if (this.view === 'prs') {
+        // Elsewhere it's a background load for the count: stay quiet.
+        this.error = errorMessage(e);
+      }
     } finally {
       this.prLoading = false;
       this.prLoaded = true;
