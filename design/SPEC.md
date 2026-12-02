@@ -97,7 +97,8 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
 ### 3.2 Collapse & fade
 - Every section has a chevron button (rotates −90° when closed).
 - **Auto:** a section with nothing to act on is **collapsed and faded** to 50%
-  opacity (90% on hover/focus-within). Rules:
+  opacity (90% on hover/focus-within). Opened by hand, it's shown at full
+  strength. Rules:
   - Changed: no unstaged changes.
   - Staged: nothing staged.
   - Committed: no unpushed commits.

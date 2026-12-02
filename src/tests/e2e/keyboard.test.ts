@@ -266,7 +266,7 @@ describe('changes view keys', () => {
     expect(screen.getByRole('button', { name: /Unstage all/ })).toBeInTheDocument();
   });
 
-  it('a section with nothing to do is collapsed and faded until opened by hand', async () => {
+  it('a section with nothing to do is collapsed and faded until opened by hand, which unfades it', async () => {
     const { repo } = setup({ ahead: 0 });
     const committed = screen.getByRole('button', { name: 'Show or hide Committed' });
     expect(committed).toHaveAttribute('aria-expanded', 'false');
@@ -277,6 +277,8 @@ describe('changes view keys', () => {
     );
     await fireEvent.click(committed);
     expect(committed).toHaveAttribute('aria-expanded', 'true');
+    // Opened, it's shown at full strength.
+    expect(committed.closest('section')).not.toHaveClass('faded');
     expect(screen.getByText('This repository has no remote yet.')).toBeInTheDocument();
     // The next state-changing action hands it back to auto.
     repo.resetSections();
