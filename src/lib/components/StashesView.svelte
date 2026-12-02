@@ -366,7 +366,7 @@
   {#if panels.details && selected}
     {@const s = selected}
     {@const f = fit(s)}
-    <aside class="detail" aria-label="Stash details" data-focus-region="detail">
+    <aside class="detail motion-slide" aria-label="Stash details" data-focus-region="detail">
       <div class="detail-head">
         {#if renaming}
           <input

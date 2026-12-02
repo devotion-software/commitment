@@ -505,7 +505,7 @@
         {/if}
 
         {#if open}
-          <div class="grid">
+          <div class="grid motion-reveal">
             {#each section.projects as project (project.path)}
               <div
                 class="card-wrap"

@@ -197,6 +197,7 @@
     'textSize',
     'density',
     'corners',
+    'reduceMotion',
   ] as const satisfies readonly (keyof AppPreferences)[];
   const atDefaults = $derived(
     APPEARANCE_KEYS.every((k) => prefs.isDefault(k)) && theme.current === DEFAULT_THEME,
@@ -317,6 +318,19 @@
         </div>
       </section>
     {/each}
+
+    <section class="block row">
+      <h4>Reduce motion</h4>
+      <label class="toggle">
+        <input
+          type="checkbox"
+          aria-label="Reduce motion"
+          checked={prefs.current.reduceMotion}
+          onchange={(e) => prefs.set('reduceMotion', e.currentTarget.checked)}
+        />
+        <span class="hint">Turn off animations (also follows the system setting)</span>
+      </label>
+    </section>
 
     <section class="block">
       <h4>Every colour</h4>

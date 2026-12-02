@@ -95,7 +95,7 @@
     width: 360px;
     max-width: 92vw;
     overflow: hidden;
-    animation: modal-in 140ms ease both;
+    animation: modal-in var(--duration-menu) var(--ease-out) both;
   }
 
   .modal-card--wide {

@@ -36,6 +36,8 @@ export interface AppPreferences {
   density: Density;
   /** Scales corner radii. */
   corners: Corners;
+  /** Turn off animations, whatever the system setting (SPEC §10). */
+  reduceMotion: boolean;
 }
 
 /** The out-of-the-box preference values. */
@@ -54,6 +56,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   textSize: 'medium',
   density: 'cozy',
   corners: 'soft',
+  reduceMotion: false,
 };
 
 /**

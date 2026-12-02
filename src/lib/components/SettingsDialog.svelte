@@ -46,6 +46,16 @@
   // Bound from the keyboard panel so Escape doesn't close the dialog mid-capture.
   let capturingId = $state<string | null>(null);
 
+  // Move focus into the page when it opens, and back where it was on close.
+  let shellEl = $state<HTMLElement>();
+  let returnFocus: HTMLElement | null = null;
+  $effect(() => {
+    if (!open || !shellEl) return;
+    returnFocus = document.activeElement as HTMLElement | null;
+    shellEl.focus();
+    return () => returnFocus?.focus?.();
+  });
+
   onMount(async () => {
     try {
       appVersion = await getVersion();
@@ -115,6 +125,7 @@
 
 {#if open}
   <div
+    bind:this={shellEl}
     class="settings-shell"
     role="dialog"
     aria-modal="true"

@@ -31,6 +31,7 @@ export interface AppearancePrefs {
   textSize: TextSize;
   density: Density;
   corners: Corners;
+  reduceMotion?: boolean;
 }
 
 export const APPEARANCE_STORAGE_KEY = 'commitment_appearance';
@@ -64,6 +65,7 @@ export function appearanceState(p: AppearancePrefs): AppearanceState {
       'data-text-size': p.textSize,
       'data-density': p.density,
       'data-corners': p.corners,
+      'data-motion': p.reduceMotion ? 'reduced' : 'full',
     },
     vars: custom ? { '--accent-dark': hex, '--accent-light': hex } : {},
   };

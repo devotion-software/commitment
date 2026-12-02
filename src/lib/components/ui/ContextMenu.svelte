@@ -96,7 +96,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     bind:this={menuEl}
-    class="ctx-menu {className}"
+    class="ctx-menu motion-pop {className}"
     role="menu"
     tabindex="-1"
     style:top="{top}px"

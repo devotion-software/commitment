@@ -294,7 +294,11 @@
                     <span class="avatar" title={pr.author}>{initials(pr.author)}</span>
                     <span class="branch mono">{pr.sourceBranch}</span>
                     {#if pr.commentCount}
-                      <span class="meta" title="Comments">💬 {pr.commentCount}</span>
+                      <span
+                        class="meta"
+                        aria-label={plural(pr.commentCount, 'comment')}
+                        title={plural(pr.commentCount, 'comment')}>💬 {pr.commentCount}</span
+                      >
                     {/if}
                     {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
                   </span>
@@ -315,7 +319,7 @@
   {#if panels.details && selected}
     {@const pr = selected}
     {@const p = pill(pr)}
-    <aside class="detail" aria-label="Pull request details" data-focus-region="detail">
+    <aside class="detail motion-slide" aria-label="Pull request details" data-focus-region="detail">
       <div class="detail-head">
         <div class="head-line">
           <span class="pill {p.tone}">{p.label}</span>

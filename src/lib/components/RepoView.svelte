@@ -75,7 +75,7 @@
       <!-- The cards fill the middle; the diff is the details panel on the
            right (⌘I). Toggle File List hides the cards so the diff fills. -->
       {@const diffFills = showDiff && panels.collapsed.changes}
-      <div class="split" style="--diff-width: {panels.widths.diff}px">
+      <div class="split motion-rise" style="--diff-width: {panels.widths.diff}px">
         {#if !diffFills}
           <div class="changes-col" data-focus-region="changes">
             <ChangesView {repo} {onManageAccounts} />
@@ -83,7 +83,7 @@
         {/if}
         {#if showDiff}
           <div
-            class="diff-col"
+            class="diff-col motion-slide"
             class:fill={diffFills}
             class:no-anim={panels.dragging}
             data-focus-region="diff"
@@ -106,13 +106,13 @@
         {/if}
       </div>
     {:else if repo.view === 'history'}
-      <div class="split"><HistoryView {repo} /></div>
+      <div class="split motion-rise"><HistoryView {repo} /></div>
     {:else if repo.view === 'branches'}
-      <div class="split"><BranchesView {repo} /></div>
+      <div class="split motion-rise"><BranchesView {repo} /></div>
     {:else if repo.view === 'stashes'}
-      <div class="split"><StashesView {repo} /></div>
+      <div class="split motion-rise"><StashesView {repo} /></div>
     {:else if repo.view === 'prs'}
-      <div class="split" data-focus-region="pr">
+      <div class="split motion-rise" data-focus-region="pr">
         {#if repo.hasForge}
           <PullRequestsView {repo} />
         {:else}

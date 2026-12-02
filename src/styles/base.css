@@ -89,7 +89,7 @@ select {
   user-select: text;
 }
 
-/* Respect reduced-motion preferences. */
+/* Respect reduced-motion preferences (system, or the in-app setting). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -98,6 +98,66 @@ select {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* ── Motion (SPEC §10): one curve; add a class where a thing appears ────────── */
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes motion-slide {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes motion-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes motion-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* Switching views: main content fades in and rises 6px. */
+.motion-rise {
+  animation: motion-rise var(--duration-panel) var(--ease-out) both;
+}
+/* Side panels (diff, details, drawers): fade in, 24px from the right. */
+.motion-slide {
+  animation: motion-slide var(--duration-panel) var(--ease-out) both;
+}
+/* Things unfolding (groups, previews, warnings): fade in, 4px down. */
+.motion-reveal {
+  animation: motion-reveal var(--duration-reveal) var(--ease-out) both;
+  transform-origin: top;
+}
+/* Menus and popovers: fade and scale from the anchor corner. */
+.motion-pop {
+  animation: motion-pop var(--duration-menu) var(--ease-out) both;
+  transform-origin: top left;
+}
+/* Overlay scrims. */
+.motion-fade {
+  animation: motion-fade var(--duration-reveal) ease both;
 }
 
 /* Visible focus ring for keyboard navigation (buttons, inputs, cards …). */

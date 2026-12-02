@@ -15,7 +15,7 @@
 </script>
 
 <div
-  class="modal-backdrop"
+  class="modal-backdrop motion-fade"
   style="z-index: {zindex}"
   role="dialog"
   aria-modal="true"

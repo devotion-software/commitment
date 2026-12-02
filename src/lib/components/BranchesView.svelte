@@ -452,7 +452,7 @@
   {#if panels.details && selected}
     {@const b = selected}
     {@const remote = vsRemote(b)}
-    <aside class="detail" aria-label="Branch details" data-focus-region="detail">
+    <aside class="detail motion-slide" aria-label="Branch details" data-focus-region="detail">
       <div class="detail-head">
         {#if renaming}
           <input

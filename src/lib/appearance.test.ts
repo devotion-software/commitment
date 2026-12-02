@@ -30,9 +30,17 @@ describe('appearance', () => {
         'data-text-size': 'medium',
         'data-density': 'cozy',
         'data-corners': 'soft',
+        'data-motion': 'full',
       },
       vars: {},
     });
+  });
+
+  it('Reduce motion sets data-motion so every duration drops to zero', () => {
+    applyAppearance({ ...base, reduceMotion: true });
+    expect(document.documentElement.getAttribute('data-motion')).toBe('reduced');
+    applyAppearance(base);
+    expect(document.documentElement.getAttribute('data-motion')).toBe('full');
   });
 
   it('applies attributes and mirrors them to localStorage', () => {

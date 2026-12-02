@@ -42,6 +42,13 @@
   // listener rather than onclick: links are the only interactive parts, and
   // Enter on a focused link fires click too.)
   let bodyEl = $state<HTMLDivElement>();
+  // Focus the drawer when it opens, and return focus to the card on close.
+  let closeEl = $state<HTMLButtonElement>();
+  $effect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    closeEl?.focus();
+    return () => before?.focus?.();
+  });
   $effect(() => {
     const el = bodyEl;
     el?.addEventListener('click', onContentClick);
@@ -80,7 +87,13 @@
           >Open in editor</button
         >
       {/if}
-      <button class="readme-close" aria-label="Close README" title="Close (Esc)" onclick={onclose}>
+      <button
+        bind:this={closeEl}
+        class="readme-close"
+        aria-label="Close README"
+        title="Close (Esc)"
+        onclick={onclose}
+      >
         <CloseIcon width={13} height={13} />
       </button>
     </header>
