@@ -263,6 +263,19 @@ describe('changes view keys', () => {
     expect(selected).toHaveLength(1);
   });
 
+  it('a long file list renders only the rows near view, and End still reaches the last', async () => {
+    const many = Array.from({ length: 400 }, (_, i) =>
+      entry(`f${String(i).padStart(3, '0')}.ts`, false),
+    );
+    const { repo, list } = setup({ unstaged: many, staged: [] });
+    repo.selection = { file: 'f000.ts', staged: false };
+    await tick();
+    expect(within(list).getAllByRole('option').length).toBeLessThan(50);
+    await fireEvent.keyDown(list, { key: 'End' });
+    await vi.waitFor(() => expect(repo.selection).toEqual({ file: 'f399.ts', staged: false }));
+    expect(document.activeElement).toBe(within(list).getByRole('option', { name: /f399\.ts/ }));
+  });
+
   it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });

@@ -101,8 +101,50 @@
   async function selectAndFocus(side: Side, i: number) {
     const e = entries(side)[i];
     if (!e) return;
-    focusListItem(listEl(side), i);
+    const scrolling = focusRow(side, i);
+    if (scrolling) await scrolling;
     await repo.select(e.path, isStagedSide(side));
+  }
+
+  // ── Long lists render only the rows near what's visible ────────────────────
+  // Rows are a fixed height, so a list of thousands of files keeps a few dozen
+  // rows in the page, with spacers standing in for the rest.
+
+  /** Lists shorter than this render every row. */
+  const WINDOW_MIN = 150;
+  /** Rows rendered beyond each edge of the visible area. */
+  const OVERSCAN = 12;
+  let views = $state<Record<Side, { top: number; height: number; row: number }>>({
+    changed: { top: 0, height: 400, row: 35 },
+    staged: { top: 0, height: 400, row: 35 },
+  });
+  let scrollers = $state<Partial<Record<Side, ScrollRows>>>({});
+  /** The open inline preview's height (it sits among the rows). */
+  let previewHeight = $state(0);
+
+  function setView(side: Side, top: number, height: number, row: number) {
+    const v = views[side];
+    if (v.top !== top || v.height !== height || v.row !== row) views[side] = { top, height, row };
+  }
+
+  /** The rows of `side` to render: [start, end). */
+  function windowOf(side: Side, n: number): [number, number] {
+    if (n < WINDOW_MIN) return [0, n];
+    const v = views[side];
+    const first = Math.floor(v.top / v.row);
+    const last = Math.ceil((v.top + v.height) / v.row);
+    return [Math.max(0, first - OVERSCAN), Math.min(n, last + OVERSCAN)];
+  }
+
+  /** Focus row `i`; if it isn't rendered (outside the window), scroll it
+   *  in first and return the wait for it to render. */
+  function focusRow(side: Side, i: number): Promise<void> | undefined {
+    if (listEl(side)?.querySelector(`[data-nav-index="${i}"]`)) {
+      focusListItem(listEl(side), i);
+      return undefined;
+    }
+    scrollers[side]?.scrollToRow(i, views[side].row);
+    return tick().then(() => focusListItem(listEl(side), i));
   }
 
   // ── Inline preview (SPEC §3.3) ─────────────────────────────────────────────
@@ -365,10 +407,10 @@
   function focusFileList() {
     for (const side of ['changed', 'staged'] as Side[]) {
       const i = selectedIndex(side);
-      if (i >= 0) return focusListItem(listEl(side), i);
+      if (i >= 0) return void focusRow(side, i);
     }
-    if (changed.length) focusListItem(listEl('changed'), 0);
-    else if (staged.length) focusListItem(listEl('staged'), 0);
+    if (changed.length) void focusRow('changed', 0);
+    else if (staged.length) void focusRow('staged', 0);
   }
 
   // ── Committed and On <forge> ───────────────────────────────────────────────
@@ -693,7 +735,15 @@
 
 {#snippet fileList(side: Side, label: string)}
   {@const list = entries(side)}
-  <ScrollRows noun="file">
+  {@const [start, end] = windowOf(side, list.length)}
+  {@const sel = selectedIndex(side)}
+  {@const previewAt = !panels.details && previewKey?.startsWith(side + ':') ? sel : -1}
+  {@const row = views[side].row}
+  <ScrollRows
+    noun="file"
+    bind:this={scrollers[side]}
+    onview={(top, height, r) => setView(side, top, height, r)}
+  >
     <ul
       class="rows"
       role="listbox"
@@ -702,7 +752,15 @@
       data-file-list={side}
       onkeydown={(e) => onListKeydown(e, side)}
     >
-      {#each list as e, i (e.path)}
+      {#if start > 0}
+        <li
+          class="spacer"
+          aria-hidden="true"
+          style:height="{start * row + (previewAt >= 0 && previewAt < start ? previewHeight : 0)}px"
+        ></li>
+      {/if}
+      {#each list.slice(start, end) as e, k (e.path)}
+        {@const i = start + k}
         {@const word = statusWord(e.status)}
         {@const parts = fileParts(e.path)}
         {@const partial = partialText(side, e)}
@@ -743,11 +801,23 @@
           </button>
         </li>
         {#if !panels.details && previewKey === keyOf(side, e)}
-          <li class="preview-item" role="presentation" transition:reveal>
+          <li
+            class="preview-item"
+            role="presentation"
+            transition:reveal
+            bind:clientHeight={previewHeight}
+          >
             <InlinePreview diff={previewDiff(side, e)} onOpenFull={() => openFull(side, e)} />
           </li>
         {/if}
       {/each}
+      {#if end < list.length}
+        <li
+          class="spacer"
+          aria-hidden="true"
+          style:height="{(list.length - end) * row + (previewAt >= end ? previewHeight : 0)}px"
+        ></li>
+      {/if}
     </ul>
   </ScrollRows>
 {/snippet}
@@ -848,6 +918,9 @@
   }
   .row-item {
     min-width: 0;
+  }
+  .spacer {
+    list-style: none;
   }
   .row-item + .row-item .row,
   .preview-item + .row-item .row {

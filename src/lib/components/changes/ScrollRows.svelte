@@ -3,6 +3,9 @@
   While there's more below, the bottom edge fades and a "↓ N more files"
   pill shows (click it to scroll on); the top edge fades once scrolled.
   Keyboard focus moving onto a hidden row scrolls it into view as usual.
+  It reports where it's scrolled to (`onview`), so a long list can render
+  only the rows near the visible area, and can scroll a row into view
+  before it's rendered (`scrollToRow`).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -13,10 +16,21 @@
     maxRows?: number;
     /** What a row is, for the "N more" pill ("file", "commit"). */
     noun: string;
+    /** Where it's scrolled to: top (px), visible height (px), one row (px). */
+    onview?: (_top: number, _height: number, _row: number) => void;
     children: Snippet;
   }
 
-  let { maxRows = 10, noun, children }: Props = $props();
+  let { maxRows = 10, noun, onview, children }: Props = $props();
+
+  /** Bring row `i` (counting from the top, `row` px each) into view. */
+  export function scrollToRow(i: number, row = rowHeight()): void {
+    if (!el) return;
+    const top = i * row;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + row > el.scrollTop + el.clientHeight) el.scrollTop = top + row - el.clientHeight;
+    measure();
+  }
 
   let el = $state<HTMLDivElement>();
   let scrolledDown = $state(false);
@@ -42,7 +56,9 @@
     if (!el) return;
     const below = el.scrollHeight - el.scrollTop - el.clientHeight;
     scrolledDown = el.scrollTop > 1;
-    rowsBelow = below > 1 ? Math.max(1, Math.round(below / rowHeight())) : 0;
+    const row = rowHeight();
+    rowsBelow = below > 1 ? Math.max(1, Math.round(below / row)) : 0;
+    onview?.(el.scrollTop, el.clientHeight, row);
   }
 
   // Re-measure when the list or the card's width changes (rows added or
