@@ -10,9 +10,10 @@ use git2::{build::CheckoutBuilder, Commit, Diff, Oid, Repository, Tree};
 use serde::Serialize;
 
 use super::branch::checkout_branch;
-use super::branch_stats::stash_branch;
+use super::branch_stats::{ahead_behind, stash_branch};
 use super::diff::build_all_file_diffs;
 use super::dto::{FileDiff, FileStatus};
+use super::memo::Memo;
 use super::stash::{stash_apply, stash_save};
 use crate::error::CommitmentError;
 
@@ -50,6 +51,16 @@ pub struct StashInfo {
     /// Files where restoring onto HEAD would conflict (dry run).
     pub conflicts: Vec<String>,
 }
+
+/// What a stash holds — its files (+/− counts), how many are new, and
+/// whether it has staged / unstaged edits — fixed for a stash commit.
+type StashContents = (Vec<StashFile>, usize, bool, bool);
+static CONTENTS: Memo<Oid, StashContents> = Memo::new(2_000);
+/// Its dry-run conflicts, fixed for (stash, HEAD's tree).
+static CONFLICTS: Memo<(Oid, Oid), Vec<String>> = Memo::new(2_000);
+
+/// Files bigger than this count as binary for the +/− counts.
+const STASH_MAX_FILE_BYTES: i64 = 1024 * 1024;
 
 fn status_of(d: git2::Delta) -> FileStatus {
     match d {
@@ -142,27 +153,8 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
     for (index, message, oid) in entries {
         let stash = repo.find_commit(oid)?;
         let base = stash.parent(0)?;
-        let base_tree = base.tree()?;
-        let index_tree = stash.parent(1).ok().and_then(|c| c.tree().ok());
-
-        let mut files = Vec::new();
-        let tracked = repo.diff_tree_to_tree(Some(&base_tree), Some(&stash.tree()?), None)?;
-        files_of(&tracked, &mut files, false)?;
-        let mut new_files = 0;
-        if let Some(untracked) = untracked_tree(&stash) {
-            let d = repo.diff_tree_to_tree(None, Some(&untracked), None)?;
-            let before = files.len();
-            files_of(&d, &mut files, true)?;
-            new_files = files.len() - before;
-        }
-
-        let has_staged = index_tree
-            .as_ref()
-            .is_some_and(|t| t.id() != base_tree.id());
-        let has_unstaged = index_tree
-            .as_ref()
-            .map(|t| t.id() != stash.tree_id())
-            .unwrap_or(true);
+        let (mut files, new_files, has_staged, has_unstaged) =
+            CONTENTS.get_or(oid, || stash_contents(repo, &stash).unwrap_or_default());
 
         let branch = stash_branch(&message).map(str::to_string);
         let branch_commits_since = branch.as_deref().and_then(|b| {
@@ -171,12 +163,17 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
                 .ok()?
                 .get()
                 .target()?;
-            repo.graph_ahead_behind(tip, base.id())
-                .ok()
-                .map(|(ahead, _)| ahead)
+            ahead_behind(repo, tip, base.id()).map(|(ahead, _)| ahead)
         });
 
-        let conflicts = dry_run_conflicts(repo, &stash).unwrap_or_default();
+        let head_tree = repo
+            .head()
+            .and_then(|h| h.peel_to_tree())
+            .map(|t| t.id())
+            .unwrap_or_else(|_| Oid::zero());
+        let conflicts = CONFLICTS.get_or((oid, head_tree), || {
+            dry_run_conflicts(repo, &stash).unwrap_or_default()
+        });
         for f in files.iter_mut() {
             f.conflicts = conflicts.contains(&f.path);
         }
@@ -212,6 +209,35 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
         });
     }
     Ok(out)
+}
+
+/// A stash's files, new-file count and whether it has staged / unstaged edits.
+fn stash_contents(repo: &Repository, stash: &Commit) -> Result<StashContents, CommitmentError> {
+    let base_tree = stash.parent(0)?.tree()?;
+    let index_tree = stash.parent(1).ok().and_then(|c| c.tree().ok());
+    let mut opts = git2::DiffOptions::new();
+    opts.max_size(STASH_MAX_FILE_BYTES);
+    let mut files = Vec::new();
+    let tracked =
+        repo.diff_tree_to_tree(Some(&base_tree), Some(&stash.tree()?), Some(&mut opts))?;
+    files_of(&tracked, &mut files, false)?;
+    let mut new_files = 0;
+    if let Some(untracked) = untracked_tree(stash) {
+        let mut opts = git2::DiffOptions::new();
+        opts.max_size(STASH_MAX_FILE_BYTES);
+        let d = repo.diff_tree_to_tree(None, Some(&untracked), Some(&mut opts))?;
+        let before = files.len();
+        files_of(&d, &mut files, true)?;
+        new_files = files.len() - before;
+    }
+    let has_staged = index_tree
+        .as_ref()
+        .is_some_and(|t| t.id() != base_tree.id());
+    let has_unstaged = index_tree
+        .as_ref()
+        .map(|t| t.id() != stash.tree_id())
+        .unwrap_or(true);
+    Ok((files, new_files, has_staged, has_unstaged))
 }
 
 /// One file's change in a stash (for the details panel's preview).

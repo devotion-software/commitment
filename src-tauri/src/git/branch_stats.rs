@@ -18,7 +18,7 @@ static PATCH_IDS: Memo<Oid, Option<Oid>> = Memo::new(100_000);
 static AUTHORS: Memo<(Oid, Option<Oid>), Vec<AuthorCount>> = Memo::new(5_000);
 
 /// `graph_ahead_behind`, memoised.
-fn ahead_behind(repo: &Repository, a: Oid, b: Oid) -> Option<(usize, usize)> {
+pub(crate) fn ahead_behind(repo: &Repository, a: Oid, b: Oid) -> Option<(usize, usize)> {
     AHEAD_BEHIND.get_or((a, b), || repo.graph_ahead_behind(a, b).ok())
 }
 
