@@ -399,6 +399,8 @@
           case 'show-prs':
           case 'commit':
           case 'commit-all':
+            void openCommit(e.payload === 'commit' ? 'staged' : 'all', true);
+            break;
           case 'force-push':
             actions[e.payload]?.();
             break;
@@ -452,8 +454,8 @@
       const repo = useRepo(tabs.active.path);
       repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
     },
-    commit: () => openCommit('staged'),
-    'commit-all': () => openCommit('all'),
+    commit: () => void openCommit('staged'),
+    'commit-all': () => void openCommit('all'),
     push: () => {
       // On Branches, ⌘↑ publishes the selected local-only branch (or pushes).
       if (activeRepo()?.view === 'branches' && !showHome) branchAction('push');
@@ -568,10 +570,17 @@
 
   // ── Commit / push / pull from the keyboard ──────────────────────────────────
 
-  function openCommit(mode: 'staged' | 'all') {
+  /** ⌘⏎ / ⌘⇧⏎ commit from the Changes view (elsewhere ⌘⏎ belongs to the
+   *  view, e.g. Stashes' restore). The menu's Commit opens Changes first. */
+  async function openCommit(mode: 'staged' | 'all', fromMenu = false) {
     const repo = activeRepo();
-    if (!repo || repo.inConflict) return;
-    repo.commitDialog = mode;
+    if (!repo || repo.inConflict || showHome) return;
+    if (repo.view !== 'changes') {
+      if (!fromMenu) return;
+      await showView('changes');
+      await tick();
+    }
+    repo.commitRequest = { mode, n: (repo.commitRequest?.n ?? 0) + 1 };
   }
 
   async function remoteAction(kind: 'push' | 'force-push' | 'pull') {
@@ -624,7 +633,9 @@
 
   /** Commands that leave the key alone while you're typing (⌘C copies, ⌘↑/↓
    *  move the caret) or have text selected (⌘C copies it). */
-  const TEXT_SAFE = new Set(['commit', 'commit-all', 'push', 'force-push', 'pull']);
+  // ⌘C copies as usual when there's text to copy; ⌘⏎ in the commit box is
+  // the box's own.
+  const TEXT_SAFE = new Set(['commit', 'commit-all', 'push', 'force-push', 'pull', 'copy-sha']);
   function yieldToText(commandId: string): boolean {
     if (!TEXT_SAFE.has(commandId)) return false;
     if (isTextEntry(document.activeElement) || overlayOpen()) return true;

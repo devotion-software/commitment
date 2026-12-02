@@ -97,6 +97,23 @@
     }
   }
 
+  // ⌘⏎ / ⌘⇧⏎ from elsewhere in Changes (or the menu): commit if there's a
+  // summary, else put the cursor in it. ⌘⇧⏎ stages every change first.
+  let lastRequest = untrack(() => repo.commitRequest?.n ?? 0);
+  $effect(() => {
+    const r = repo.commitRequest;
+    if (!r || r.n === lastRequest) return;
+    lastRequest = r.n;
+    untrack(async () => {
+      if (r.mode === 'all') {
+        const unstaged = repo.status?.unstaged ?? [];
+        if (unstaged.length) await repo.stageAll(unstaged.map((e) => e.path));
+      }
+      if (summary.trim() && (repo.status?.staged.length ?? 0) > 0) await doCommit();
+      else summaryEl?.focus();
+    });
+  });
+
   function onFieldKeydown(e: KeyboardEvent, field: 'summary' | 'description') {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -574,7 +591,7 @@
 
     <button class="commit" disabled={!canCommit} onclick={() => doCommit()}>
       Commit {plural(staged.length, 'file')}
-      <Kbd single chord="Mod+Enter" />
+      <Kbd single chord={kb.chordFor('commit') ?? 'Mod+Enter'} />
     </button>
   </div>
 </div>

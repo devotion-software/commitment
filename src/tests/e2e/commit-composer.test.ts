@@ -76,6 +76,19 @@ describe('CommitComposer', () => {
     expect(onBackToFiles).toHaveBeenCalled();
   });
 
+  it('⌘⏎ from the keymap commits when there is a summary, else focuses it', async () => {
+    const { repo, commit, summary } = setup();
+    repo.commitRequest = { mode: 'staged', n: 1 };
+    await tick();
+    expect(commit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(summary);
+    await fireEvent.input(summary, { target: { value: 'Fix the cart' } });
+    repo.commitRequest = { mode: 'staged', n: 2 };
+    await tick();
+    await tick();
+    expect(commit).toHaveBeenCalledWith('Fix the cart', false, null);
+  });
+
   it('counts the summary against 72 and warns past it, without blocking', async () => {
     const { summary } = setup();
     await fireEvent.input(summary, { target: { value: 'x'.repeat(80) } });

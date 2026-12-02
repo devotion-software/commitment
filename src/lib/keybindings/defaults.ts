@@ -57,12 +57,12 @@ export const COMMANDS: CommandDef[] = [
     category: 'View',
     defaultChord: 'Mod+Shift+d',
   },
-  { id: 'commit', label: 'Commit…', category: 'Changes', defaultChord: 'Mod+c' },
+  { id: 'commit', label: 'Commit', category: 'Changes', defaultChord: 'Mod+Enter' },
   {
     id: 'commit-all',
-    label: 'Stage All and Commit…',
+    label: 'Stage All and Commit',
     category: 'Changes',
-    defaultChord: 'Mod+Shift+c',
+    defaultChord: 'Mod+Shift+Enter',
   },
   { id: 'push', label: 'Push', category: 'Repository', defaultChord: 'Mod+ArrowUp' },
   {
@@ -130,7 +130,7 @@ export const COMMANDS: CommandDef[] = [
     id: 'copy-sha',
     label: 'Copy Commit SHA',
     category: 'History',
-    defaultChord: 'Mod+Alt+c',
+    defaultChord: 'Mod+c',
   },
   {
     id: 'pick-commit-account',

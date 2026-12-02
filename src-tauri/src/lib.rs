@@ -298,11 +298,11 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let pull = MenuItem::with_id(app, "pull", "Pull", true, None::<&str>)?;
     let push = MenuItem::with_id(app, "push", "Push", true, None::<&str>)?;
     let force_push = MenuItem::with_id(app, "force-push", "Force Push…", true, None::<&str>)?;
-    let commit = MenuItem::with_id(app, "commit", "Commit…", true, None::<&str>)?;
+    let commit = MenuItem::with_id(app, "commit", "Commit", true, None::<&str>)?;
     let commit_all = MenuItem::with_id(
         app,
         "commit-all",
-        "Stage All and Commit…",
+        "Stage All and Commit",
         true,
         None::<&str>,
     )?;

@@ -132,11 +132,11 @@ export class RepoStore {
   addRemoteOpen = $state(false);
   /** The header's branch picker popover (also opened by keybinding). */
   branchPickerOpen = $state(false);
-  /** The commit-message modal (⌘C commits what's staged; ⇧⌘C stages
-   *  everything first). Null when closed. */
-  commitDialog = $state<'staged' | 'all' | null>(null);
-  /** Bumped when the saved commit draft changes outside the commit box (the
-   *  modal), so the box re-reads it. */
+  /** A commit request from the keymap or menu (⌘⏎ commits what's staged;
+   *  ⌘⇧⏎ stages everything first), carried out by the commit composer. */
+  commitRequest = $state<{ mode: 'staged' | 'all'; n: number } | null>(null);
+  /** Bumped when the saved commit draft changes outside the commit box, so
+   *  the box re-reads it. */
   draftVersion = $state(0);
   /** Per-branch stats for the full-size branch view; null until that view
    *  first asks for them, then kept fresh on every refresh. */
