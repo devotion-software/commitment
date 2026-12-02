@@ -3,7 +3,8 @@
   a header with a collapse chevron, a count badge tinted to the section, the
   title and a muted description, and buttons on the right.
 
-  A card with nothing to act on is collapsed and faded. Opening or closing it
+  A card with nothing to act on is collapsed and faded, and shows no buttons.
+  Opening or closing it
   by hand overrides that until the next state-changing action (stage all,
   commit, push, …), which clears `repo.sectionOverrides`.
 -->
@@ -67,7 +68,8 @@
       </h3>
       <span class="desc">· {description}</span>
     </span>
-    {#if actions}
+    <!-- Nothing to do here: no buttons either (their commands still work). -->
+    {#if actions && hasAction}
       <span class="actions">{@render actions()}</span>
     {/if}
   </header>

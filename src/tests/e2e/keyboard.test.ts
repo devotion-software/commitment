@@ -112,7 +112,8 @@ describe('changes view keys', () => {
     const unstage = vi.spyOn(repo, 'unstage').mockResolvedValue();
     const discard = vi.spyOn(repo, 'discard').mockResolvedValue();
     render(ChangesView, { props: { repo } });
-    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    // Absent when Changed is empty; tests that use it always have a file.
+    const list = screen.queryByRole('listbox', { name: 'Changed files' }) as HTMLElement;
     return { repo, list, stage, unstage, discard };
   }
 
@@ -185,6 +186,13 @@ describe('changes view keys', () => {
     });
     expect(screen.getByText(/Partly staged · 4 lines not staged/)).toBeInTheDocument();
     expect(screen.getByText(/Partly staged · 12 of 16 lines/)).toBeInTheDocument();
+  });
+
+  it('a section with nothing to do shows no buttons', () => {
+    setup({ unstaged: [] });
+    expect(screen.queryByRole('button', { name: /Stage all/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Stash all for later/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Unstage all/ })).toBeInTheDocument();
   });
 
   it('a section with nothing to do is collapsed and faded until opened by hand', async () => {
