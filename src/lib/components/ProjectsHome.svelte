@@ -1,5 +1,10 @@
+<!--
+  ProjectsHome — the Repositories page (SPEC §8). Fills the window: a filter,
+  Group by (my groups / folder / none) and Sort, then groups of repository
+  cards whose headers sum up what needs doing. Arrowing onto a card opens that
+  repository behind the page; Enter or Open shows it.
+-->
 <script lang="ts">
-  import { relTime } from '$lib/util/time';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
   import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
@@ -8,108 +13,183 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
   import RepoSettingsDialog from '$lib/components/RepoSettingsDialog.svelte';
   import { copyText, revealPath } from '$lib/util/os';
+  import { tildePath } from '$lib/util/projectFormat';
+  import { plural } from '$lib/util/wording';
   import ChevronIcon from '$lib/components/icons/ChevronIcon.svelte';
-  import FolderIcon from '$lib/components/icons/FolderIcon.svelte';
-  import FolderPlusIcon from '$lib/components/icons/FolderPlusIcon.svelte';
-  import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
-  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
-  import GearIcon from '$lib/components/icons/GearIcon.svelte';
-  import PencilSmIcon from '$lib/components/icons/PencilSmIcon.svelte';
-  import TrashSmIcon from '$lib/components/icons/TrashSmIcon.svelte';
-  import DragHandleIcon from '$lib/components/icons/DragHandleIcon.svelte';
   import ProjectCard from '$lib/components/ProjectCard.svelte';
   import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
   import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
-  import { untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   let {
     onOpen,
     onAddRepo,
     onNewRepo,
     onClone,
-    detailed = false,
     activePath = null,
     onActivate,
+    backName = null,
+    onBack,
   }: {
     onOpen: (_path: string) => void;
     onAddRepo: () => void;
     onNewRepo: () => void;
     onClone: () => void;
-    /** Single panel mode's Projects panel: a detail card per project (status,
-     *  remotes, committers, line counts…) and arrow-key navigation. */
-    detailed?: boolean;
-    /** The project open in the current tab (detailed mode). */
+    /** The repository open behind the page. */
     activePath?: string | null;
-    /** A project was deliberately chosen (Enter / click), not just arrowed to. */
+    /** A repository was deliberately chosen (Enter / click), not just arrowed to. */
     onActivate?: () => void;
+    /** Name of the repository "Back" returns to. */
+    backName?: string | null;
+    onBack?: () => void;
   } = $props();
 
   const projects = useProjects();
+  const projectInfo = useProjectInfo();
 
-  // ── Search ───────────────────────────────────────────────────────────────────
+  // ── Remembered choices ─────────────────────────────────────────────────────
+  type GroupBy = 'groups' | 'folder' | 'none';
+  type SortBy = 'recent' | 'name';
+  function remembered<T extends string>(key: string, fallback: T, allowed: T[]): T {
+    try {
+      const v = localStorage.getItem(key) as T | null;
+      return v && allowed.includes(v) ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function remember(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Not persisted; fine.
+    }
+  }
+  let groupBy = $state<GroupBy>(
+    remembered('repos.groupBy', 'groups', ['groups', 'folder', 'none']),
+  );
+  let sortBy = $state<SortBy>(remembered('repos.sort', 'recent', ['recent', 'name']));
+  let collapsed = $state<Record<string, boolean>>(
+    (() => {
+      try {
+        return JSON.parse(localStorage.getItem('repos.collapsed') ?? '{}');
+      } catch {
+        return {};
+      }
+    })(),
+  );
+  function setCollapsed(key: string, value: boolean) {
+    collapsed[key] = value;
+    remember('repos.collapsed', JSON.stringify(collapsed));
+  }
+
+  // ── Filter ─────────────────────────────────────────────────────────────────
   let query = $state('');
   let searchEl = $state<HTMLInputElement>();
-  /** Every word of the query appears in the project's name or path. */
   function matches(p: RecentRepo): boolean {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return true;
+    if (!words.length) return true;
     const hay = `${p.name} ${p.path}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   }
-  /** Sections with only matching projects; while searching, folders with no
-   *  match are left out. */
-  const shownSections = $derived.by(() => {
+
+  // ── Sections ───────────────────────────────────────────────────────────────
+  type Section = {
+    key: string;
+    title: string;
+    group: ProjectGroup | null;
+    folder: string | null;
+    projects: RecentRepo[];
+  };
+  const sorted = (list: RecentRepo[]) =>
+    [...list].sort((a, b) =>
+      sortBy === 'name' ? a.name.localeCompare(b.name) : b.lastOpened - a.lastOpened,
+    );
+  const parentOf = (path: string) => path.replace(/[/\\][^/\\]+[/\\]?$/, '') || path;
+
+  const sections = $derived.by((): Section[] => {
     const searching = query.trim() !== '';
-    return projects.sections
-      .map((s) => ({ ...s, projects: s.projects.filter(matches) }))
+    let out: Section[];
+    if (groupBy === 'none') {
+      out = [{ key: 'all', title: '', group: null, folder: null, projects: projects.projects }];
+    } else if (groupBy === 'folder') {
+      const byDir = new Map<string, RecentRepo[]>();
+      for (const p of projects.projects) {
+        const dir = parentOf(p.path);
+        byDir.set(dir, [...(byDir.get(dir) ?? []), p]);
+      }
+      out = [...byDir.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([dir, list]) => ({
+          key: `d:${dir}`,
+          title: tildePath(dir),
+          group: null,
+          folder: dir,
+          projects: list,
+        }));
+    } else {
+      out = projects.sections.map((s) => ({
+        key: s.group ? `g${s.group.id}` : 'ungrouped',
+        title: s.group ? s.group.name : 'Ungrouped',
+        group: s.group,
+        folder: null,
+        projects: s.projects,
+      }));
+    }
+    return out
+      .map((s) => ({ ...s, projects: sorted(s.projects.filter(matches)) }))
       .filter((s) => !searching || s.projects.length > 0);
   });
+  /** No headers when there's nothing to group: Group by None, or no groups at all. */
+  const flat = (s: Section) =>
+    groupBy === 'none' || (groupBy === 'groups' && s.group === null && !projects.groups.length);
+  const isOpen = (s: Section) => flat(s) || !collapsed[s.key];
   const noMatches = $derived(
-    query.trim() !== '' && projects.projects.length > 0 && shownSections.length === 0,
+    query.trim() !== '' && projects.projects.length > 0 && sections.length === 0,
   );
 
-  // ── Detailed mode ────────────────────────────────────────────────────────────
-  let readmeFor = $state<RecentRepo | null>(null);
+  /** "· 1 with uncommitted files · 1 to push" or "· all clean". */
+  function summary(list: RecentRepo[]): string {
+    const infos = list.map((p) => projectInfo.info[p.path]?.value).filter((i) => !!i);
+    if (!infos.length) return '';
+    const dirty = infos.filter((i) => i.staged + i.modified + i.untracked + i.conflicted > 0);
+    const push = infos.filter((i) => i.ahead > 0).length;
+    const pull = infos.filter((i) => i.behind > 0).length;
+    const parts = [
+      dirty.length && `${dirty.length} with uncommitted files`,
+      push && `${push} to push`,
+      pull && `${pull} to pull`,
+    ].filter(Boolean);
+    return parts.length ? parts.map((p) => `· ${p}`).join(' ') : '· all clean';
+  }
 
-  // Refresh each card's details whenever the panel is shown, and pick up
-  // projects added meanwhile.
-  const projectInfo = useProjectInfo();
+  // Refresh each card's details whenever the page is shown, and pick up
+  // repositories added meanwhile.
   const projectPaths = $derived(projects.projects.map((p) => p.path).join('\n'));
   $effect(() => {
-    if (!detailed || !projectPaths) return;
+    if (!projectPaths) return;
     const paths = projectPaths.split('\n');
-    // untrack: loading reads the cache it writes, which would re-run this.
     untrack(() => projectInfo.refreshAll(paths));
   });
 
-  /** Choose a project on purpose: open it and leave the projects panel. */
-  function activate(path: string) {
-    clearTimeout(openTimer);
-    onOpen(path);
-    onActivate?.();
-  }
-
-  // Keyboard navigation across the cards, flattened over the (open) folders.
+  // ── Keyboard ───────────────────────────────────────────────────────────────
   let sectionsEl = $state<HTMLDivElement>();
   let navCursor = $state(-1);
-  const navProjects = $derived(
-    shownSections
-      .filter((s) => isFlat(s.group) || !collapsed[keyOf(s.group)])
-      .flatMap((s) => s.projects),
-  );
-  function navIndexOf(path: string): number {
-    return navProjects.findIndex((p) => p.path === path);
-  }
+  const navProjects = $derived(sections.filter(isOpen).flatMap((s) => s.projects));
+  const navIndexOf = (path: string) => navProjects.findIndex((p) => p.path === path);
   const navIndex = $derived(
     navCursor >= 0
       ? Math.min(navCursor, Math.max(0, navProjects.length - 1))
       : Math.max(0, activePath ? navIndexOf(activePath) : 0),
   );
-  // Arrowing onto a project opens it after a short pause, so running past
-  // several only opens the one you stop on (each open loads the repository).
+  const current = $derived(navProjects[navIndex] ?? null);
+
+  // Arrowing onto a repository opens it after a short pause, so running past
+  // several only opens the one you stop on.
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   function openSoon(path: string) {
     clearTimeout(openTimer);
@@ -118,21 +198,58 @@
     }, 180);
   }
   $effect(() => () => clearTimeout(openTimer));
+
+  function activate(path: string) {
+    clearTimeout(openTimer);
+    onOpen(path);
+    onActivate?.();
+  }
   function moveTo(i: number) {
+    if (!navProjects[i]) return;
     navCursor = i;
     focusListItem(sectionsEl, i);
     openSoon(navProjects[i].path);
   }
+  /** First card of the next (+1) or previous (−1) open group. */
+  function jumpGroup(dir: 1 | -1) {
+    const open = sections.filter(isOpen).filter((s) => s.projects.length);
+    const at = open.findIndex((s) => s.projects.some((p) => p.path === current?.path));
+    const target = open[at + dir];
+    if (target) moveTo(navIndexOf(target.projects[0].path));
+  }
+
+  onMount(() => {
+    // The filter is focused on open: type to filter, ↓ into the cards.
+    void tick().then(() => searchEl?.focus());
+  });
+
   function onCardsKeydown(e: KeyboardEvent) {
-    if (!detailed || renamingId != null) return;
-    if ((e.target as HTMLElement).closest('input')) return;
-    // Cards flow left to right in a grid, so sideways arrows step through them too.
+    if (renamingId != null || (e.target as HTMLElement).closest('input, select')) return;
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    const n = Number(e.key);
+    if (plain && Number.isInteger(n) && n >= 1 && n <= Math.min(9, navProjects.length)) {
+      e.preventDefault();
+      moveTo(n - 1);
+      return;
+    }
+    if (plain && e.key === ' ' && current) {
+      e.preventDefault();
+      readmeFor = current;
+      return;
+    }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      jumpGroup(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      const next = navIndex + (e.key === 'ArrowRight' ? 1 : -1);
-      if (next >= 0 && next < navProjects.length) {
-        e.preventDefault();
-        moveTo(next);
-      }
+      e.preventDefault();
+      moveTo(navIndex + (e.key === 'ArrowRight' ? 1 : -1));
+      return;
+    }
+    // Typing a letter goes to the filter.
+    if (plain && e.key.length === 1 && /\S/.test(e.key)) {
+      searchEl?.focus();
       return;
     }
     handleListKeydown(e, {
@@ -143,339 +260,281 @@
     });
   }
 
-  // Section collapse state, keyed by group id or 'ungrouped'.
-  let collapsed = $state<Record<string, boolean>>({});
+  // ── Groups ─────────────────────────────────────────────────────────────────
   let renamingId = $state<number | null>(null);
   let renameValue = $state('');
-  let dragPath = $state<string | null>(null);
-  let dragOverKey = $state<string | null>(null);
-  // Id of the folder currently being dragged to reorder (null = dragging a project).
-  let dragGroupId = $state<number | null>(null);
   let pendingDeleteGroup = $state<ProjectGroup | null>(null);
 
-  let cardMenu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
-  let folderMenu = $state<{ x: number; y: number; group: ProjectGroup } | null>(null);
+  /** New group (⌘⇧G), named straight away. */
+  export async function newGroup() {
+    groupBy = 'groups';
+    remember('repos.groupBy', groupBy);
+    const id = await projects.createGroup('New group');
+    renamingId = id;
+    renameValue = 'New group';
+  }
+  async function commitRename() {
+    if (renamingId != null) await projects.renameGroup(renamingId, renameValue);
+    renamingId = null;
+  }
+  async function moveGroup(g: ProjectGroup, dir: 1 | -1) {
+    const ids = projects.groups.map((x) => x.id);
+    const at = ids.indexOf(g.id);
+    const to = at + dir;
+    if (to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    await projects.reorderGroups(ids);
+  }
 
-  // Repository-settings dialog, opened per-project from the card button or menu.
+  // ── Drag a card into a group ───────────────────────────────────────────────
+  let dragPath = $state<string | null>(null);
+  let dragOverKey = $state<string | null>(null);
+  async function onDrop(e: DragEvent, s: Section) {
+    e.preventDefault();
+    dragOverKey = null;
+    const path = e.dataTransfer?.getData('text/plain') || dragPath;
+    dragPath = null;
+    if (path && groupBy === 'groups') await projects.moveToGroup(path, s.group?.id ?? null);
+  }
+
+  // ── Menus and dialogs ──────────────────────────────────────────────────────
+  let readmeFor = $state<RecentRepo | null>(null);
+  let cardMenu = $state<{ x: number; y: number; project: RecentRepo } | null>(null);
+  let groupMenu = $state<{ x: number; y: number; section: Section } | null>(null);
   let settingsRepo = $state<RepoStore | null>(null);
   let settingsOpen = $state(false);
+  let addMenu = $state<{ x: number; y: number } | null>(null);
 
   function openRepoSettings(path: string) {
     const repo = useRepo(path);
     settingsRepo = repo;
     settingsOpen = true;
-    // The backend opens the repo on demand, but signing + LFS state only loads
-    // during a full refresh — pull it in here so the dialog isn't blank for a
-    // repo that isn't currently open in a tab.
     if (!repo.loadedOnce) repo.loadAdvanced();
   }
-
   function openCardMenu(e: MouseEvent, project: RecentRepo) {
     e.preventDefault();
-    folderMenu = null;
+    groupMenu = null;
     cardMenu = { x: e.clientX, y: e.clientY, project };
   }
-  function openFolderMenu(e: MouseEvent, group: ProjectGroup) {
+  function openGroupMenu(e: MouseEvent, section: Section) {
     e.preventDefault();
+    e.stopPropagation();
     cardMenu = null;
-    folderMenu = { x: e.clientX, y: e.clientY, group };
+    groupMenu = { x: e.clientX, y: e.clientY, section };
   }
-
-  /** With no folders at all, the projects are just a grid: no "Ungrouped"
-   *  heading (and so nothing to collapse). */
-  function isFlat(group: ProjectGroup | null): boolean {
-    return group === null && projects.groups.length === 0;
-  }
-
-  function keyOf(group: ProjectGroup | null): string {
-    return group ? `g${group.id}` : 'ungrouped';
-  }
-
-  async function addFolder() {
-    const id = await projects.createGroup('New folder');
-    // Immediately enter rename mode on the fresh folder.
-    startRename({ id, name: 'New folder', sortOrder: 0 });
-  }
-
-  function startRename(group: ProjectGroup) {
-    renamingId = group.id;
-    renameValue = group.name;
-  }
-
-  async function commitRename() {
-    if (renamingId != null) await projects.renameGroup(renamingId, renameValue);
-    renamingId = null;
-  }
-
-  async function onDrop(e: DragEvent, group: ProjectGroup | null) {
-    e.preventDefault();
-    dragOverKey = null;
-    // Reordering a folder onto another folder.
-    if (dragGroupId != null) {
-      const dragged = dragGroupId;
-      dragGroupId = null;
-      if (group) await projects.moveGroupBefore(dragged, group.id);
-      return;
-    }
-    // Otherwise a project card was dropped into this section.
-    const path = e.dataTransfer?.getData('text/plain') || dragPath;
-    dragPath = null;
-    if (path) await projects.moveToGroup(path, group?.id ?? null);
+  /** Move to group (⌘G): the card's menu, opened at the selected card. */
+  export function moveSelectedToGroup() {
+    if (!current) return;
+    const el = sectionsEl?.querySelector<HTMLElement>(`[data-nav-index="${navIndex}"]`);
+    const r = el?.getBoundingClientRect();
+    cardMenu = { x: r ? r.left + 24 : 200, y: r ? r.top + 40 : 200, project: current };
   }
 </script>
 
-<div class="projects-home" class:detailed data-focus-region={detailed ? 'rail' : undefined}>
-  <header class="ph-header">
-    <div class="ph-title">
-      <h1>Projects</h1>
-      <span class="ph-count">{projects.projects.length}</span>
-    </div>
-    {#if projects.projects.length > 0}
-      <input
-        class="ph-search"
-        type="search"
-        placeholder={detailed ? 'Search projects (/)' : 'Search projects'}
-        aria-label="Search projects"
-        spellcheck="false"
-        autocomplete="off"
-        data-region-filter
-        bind:this={searchEl}
-        bind:value={query}
-        onkeydown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            if (query) query = '';
-            else searchEl?.blur();
-            if (detailed && navProjects.length) moveTo(0);
-          } else if (detailed && (e.key === 'ArrowDown' || e.key === 'Enter')) {
-            // Straight from the search into the (filtered) cards.
-            e.preventDefault();
-            if (navProjects.length) moveTo(0);
-          }
-        }}
-      />
+<svelte:window
+  onkeydown={(e) => {
+    if (
+      e.key === 'Escape' &&
+      onBack &&
+      !readmeFor &&
+      !cardMenu &&
+      !groupMenu &&
+      !settingsOpen &&
+      !pendingDeleteGroup &&
+      renamingId == null &&
+      !(e.target as HTMLElement).closest?.('input') &&
+      !e.defaultPrevented
+    ) {
+      e.preventDefault();
+      onBack();
+    }
+  }}
+/>
+
+<div class="repos" data-focus-region="rail">
+  <header class="head">
+    <h1>Repositories</h1>
+    <span class="count">{projects.projects.length}</span>
+    <span class="grow"></span>
+    {#if onBack && backName}
+      <button class="btn ghost" onclick={onBack}>
+        Back to {backName}
+        <Kbd single chord="Escape" />
+      </button>
     {/if}
-    <div class="ph-actions">
-      <button class="ph-btn" onclick={addFolder}>
-        <FolderPlusIcon width={14} height={14} /> New folder
-      </button>
-      <button class="ph-btn" onclick={onClone}>Clone…</button>
-      <button class="ph-btn" onclick={onNewRepo}>Create repository…</button>
-      <button class="ph-btn primary" onclick={onAddRepo}>
-        <PlusIcon width={14} height={14} /> Add repository…
-      </button>
-    </div>
   </header>
 
+  <div class="toolbar">
+    <input
+      class="filter"
+      type="search"
+      placeholder="Filter repositories"
+      aria-label="Filter repositories"
+      spellcheck="false"
+      autocomplete="off"
+      data-region-filter
+      bind:this={searchEl}
+      bind:value={query}
+      onkeydown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (query) query = '';
+          else if (onBack) onBack();
+        } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+          e.preventDefault();
+          if (navProjects.length) moveTo(e.key === 'Enter' ? 0 : navIndex);
+          if (e.key === 'Enter' && navProjects[0] && query) activate(navProjects[0].path);
+        }
+      }}
+    />
+    <div class="segmented" role="radiogroup" aria-label="Group by">
+      <span class="seg-label">Group by</span>
+      {#each [{ id: 'groups', label: 'My groups' }, { id: 'folder', label: 'Folder' }, { id: 'none', label: 'None' }] as g (g.id)}
+        <button
+          role="radio"
+          aria-checked={groupBy === g.id}
+          class:on={groupBy === g.id}
+          onclick={() => {
+            groupBy = g.id as GroupBy;
+            remember('repos.groupBy', groupBy);
+          }}>{g.label}</button
+        >
+      {/each}
+    </div>
+    <label class="sort">
+      <span>Sort</span>
+      <select aria-label="Sort" bind:value={sortBy} onchange={() => remember('repos.sort', sortBy)}>
+        <option value="recent">Recently opened</option>
+        <option value="name">Name</option>
+      </select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn" onclick={newGroup}>New group</button>
+    <button class="btn" onclick={onClone}>Clone…</button>
+    <button class="btn primary" onclick={onAddRepo}>Add local folder…</button>
+    <button
+      class="btn icon"
+      aria-label="More ways to add a repository"
+      onclick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        addMenu = { x: r.right - 180, y: r.bottom + 4 };
+      }}>···</button
+    >
+  </div>
+
   {#if projects.projects.length === 0 && projects.groups.length === 0}
-    <div class="ph-empty">
-      <p>No projects yet.</p>
-      <p class="muted">Add a repository to keep it here for one-click access.</p>
+    <div class="empty">
+      <p>No repositories yet.</p>
+      <p class="muted">Add a local folder or clone one to keep it here.</p>
     </div>
   {:else if noMatches}
-    <div class="ph-empty">
-      <p>No projects match “{query.trim()}”.</p>
-    </div>
+    <div class="empty"><p>No repositories match “{query.trim()}”.</p></div>
   {/if}
 
   <div
-    class="ph-sections"
+    class="sections"
     bind:this={sectionsEl}
-    role={detailed ? 'listbox' : undefined}
-    aria-label={detailed ? 'Projects' : undefined}
+    role="listbox"
+    aria-label="Repositories"
+    tabindex="-1"
     onkeydown={onCardsKeydown}
   >
-    {#each shownSections as section (keyOf(section.group))}
-      {@const key = keyOf(section.group)}
-      {@const flat = isFlat(section.group)}
-      {@const isOpen = flat || !collapsed[key]}
+    {#each sections as section (section.key)}
+      {@const open = isOpen(section)}
       <section
-        class="ph-section"
-        class:drag-over={dragOverKey === key && dragGroupId === null}
-        class:reorder-target={dragOverKey === key && dragGroupId !== null && section.group != null}
+        class="section"
+        class:drag-over={dragOverKey === section.key}
+        role="group"
+        aria-label={section.title || 'Repositories'}
         ondragover={(e) => {
+          if (groupBy !== 'groups') return;
           e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          dragOverKey = key;
+          dragOverKey = section.key;
         }}
         ondragleave={(e) => {
-          // Moving between cards inside the section fires dragleave too;
-          // only clear the highlight when the pointer really leaves it.
           const to = e.relatedTarget as Node | null;
           if (to && (e.currentTarget as HTMLElement).contains(to)) return;
-          if (dragOverKey === key) dragOverKey = null;
+          if (dragOverKey === section.key) dragOverKey = null;
         }}
-        ondrop={(e) => onDrop(e, section.group)}
-        role="group"
-        aria-label={section.group ? section.group.name : 'Ungrouped projects'}
+        ondrop={(e) => onDrop(e, section)}
       >
-        {#if !flat}
+        {#if !flat(section)}
           <div
-            class="ph-section-head"
-            oncontextmenu={section.group
-              ? (e) => openFolderMenu(e, section.group as ProjectGroup)
-              : null}
+            class="group-head"
             role="presentation"
+            oncontextmenu={(e) => openGroupMenu(e, section)}
           >
-            {#if section.group}
-              <span
-                class="ph-drag"
-                role="button"
-                aria-label={`Drag to reorder ${(section.group as ProjectGroup).name}`}
-                tabindex="-1"
-                title="Drag to reorder folder"
-                draggable="true"
-                ondragstart={(e) => {
-                  dragGroupId = (section.group as ProjectGroup).id;
-                  e.dataTransfer?.setData('application/x-folder', String(dragGroupId));
-                }}
-                ondragend={() => (dragGroupId = null)}
-              >
-                <DragHandleIcon />
-              </span>
-            {:else}
-              <span class="ph-drag-spacer"></span>
-            {/if}
             <button
-              class="ph-collapse"
-              aria-label={isOpen ? 'Collapse folder' : 'Expand folder'}
-              aria-expanded={isOpen}
-              onclick={() => (collapsed[key] = isOpen)}
+              class="collapse"
+              aria-label={open ? `Hide ${section.title}` : `Show ${section.title}`}
+              aria-expanded={open}
+              onclick={() => setCollapsed(section.key, open)}
             >
-              <ChevronIcon direction={isOpen ? 'down' : 'right'} width={13} height={13} />
+              <ChevronIcon direction={open ? 'down' : 'right'} width={13} height={13} />
             </button>
-            {#if section.group}
-              <FolderIcon width={13} height={13} />
-            {/if}
-            {#if renamingId === section.group?.id}
+            {#if section.group && renamingId === section.group.id}
               <!-- svelte-ignore a11y_autofocus -->
               <input
-                class="ph-rename"
+                class="rename"
                 autofocus
+                aria-label="Group name"
                 bind:value={renameValue}
                 onblur={commitRename}
                 onkeydown={(e) => {
                   if (e.key === 'Enter') commitRename();
-                  else if (e.key === 'Escape') renamingId = null;
+                  else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    renamingId = null;
+                  }
                 }}
               />
             {:else}
-              <span class="ph-section-name">{section.group ? section.group.name : 'Ungrouped'}</span
-              >
+              <span class="group-name" class:mono={!!section.folder}>{section.title}</span>
             {/if}
-            <span class="ph-section-count">{section.projects.length}</span>
-            {#if section.group}
-              <div class="ph-section-tools">
-                <button
-                  class="ph-icon-btn"
-                  title="Rename folder"
-                  aria-label="Rename folder"
-                  onclick={() => startRename(section.group as ProjectGroup)}
-                >
-                  <PencilSmIcon width={13} height={13} />
-                </button>
-                <button
-                  class="ph-icon-btn danger"
-                  title="Delete folder"
-                  aria-label="Delete folder"
-                  onclick={() => (pendingDeleteGroup = section.group)}
-                >
-                  <TrashSmIcon width={13} height={13} />
-                </button>
-              </div>
-            {/if}
+            <span class="group-meta">
+              {plural(section.projects.length, 'repo')}
+              {summary(section.projects)}
+            </span>
+            <span class="rule"></span>
+            <button
+              class="more"
+              aria-label={`Options for ${section.title}`}
+              onclick={(e) => openGroupMenu(e, section)}>···</button
+            >
           </div>
         {/if}
 
-        {#if isOpen}
-          <div class="ph-grid" class:detailed class:flat>
+        {#if open}
+          <div class="grid">
             {#each section.projects as project (project.path)}
-              {#if detailed}
-                <!-- Draggable wrapper: the card itself is the list option. -->
-                <div
-                  class="ph-card-wrap"
-                  class:dragging={dragPath === project.path}
-                  role="presentation"
-                  draggable="true"
-                  ondragstart={(e) => {
-                    dragPath = project.path;
-                    if (e.dataTransfer) {
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', project.path);
-                    }
-                  }}
-                  ondragend={() => (dragPath = null)}
-                >
-                  <ProjectCard
-                    {project}
-                    active={project.path === activePath}
-                    navIndex={navIndexOf(project.path)}
-                    selected={navIndex === navIndexOf(project.path)}
-                    onOpen={() => activate(project.path)}
-                    onMenu={(e) => openCardMenu(e, project)}
-                    onReadme={() => (readmeFor = project)}
-                    onSettings={() => openRepoSettings(project.path)}
-                  />
-                </div>
-              {:else}
-                <div
-                  class="ph-card"
-                  class:dragging={dragPath === project.path}
-                  role="button"
-                  tabindex="0"
-                  draggable="true"
-                  ondragstart={(e) => {
-                    dragPath = project.path;
-                    if (e.dataTransfer) {
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', project.path);
-                    }
-                  }}
-                  ondragend={() => (dragPath = null)}
-                  onclick={() => onOpen(project.path)}
-                  oncontextmenu={(e) => openCardMenu(e, project)}
-                  onkeydown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onOpen(project.path);
-                    }
-                  }}
-                  title={project.path}
-                >
-                  <div class="ph-card-body">
-                    <span class="ph-card-name">{project.name}</span>
-                    <span class="ph-card-path">{project.path}</span>
-                  </div>
-                  <div class="ph-card-meta">
-                    <span class="ph-card-time">{relTime(project.lastOpened)}</span>
-                    <button
-                      class="ph-settings"
-                      title="Repository settings"
-                      aria-label={`Settings for ${project.name}`}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        openRepoSettings(project.path);
-                      }}
-                    >
-                      <GearIcon width={13} height={13} />
-                    </button>
-                    <button
-                      class="ph-remove"
-                      title="Remove from list (does not delete the repository)"
-                      aria-label={`Remove ${project.name} from list`}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        projects.remove(project.path);
-                      }}
-                    >
-                      <CloseIcon width={12} height={12} />
-                    </button>
-                  </div>
-                </div>
-              {/if}
+              <div
+                class="card-wrap"
+                class:dragging={dragPath === project.path}
+                role="presentation"
+                draggable={groupBy === 'groups'}
+                ondragstart={(e) => {
+                  dragPath = project.path;
+                  if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', project.path);
+                  }
+                }}
+                ondragend={() => (dragPath = null)}
+              >
+                <ProjectCard
+                  {project}
+                  active={project.path === activePath}
+                  navIndex={navIndexOf(project.path)}
+                  selected={navIndex === navIndexOf(project.path)}
+                  onOpen={() => activate(project.path)}
+                  onMenu={(e) => openCardMenu(e, project)}
+                  onReadme={() => (readmeFor = project)}
+                  onSettings={() => openRepoSettings(project.path)}
+                />
+              </div>
             {:else}
-              <p class="ph-section-empty">
-                {section.group ? 'Drag projects here.' : 'No ungrouped projects.'}
+              <p class="section-empty">
+                {section.group ? 'Drag repositories here, or press ⌘G on one.' : 'Nothing here.'}
               </p>
             {/each}
           </div>
@@ -483,6 +542,17 @@
       </section>
     {/each}
   </div>
+
+  {#if navProjects.length}
+    <div class="hints">
+      <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Move</span>
+      <span><Kbd single chord="1" />–<Kbd single chord="9" /> Jump</span>
+      <span><Kbd single chord="Enter" /> Open</span>
+      <span><Kbd single chord="Space" /> README</span>
+      <span><Kbd single chord="Mod+g" /> Move to group</span>
+      <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
+    </div>
+  {/if}
 </div>
 
 {#if readmeFor}
@@ -498,11 +568,16 @@
   <ContextMenu x={cardMenu.x} y={cardMenu.y} open onclose={() => (cardMenu = null)}>
     <CtxItem
       onclick={() => {
-        onOpen(p.path);
+        activate(p.path);
         cardMenu = null;
       }}>Open</CtxItem
     >
-    <CtxSep />
+    <CtxItem
+      onclick={() => {
+        readmeFor = p;
+        cardMenu = null;
+      }}>README</CtxItem
+    >
     <CtxItem
       onclick={() => {
         openRepoSettings(p.path);
@@ -514,7 +589,7 @@
       onclick={() => {
         revealPath(p.path);
         cardMenu = null;
-      }}>Reveal in file manager</CtxItem
+      }}>Show in Finder</CtxItem
     >
     <CtxItem
       onclick={() => {
@@ -522,7 +597,7 @@
         cardMenu = null;
       }}>Copy path</CtxItem
     >
-    <CtxSubmenuItem label="Move to folder">
+    <CtxSubmenuItem label="Move to group">
       {#each projects.groups as g (g.id)}
         <CtxItem
           disabled={(p.groupId ?? null) === g.id}
@@ -540,6 +615,16 @@
           cardMenu = null;
         }}>Ungrouped</CtxItem
       >
+      <CtxSep />
+      <CtxItem
+        onclick={async () => {
+          cardMenu = null;
+          const id = await projects.createGroup('New group');
+          await projects.moveToGroup(p.path, id);
+          renamingId = id;
+          renameValue = 'New group';
+        }}>New group…</CtxItem
+      >
     </CtxSubmenuItem>
     <CtxSep />
     <CtxItem
@@ -552,28 +637,68 @@
   </ContextMenu>
 {/if}
 
-{#if folderMenu}
-  {@const g = folderMenu.group}
-  <ContextMenu x={folderMenu.x} y={folderMenu.y} open onclose={() => (folderMenu = null)}>
+{#if groupMenu}
+  {@const s = groupMenu.section}
+  {@const g = s.group}
+  <ContextMenu x={groupMenu.x} y={groupMenu.y} open onclose={() => (groupMenu = null)}>
+    {#if g}
+      <CtxItem
+        onclick={() => {
+          renamingId = g.id;
+          renameValue = g.name;
+          groupMenu = null;
+        }}>Rename group…</CtxItem
+      >
+    {/if}
+    {#if s.folder}
+      <CtxItem
+        onclick={() => {
+          revealPath(s.folder ?? '');
+          groupMenu = null;
+        }}>Show in Finder</CtxItem
+      >
+    {/if}
     <CtxItem
       onclick={() => {
-        startRename(g);
-        folderMenu = null;
-      }}>Rename folder</CtxItem
+        setCollapsed(s.key, isOpen(s));
+        groupMenu = null;
+      }}>{isOpen(s) ? 'Hide repos' : 'Show repos'}</CtxItem
     >
+    {#if g}
+      {@const at = projects.groups.findIndex((x) => x.id === g.id)}
+      <CtxItem
+        disabled={at <= 0}
+        onclick={() => {
+          moveGroup(g, -1);
+          groupMenu = null;
+        }}>Move group up</CtxItem
+      >
+      <CtxItem
+        disabled={at >= projects.groups.length - 1}
+        onclick={() => {
+          moveGroup(g, 1);
+          groupMenu = null;
+        }}>Move group down</CtxItem
+      >
+      <CtxSep />
+      <CtxItem
+        danger
+        onclick={() => {
+          pendingDeleteGroup = g;
+          groupMenu = null;
+        }}>Delete group…</CtxItem
+      >
+    {/if}
+  </ContextMenu>
+{/if}
+
+{#if addMenu}
+  <ContextMenu x={addMenu.x} y={addMenu.y} open onclose={() => (addMenu = null)}>
     <CtxItem
       onclick={() => {
-        addFolder();
-        folderMenu = null;
-      }}>New folder</CtxItem
-    >
-    <CtxSep />
-    <CtxItem
-      danger
-      onclick={() => {
-        pendingDeleteGroup = g;
-        folderMenu = null;
-      }}>Delete folder</CtxItem
+        addMenu = null;
+        onNewRepo();
+      }}>New repository…</CtxItem
     >
   </ContextMenu>
 {/if}
@@ -584,9 +709,9 @@
 
 {#if pendingDeleteGroup}
   <ConfirmDialog
-    title="Delete folder?"
-    message={`Delete “${pendingDeleteGroup.name}”? Its projects move back to Ungrouped — the repositories on disk are untouched.`}
-    confirmText="Delete folder"
+    title="Delete group?"
+    message={`Delete “${pendingDeleteGroup.name}”? Its repositories move back to Ungrouped; nothing on disk changes.`}
+    confirmText="Delete group"
     danger
     onconfirm={() => {
       if (pendingDeleteGroup) projects.deleteGroup(pendingDeleteGroup.id);
@@ -597,337 +722,251 @@
 {/if}
 
 <style>
-  .projects-home {
+  .repos {
     flex: 1;
+    min-width: 0;
     overflow-y: auto;
-    padding: var(--spacing-6) var(--spacing-8);
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-5);
-    /* Floating panel (fills the workspace on the home screen). */
-    background: var(--color-bg-primary);
-    border: 1px solid var(--color-border);
-    border-radius: var(--panel-radius);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    opacity: var(--panel-opacity);
-  }
-
-  .ph-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: var(--spacing-4);
-    flex-wrap: wrap;
+    padding: 22px var(--spacing-8) 18px;
   }
-
-  .ph-title {
+  .head {
     display: flex;
     align-items: baseline;
     gap: var(--spacing-2);
   }
-  .ph-title h1 {
+  .head h1 {
+    margin: 0;
     font-size: 22px;
     font-weight: var(--font-weight-semibold);
   }
-  .ph-count {
+  .count {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
-
-  .ph-search {
+  .grow {
     flex: 1;
-    min-width: 180px;
-    max-width: 360px;
-    padding: var(--spacing-1) var(--spacing-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-md);
-    -webkit-user-select: text;
-    user-select: text;
+    min-width: 0;
   }
-  .ph-search:focus {
-    outline: none;
-    border-color: var(--color-accent);
-  }
-
-  .ph-actions {
+  .toolbar {
     display: flex;
+    align-items: center;
     gap: var(--spacing-2);
     flex-wrap: wrap;
   }
-  .ph-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    padding: var(--spacing-2) var(--spacing-3);
-    border: 1px solid var(--color-border);
+  .filter {
+    flex: 1 1 120px;
+    min-width: 120px;
+    max-width: 260px;
+    height: var(--control-height);
+    padding: 0 var(--spacing-3);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-md);
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-    transition:
-      background var(--transition-fast),
-      color var(--transition-fast);
-  }
-  .ph-btn:hover {
-    background: var(--color-bg-hover);
+    background: var(--color-bg-input);
     color: var(--color-text-primary);
   }
-  .ph-btn.primary {
-    background: var(--color-accent);
-    border-color: transparent;
-    color: var(--color-text-on-accent);
+  .filter:focus {
+    border-color: var(--color-accent-border);
+    outline: none;
   }
-  .ph-btn.primary:hover {
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    height: var(--control-height);
+    padding: 2px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+  }
+  .seg-label,
+  .sort span {
+    padding: 0 8px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .segmented button {
+    height: 100%;
+    padding: 0 10px;
+    border-radius: calc(var(--radius-md) - 2px);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .segmented button:hover {
+    background: var(--color-bg-hover);
+  }
+  .segmented button.on {
+    background: var(--color-accent-subtle);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-medium);
+  }
+  .sort {
+    display: inline-flex;
+    align-items: center;
+  }
+  .sort select {
+    height: var(--control-height);
+    padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-height);
+    padding: 0 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
+  }
+  .btn:hover {
+    background: var(--color-bg-hover);
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn.icon {
+    padding: 0 10px;
+    color: var(--color-text-secondary);
+  }
+  .btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+  }
+  .btn.ghost:hover {
+    background: var(--color-bg-hover);
+  }
+  .btn.primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+    font-weight: var(--font-weight-semibold);
+  }
+  .btn.primary:hover {
     background: var(--color-accent-hover);
   }
-
-  .ph-empty {
-    text-align: center;
-    padding: var(--spacing-8) 0;
-  }
-  .ph-empty .muted,
-  .muted {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-  }
-
-  .ph-sections {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-4);
-  }
-
-  .ph-section {
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    transition: border-color var(--transition-fast);
-  }
-  .ph-section.drag-over {
-    border-color: var(--color-accent);
-    background: var(--color-bg-hover);
-  }
-  .ph-section.reorder-target {
-    border-top-color: var(--color-accent);
-    border-top-width: 2px;
-  }
-
-  .ph-drag {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    color: var(--color-text-muted);
-    cursor: grab;
-    opacity: 0;
-    transition: opacity var(--transition-fast);
-  }
-  .ph-drag:active {
-    cursor: grabbing;
-  }
-  .ph-section-head:hover .ph-drag {
-    opacity: 1;
-  }
-  .ph-drag-spacer {
-    width: 16px;
-    flex-shrink: 0;
-  }
-
-  .ph-section-head {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    padding: var(--spacing-1) var(--spacing-2);
+  .empty {
+    padding: var(--spacing-6) 0;
     color: var(--color-text-secondary);
   }
-  .ph-section-head:hover .ph-section-tools {
-    opacity: 1;
+  .empty p {
+    margin: 0 0 4px;
   }
-
-  .ph-collapse {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    color: var(--color-text-muted);
-    border-radius: var(--radius-sm);
-  }
-  .ph-collapse:hover {
-    background: var(--color-bg-hover);
-  }
-
-  .ph-section-name {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.02em;
-  }
-  .ph-section-count {
-    font-size: var(--font-size-xs);
+  .muted {
     color: var(--color-text-muted);
   }
-  .ph-rename {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    padding: 1px var(--spacing-1);
-    border: 1px solid var(--color-accent);
-    border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    color: var(--color-text-primary);
-  }
-
-  .ph-section-tools {
-    display: flex;
-    gap: 2px;
-    margin-left: auto;
-    opacity: 0;
-    transition: opacity var(--transition-fast);
-  }
-  .ph-icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-  }
-  .ph-icon-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .ph-icon-btn.danger:hover {
-    color: var(--color-danger, #e5534b);
-  }
-
-  .ph-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: var(--spacing-2);
-    padding: var(--spacing-1) var(--spacing-2) var(--spacing-2) 26px;
-  }
-  /* No folders, no heading: the grid sits flush with the page. */
-  .ph-grid.flat {
-    padding-left: var(--spacing-2);
-  }
-  /* Detail cards need more room. */
-  .ph-grid.detailed {
-    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-    gap: var(--spacing-3);
-  }
-  .ph-card-wrap {
-    display: flex;
-    min-width: 0;
-  }
-  .ph-card-wrap > :global(*) {
-    flex: 1;
-  }
-  .ph-card-wrap.dragging {
-    opacity: 0.4;
-  }
-  /* Single panel mode: a little less padding, as it shares the window. */
-  .projects-home.detailed {
-    padding: var(--spacing-5) var(--spacing-6);
-  }
-
-  .ph-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-secondary);
-    cursor: pointer;
-    transition:
-      border-color var(--transition-fast),
-      background var(--transition-fast);
-  }
-  .ph-card:hover {
-    border-color: var(--color-border-strong);
-    background: var(--color-bg-primary);
-  }
-  /* Keyboard focus: an accent border plus a soft halo that follows the card's
-     rounded corners, instead of the default offset outline. */
-  .ph-card:focus-visible {
-    outline: none;
-    border-color: var(--color-accent);
-    background: var(--color-bg-primary);
-    box-shadow: 0 0 0 3px var(--color-accent-subtle);
-  }
-  .ph-card:focus-visible .ph-remove,
-  .ph-card:focus-visible .ph-settings {
-    opacity: 1;
-  }
-  .ph-card:hover .ph-remove,
-  .ph-card:hover .ph-settings {
-    opacity: 1;
-  }
-  .ph-card.dragging {
-    opacity: 0.4;
-  }
-
-  .ph-card-body {
+  .sections {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    min-width: 0;
+    gap: 18px;
+    outline: none;
   }
-  .ph-card-name {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-    color: var(--color-text-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-radius: var(--radius-xl);
   }
-  .ph-card-path {
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    direction: rtl;
-    text-align: left;
+  .section.drag-over {
+    outline: 2px dashed var(--color-accent-border);
+    outline-offset: 4px;
   }
-
-  .ph-card-meta {
+  .group-head {
     display: flex;
     align-items: center;
-    gap: var(--spacing-1);
+    gap: var(--spacing-2);
+    min-width: 0;
+  }
+  .collapse,
+  .more {
+    display: inline-grid;
+    place-items: center;
     flex-shrink: 0;
-  }
-  .ph-card-time {
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    white-space: nowrap;
-  }
-  .ph-remove,
-  .ph-settings {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
+    height: 24px;
+    min-width: 24px;
     border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    opacity: 0;
-    transition: opacity var(--transition-fast);
   }
-  .ph-remove:hover,
-  .ph-settings:hover {
-    background: var(--color-bg-active);
+  .collapse:hover,
+  .more:hover {
+    background: var(--color-bg-hover);
     color: var(--color-text-primary);
   }
-
-  .ph-section-empty {
-    grid-column: 1 / -1;
+  .group-name {
+    flex-shrink: 0;
+    font-weight: var(--font-weight-semibold);
+  }
+  .group-meta {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-    padding: var(--spacing-2);
+  }
+  .rule {
+    flex: 1;
+    min-width: 16px;
+    height: 1px;
+    background: var(--color-divider);
+  }
+  .rename {
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--color-accent-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+    gap: 14px;
+  }
+  .card-wrap {
+    display: flex;
+    min-width: 0;
+  }
+  .card-wrap > :global(*) {
+    flex: 1;
+  }
+  .card-wrap.dragging {
+    opacity: 0.4;
+  }
+  .section-empty {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
+  }
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: auto;
+    padding-top: 10px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .hints span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .mono {
+    font-family: var(--font-family-mono);
   }
 </style>

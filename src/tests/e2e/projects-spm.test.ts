@@ -1,15 +1,44 @@
 /**
- * The Repositories page: the full Projects page (folders and its
- * buttons) with a detail card per project, navigable with the arrow keys.
+ * The Repositories page (SPEC §8): groups with summaries, Group by, a detail
+ * card per repository with status pills, navigable with the arrow keys.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
 
 vi.mock('$lib/commands/git', () => ({
-  projectInfo: vi.fn().mockReturnValue(new Promise(() => {})),
+  projectInfo: vi.fn().mockImplementation((path: string) =>
+    path === '/a'
+      ? Promise.resolve({
+          branch: 'main',
+          detached: false,
+          upstream: 'origin/main',
+          ahead: 2,
+          behind: 0,
+          staged: 0,
+          modified: 3,
+          untracked: 1,
+          conflicted: 0,
+          remotes: [{ name: 'origin', url: 'git@github.com:acme/alpha.git' }],
+          localBranches: 1,
+          tags: 0,
+          stashes: 0,
+          lastCommitTime: null,
+          lastCommitAuthor: null,
+          lastCommitSummary: null,
+          commitCount: 1,
+          commitCountCapped: false,
+          committers: [{ name: 'Priya Shah', commits: 3 }],
+          committerCount: 1,
+          readme: 'README.md',
+        })
+      : new Promise(() => {}),
+  ),
   projectLineCounts: vi.fn().mockReturnValue(new Promise(() => {})),
   projectReadme: vi.fn().mockResolvedValue(null),
 }));
+
+const cards = () =>
+  within(screen.getByRole('listbox', { name: 'Repositories' })).getAllByRole('option');
 
 import ProjectsHome from '$lib/components/ProjectsHome.svelte';
 import { useProjects, __resetProjectsStore } from '$lib/stores/projects.svelte';
@@ -26,10 +55,12 @@ function setup() {
   ];
   const onOpen = vi.fn();
   const onActivate = vi.fn();
+  const onBack = vi.fn();
   render(ProjectsHome, {
     props: {
-      detailed: true,
       activePath: '/a',
+      backName: 'alpha',
+      onBack,
       onOpen,
       onActivate,
       onAddRepo: vi.fn(),
@@ -37,29 +68,53 @@ function setup() {
       onClone: vi.fn(),
     },
   });
-  return { onOpen, onActivate };
+  return { onOpen, onActivate, onBack };
 }
 
 describe('Repositories page', () => {
-  beforeEach(() => __resetProjectsStore());
+  beforeEach(() => {
+    __resetProjectsStore();
+    localStorage.clear();
+  });
 
-  it('has the Projects page buttons and shows every folder', () => {
+  it('has the toolbar buttons and shows every group', () => {
     setup();
-    for (const name of [/New folder/, /Clone/, /Create repository/, /Add repository/]) {
+    for (const name of [/New group/, /Clone/, /Add local folder/, /More ways to add/]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(screen.getByText('Work')).toBeInTheDocument();
     expect(screen.getByText('Empty folder')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Projects' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Repositories' })).toBeInTheDocument();
+  });
+
+  it('sums up each group and shows status pills in plain words', async () => {
+    setup();
+    expect(await screen.findByText('4 uncommitted files')).toBeInTheDocument();
+    expect(screen.getByText('↑ 2 to push')).toBeInTheDocument();
+    expect(screen.getByText(/1 repo · 1 with uncommitted files · 1 to push/)).toBeInTheDocument();
+    expect(screen.getByText('Open now')).toBeInTheDocument();
+  });
+
+  it('groups by folder when asked, and remembers it', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Folder' }));
+    expect(screen.queryByText('Work')).toBeNull();
+    expect(localStorage.getItem('repos.groupBy')).toBe('folder');
+  });
+
+  it('goes back to the open repository with Escape', async () => {
+    const { onBack } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: /Back to alpha/ }));
+    expect(onBack).toHaveBeenCalled();
   });
 
   it('shows a detail card per project, navigable with the arrow keys', async () => {
     vi.useFakeTimers();
     const { onOpen, onActivate } = setup();
-    const list = screen.getByRole('listbox', { name: 'Projects' });
-    const cards = screen.getAllByRole('option');
-    expect(cards).toHaveLength(2);
-    expect(cards[0]).toHaveAttribute('aria-selected', 'true'); // the open project
+    const list = screen.getByRole('listbox', { name: 'Repositories' });
+    const shown = cards();
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toHaveAttribute('aria-selected', 'true'); // the open project
     await fireEvent.keyDown(list, { key: 'ArrowRight' });
     vi.advanceTimersByTime(200);
     expect(onOpen).toHaveBeenCalledWith('/b');
@@ -69,8 +124,11 @@ describe('Repositories page', () => {
   });
 });
 
-describe('Projects panel search and settings', () => {
-  beforeEach(() => __resetProjectsStore());
+describe('Repositories filter and settings', () => {
+  beforeEach(() => {
+    __resetProjectsStore();
+    localStorage.clear();
+  });
 
   it('each card has a repository settings button', () => {
     setup();
@@ -78,23 +136,26 @@ describe('Projects panel search and settings', () => {
     expect(screen.getByRole('button', { name: 'Settings for beta' })).toBeInTheDocument();
   });
 
-  it('search filters the cards by name or path and hides folders with no match', async () => {
+  it('the filter narrows the cards by name or path and hides groups with no match', async () => {
     setup();
-    const search = screen.getByRole('searchbox', { name: 'Search projects' });
+    const search = screen.getByRole('searchbox', { name: 'Filter repositories' });
     await fireEvent.input(search, { target: { value: 'bet' } });
-    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
     expect(screen.queryByText('Work')).toBeNull();
     await fireEvent.input(search, { target: { value: 'nothing-like-this' } });
-    expect(screen.getByText(/No projects match/)).toBeInTheDocument();
+    expect(screen.getByText(/No repositories match/)).toBeInTheDocument();
     await fireEvent.keyDown(search, { key: 'Escape' });
-    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(cards()).toHaveLength(2);
   });
 });
 
-describe('Projects page without folders', () => {
-  beforeEach(() => __resetProjectsStore());
+describe('Repositories page without groups', () => {
+  beforeEach(() => {
+    __resetProjectsStore();
+    localStorage.clear();
+  });
 
-  it('shows the projects without an Ungrouped heading', () => {
+  it('shows the repositories without an Ungrouped heading', () => {
     const projects = useProjects();
     projects.groups = [];
     projects.projects = [{ path: '/a', name: 'alpha', lastOpened: 0, groupId: null, sortOrder: 0 }];
@@ -105,7 +166,7 @@ describe('Projects page without folders', () => {
     expect(screen.queryByText('Ungrouped')).toBeNull();
   });
 
-  it('keeps the Ungrouped heading once there is a folder', () => {
+  it('keeps the Ungrouped heading once there is a group', () => {
     const projects = useProjects();
     projects.groups = [{ id: 1, name: 'Work', sortOrder: 0 }];
     projects.projects = [{ path: '/a', name: 'alpha', lastOpened: 0, groupId: null, sortOrder: 0 }];

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { open as openShell } from '@tauri-apps/plugin-shell';
-  import Modal from '$lib/components/Modal.svelte';
+  import { openInExternalEditor } from '$lib/commands/advanced';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import { projectReadme } from '$lib/commands/git';
@@ -65,13 +65,21 @@
   }}
 />
 
-<Modal label={`README for ${projectName}`} onbackdropclick={onclose}>
-  <div class="readme-card">
+<div class="scrim" role="presentation" onclick={onclose}></div>
+<div class="readme-card" role="dialog" aria-modal="true" aria-label={`README for ${projectName}`}>
+  <div class="readme-inner">
     <header class="readme-head">
       <div class="readme-title">
         <span class="readme-project">{projectName}</span>
         {#if readme}<span class="readme-file">{readme.name}</span>{/if}
       </div>
+      {#if readme}
+        <button
+          class="readme-edit"
+          onclick={() => readme && openInExternalEditor(path, readme.name).catch(() => {})}
+          >Open in editor</button
+        >
+      {/if}
       <button class="readme-close" aria-label="Close README" title="Close (Esc)" onclick={onclose}>
         <CloseIcon width={13} height={13} />
       </button>
@@ -89,24 +97,62 @@
       {/if}
     </div>
   </div>
-</Modal>
+</div>
 
 <style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: rgb(0 0 0 / 0.28);
+    animation: scrim-in var(--duration-panel, 200ms) ease both;
+  }
   .readme-card {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 901;
+    width: 680px;
+    max-width: 92vw;
+    background:
+      linear-gradient(var(--color-bg-overlay), var(--color-bg-overlay)),
+      var(--color-bg-opaque, var(--color-bg-primary));
+    border-left: 1px solid var(--color-border-strong);
+    box-shadow: var(--shadow-overlay);
+    animation: drawer-in var(--duration-panel, 260ms) var(--ease-out, ease) both;
+  }
+  .readme-inner {
     display: flex;
     flex-direction: column;
-    width: 760px;
-    max-width: 92vw;
-    height: 82vh;
-    background: var(--color-bg-overlay);
+    height: 100%;
+  }
+  .readme-edit {
+    height: var(--control-height-sm);
+    padding: 0 10px;
     border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-overlay);
-    overflow: hidden;
-    animation: modal-in 140ms ease both;
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .readme-edit:hover {
+    background: var(--color-bg-hover);
+  }
+  @keyframes drawer-in {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .readme-head {
+    padding-top: 40px;
     display: flex;
     align-items: center;
     gap: var(--spacing-2);

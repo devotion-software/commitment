@@ -97,6 +97,18 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+k',
   },
   {
+    id: 'new-group',
+    label: 'New Repository Group',
+    category: 'Repositories',
+    defaultChord: 'Mod+Shift+g',
+  },
+  {
+    id: 'move-to-group',
+    label: 'Move Repository to Group',
+    category: 'Repositories',
+    defaultChord: 'Mod+g',
+  },
+  {
     id: 'copy-sha',
     label: 'Copy Commit SHA',
     category: 'History',

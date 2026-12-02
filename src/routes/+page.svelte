@@ -64,6 +64,7 @@
   let restored = $state(false);
   /** When true, show the Repositories page even if a repository is open. */
   let showHome = $state(false);
+  let projectsHome = $state<ReturnType<typeof ProjectsHome>>();
   /** Force push waiting on confirmation: the repo path, branch and remote. */
   let forcePush = $state<{ path: string; branch: string; remote: string } | null>(null);
   /** The workspace element — spans the views sidebar + the view for ←/→ nav. */
@@ -462,6 +463,12 @@
     'revert-commit': () => historyAction('revert'),
     'copy-to-branch': () => historyAction('copy-to-branch'),
     'copy-sha': () => historyAction('copy-sha'),
+    'new-group': () => {
+      if (showHome || !tabs.active) void projectsHome?.newGroup();
+    },
+    'move-to-group': () => {
+      if (showHome || !tabs.active) projectsHome?.moveSelectedToGroup();
+    },
     'pick-commit-account': () => {
       const repo = activeRepo();
       if (!repo || repo.inConflict) return;
@@ -851,7 +858,9 @@
       <!-- The Repositories page fills the window. Arrowing onto a card opens
            that repository behind the page; Enter or Open shows it. -->
       <ProjectsHome
-        detailed
+        bind:this={projectsHome}
+        backName={tabs.active ? tabs.active.name : null}
+        onBack={tabs.active ? () => (showHome = false) : undefined}
         activePath={tabs.active?.path ?? null}
         onOpen={switchProject}
         onAddRepo={handleOpenRepo}
