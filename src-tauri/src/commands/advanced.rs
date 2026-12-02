@@ -17,7 +17,7 @@ use crate::git::{
 
 // ── Stash ─────────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_save(
     registry: State<RepoRegistry>,
     path: String,
@@ -29,13 +29,13 @@ pub fn stash_save(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_list(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<StashEntry>> {
     Ok(registry.with_repo_mut(&path, stash::stash_list)?)
 }
 
 /// Everything the Stashes view shows, with a dry-run conflict check.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_overview(
     registry: State<RepoRegistry>,
     path: String,
@@ -44,7 +44,7 @@ pub fn stash_overview(
 }
 
 /// One file's change in a stash.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_file_diff(
     registry: State<RepoRegistry>,
     path: String,
@@ -55,7 +55,7 @@ pub fn stash_file_diff(
 }
 
 /// Stash current changes, switch to `branch`, restore the stash.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_switch_and_restore(
     registry: State<RepoRegistry>,
     path: String,
@@ -68,7 +68,7 @@ pub fn stash_switch_and_restore(
 }
 
 /// Make a new branch from a stash (`git stash branch`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_to_branch(
     registry: State<RepoRegistry>,
     path: String,
@@ -79,7 +79,7 @@ pub fn stash_to_branch(
 }
 
 /// Rename a stash.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_rename(
     registry: State<RepoRegistry>,
     path: String,
@@ -89,24 +89,24 @@ pub fn stash_rename(
     Ok(registry.with_repo_mut(&path, |repo| stash_info::stash_rename(repo, &oid, &message))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_apply(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
     Ok(registry.with_repo_mut(&path, |repo| stash::stash_apply(repo, index))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_pop(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
     Ok(registry.with_repo_mut(&path, |repo| stash::stash_pop(repo, index))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stash_drop(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
     Ok(registry.with_repo_mut(&path, |repo| stash::stash_drop(repo, index))?)
 }
 
 // ── Cherry-pick ─────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cherry_pick(
     registry: State<RepoRegistry>,
     path: String,
@@ -116,13 +116,13 @@ pub fn cherry_pick(
 }
 
 /// Check out a commit as a detached HEAD (History › Check out).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn checkout_commit(registry: State<RepoRegistry>, path: String, oid: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| commit_actions::checkout_commit(repo, &oid))?)
 }
 
 /// Undo a commit with a new commit that reverses it (History › Undo commit).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn revert_commit(
     registry: State<RepoRegistry>,
     path: String,
@@ -132,7 +132,7 @@ pub fn revert_commit(
 }
 
 /// Copy a commit onto a branch (History › Copy to branch…).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cherry_pick_onto(
     registry: State<RepoRegistry>,
     path: String,
@@ -146,12 +146,12 @@ pub fn cherry_pick_onto(
 
 // ── Worktrees ─────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_worktrees(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<WorktreeInfo>> {
     Ok(registry.with_repo(&path, worktree::list_worktrees)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_worktree(
     registry: State<RepoRegistry>,
     path: String,
@@ -163,14 +163,14 @@ pub fn add_worktree(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_worktree(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| worktree::remove_worktree(repo, &name))?)
 }
 
 // ── Submodules ────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_submodules(
     registry: State<RepoRegistry>,
     path: String,
@@ -178,7 +178,7 @@ pub fn list_submodules(
     Ok(registry.with_repo(&path, submodule::list_submodules)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_submodule(
     registry: State<RepoRegistry>,
     path: String,
@@ -190,12 +190,12 @@ pub fn add_submodule(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn init_submodule(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| submodule::init_submodule(repo, &name))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_submodule(
     registry: State<RepoRegistry>,
     path: String,
@@ -206,7 +206,7 @@ pub fn update_submodule(
 
 // ── Signing ───────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_signature_status(
     registry: State<RepoRegistry>,
     path: String,
@@ -215,12 +215,12 @@ pub fn get_signature_status(
     Ok(registry.with_repo(&path, |repo| signing::signature_status(repo, &oid))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_signing_config(registry: State<RepoRegistry>, path: String) -> AppResult<SigningConfig> {
     Ok(registry.with_repo(&path, signing::get_signing_config)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_signing_config(
     registry: State<RepoRegistry>,
     path: String,
@@ -240,29 +240,29 @@ pub fn set_signing_config(
 
 // ── LFS ───────────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lfs_status(registry: State<RepoRegistry>, path: String) -> AppResult<LfsStatus> {
     Ok(registry.with_repo(&path, lfs::lfs_status)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lfs_track(registry: State<RepoRegistry>, path: String, pattern: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| lfs::lfs_track(repo, &pattern))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lfs_untrack(registry: State<RepoRegistry>, path: String, pattern: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| lfs::lfs_untrack(repo, &pattern))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lfs_pull(registry: State<RepoRegistry>, path: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, lfs::lfs_pull)?)
 }
 
 // ── Interactive rebase ────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rebase_todo(
     registry: State<RepoRegistry>,
     path: String,
@@ -271,7 +271,7 @@ pub fn rebase_todo(
     Ok(registry.with_repo(&path, |repo| rebase::rebase_todo(repo, &base))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn run_rebase(
     registry: State<RepoRegistry>,
     path: String,
@@ -283,7 +283,7 @@ pub fn run_rebase(
 
 // ── Bisect ────────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bisect_start(
     registry: State<RepoRegistry>,
     bisect: State<BisectManager>,
@@ -294,7 +294,7 @@ pub fn bisect_start(
     Ok(registry.with_repo(&path, |repo| bisect.start(repo, &path, &good, &bad))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bisect_mark(
     registry: State<RepoRegistry>,
     bisect: State<BisectManager>,
@@ -304,7 +304,7 @@ pub fn bisect_mark(
     Ok(registry.with_repo(&path, |repo| bisect.mark(repo, &path, &status))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bisect_reset(
     registry: State<RepoRegistry>,
     bisect: State<BisectManager>,
@@ -314,19 +314,19 @@ pub fn bisect_reset(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bisect_state(bisect: State<BisectManager>, path: String) -> AppResult<BisectState> {
     Ok(bisect.state(&path))
 }
 
 // ── Conflict resolution ───────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn operation_state(registry: State<RepoRegistry>, path: String) -> AppResult<OperationState> {
     Ok(registry.with_repo(&path, conflict::operation_state)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_conflict(
     registry: State<RepoRegistry>,
     path: String,
@@ -335,7 +335,7 @@ pub fn get_conflict(
     Ok(registry.with_repo(&path, |repo| conflict::get_conflict(repo, &file))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resolve_conflict(
     registry: State<RepoRegistry>,
     path: String,
@@ -345,24 +345,24 @@ pub fn resolve_conflict(
     Ok(registry.with_repo(&path, |repo| conflict::resolve_file(repo, &file, &resolved))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mark_resolved(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| conflict::mark_resolved(repo, &file))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn continue_operation(registry: State<RepoRegistry>, path: String) -> AppResult<String> {
     Ok(registry.with_repo(&path, conflict::continue_operation)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn abort_operation(registry: State<RepoRegistry>, path: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, conflict::abort_operation)?)
 }
 
 /// Open a working-tree file in the OS-default editor (the external-editor escape
 /// hatch for conflict resolution).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_in_external_editor(path: String, file: String) -> AppResult<()> {
     let full = std::path::Path::new(&path).join(&file);
     tauri_plugin_opener::open_path(full.to_string_lossy().to_string(), None::<&str>)

@@ -1,15 +1,16 @@
 //! Native filesystem watching per open repository.
 //!
-//! One debounced `notify` watcher per repo working tree. Debounced change
-//! batches are emitted to the frontend as a `repo-changed` event carrying the
-//! repo's canonical path, so the matching tab refreshes its status without
-//! polling (plan §3).
+//! One debounced `notify` watcher per repo working tree. Each debounced batch
+//! is filtered — ignored files and git's own bookkeeping (objects, logs, lock
+//! files) don't count — and what's left is emitted as a `repo-changed` event
+//! saying whether refs changed or only the working tree / index, so the tab
+//! refreshes just what could have changed, without polling (plan §3).
 
 use notify::RecommendedWatcher;
 use notify::RecursiveMode;
 use notify_debouncer_mini::{new_debouncer, Debouncer};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -20,6 +21,69 @@ use crate::error::CommitmentError;
 pub const REPO_CHANGED_EVENT: &str = "repo-changed";
 
 const DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// The `repo-changed` payload.
+#[derive(Clone, serde::Serialize)]
+pub struct RepoChanged {
+    /// The repository's canonical path.
+    pub path: String,
+    /// Refs, HEAD, config or an operation's state changed (a commit, branch
+    /// switch, fetch, stash, merge…), not just files: the whole tab refreshes.
+    pub refs: bool,
+}
+
+/// What a changed path means for the app.
+#[derive(Debug, PartialEq, Eq)]
+enum Change {
+    /// Not worth a refresh: ignored files, git objects, logs, lock files.
+    None,
+    /// A working-tree file or the index: status and the open diff.
+    Files,
+    /// Refs, HEAD, config, stash or an in-progress operation.
+    Refs,
+}
+
+/// Classify one changed path inside the repository at `root`. `ignored` says
+/// whether a working-tree path is ignored by the repo's .gitignore rules.
+fn classify(root: &Path, path: &Path, ignored: impl Fn(&Path) -> bool) -> Change {
+    let Ok(rel) = path.strip_prefix(root) else {
+        return Change::None;
+    };
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+    let Some(first) = parts.next() else {
+        return Change::None;
+    };
+    if first != ".git" {
+        return if ignored(rel) {
+            Change::None
+        } else {
+            Change::Files
+        };
+    }
+    let Some(second) = parts.next() else {
+        return Change::None;
+    };
+    let rest: Vec<_> = parts.collect();
+    let name = rest.last().map(|s| s.as_ref()).unwrap_or(second.as_ref());
+    if name.ends_with(".lock") {
+        return Change::None;
+    }
+    match second.as_ref() {
+        "index" => Change::Files,
+        "objects" | "COMMIT_EDITMSG" | "hooks" | "info" | "description" | "gc.log" => Change::None,
+        // Reflogs, except the stash's (the stash list lives there).
+        "logs" => {
+            if rest.first().map(|s| s.as_ref()) == Some("refs")
+                && rest.get(1).map(|s| s.as_ref()) == Some("stash")
+            {
+                Change::Refs
+            } else {
+                Change::None
+            }
+        }
+        _ => Change::Refs,
+    }
+}
 
 /// Manages one debounced watcher per repository, keyed by canonical path.
 #[derive(Default)]
@@ -48,12 +112,35 @@ impl WatcherManager {
 
         let app_handle = app.clone();
         let emit_path = canonical.to_string_lossy().into_owned();
+        let root = canonical.clone();
+        // Its own handle, for the ignore rules (kept for the watcher's life).
+        let repo = git2::Repository::open(&canonical).ok();
         let mut debouncer = new_debouncer(DEBOUNCE, move |res| {
-            if let Ok(events) = res {
-                let events: Vec<_> = events;
-                if !events.is_empty() {
-                    let _ = app_handle.emit(REPO_CHANGED_EVENT, emit_path.clone());
+            let Ok(events) = res else { return };
+            let events: Vec<notify_debouncer_mini::DebouncedEvent> = events;
+            let ignored = |rel: &Path| {
+                repo.as_ref()
+                    .and_then(|r| r.is_path_ignored(rel).ok())
+                    .unwrap_or(false)
+            };
+            let mut files = false;
+            let mut refs = false;
+            for e in &events {
+                match classify(&root, &e.path, ignored) {
+                    Change::Refs => {
+                        refs = true;
+                        break;
+                    }
+                    Change::Files => files = true,
+                    Change::None => {}
                 }
+            }
+            if files || refs {
+                let payload = RepoChanged {
+                    path: emit_path.clone(),
+                    refs,
+                };
+                let _ = app_handle.emit(REPO_CHANGED_EVENT, payload);
             }
         })
         .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?;
@@ -94,6 +181,30 @@ impl WatcherManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifies_changed_paths() {
+        let root = Path::new("/r");
+        let never = |_: &Path| false;
+        let c = |p: &str| classify(root, Path::new(p), never);
+        assert_eq!(c("/r/src/main.rs"), Change::Files);
+        assert_eq!(c("/r/.git/index"), Change::Files);
+        assert_eq!(c("/r/.git/index.lock"), Change::None);
+        assert_eq!(c("/r/.git/objects/ab/cdef"), Change::None);
+        assert_eq!(c("/r/.git/logs/HEAD"), Change::None);
+        assert_eq!(c("/r/.git/logs/refs/stash"), Change::Refs);
+        assert_eq!(c("/r/.git/HEAD"), Change::Refs);
+        assert_eq!(c("/r/.git/refs/heads/main"), Change::Refs);
+        assert_eq!(c("/r/.git/refs/heads/main.lock"), Change::None);
+        assert_eq!(c("/r/.git/packed-refs"), Change::Refs);
+        assert_eq!(c("/r/.git/MERGE_HEAD"), Change::Refs);
+        assert_eq!(c("/elsewhere/x"), Change::None);
+        let ignore_target = |p: &Path| p.starts_with("target");
+        assert_eq!(
+            classify(root, Path::new("/r/target/debug/x"), ignore_target),
+            Change::None
+        );
+    }
 
     #[test]
     fn unwatch_missing_is_noop() {

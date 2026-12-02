@@ -109,7 +109,7 @@ pub(crate) fn delete_in_dir(dir: &Path, name: &str) -> AppResult<()> {
 // ── Public Tauri commands ───────────────────────────────────────────────────────
 
 /// Open a user theme's JSON file in the default editor.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_open(name: String) -> AppResult<()> {
     validate_name(&name)?;
     let path = theme_path(&themes_dir()?, &name);
@@ -124,31 +124,31 @@ pub fn themes_open(name: String) -> AppResult<()> {
 }
 
 /// List all user themes (metadata only), sorted by name.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_list() -> AppResult<Vec<ThemeMeta>> {
     list_in_dir(&themes_dir()?)
 }
 
 /// Read a single theme's full data.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_read(name: String) -> AppResult<ThemeData> {
     read_in_dir(&themes_dir()?, &name)
 }
 
 /// Create or overwrite a theme.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_write(name: String, data: ThemeData) -> AppResult<()> {
     write_in_dir(&themes_dir()?, &name, &data)
 }
 
 /// Delete a theme (no-op if it doesn't exist).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_delete(name: String) -> AppResult<()> {
     delete_in_dir(&themes_dir()?, &name)
 }
 
 /// Rename a theme, returning its new metadata. The old file is removed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_rename(old_name: String, new_name: String) -> AppResult<ThemeMeta> {
     validate_name(&new_name)?;
     let dir = themes_dir()?;
@@ -166,7 +166,7 @@ pub fn themes_rename(old_name: String, new_name: String) -> AppResult<ThemeMeta>
 
 /// Copy an existing theme under a new name. If `source` isn't a user theme it's
 /// treated as a built-in base and the copy starts with no overrides.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_duplicate(source: String, new_name: String) -> AppResult<ThemeMeta> {
     validate_name(&new_name)?;
     let dir = themes_dir()?;
@@ -184,7 +184,7 @@ pub fn themes_duplicate(source: String, new_name: String) -> AppResult<ThemeMeta
 }
 
 /// Write a theme's JSON to an arbitrary path (for sharing/export).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_export(name: String, file_path: String) -> AppResult<()> {
     let data = read_in_dir(&themes_dir()?, &name)?;
     let json = serde_json::to_string_pretty(&data)
@@ -193,7 +193,7 @@ pub fn themes_export(name: String, file_path: String) -> AppResult<()> {
 }
 
 /// Import a theme JSON file into the themes directory, returning its metadata.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn themes_import(file_path: String) -> AppResult<ThemeMeta> {
     let raw = std::fs::read_to_string(&file_path)
         .map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;

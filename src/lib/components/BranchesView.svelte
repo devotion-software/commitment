@@ -264,7 +264,6 @@
         await repo.checkout(b.name);
         toast.addToast(`Switched to ${b.name}.`, 'success', 2500);
       }
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store (repo.error).
     }
@@ -274,7 +273,6 @@
     try {
       await repo.publishBranch(b.name);
       toast.addToast(`Published ${b.name} to ${forge}.`, 'success', 3000);
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store.
     }
@@ -292,7 +290,6 @@
         conflicts: 'The merge stopped on conflicts — resolve them to finish.',
       }[outcome];
       toast.addToast(text, outcome === 'conflicts' ? 'error' : 'success', 3500);
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store.
     }
@@ -302,7 +299,6 @@
     try {
       await repo.push(repo.syncRemote);
       toast.addToast(`Pushed ${currentName} to ${forge}.`, 'success', 2500);
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store.
     }
@@ -357,7 +353,6 @@
     try {
       await repo.renameBranch(from, to);
       selectedName = to;
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store.
     }
@@ -372,7 +367,6 @@
     try {
       await repo.deleteBranch(name);
       toast.addToast(`Deleted ${name}.`, 'success', 2500);
-      void repo.loadBranchStats();
     } catch {
       // Shown by the store.
     }

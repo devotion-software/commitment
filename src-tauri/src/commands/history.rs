@@ -11,7 +11,7 @@ use crate::git::{history, RepoRegistry};
 /// Default number of commits loaded for the graph view.
 const DEFAULT_GRAPH_LIMIT: usize = 500;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_commit_graph(
     registry: State<RepoRegistry>,
     path: String,
@@ -31,7 +31,7 @@ pub fn get_commit_graph(
 }
 
 /// Commits that changed one file (History › File history).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn file_history(
     registry: State<RepoRegistry>,
     path: String,
@@ -42,7 +42,7 @@ pub fn file_history(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_commit(
     registry: State<RepoRegistry>,
     path: String,
@@ -51,7 +51,7 @@ pub fn get_commit(
     Ok(registry.with_repo(&path, |repo| history::get_commit(repo, &oid))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_commit_diff(
     registry: State<RepoRegistry>,
     path: String,
@@ -60,7 +60,7 @@ pub fn get_commit_diff(
     Ok(registry.with_repo(&path, |repo| history::get_commit_diff(repo, &oid))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_commits(
     registry: State<RepoRegistry>,
     path: String,
@@ -71,7 +71,7 @@ pub fn search_commits(
     Ok(registry.with_repo(&path, |repo| history::search_commits(repo, &query, limit))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_tree_files(
     registry: State<RepoRegistry>,
     path: String,
@@ -81,7 +81,7 @@ pub fn list_tree_files(
     Ok(registry.with_repo(&path, |repo| history::list_tree_files(repo, limit))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unpushed_commits(
     registry: State<RepoRegistry>,
     path: String,
@@ -91,12 +91,12 @@ pub fn unpushed_commits(
     Ok(registry.with_repo(&path, |repo| history::unpushed_commits(repo, limit))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_overview(registry: State<RepoRegistry>, path: String) -> AppResult<RemoteOverview> {
     Ok(registry.with_repo(&path, history::remote_overview)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compare_branches(
     registry: State<RepoRegistry>,
     path: String,

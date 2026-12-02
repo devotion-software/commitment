@@ -59,7 +59,7 @@ pub async fn open_repo(
 /// the canonical path of the enclosing repo, or `null` if none is found. The
 /// frontend uses this to offer opening a parent repo when the picked folder is
 /// not itself a repository root.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn find_parent_repo(registry: State<RepoRegistry>, path: String) -> AppResult<Option<String>> {
     Ok(registry.find_parent_repo(&path)?)
 }
@@ -91,7 +91,7 @@ pub async fn init_repo(
     Ok(canonical)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn close_repo(
     registry: State<RepoRegistry>,
     watcher: State<WatcherManager>,
@@ -104,29 +104,29 @@ pub fn close_repo(
 
 // ── Status & staging ──────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_status(registry: State<RepoRegistry>, path: String) -> AppResult<RepoStatus> {
     Ok(registry.with_repo(&path, status::get_status)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stage_file(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| stage::stage_file(repo, &file))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unstage_file(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| stage::unstage_file(repo, &file))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_changes(registry: State<RepoRegistry>, path: String, file: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| stage::discard_changes(repo, &file))?)
 }
 
 // ── Hunk / line-level staging ─────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stage_hunk(
     registry: State<RepoRegistry>,
     path: String,
@@ -136,7 +136,7 @@ pub fn stage_hunk(
     Ok(registry.with_repo(&path, |repo| hunk::stage_hunk(repo, &file, hunk))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unstage_hunk(
     registry: State<RepoRegistry>,
     path: String,
@@ -146,7 +146,7 @@ pub fn unstage_hunk(
     Ok(registry.with_repo(&path, |repo| hunk::unstage_hunk(repo, &file, hunk))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_hunk(
     registry: State<RepoRegistry>,
     path: String,
@@ -156,7 +156,7 @@ pub fn discard_hunk(
     Ok(registry.with_repo(&path, |repo| hunk::discard_hunk(repo, &file, hunk))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stage_lines(
     registry: State<RepoRegistry>,
     path: String,
@@ -167,7 +167,7 @@ pub fn stage_lines(
     Ok(registry.with_repo(&path, |repo| hunk::stage_lines(repo, &file, hunk, &lines))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unstage_lines(
     registry: State<RepoRegistry>,
     path: String,
@@ -178,7 +178,7 @@ pub fn unstage_lines(
     Ok(registry.with_repo(&path, |repo| hunk::unstage_lines(repo, &file, hunk, &lines))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_lines(
     registry: State<RepoRegistry>,
     path: String,
@@ -191,7 +191,7 @@ pub fn discard_lines(
 
 // ── Diff ──────────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_file_diff(
     registry: State<RepoRegistry>,
     path: String,
@@ -209,7 +209,7 @@ pub fn get_file_diff(
 
 /// Combined HEAD→worktree diff for a file, each changed line flagged staged or
 /// not (GitHub Desktop-style per-line staging).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_file_diff_full(
     registry: State<RepoRegistry>,
     path: String,
@@ -219,7 +219,7 @@ pub fn get_file_diff_full(
 }
 
 /// Rebuild a file's staged content to exactly HEAD + the checked lines.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_staged_lines(
     registry: State<RepoRegistry>,
     path: String,
@@ -231,7 +231,7 @@ pub fn set_staged_lines(
 
 /// Discard the selected combined-diff lines, reverting them to HEAD in both the
 /// working tree and the index.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_selected_lines(
     registry: State<RepoRegistry>,
     path: String,
@@ -258,7 +258,7 @@ fn identity_of<'a>(name: Option<&'a str>, email: Option<&'a str>) -> Option<comm
 }
 
 /// The repo's git-config identity, if set.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_identity(
     registry: State<RepoRegistry>,
     path: String,
@@ -267,7 +267,7 @@ pub fn git_identity(
 }
 
 /// Recent authors on HEAD (for co-author trailers).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn contributors(
     registry: State<RepoRegistry>,
     path: String,
@@ -275,7 +275,7 @@ pub fn contributors(
     Ok(registry.with_repo(&path, |repo| commit::contributors(repo, 2000))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_commit(
     registry: State<RepoRegistry>,
     path: String,
@@ -289,7 +289,7 @@ pub fn create_commit(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn amend_commit(
     registry: State<RepoRegistry>,
     path: String,
@@ -305,13 +305,13 @@ pub fn amend_commit(
 
 // ── Branches ──────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_branches(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<BranchInfo>> {
     Ok(registry.with_repo(&path, branch::list_branches)?)
 }
 
 /// Per-branch stats for the full-size branch view (single panel mode).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn branch_stats(
     registry: State<RepoRegistry>,
     path: String,
@@ -319,7 +319,7 @@ pub fn branch_stats(
     Ok(registry.with_repo(&path, branch_stats::branch_stats)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_branch(
     registry: State<RepoRegistry>,
     path: String,
@@ -331,17 +331,17 @@ pub fn create_branch(
     })?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn checkout_branch(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| branch::checkout_branch(repo, &name))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_branch(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
     Ok(registry.with_repo(&path, |repo| branch::delete_branch(repo, &name))?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_branch(
     registry: State<RepoRegistry>,
     path: String,
@@ -354,12 +354,12 @@ pub fn rename_branch(
 
 // ── Remotes ───────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_remotes(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<RemoteInfo>> {
     Ok(registry.with_repo(&path, remote::list_remotes)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_remote(
     registry: State<RepoRegistry>,
     path: String,
@@ -444,7 +444,7 @@ pub async fn push_branch(
 }
 
 /// Switch to a remote branch via a local tracking copy; returns its name.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn checkout_remote_branch(
     registry: State<RepoRegistry>,
     path: String,
@@ -456,7 +456,7 @@ pub fn checkout_remote_branch(
 }
 
 /// Merge a branch into the current one.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn merge_branch(
     registry: State<RepoRegistry>,
     path: String,

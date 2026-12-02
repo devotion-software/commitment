@@ -117,14 +117,14 @@ pub async fn resolve_account(
 }
 
 /// Store a personal access token for an existing account.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_account_token(keychain: State<AppKeychain>, id: String, token: String) -> AppResult<()> {
     keychain.store(SecretKind::Token, &id, &token)?;
     Ok(())
 }
 
 /// Whether a token is stored for an account (never returns the token itself).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn has_account_token(keychain: State<AppKeychain>, id: String) -> AppResult<bool> {
     Ok(keychain.get(SecretKind::Token, &id)?.is_some())
 }
@@ -176,12 +176,12 @@ pub async fn fetch_account_identity(
 
 // ── SSH keys ──────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_ssh_keys() -> AppResult<Vec<SshKeyInfo>> {
     Ok(ssh::detect_keys()?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn generate_ssh_key(name: String, comment: String) -> AppResult<SshKeyInfo> {
     let dir = ssh::ssh_dir()?;
     let info = ssh::generate_ed25519(&dir, &name, &comment)?;

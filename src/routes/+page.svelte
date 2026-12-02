@@ -319,8 +319,8 @@
       // Optional startup update check.
       if (prefs.current.autoUpdateCheck) autoCheckUpdates();
 
-      unlistenChanged = await listen<string>('repo-changed', (e) => {
-        refreshRepoIfOpen(e.payload);
+      unlistenChanged = await listen<{ path: string; refs: boolean }>('repo-changed', (e) => {
+        refreshRepoIfOpen(e.payload.path, e.payload.refs);
       });
       unlistenActivity = await listen<string>('forge-activity', (e) => {
         // Background monitoring saw PR/CI activity — refresh that repo's PRs.

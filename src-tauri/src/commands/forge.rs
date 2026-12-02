@@ -16,7 +16,7 @@ use crate::git::{remote, RepoRegistry};
 
 /// True when the repo's origin maps to a known forge — the UI shows/hides the
 /// PR panel based on this.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn has_forge(registry: State<RepoRegistry>, path: String) -> AppResult<bool> {
     let url = registry
         .with_repo(&path, |repo| Ok(remote::remote_url(repo, "origin")))

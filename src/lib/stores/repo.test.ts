@@ -4,6 +4,7 @@ import type { BranchInfo, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
 // Mock the git command layer so no real IPC happens.
 vi.mock('$lib/commands/git', () => ({
   getStatus: vi.fn(),
+  getCommitGraph: vi.fn(),
   listBranches: vi.fn(),
   listRemotes: vi.fn(),
   getFileDiff: vi.fn(),
@@ -169,6 +170,35 @@ describe('RepoStore', () => {
     expect(store.currentBranch).toBe('main');
     expect(store.loading).toBe(false);
     expect(store.error).toBeNull();
+  });
+
+  it('a refresh leaves a hidden History graph out of date until History shows again', async () => {
+    mocked.getCommitGraph.mockResolvedValue({ commits: [], edges: [], columns: 0 });
+    const store = new RepoStore('/repo');
+    store.graph = { commits: [], edges: [], columns: 0 };
+    store.view = 'changes';
+    await store.refresh();
+    expect(mocked.getCommitGraph).not.toHaveBeenCalled();
+    await store.setView('history');
+    expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
+  });
+
+  it('a files-only refresh reloads just status and the operation state', async () => {
+    const store = new RepoStore('/repo');
+    await store.refresh('files');
+    expect(mocked.getStatus).toHaveBeenCalledTimes(1);
+    expect(mockedAdv.operationState).toHaveBeenCalledTimes(1);
+    expect(mocked.listBranches).not.toHaveBeenCalled();
+    expect(mockedAdv.listWorktrees).not.toHaveBeenCalled();
+  });
+
+  it('a background change during a refresh is refreshed afterwards, not dropped', async () => {
+    const store = new RepoStore('/repo');
+    const first = store.refresh();
+    store.requestRefresh('files');
+    expect(mocked.getStatus).toHaveBeenCalledTimes(1);
+    await first;
+    await vi.waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(2));
   });
 
   it('refresh records an error message on failure', async () => {

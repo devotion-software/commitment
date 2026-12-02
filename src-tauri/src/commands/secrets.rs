@@ -12,7 +12,7 @@ use crate::secrets::rules::RuleInfo;
 use crate::secrets::scanner::{scan_staged, SecretFinding};
 
 /// List all detection rules (for the settings UI).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_secret_rules() -> AppResult<Vec<RuleInfo>> {
     Ok(all_rule_infos())
 }

@@ -76,11 +76,14 @@ function errorMessage(e: unknown): string {
  * Per-tab repository state. One instance per open repo, keyed by path — never a
  * global singleton, so multiple repos stay isolated (see plan §8).
  */
+/** `all`: everything; `files`: a working-tree / index change only. */
+export type RefreshScope = 'all' | 'files';
+
 export class RepoStore {
   readonly path: string;
 
-  status = $state<RepoStatus | null>(null);
-  branches = $state<BranchInfo[]>([]);
+  status = $state.raw<RepoStatus | null>(null);
+  branches = $state.raw<BranchInfo[]>([]);
   remotes = $state<RemoteInfo[]>([]);
 
   // Pinned branches float to the top of their list. Keyed by full ref name so a
@@ -90,7 +93,7 @@ export class RepoStore {
   unpinnedDefaults = $state<Set<string>>(new Set());
   private pinnedLoaded = false;
   selection = $state<Selection | null>(null);
-  diff = $state<FileDiff | null>(null);
+  diff = $state.raw<FileDiff | null>(null);
 
   loading = $state(false);
   busy = $state(false);
@@ -117,13 +120,13 @@ export class RepoStore {
 
   // History view state.
   view = $state<ViewMode>('changes');
-  graph = $state<CommitGraph | null>(null);
+  graph = $state.raw<CommitGraph | null>(null);
   graphLoading = $state(false);
   selectedCommit = $state<string | null>(null);
-  commitDetail = $state<CommitDetail | null>(null);
+  commitDetail = $state.raw<CommitDetail | null>(null);
 
   // Stash state.
-  stashes = $state<StashEntry[]>([]);
+  stashes = $state.raw<StashEntry[]>([]);
 
   // Advanced-operation state (worktrees, submodules, LFS, signing, bisect).
   worktrees = $state<WorktreeInfo[]>([]);
@@ -146,7 +149,7 @@ export class RepoStore {
   draftVersion = $state(0);
   /** Per-branch stats for the full-size branch view; null until that view
    *  first asks for them, then kept fresh on every refresh. */
-  branchStats = $state<import('$lib/types').BranchStats[] | null>(null);
+  branchStats = $state.raw<import('$lib/types').BranchStats[] | null>(null);
 
   // Conflict-resolution state.
   operation = $state<OperationState>(CLEAN_OP);
@@ -210,7 +213,7 @@ export class RepoStore {
 
   // Forge (PR/MR/CI) state.
   hasForge = $state(false);
-  pullRequests = $state<PullRequest[]>([]);
+  pullRequests = $state.raw<PullRequest[]>([]);
   prLoading = $state(false);
   selectedPr = $state<PullRequest | null>(null);
   prComments = $state<ReviewComment[]>([]);
@@ -226,7 +229,7 @@ export class RepoStore {
   prRowInfo = $state<Record<number, { ci: CiStatus | null; details: PrDetails | null }>>({});
   /** When the PR list was last fetched (epoch seconds). */
   prSyncedAt = $state<number | null>(null);
-  prDiffs = $state<FileDiff[]>([]);
+  prDiffs = $state.raw<FileDiff[]>([]);
   prDiffLoading = $state(false);
   prSelectedFile = $state<string | null>(null);
 
@@ -308,10 +311,22 @@ export class RepoStore {
    *  lazily the first time history is shown. */
   async setView(mode: ViewMode): Promise<void> {
     this.view = mode;
-    if (mode === 'history' && this.graph === null && !this.graphLoading) {
+    // Views not on screen during a refresh were marked out of date rather
+    // than reloaded; catch up as they come back.
+    if (mode === 'history' && (this.graph === null || this.stale.graph) && !this.graphLoading) {
+      this.stale.graph = false;
       await this.loadGraph();
+    } else if (mode === 'branches' && this.stale.branchStats) {
+      this.stale.branchStats = false;
+      await this.loadBranchStats();
+    } else if (mode === 'stashes' && this.stale.stashInfo) {
+      this.stale.stashInfo = false;
+      await this.loadStashInfo();
     }
   }
+
+  /** Data loaded for a view that went out of date while another view showed. */
+  private stale = { graph: false, branchStats: false, stashInfo: false };
 
   /** History's commit-action requests (from the keymap / palette), handled
    *  by the History view, which owns the toasts and the branch picker. */
@@ -353,18 +368,22 @@ export class RepoStore {
     return reload ? this.loadGraph() : Promise.resolve();
   }
 
+  private graphRequest = 0;
   async loadGraph(): Promise<void> {
+    // Only the latest request lands (a filter change can overtake a refresh).
+    const n = ++this.graphRequest;
     this.graphLoading = true;
     try {
-      this.graph = await git.getCommitGraph(
+      const graph = await git.getCommitGraph(
         this.path,
         undefined,
         this.historyFilter === 'branch' ? 'branch' : 'all',
       );
+      if (n === this.graphRequest) this.graph = graph;
     } catch (e) {
-      this.error = errorMessage(e);
+      if (n === this.graphRequest) this.error = errorMessage(e);
     } finally {
-      this.graphLoading = false;
+      if (n === this.graphRequest) this.graphLoading = false;
     }
   }
 
@@ -377,58 +396,130 @@ export class RepoStore {
         git.getCommitDiff(this.path, oid),
         adv.getSignatureStatus(this.path, oid).catch(() => null),
       ]);
+      // Arrowing on through History can overtake a slow commit.
+      if (this.selectedCommit !== oid) return;
       this.commitDetail = { info, diffs, signature };
     } catch (e) {
+      if (this.selectedCommit !== oid) return;
       this.error = errorMessage(e);
       this.commitDetail = null;
     }
   }
 
-  /** Load status, branches and remotes together. */
   /** True once a refresh has been attempted (success or failure), so the view's
    *  auto-load effect fires once rather than retrying a persistent failure in a
    *  loop. */
   loadedOnce = $state(false);
 
-  async refresh(): Promise<void> {
+  private refreshGeneration = 0;
+
+  /**
+   * Reload the repository's state. `files` is the cheap kind, for a change to
+   * working-tree files or the index only: status, the operation state and the
+   * open diff. `all` reloads everything — in parallel — except data for views
+   * that aren't showing, which is marked out of date and reloaded when its
+   * view opens.
+   */
+  async refresh(scope: RefreshScope = 'all'): Promise<void> {
+    const gen = ++this.refreshGeneration;
+    const current = () => gen === this.refreshGeneration;
     this.loading = true;
     // Deliberately *not* clearing `error` here: refreshes also run on their own
     // (the file watcher fires right after a failed operation touches the
     // index), which used to wipe the message within half a second. An error
     // stays until it's dismissed or the next user action (`mutate`) starts.
     try {
+      if (scope === 'files') {
+        const [status, operation] = await Promise.all([
+          git.getStatus(this.path),
+          adv.operationState(this.path).catch(() => null),
+        ]);
+        if (!current()) return;
+        this.status = status;
+        if (operation) this.applyOperation(operation);
+        if (this.selection) await this.reloadDiff();
+        return;
+      }
       const [status, branches, remotes, stashes] = await Promise.all([
         git.getStatus(this.path),
         git.listBranches(this.path),
         git.listRemotes(this.path),
         adv.stashList(this.path),
       ]);
+      if (!current()) return;
       this.status = status;
       this.branches = branches;
       this.remotes = remotes;
       this.stashes = stashes;
-      await this.loadUnpushed();
-      await this.loadIdentity();
-      await this.loadRemoteOverview();
-      await this.loadPinnedBranches();
-      // If the selected file no longer has changes, reload/clear its diff.
-      if (this.selection) await this.reloadDiff();
-      // Keep the graph fresh when the history view is active/loaded.
-      if (this.graph !== null) await this.loadGraph();
-      await this.loadAdvanced();
-      if (this.branchStats !== null) await this.loadBranchStats();
-      if (this.stashInfo !== null) await this.loadStashInfo();
+      await Promise.all([
+        this.loadUnpushed(),
+        this.loadIdentity(),
+        this.loadRemoteOverview(),
+        this.loadPinnedBranches(),
+        // If the selected file no longer has changes, reload/clear its diff.
+        this.selection ? this.reloadDiff() : null,
+        this.loadAdvanced(),
+        this.refreshViewData(),
+      ]);
     } catch (e) {
-      this.error = errorMessage(e);
+      if (current()) this.error = errorMessage(e);
     } finally {
-      this.loading = false;
-      this.loadedOnce = true;
+      if (current()) {
+        this.loading = false;
+        this.loadedOnce = true;
+        this.runPendingRefresh();
+      }
     }
+  }
+
+  /** Reload the History graph, branch stats and stash details if their view
+   *  is showing; otherwise mark them out of date (see `setView`). */
+  private refreshViewData(): Promise<unknown> {
+    const jobs: Promise<void>[] = [];
+    if (this.graph !== null) {
+      if (this.view === 'history') jobs.push(this.loadGraph());
+      else this.stale.graph = true;
+    }
+    if (this.branchStats !== null) {
+      if (this.view === 'branches') jobs.push(this.loadBranchStats());
+      else this.stale.branchStats = true;
+    }
+    if (this.stashInfo !== null) {
+      if (this.view === 'stashes') jobs.push(this.loadStashInfo());
+      else this.stale.stashInfo = true;
+    }
+    return Promise.all(jobs);
+  }
+
+  // ── Background refreshes (the file watcher) ────────────────────────────────
+  // One at a time: a change during a refresh or an action is remembered and
+  // refreshed once it ends (never dropped). An action refreshes everything
+  // itself, so the watcher's echo of the action's own writes only needs the
+  // cheap kind.
+
+  private pendingRefresh: RefreshScope | null = null;
+  private settledAt = 0;
+
+  /** A background change: refresh now, or once the current work ends. */
+  requestRefresh(scope: RefreshScope): void {
+    if (scope === 'all' && Date.now() - this.settledAt < 1000) scope = 'files';
+    if (this.loading || this.busy) {
+      this.pendingRefresh = this.pendingRefresh === 'all' ? 'all' : scope;
+      return;
+    }
+    void this.refresh(scope);
+  }
+
+  private runPendingRefresh(): void {
+    if (this.busy || !this.pendingRefresh) return;
+    const scope = this.pendingRefresh;
+    this.pendingRefresh = null;
+    void this.refresh(scope);
   }
 
   /** Commits on this branch not on its remote yet (the Changes view's
    *  Committed card). */
-  unpushed = $state<import('$lib/types').UnpushedCommit[]>([]);
+  unpushed = $state.raw<import('$lib/types').UnpushedCommit[]>([]);
 
   /** Where the branch stands on its remote (the "On GitHub" card). */
   remoteOverview = $state<import('$lib/types').RemoteOverview | null>(null);
@@ -487,12 +578,14 @@ export class RepoStore {
     if (results[3].status === 'fulfilled') this.signing = results[3].value;
     if (results[4].status === 'fulfilled') this.bisect = results[4].value;
     if (results[6].status === 'fulfilled') this.hasForge = results[6].value;
-    if (results[5].status === 'fulfilled') {
-      this.operation = results[5].value;
-      // If the active conflict file was resolved, drop it.
-      if (this.activeConflict && !this.operation.conflicted.includes(this.activeConflict.path)) {
-        this.activeConflict = null;
-      }
+    if (results[5].status === 'fulfilled') this.applyOperation(results[5].value);
+  }
+
+  private applyOperation(op: OperationState): void {
+    this.operation = op;
+    // If the active conflict file was resolved, drop it.
+    if (this.activeConflict && !op.conflicted.includes(this.activeConflict.path)) {
+      this.activeConflict = null;
     }
   }
 
@@ -554,7 +647,9 @@ export class RepoStore {
     this.diff = null;
   }
 
+  private diffRequest = 0;
   private async reloadDiff(): Promise<void> {
+    const n = ++this.diffRequest;
     if (!this.selection) {
       this.diff = null;
       return;
@@ -562,10 +657,11 @@ export class RepoStore {
     try {
       // The changes view shows the combined HEAD→worktree diff with per-line
       // staged flags (GitHub Desktop-style); staging is driven by the checkboxes.
-      this.diff = await git.getFileDiffFull(this.path, this.selection.file);
+      const diff = await git.getFileDiffFull(this.path, this.selection.file);
+      if (n === this.diffRequest) this.diff = diff;
     } catch {
       // The file may no longer differ (e.g. after committing or discarding).
-      this.diff = null;
+      if (n === this.diffRequest) this.diff = null;
     }
   }
 
@@ -584,12 +680,16 @@ export class RepoStore {
     this.error = null;
     try {
       await fn();
+      // This refresh covers any background change seen meanwhile.
+      this.pendingRefresh = null;
       await this.refresh();
     } catch (e) {
       this.error = errorMessage(e);
       throw e;
     } finally {
       this.busy = false;
+      this.settledAt = Date.now();
+      this.runPendingRefresh();
     }
   }
 
@@ -806,7 +906,7 @@ export class RepoStore {
 
   /** The Stashes view's details for every stash (null until first shown;
    *  kept fresh on every refresh after that). */
-  stashInfo = $state<import('$lib/types').StashInfo[] | null>(null);
+  stashInfo = $state.raw<import('$lib/types').StashInfo[] | null>(null);
 
   async loadStashInfo(): Promise<void> {
     try {
@@ -1242,10 +1342,10 @@ export function disposeRepo(path: string): void {
 }
 
 /** Refresh an already-open repo's store (no-op if not open). Used by the
- *  file-watcher `repo-changed` event so background changes update the tab. */
-export function refreshRepoIfOpen(path: string): void {
-  const store = stores.get(path);
-  if (store && !store.loading) store.refresh();
+ *  file-watcher `repo-changed` event so background changes update the tab:
+ *  `refs` when refs/HEAD/config changed, else just files and the index. */
+export function refreshRepoIfOpen(path: string, refs = true): void {
+  stores.get(path)?.requestRefresh(refs ? 'all' : 'files');
 }
 
 /** Test-only: clear all cached stores. */
