@@ -6,9 +6,10 @@
  * the layout; collapse animates a panel's width to zero.
  */
 
-/** `changes` is the file list beside the diff; `history` is the commit list
- *  beside the commit detail. */
-export type PanelKey = 'changes' | 'history';
+/** `changes` is the Changes view's centre column (collapsible, so the diff
+ *  can fill the view); `diff` is its right-hand diff panel; `history` is the
+ *  commit list beside the commit detail. */
+export type PanelKey = 'changes' | 'diff' | 'history';
 
 /**
  * The panels you can jump to with a single key. Projects opens the
@@ -36,10 +37,11 @@ export interface PanelConfig {
  *  swallowing the workspace. */
 export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   changes: { min: 220, max: 640, default: 320 },
+  diff: { min: 360, max: 1400, default: 620 },
   history: { min: 280, max: 1200, default: 480 },
 };
 
-const PANEL_KEYS: PanelKey[] = ['changes', 'history'];
+const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history'];
 
 const STORAGE_KEY = 'commitment_panels';
 const DETAILS_KEY = 'commitment_details';
@@ -53,11 +55,15 @@ interface Persisted {
 }
 
 function defaultWidths(): Widths {
-  return { changes: PANEL_CONFIG.changes.default, history: PANEL_CONFIG.history.default };
+  return {
+    changes: PANEL_CONFIG.changes.default,
+    diff: PANEL_CONFIG.diff.default,
+    history: PANEL_CONFIG.history.default,
+  };
 }
 
 function defaultCollapsed(): Collapsed {
-  return { changes: false, history: false };
+  return { changes: false, diff: false, history: false };
 }
 
 function clamp(key: PanelKey, value: number): number {

@@ -31,6 +31,8 @@ import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
 import ChangesView from '$lib/components/ChangesView.svelte';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
+import { usePanels, __resetPanelsStore } from '$lib/stores/panels.svelte';
+import { tick } from 'svelte';
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
@@ -75,9 +77,22 @@ describe('keyboard help', () => {
 });
 
 describe('changes view keys', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    __resetPanelsStore();
+  });
 
-  function setup(onOpenFile?: () => void) {
+  const entry = (path: string, staged: boolean, additions = 1, deletions = 0) => ({
+    path,
+    origPath: null,
+    status: 'modified' as const,
+    staged,
+    unstaged: !staged,
+    additions,
+    deletions,
+  });
+
+  function setup(over: Partial<RepoStatus> = {}) {
     const repo = new RepoStore('/repo');
     repo.status = {
       branch: 'main',
@@ -85,33 +100,38 @@ describe('changes view keys', () => {
       ahead: 0,
       behind: 0,
       detached: false,
-      staged: [{ path: 'b.ts', status: 'modified' }],
-      unstaged: [{ path: 'a.ts', status: 'modified' }],
+      staged: [entry('b.ts', true)],
+      unstaged: [entry('a.ts', false)],
+      ...over,
     } as RepoStatus;
     repo.selection = { file: 'a.ts', staged: false };
-    vi.spyOn(repo, 'select').mockResolvedValue();
+    vi.spyOn(repo, 'select').mockImplementation(async (file, staged) => {
+      repo.selection = { file, staged };
+    });
     const stage = vi.spyOn(repo, 'stage').mockResolvedValue();
     const unstage = vi.spyOn(repo, 'unstage').mockResolvedValue();
     const discard = vi.spyOn(repo, 'discard').mockResolvedValue();
-    render(ChangesView, { props: { repo, onOpenFile } });
+    render(ChangesView, { props: { repo } });
     const list = screen.getByRole('listbox', { name: 'Changed files' });
     return { repo, list, stage, unstage, discard };
   }
 
-  it('clicking a file opens it', async () => {
-    const onOpenFile = vi.fn();
-    const { repo } = setup(onOpenFile);
+  it('clicking a file selects it; with details hidden its preview unfolds', async () => {
+    usePanels().setDetails(false);
+    const { repo } = setup();
     await fireEvent.click(screen.getByRole('option', { name: /a\.ts/ }));
     expect(repo.select).toHaveBeenCalledWith('a.ts', false);
-    expect(onOpenFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Open full diff/ })).toBeInTheDocument();
+    // Open full diff shows the details panel and folds the preview away.
+    await fireEvent.click(screen.getByRole('button', { name: /Open full diff/ }));
+    expect(usePanels().details).toBe(true);
+    expect(screen.queryByRole('button', { name: /Open full diff/ })).toBeNull();
   });
 
-  it('arrowing and Space do not open the file', async () => {
-    const onOpenFile = vi.fn();
-    const { list } = setup(onOpenFile);
-    await fireEvent.keyDown(list, { key: 'ArrowDown' });
-    await fireEvent.keyDown(list, { key: ' ' });
-    expect(onOpenFile).not.toHaveBeenCalled();
+  it('with the details panel open, choosing a file shows no inline preview', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('option', { name: /a\.ts/ }));
+    expect(screen.queryByRole('button', { name: /Open full diff/ })).toBeNull();
   });
 
   it('s and d are left for the panel-jump keys', async () => {
@@ -122,13 +142,25 @@ describe('changes view keys', () => {
     expect(discard).not.toHaveBeenCalled();
   });
 
-  it('Space stages and u unstages the selected file', async () => {
+  it('Space stages in Changed; Space and u unstage in Staged', async () => {
     const { repo, list, stage, unstage } = setup();
     await fireEvent.keyDown(list, { key: ' ' });
     expect(stage).toHaveBeenCalledWith('a.ts');
     repo.selection = { file: 'b.ts', staged: true };
-    await fireEvent.keyDown(list, { key: 'u' });
+    const stagedList = screen.getByRole('listbox', { name: 'Staged files' });
+    await fireEvent.keyDown(stagedList, { key: 'u' });
     expect(unstage).toHaveBeenCalledWith('b.ts');
+    await fireEvent.keyDown(stagedList, { key: ' ' });
+    expect(unstage).toHaveBeenCalledTimes(2);
+  });
+
+  it('↓ off the end of Changed carries on into Staged, and ↑ comes back', async () => {
+    const { repo, list } = setup();
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(repo.selection).toEqual({ file: 'b.ts', staged: true });
+    const stagedList = screen.getByRole('listbox', { name: 'Staged files' });
+    await fireEvent.keyDown(stagedList, { key: 'ArrowUp' });
+    expect(repo.selection).toEqual({ file: 'a.ts', staged: false });
   });
 
   it('Backspace asks before discarding the selected file', async () => {
@@ -144,6 +176,33 @@ describe('changes view keys', () => {
     box.focus();
     await fireEvent.keyDown(box, { key: 'Escape' });
     expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();
+  });
+
+  it('shows a partly staged file in both lists, saying how much is on each side', () => {
+    setup({
+      staged: [entry('a.ts', true, 9, 3)],
+      unstaged: [entry('a.ts', false, 4, 0)],
+    });
+    expect(screen.getByText(/Partly staged · 4 lines not staged/)).toBeInTheDocument();
+    expect(screen.getByText(/Partly staged · 12 of 16 lines/)).toBeInTheDocument();
+  });
+
+  it('a section with nothing to do is collapsed and faded until opened by hand', async () => {
+    const { repo } = setup({ ahead: 0 });
+    const committed = screen.getByRole('button', { name: 'Show or hide Committed' });
+    expect(committed).toHaveAttribute('aria-expanded', 'false');
+    expect(committed.closest('section')).toHaveClass('faded');
+    expect(screen.getByRole('button', { name: 'Show or hide Changed' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await fireEvent.click(committed);
+    expect(committed).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Every commit is on/)).toBeInTheDocument();
+    // The next state-changing action hands it back to auto.
+    repo.resetSections();
+    await tick();
+    expect(committed).toHaveAttribute('aria-expanded', 'false');
   });
 });
 

@@ -15,10 +15,6 @@ export interface AppPreferences {
   autoUpdateCheck: boolean;
   /** Ask for confirmation before discarding a file's changes. */
   confirmBeforeDiscard: boolean;
-  /** Split the changes view into separate "Staged" and "Changes" panes. When
-   *  off (default), files are shown in one list with checkboxes to stage them
-   *  inline, GitHub-Desktop style. */
-  separateStagingSections: boolean;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
 
@@ -49,7 +45,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   restoreSession: true,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
-  separateStagingSections: false,
   showCommitGraph: true,
   accent: 'blue',
   customAccent: '#6ea8fe',

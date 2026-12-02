@@ -73,7 +73,7 @@ describe('PanelsStore', () => {
     );
     const store = new PanelsStore();
     expect(store.widths.changes).toBe(260);
-    expect(Object.keys(store.widths).sort()).toEqual(['changes', 'history']);
+    expect(Object.keys(store.widths).sort()).toEqual(['changes', 'diff', 'history']);
   });
 
   it('toggles and persists collapsed state', () => {

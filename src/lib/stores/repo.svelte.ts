@@ -53,6 +53,9 @@ export interface Selection {
 /** The views in the sidebar (⌘1–⌘5). */
 export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs';
 
+/** The Changes view's section cards (SPEC §3.1). */
+export type ChangesSection = 'changed' | 'staged' | 'committed' | 'remote';
+
 /** The currently-inspected commit in the history view. */
 export interface CommitDetail {
   info: CommitInfo;
@@ -93,6 +96,16 @@ export class RepoStore {
 
   // Diff rendering preference (persisted app-wide by the UI layer).
   diffView = $state<'unified' | 'split'>('unified');
+
+  /** Sections the user opened or closed by hand, overriding the automatic
+   *  open-when-there's-something-to-do rule (SPEC §3.2). Cleared by the next
+   *  state-changing action, which hands the sections back to auto. */
+  sectionOverrides = $state<Partial<Record<ChangesSection, boolean>>>({});
+
+  /** Hand every Changes section back to the automatic open/closed rule. */
+  resetSections(): void {
+    if (Object.keys(this.sectionOverrides).length) this.sectionOverrides = {};
+  }
 
   // History view state.
   view = $state<ViewMode>('changes');
@@ -440,6 +453,7 @@ export class RepoStore {
 
   /** Stage every given file, refreshing once after the batch. */
   stageAll(files: string[]): Promise<void> {
+    this.resetSections();
     return this.mutate(async () => {
       for (const f of files) await git.stageFile(this.path, f);
     });
@@ -447,6 +461,7 @@ export class RepoStore {
 
   /** Unstage every given file, refreshing once after the batch. */
   unstageAll(files: string[]): Promise<void> {
+    this.resetSections();
     return this.mutate(async () => {
       for (const f of files) await git.unstageFile(this.path, f);
     });
@@ -520,6 +535,7 @@ export class RepoStore {
       }
     }
     this.secretFindings = [];
+    this.resetSections();
     await this.mutate(async () => {
       await git.createCommit(this.path, message, author);
     });
@@ -557,6 +573,7 @@ export class RepoStore {
   }
 
   async checkout(name: string): Promise<void> {
+    this.resetSections();
     await this.mutate(async () => {
       await git.checkoutBranch(this.path, name);
       this.clearSelection();
@@ -564,6 +581,7 @@ export class RepoStore {
   }
 
   async createBranch(name: string, checkout = true): Promise<void> {
+    if (checkout) this.resetSections();
     await this.mutate(async () => {
       await git.createBranch(this.path, name);
       if (checkout) await git.checkoutBranch(this.path, name);
@@ -609,11 +627,13 @@ export class RepoStore {
   }
 
   fetch(remote = 'origin'): Promise<void> {
+    this.resetSections();
     return this.mutate(() => git.fetch(this.path, remote));
   }
 
   async pull(remote = 'origin'): Promise<git.PullOutcome> {
     let outcome: git.PullOutcome = 'upToDate';
+    this.resetSections();
     await this.mutate(async () => {
       outcome = await git.pull(this.path, remote);
     });
@@ -622,6 +642,7 @@ export class RepoStore {
 
   /** Push the current branch; `force` overwrites a diverged remote branch. */
   push(remote = 'origin', force = false): Promise<void> {
+    this.resetSections();
     return this.mutate(() => git.push(this.path, remote, force));
   }
 

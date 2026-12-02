@@ -75,7 +75,15 @@ import { RepoStore } from '$lib/stores/repo.svelte';
 const mocked = vi.mocked(git);
 
 function entry(path: string, staged: boolean): StatusEntry {
-  return { path, origPath: null, status: 'modified', staged, unstaged: !staged };
+  return {
+    path,
+    origPath: null,
+    status: 'modified',
+    staged,
+    unstaged: !staged,
+    additions: 1,
+    deletions: 0,
+  };
 }
 
 function status(overrides: Partial<RepoStatus> = {}): RepoStatus {

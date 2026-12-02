@@ -44,6 +44,11 @@ export interface StatusEntry {
   staged: boolean;
   /** Present as an unstaged working-tree change. */
   unstaged: boolean;
+  /** Lines added on this entry's side (HEAD → index when staged, index →
+   *  workdir when unstaged). Zero for binary files. */
+  additions: number;
+  /** Lines deleted on this entry's side. */
+  deletions: number;
 }
 
 /** Full repository status snapshot. */

@@ -45,10 +45,13 @@
       title: 'Changed files',
       regions: ['changes'],
       rows: [
-        { keys: ['Space'], label: 'Stage / unstage the file' },
+        { keys: ['Space'], label: 'Stage (in Changed) / unstage (in Staged) the file' },
+        { keys: ['Enter'], label: 'Show the start of its diff (with details hidden)' },
+        { keys: ['Shift+Enter'], label: 'Open the full diff' },
         { keys: ['u'], label: 'Unstage' },
         { keys: ['Backspace'], label: 'Discard changes' },
         { keys: [bound('stage-all')], label: 'Stage / unstage everything' },
+        { keys: [bound('stash')], label: 'Stash all for later' },
       ],
     },
     {

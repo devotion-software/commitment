@@ -64,21 +64,25 @@
     {#if repo.inConflict}
       <div class="split"><ConflictView {repo} /></div>
     {:else if repo.view === 'changes'}
-      <div class="split">
-        <div
-          class="changes-col"
-          class:collapsed={showDiff && panels.collapsed.changes}
-          class:fill={!showDiff}
-          class:no-anim={panels.dragging}
-          data-focus-region="changes"
-        >
-          <ChangesView {repo} />
-          {#if showDiff && !panels.collapsed.changes}
-            <PanelResizer panel="changes" edge="right" label="Resize file list" />
-          {/if}
-        </div>
+      <!-- The cards fill the middle; the diff is the details panel on the
+           right (⌘I). Toggle File List hides the cards so the diff fills. -->
+      {@const diffFills = showDiff && panels.collapsed.changes}
+      <div class="split" style="--diff-width: {panels.widths.diff}px">
+        {#if !diffFills}
+          <div class="changes-col" data-focus-region="changes">
+            <ChangesView {repo} />
+          </div>
+        {/if}
         {#if showDiff}
-          <div class="diff-col" data-focus-region="diff">
+          <div
+            class="diff-col"
+            class:fill={diffFills}
+            class:no-anim={panels.dragging}
+            data-focus-region="diff"
+          >
+            {#if !diffFills}
+              <PanelResizer panel="diff" edge="left" label="Resize diff panel" />
+            {/if}
             <div class="diff-body">
               <DiffViewer
                 diff={repo.diff}
@@ -156,33 +160,34 @@
   }
 
   .changes-col {
-    position: relative;
-    width: var(--changes-width, 320px);
-    flex-shrink: 0;
-    overflow: hidden;
-    /* Divides the file list from the diff. */
-    border-right: 1px solid var(--color-border);
-    transition: width var(--transition-panel);
-  }
-  .changes-col.collapsed {
-    width: 0;
-    border-right-width: 0;
-  }
-  /* Details hidden: the file list takes the whole width. */
-  .changes-col.fill {
-    flex: 1;
-    width: auto;
-    border-right-width: 0;
-  }
-  .changes-col.no-anim {
-    transition: none;
-  }
-
-  .diff-col {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+  }
+
+  /* The diff panel (SPEC §3.4): resizable from its left edge, always leaving
+     the cards some room; it fills the view when the cards are hidden. */
+  .diff-col {
+    position: relative;
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
+    width: var(--diff-width, 620px);
+    /* Leave the cards a usable width (their buttons and file rows). */
+    max-width: calc(100% - 440px);
+    min-width: 0;
+    background: var(--color-bg-tertiary);
+    border-left: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
+  }
+  .diff-col.fill {
+    flex: 1;
+    width: auto;
+    max-width: none;
+    border-left-width: 0;
+  }
+  .diff-col.no-anim {
+    transition: none;
   }
 
   .diff-body {

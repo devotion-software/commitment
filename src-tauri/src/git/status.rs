@@ -1,6 +1,8 @@
 //! Working-tree / index status computation.
 
-use git2::{Repository, Status, StatusOptions};
+use std::collections::HashMap;
+
+use git2::{Diff, DiffFindOptions, DiffOptions, Patch, Repository, Status, StatusOptions};
 
 use super::dto::{FileStatus, RepoStatus, StatusEntry};
 use crate::error::CommitmentError;
@@ -41,6 +43,57 @@ fn worktree_status(s: Status) -> Option<FileStatus> {
     }
 }
 
+/// Lines added and deleted per path (keyed by new path, else old path) in a
+/// diff — `git diff --numstat`. Binary files count as zero.
+fn line_stats(diff: &mut Diff) -> Result<HashMap<String, (usize, usize)>, CommitmentError> {
+    let mut find = DiffFindOptions::new();
+    find.renames(true);
+    diff.find_similar(Some(&mut find))?;
+    let mut stats = HashMap::new();
+    for idx in 0..diff.deltas().len() {
+        let Some(delta) = diff.get_delta(idx) else {
+            continue;
+        };
+        let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
+            continue;
+        };
+        let path = path.to_string_lossy().into_owned();
+        let counts = match Patch::from_diff(diff, idx)? {
+            Some(patch) => {
+                let (_, additions, deletions) = patch.line_stats()?;
+                (additions, deletions)
+            }
+            None => (0, 0),
+        };
+        stats.insert(path, counts);
+    }
+    Ok(stats)
+}
+
+/// Per-path line counts for the staged (HEAD → index) and unstaged
+/// (index → workdir, untracked files included) sides.
+type SideStats = HashMap<String, (usize, usize)>;
+fn status_line_stats(repo: &Repository) -> Result<(SideStats, SideStats), CommitmentError> {
+    let head_tree = match repo.head() {
+        Ok(head) => Some(head.peel_to_tree()?),
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
+        Err(e) => return Err(e.into()),
+    };
+    let index = repo.index()?;
+    let mut opts = DiffOptions::new();
+    opts.context_lines(0);
+    let mut staged = repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
+
+    let mut opts = DiffOptions::new();
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true)
+        .context_lines(0);
+    let mut unstaged = repo.diff_index_to_workdir(Some(&index), Some(&mut opts))?;
+
+    Ok((line_stats(&mut staged)?, line_stats(&mut unstaged)?))
+}
+
 /// Compute the full status snapshot for `repo`.
 pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
     let mut opts = StatusOptions::new();
@@ -54,6 +107,8 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
 
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
+    // Conflicted files have no single index entry to diff; their counts stay 0.
+    let (staged_lines, unstaged_lines) = status_line_stats(repo).unwrap_or_default();
 
     for entry in statuses.iter() {
         let s = entry.status();
@@ -65,12 +120,15 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
                 .and_then(|d| d.old_file().path())
                 .map(|p| p.to_string_lossy().into_owned())
                 .filter(|op| op != &path);
+            let (additions, deletions) = staged_lines.get(&path).copied().unwrap_or((0, 0));
             staged.push(StatusEntry {
                 path: path.clone(),
                 orig_path,
                 status,
                 staged: true,
                 unstaged: false,
+                additions,
+                deletions,
             });
         }
 
@@ -80,12 +138,15 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
                 .and_then(|d| d.old_file().path())
                 .map(|p| p.to_string_lossy().into_owned())
                 .filter(|op| op != &path);
+            let (additions, deletions) = unstaged_lines.get(&path).copied().unwrap_or((0, 0));
             unstaged.push(StatusEntry {
                 path,
                 orig_path,
                 status,
                 staged: false,
                 unstaged: true,
+                additions,
+                deletions,
             });
         }
     }
@@ -180,6 +241,33 @@ mod tests {
         assert!(!status.detached);
         // Default branch name is main or master depending on git config.
         assert!(status.branch.is_some());
+    }
+
+    #[test]
+    fn entries_carry_line_counts_per_side() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let dir = repo.workdir().unwrap().to_path_buf();
+        commit_file(&repo, "a.txt", "one\ntwo\nthree\n", "init");
+        // Stage one change, then make a further unstaged one.
+        write_file(&dir, "a.txt", "one\nTWO\nthree\n");
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+        write_file(&dir, "a.txt", "one\nTWO\nthree\nfour\nfive\n");
+        write_file(&dir, "new.txt", "x\ny\n");
+
+        let status = get_status(&repo).unwrap();
+        let staged = status.staged.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!((staged.additions, staged.deletions), (1, 1));
+        let unstaged = status.unstaged.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!((unstaged.additions, unstaged.deletions), (2, 0));
+        let untracked = status
+            .unstaged
+            .iter()
+            .find(|e| e.path == "new.txt")
+            .unwrap();
+        assert_eq!((untracked.additions, untracked.deletions), (2, 0));
     }
 
     #[test]

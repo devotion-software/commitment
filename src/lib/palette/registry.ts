@@ -219,8 +219,9 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
     items.push({
       id: 'action:stash',
-      title: 'Stash All Changes',
+      title: 'Stash All for Later',
       group: 'Actions',
+      shortcut: chord('stash'),
       keywords: ['stash', 'wip', 'shelve'],
       run: () => repo.stashSave(null, true),
     });

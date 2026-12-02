@@ -455,6 +455,10 @@
     push: () => void remoteAction('push'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
+    stash: () => {
+      const repo = activeRepo();
+      if (repo && !repo.inConflict) void repo.stashSave(null, true);
+    },
     'stage-all': () => {
       if (!tabs.active) return;
       const repo = useRepo(tabs.active.path);
@@ -821,7 +825,6 @@
     onfocusin={onWorkspaceFocusin}
     onfocusout={onWorkspaceFocusout}
     class="workspace"
-    style="--changes-width: {panels.widths.changes}px;"
   >
     {#if showHome || !tabs.active}
       <!-- The Repositories page fills the window. Arrowing onto a card opens

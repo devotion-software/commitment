@@ -42,7 +42,15 @@ function status(over: Partial<RepoStatus> = {}): RepoStatus {
 }
 
 function entry(path: string): StatusEntry {
-  return { path, origPath: null, status: 'modified', staged: false, unstaged: true };
+  return {
+    path,
+    origPath: null,
+    status: 'modified',
+    staged: false,
+    unstaged: true,
+    additions: 1,
+    deletions: 0,
+  };
 }
 
 function branch(shorthand: string, isHead = false): BranchInfo {

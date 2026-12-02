@@ -1,0 +1,218 @@
+<!--
+  SectionCard — one of the Changes view's four stacked cards (SPEC §3.1–3.2):
+  a header with a collapse chevron, a count badge tinted to the section, the
+  title and a muted description, and buttons on the right.
+
+  A card with nothing to act on is collapsed and faded. Opening or closing it
+  by hand overrides that until the next state-changing action (stage all,
+  commit, push, …), which clears `repo.sectionOverrides`.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { RepoStore, ChangesSection } from '$lib/stores/repo.svelte';
+
+  interface Props {
+    repo: RepoStore;
+    id: ChangesSection;
+    title: string;
+    description: string;
+    /** The count badge; omitted when null. */
+    count?: number | null;
+    tone?: 'warning' | 'accent' | 'success' | 'neutral';
+    /** There is something to do here: open and full strength by default. */
+    hasAction: boolean;
+    actions?: Snippet;
+    children: Snippet;
+  }
+
+  let {
+    repo,
+    id,
+    title,
+    description,
+    count = null,
+    tone = 'neutral',
+    hasAction,
+    actions,
+    children,
+  }: Props = $props();
+
+  const open = $derived(repo.sectionOverrides[id] ?? hasAction);
+
+  function toggle() {
+    repo.sectionOverrides = { ...repo.sectionOverrides, [id]: !open };
+  }
+</script>
+
+<section class="card" class:faded={!hasAction} aria-labelledby="section-{id}-title">
+  <header class="head" class:closed={!open}>
+    <span class="heading">
+      <button
+        class="chev"
+        aria-expanded={open}
+        aria-controls="section-{id}-body"
+        aria-label="Show or hide {title}"
+        onclick={toggle}
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" class:shut={!open}>
+          <path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.5" fill="none" />
+        </svg>
+      </button>
+      {#if count !== null}
+        <span class="badge {tone}" aria-hidden="true">{count}</span>
+      {/if}
+      <h3 class="title {tone}" id="section-{id}-title">
+        {title}
+        {#if count !== null}<span class="sr-only">({count})</span>{/if}
+      </h3>
+      <span class="desc">· {description}</span>
+    </span>
+    {#if actions}
+      <span class="actions">{@render actions()}</span>
+    {/if}
+  </header>
+  {#if open}
+    <div class="body" id="section-{id}-body">
+      {@render children()}
+    </div>
+  {/if}
+</section>
+
+<style>
+  .card {
+    border: 1px solid var(--color-border-card);
+    border-radius: var(--radius-xl);
+    background: var(--color-bg-card);
+    transition: opacity var(--duration-state) var(--ease-out);
+  }
+  /* Nothing to act on: step back, but come forward when pointed at. */
+  .card.faded {
+    opacity: 0.5;
+  }
+  .card.faded:hover,
+  .card.faded:focus-within {
+    opacity: 0.9;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--spacing-2);
+    padding: var(--spacing-3) 18px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .head.closed {
+    border-bottom-color: transparent;
+  }
+
+  .heading {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .chev {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin: 0 var(--spacing-1) 0 -6px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    transition: background-color var(--duration-state) var(--ease-out);
+  }
+  .chev:hover {
+    background: var(--color-bg-hover);
+  }
+  .chev svg {
+    transition: transform var(--duration-state) var(--ease-out);
+  }
+  .chev svg.shut {
+    transform: rotate(-90deg);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 6px;
+    margin-right: var(--spacing-2);
+    border-radius: 10px;
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
+  }
+  .badge.warning {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning-text);
+  }
+  .badge.accent {
+    background: var(--color-accent-faint);
+    color: var(--color-accent-text);
+  }
+  .badge.success {
+    background: var(--color-success-subtle);
+    color: var(--color-success-text);
+  }
+
+  .title {
+    margin: 0;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+  .title.warning {
+    color: var(--color-warning-text);
+  }
+  .title.accent {
+    color: var(--color-accent-text);
+  }
+  .title.success {
+    color: var(--color-success-text);
+  }
+  .desc {
+    margin-left: 0.35em;
+    color: var(--color-text-faint);
+    font-size: var(--font-size-md);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+
+  /* Things unfolding: fade in and slide down 4px (SPEC §10). */
+  .body {
+    animation: reveal var(--duration-reveal) var(--ease-out) both;
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

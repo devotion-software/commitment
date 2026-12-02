@@ -24,6 +24,11 @@ pub struct StatusEntry {
     pub status: FileStatus,
     pub staged: bool,
     pub unstaged: bool,
+    /// Lines added on this side (HEAD → index for staged entries, index →
+    /// workdir for unstaged ones). Zero for binary files.
+    pub additions: usize,
+    /// Lines deleted on this side.
+    pub deletions: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
