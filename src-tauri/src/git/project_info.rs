@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use git2::{Repository, Sort, StatusOptions};
+use git2::{Repository, StatusOptions};
 use serde::Serialize;
 
 use crate::error::CommitmentError;
@@ -195,8 +195,9 @@ fn walk_committers(
     repo: &Repository,
     head: git2::Oid,
 ) -> Result<(usize, bool, Vec<AuthorCount>, usize), CommitmentError> {
+    // Unsorted: lazy, and order doesn't matter for counting (a sorted walk
+    // reads the whole history before yielding anything).
     let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TIME)?;
     walk.push(head)?;
 
     // email -> (name, commits)

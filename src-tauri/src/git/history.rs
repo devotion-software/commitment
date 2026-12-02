@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use git2::{Oid, Repository, Sort};
 
 use super::commit::commit_info;
+use super::datewalk::DateWalk;
 use super::diff::build_all_file_diffs;
 use super::dto::{
     BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
@@ -66,16 +67,12 @@ pub fn file_history(
     limit: usize,
     scan: usize,
 ) -> Result<Vec<String>, CommitmentError> {
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TIME)?;
-    if walk.push_head().is_err() {
-        return Ok(Vec::new());
-    }
+    let walk = DateWalk::from_head(repo, [], false);
     let path = std::path::Path::new(file);
     let entry_id = |tree: &git2::Tree| tree.get_path(path).ok().map(|e| e.id());
     let mut out = Vec::new();
     for oid in walk.take(scan) {
-        let commit = repo.find_commit(oid?)?;
+        let commit = repo.find_commit(oid)?;
         let here = entry_id(&commit.tree()?);
         let before = match commit.parent(0) {
             Ok(p) => entry_id(&p.tree()?),
@@ -142,27 +139,10 @@ fn graph_from(
 ) -> Result<CommitGraph, CommitmentError> {
     let refs = collect_refs(repo)?;
 
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    if first_parent {
-        walk.simplify_first_parent()?;
-    }
-    if walk.push_head().is_err() {
-        // Unborn branch — no commits.
-    }
-    for oid in tips {
-        let _ = walk.push(oid);
-    }
-
-    // Ordered list of commit oids (bounded).
-    let mut oids: Vec<Oid> = Vec::new();
-    for oid in walk {
-        let oid = oid?;
-        oids.push(oid);
-        if oids.len() >= limit {
-            break;
-        }
-    }
+    // Newest first, read lazily: only the commits shown are visited.
+    let oids: Vec<Oid> = DateWalk::from_head(repo, tips, first_parent)
+        .take(limit)
+        .collect();
 
     let in_set: std::collections::HashSet<Oid> = oids.iter().copied().collect();
     let row_of: HashMap<Oid, usize> = oids.iter().enumerate().map(|(i, o)| (*o, i)).collect();
@@ -224,7 +204,6 @@ fn graph_from(
     // Edges from each commit to its parents that are within the loaded window.
     let mut edges = Vec::new();
     for (row, commit) in commits.iter().enumerate() {
-        let oid = Oid::from_str(&commit.oid)?;
         for parent in &commit.parents {
             let poid = Oid::from_str(parent)?;
             if !in_set.contains(&poid) {
@@ -237,7 +216,6 @@ fn graph_from(
                 to_column: column_of[&poid],
             });
         }
-        let _ = oid;
     }
 
     Ok(CommitGraph {
@@ -269,19 +247,14 @@ pub fn search_commits(
     if needle.is_empty() {
         return Ok(Vec::new());
     }
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TIME)?;
-    if walk.push_head().is_err() {
-        return Ok(Vec::new());
-    }
-    // Include all branch tips so the search spans the whole graph.
-    for reference in repo.references()?.flatten() {
-        if reference.is_branch() || reference.is_remote() {
-            if let Some(oid) = reference.target() {
-                let _ = walk.push(oid);
-            }
-        }
-    }
+    // HEAD plus all branch tips, so the search spans the whole graph.
+    let tips: Vec<Oid> = repo
+        .references()?
+        .flatten()
+        .filter(|r| r.is_branch() || r.is_remote())
+        .filter_map(|r| r.target())
+        .collect();
+    let walk = DateWalk::from_head(repo, tips, false);
 
     let mut out = Vec::new();
     // Bound the scan so huge repos stay responsive.
@@ -290,7 +263,6 @@ pub fn search_commits(
         if scanned >= scan_cap || out.len() >= limit {
             break;
         }
-        let oid = oid?;
         let commit = repo.find_commit(oid)?;
         let author = commit.author();
         let hay_msg = commit.message().unwrap_or("").to_lowercase();
@@ -379,9 +351,6 @@ pub fn unpushed_commits(
     };
     let head_oid = head.peel_to_commit()?.id();
 
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    walk.push(head_oid)?;
     let upstream = head
         .is_branch()
         .then(|| head.shorthand().map(str::to_string))
@@ -389,14 +358,30 @@ pub fn unpushed_commits(
         .and_then(|name| repo.find_branch(&name, git2::BranchType::Local).ok())
         .and_then(|b| b.upstream().ok())
         .and_then(|u| u.get().target());
-    match upstream {
-        Some(oid) => walk.hide(oid)?,
-        None => walk.hide_glob("refs/remotes/*")?,
-    }
+    let has_remote_refs = repo
+        .references_glob("refs/remotes/*")?
+        .flatten()
+        .next()
+        .is_some();
+    // Hiding what's on a remote bounds the walk; with nothing to hide, every
+    // commit is unpushed, so take the newest `limit` lazily (a sorted revwalk
+    // would read the whole history first).
+    let oids: Vec<Oid> = if upstream.is_none() && !has_remote_refs {
+        DateWalk::new(repo, [head_oid], false).take(limit).collect()
+    } else {
+        let mut walk = repo.revwalk()?;
+        walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+        walk.push(head_oid)?;
+        match upstream {
+            Some(oid) => walk.hide(oid)?,
+            None => walk.hide_glob("refs/remotes/*")?,
+        }
+        walk.take(limit).collect::<Result<_, _>>()?
+    };
 
     let mut out = Vec::new();
-    for oid in walk.take(limit) {
-        let commit = repo.find_commit(oid?)?;
+    for oid in oids {
+        let commit = repo.find_commit(oid)?;
         let tree = commit.tree()?;
         let parent_tree = match commit.parent(0) {
             Ok(parent) => Some(parent.tree()?),

@@ -21,6 +21,7 @@ pub mod combined;
 pub mod commit;
 pub mod commit_actions;
 pub mod conflict;
+pub mod datewalk;
 pub mod diff;
 pub mod dto;
 pub mod history;

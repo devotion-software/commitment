@@ -275,10 +275,12 @@ pub(crate) fn base_branch(repo: &Repository) -> Option<String> {
 
 /// Authors of the commits reachable from `tip` but not from `hide`, by count.
 fn top_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
+    // Order doesn't matter for counting, and an unsorted walk is lazy (a
+    // sorted one reads the whole history first — the base branch has no
+    // `hide`).
     let Ok(mut walk) = repo.revwalk() else {
         return Vec::new();
     };
-    let _ = walk.set_sorting(Sort::TIME);
     if walk.push(tip).is_err() {
         return Vec::new();
     }
