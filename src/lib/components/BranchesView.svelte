@@ -7,6 +7,7 @@
   sense for it.
 -->
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { BranchStats } from '$lib/types';
@@ -78,9 +79,8 @@
     { id: 'merged', label: 'Merged · safe to delete' },
     { id: 'stale', label: `Stale > ${STALE_DAYS} days` },
   ]);
-  const needle = $derived(query.trim().toLowerCase());
+  const searching = $derived(query.trim() !== '');
   const passes = (b: BranchStats) => {
-    if (needle && !display(b).toLowerCase().includes(needle)) return false;
     switch (chip) {
       case 'mine':
         return isMine(b);
@@ -95,12 +95,26 @@
     }
   };
 
+  // The filter is fuzzy: best matches first while searching; otherwise the
+  // current branch first.
   const local = $derived(
-    stats
-      .filter((b) => !b.remoteOnly && passes(b))
-      .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+    searching
+      ? fuzzyFilter(
+          stats.filter((b) => !b.remoteOnly && passes(b)),
+          query,
+          display,
+        )
+      : stats
+          .filter((b) => !b.remoteOnly && passes(b))
+          .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
   );
-  const remoteOnlyAll = $derived(stats.filter((b) => b.remoteOnly && passes(b)));
+  const remoteOnlyAll = $derived(
+    fuzzyFilter(
+      stats.filter((b) => b.remoteOnly && passes(b)),
+      query,
+      display,
+    ),
+  );
   /** Big organisations have thousands of remote branches: show the first
    *  few until asked for the rest (or a filter narrows them). */
   const REMOTE_CAP = 50;

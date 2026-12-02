@@ -3,6 +3,7 @@
   Styled identically to the Select component; allows values not in the suggestion list.
 -->
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { portal } from '$lib/actions/portal';
   import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
 
@@ -35,11 +36,7 @@
   let dropWidth = $state(0);
   let openUp = $state(false);
 
-  const filtered = $derived(
-    value.trim()
-      ? suggestions.filter((s) => s.toLowerCase().includes(value.toLowerCase()))
-      : suggestions,
-  );
+  const filtered = $derived(fuzzyFilter(suggestions, value, (s) => s));
 
   function positionDropdown() {
     if (!inputEl || !dropdownEl) return;

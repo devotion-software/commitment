@@ -24,6 +24,7 @@ pub mod conflict;
 pub mod datewalk;
 pub mod diff;
 pub mod dto;
+pub mod fuzzy;
 pub mod history;
 pub mod hunk;
 pub mod lfs;

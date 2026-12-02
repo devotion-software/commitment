@@ -6,6 +6,7 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide, reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, GraphCommit, RefLabel } from '$lib/types';
@@ -318,10 +319,11 @@
   let branchPicker = $state(false);
   let branchFilter = $state('');
   const localBranches = $derived(
-    repo.branches
-      .filter((b) => !b.isRemote)
-      .filter((b) => b.shorthand.toLowerCase().includes(branchFilter.trim().toLowerCase()))
-      .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+    fuzzyFilter(
+      repo.branches.filter((b) => !b.isRemote).sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+      branchFilter,
+      (b) => b.shorthand,
+    ),
   );
   async function copyTo(branch: string) {
     if (!detail) return;
@@ -384,9 +386,12 @@
       const slash = b.shorthand.indexOf('/');
       return !localNames.has(slash < 0 ? b.shorthand : b.shorthand.slice(slash + 1));
     });
-    const q = jumpFilter.trim().toLowerCase();
-    return [...locals.sort((a, b) => Number(b.isHead) - Number(a.isHead)), ...remotes].filter(
-      (b) => !!b.targetOid && b.shorthand.toLowerCase().includes(q),
+    return fuzzyFilter(
+      [...locals.sort((a, b) => Number(b.isHead) - Number(a.isHead)), ...remotes].filter(
+        (b) => !!b.targetOid,
+      ),
+      jumpFilter,
+      (b) => b.shorthand,
     );
   });
 

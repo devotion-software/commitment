@@ -3,6 +3,7 @@
   Supports grouped options, three size variants, keyboard navigation, and portal positioning.
 -->
 <script lang="ts">
+  import { fuzzyMatches } from '$lib/util/fuzzy';
   import { tick } from 'svelte';
   import { portal } from '$lib/actions/portal';
   import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
@@ -17,18 +18,6 @@
 
   function flatOptions(opts: SelectOption[]): Option[] {
     return opts.flatMap((o) => (isGroup(o) ? o.options : [o]));
-  }
-
-  function fuzzyMatch(text: string, query: string): boolean {
-    const t = text.toLowerCase();
-    const q = query.toLowerCase();
-    let ti = 0;
-    for (let qi = 0; qi < q.length; qi++) {
-      while (ti < t.length && t[ti] !== q[qi]) ti++;
-      if (ti >= t.length) return false;
-      ti++;
-    }
-    return true;
   }
 
   interface Props {
@@ -82,7 +71,7 @@
   const matches = $derived((label: string) => {
     const q = searchQuery.trim();
     if (!q) return true;
-    return fuzzy ? fuzzyMatch(label, q) : label.toLowerCase().includes(q.toLowerCase());
+    return fuzzy ? fuzzyMatches(label, q) : label.toLowerCase().includes(q.toLowerCase());
   });
 
   const filteredOptions = $derived(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
@@ -29,10 +30,11 @@
   // GitHub Desktop flow of "type a name, press Enter".
   const rows = $derived.by<Row[]>(() => {
     const q = query.trim().toLowerCase();
-    const branches = repo.branches
+    const pinnedFirst = repo.branches
       .filter((b) => !b.isRemote)
-      .filter((b) => b.shorthand.toLowerCase().includes(q))
       .sort((a, b) => Number(repo.isPinned(b)) - Number(repo.isPinned(a)));
+    // Fuzzy: best matches first while typing.
+    const branches = fuzzyFilter(pinnedFirst, q, (b) => b.shorthand);
     const out: Row[] = branches.map((b) => ({
       kind: 'branch',
       name: b.shorthand,

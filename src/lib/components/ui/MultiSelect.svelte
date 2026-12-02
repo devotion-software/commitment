@@ -4,6 +4,7 @@
   selecting zero or more options and doesn't close on selection.
 -->
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { portal } from '$lib/actions/portal';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
@@ -61,11 +62,7 @@
     return `${values.length} selected`;
   });
 
-  const filteredOptions = $derived(
-    searchQuery.trim()
-      ? options.filter((o) => o.label.toLowerCase().includes(searchQuery.trim().toLowerCase()))
-      : options,
-  );
+  const filteredOptions = $derived(fuzzyFilter(options, searchQuery, (o) => o.label));
 
   function positionDropdown() {
     if (!triggerEl || !dropdownEl) return;

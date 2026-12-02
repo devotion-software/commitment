@@ -5,6 +5,7 @@
   repository behind the page; Enter or Open shows it.
 -->
 <script lang="ts">
+  import { fuzzyMatches } from '$lib/util/fuzzy';
   import { reveal } from '$lib/util/motion';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
@@ -91,11 +92,10 @@
   // ── Filter ─────────────────────────────────────────────────────────────────
   let query = $state('');
   let searchEl = $state<HTMLInputElement>();
+  /** The filter is fuzzy (letters in order, gaps allowed; each word on
+   *  its own). */
   function matches(p: RecentRepo): boolean {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return true;
-    const hay = `${p.name} ${p.path}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
+    return fuzzyMatches(`${p.name} ${p.path}`, query);
   }
 
   // ── Sections ───────────────────────────────────────────────────────────────

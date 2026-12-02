@@ -133,6 +133,15 @@ describe('BranchesView', () => {
     expect(remote()).toHaveLength(60);
   });
 
+  it('the filter is fuzzy: letters in order, gaps allowed', async () => {
+    setup();
+    await fireEvent.input(screen.getByPlaceholderText('Filter branches'), {
+      target: { value: 'gftcrd' },
+    });
+    const names = screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent);
+    expect(names).toEqual(['feature/gift-cards']);
+  });
+
   it('says where each branch stands in plain words', () => {
     setup();
     expect(within(row('feature/checkout')).getByText('Current')).toBeInTheDocument();

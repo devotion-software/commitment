@@ -12,6 +12,7 @@
   findings appear between the two.
 -->
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { Account, Contributor } from '$lib/types';
@@ -313,10 +314,11 @@
   }
 
   const coChoices = $derived(
-    people
-      .filter((p) => p.email.toLowerCase() !== who.email.toLowerCase())
-      .filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(coFilter.trim().toLowerCase()))
-      .slice(0, 8),
+    fuzzyFilter(
+      people.filter((p) => p.email.toLowerCase() !== who.email.toLowerCase()),
+      coFilter,
+      (p) => `${p.name} ${p.email}`,
+    ).slice(0, 8),
   );
 
   /** Add a `Co-authored-by:` trailer to the end of the description. */

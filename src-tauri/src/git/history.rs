@@ -7,6 +7,7 @@ use git2::{Oid, Repository, Sort};
 
 use super::commit::commit_info;
 use super::datewalk::DateWalk;
+use super::fuzzy;
 use super::memo::Memo;
 
 /// A commit's +/− line counts (fixed for a commit id), reused across refreshes.
@@ -260,28 +261,48 @@ pub fn search_commits(
         .collect();
     let walk = DateWalk::from_head(repo, tips, false);
 
-    let mut out = Vec::new();
+    // Fuzzy: a commit's summary or author matches when the query's letters
+    // appear in order (an exact SHA prefix or a phrase in the full message
+    // also counts). Best matches first, newer first among equals.
+    let mut scored: Vec<(f64, usize, CommitInfo)> = Vec::new();
     // Bound the scan so huge repos stay responsive.
-    let scan_cap = 20_000usize;
+    let scan_cap = 5_000usize;
     for (scanned, oid) in walk.enumerate() {
-        if scanned >= scan_cap || out.len() >= limit {
+        if scanned >= scan_cap {
             break;
         }
         let commit = repo.find_commit(oid)?;
         let author = commit.author();
-        let hay_msg = commit.message().unwrap_or("").to_lowercase();
-        let hay_author = format!(
+        let summary = commit.summary().unwrap_or("");
+        let who = format!(
             "{} {}",
-            author.name().unwrap_or("").to_lowercase(),
-            author.email().unwrap_or("").to_lowercase()
+            author.name().unwrap_or(""),
+            author.email().unwrap_or("")
         );
-        let hay_oid = oid.to_string();
-        if hay_msg.contains(&needle) || hay_author.contains(&needle) || hay_oid.starts_with(&needle)
-        {
-            out.push(commit_info(&commit));
+        let by_sha = oid.to_string().starts_with(&needle).then_some(3000.0);
+        let in_message = commit
+            .message()
+            .unwrap_or("")
+            .to_lowercase()
+            .contains(&needle)
+            .then_some(1000.0);
+        let best = [
+            by_sha,
+            fuzzy::score(summary, query),
+            in_message,
+            fuzzy::score(&who, query).map(|s| s * 0.8),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(None, |acc: Option<f64>, s| {
+            Some(acc.map_or(s, |a| a.max(s)))
+        });
+        if let Some(s) = best {
+            scored.push((s, scanned, commit_info(&commit)));
         }
     }
-    Ok(out)
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    Ok(scored.into_iter().take(limit).map(|(_, _, c)| c).collect())
 }
 
 /// List the tracked file paths in the HEAD tree (for the command palette's file
@@ -898,6 +919,10 @@ mod tests {
         // By oid prefix.
         let by_oid = search_commits(&repo, &oid[..6], 50).unwrap();
         assert!(by_oid.iter().any(|c| c.oid == oid));
+
+        // Fuzzy: letters in order with gaps; the closest match first.
+        let fuzzy = search_commits(&repo, "lgnfeat", 50).unwrap();
+        assert_eq!(fuzzy[0].summary, "add login feature");
 
         // Empty query returns nothing.
         assert!(search_commits(&repo, "  ", 50).unwrap().is_empty());

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
@@ -253,7 +254,6 @@
     const active = tabs.active;
     if (!active) return [];
     const repo = useRepo(active.path);
-    const q = query.toLowerCase();
     // The file list doesn't depend on the query: fetch it once per opening.
     if (!paletteFiles || paletteFiles.path !== active.path) {
       paletteFiles = {
@@ -275,8 +275,7 @@
         repo.selectCommit(c.oid);
       },
     }));
-    const fileItems = files
-      .filter((f) => f.toLowerCase().includes(q))
+    const fileItems = fuzzyFilter(files, query, (f) => f)
       .slice(0, 15)
       .map((f) => ({
         id: `treefile:${f}`,
