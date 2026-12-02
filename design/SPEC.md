@@ -55,7 +55,8 @@ History, Branches, Stashes, Pull requests.
 - **Current branch** (semibold) with keycap → existing `switch-branch` picker.
 - Centred **command bar**: a button that looks like a search field, placeholder
   **"Do something..."**, keycap ⌘K → existing `CommandPalette`.
-- Right: **Show details / Hide details** (⌘I) → toggles the screen's right panel.
+- Right: a **Show / Hide details** icon button (right-sidebar icon, accent tint while
+  shown; ⌘I in its tooltip) → toggles the screen's right panel.
 
 **Sidebar** (212px, `--color-bg-chrome`, 1px right border):
 - Views, each with a count and keycap: **Changes** (file count) C, **History**

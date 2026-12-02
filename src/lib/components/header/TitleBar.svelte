@@ -2,7 +2,7 @@
   TitleBar — the app's top row (SPEC §2): the traffic-light area (as wide as the
   views sidebar), the repository name (→ Repositories page) / current branch
   (→ branch picker), the command bar (→ command palette), and on the right the
-  Show / Hide details toggle. Fetch, pull and push live in the Changes view
+  Show / Hide details icon button. Fetch, pull and push live in the Changes view
   (SPEC §3.6–3.7), and on ⌘↑ / ⌘↓, the palette and the Repository menu. Every control shows its
   keycap from the user's current bindings.
 -->
@@ -14,6 +14,7 @@
   import { displayChord } from '$lib/keybindings/keymap';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import BranchPicker from './BranchPicker.svelte';
+  import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
 
   interface Props {
     /** The open repository, or null on the Repositories page. */
@@ -136,13 +137,13 @@
   <div class="actions" data-tauri-drag-region>
     {#if hasDetails}
       <button
-        class="btn"
+        class="btn icon"
         aria-pressed={panels.details}
-        title={panels.details ? 'Hide the details panel' : 'Show the details panel'}
+        aria-label={panels.details ? 'Hide details' : 'Show details'}
+        title={`${panels.details ? 'Hide' : 'Show'} the details panel${keyHint('toggle-details')}`}
         onclick={() => panels.toggleDetails()}
       >
-        {panels.details ? 'Hide details' : 'Show details'}
-        <Kbd single chord={kb.chordFor('toggle-details')} />
+        <SidebarRightIcon />
       </button>
     {/if}
   </div>
@@ -291,6 +292,19 @@
     .crumbs :global(.kbd) {
       display: none;
     }
+  }
+
+  /* Show / hide details: an icon button, tinted while the panel is shown. */
+  .btn.icon {
+    justify-content: center;
+    width: var(--control-height);
+    padding: 0;
+    color: var(--color-text-muted);
+  }
+  .btn.icon[aria-pressed='true'] {
+    background: var(--color-accent-faint);
+    border-color: var(--color-accent-border);
+    color: var(--color-accent-text);
   }
 
   .actions {
