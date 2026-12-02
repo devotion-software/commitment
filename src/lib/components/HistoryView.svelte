@@ -171,6 +171,11 @@
       void repo.setHistoryFilter(nextFilter());
       return;
     }
+    if (plain && e.key.toLowerCase() === 'g' && !e.shiftKey) {
+      e.preventDefault();
+      openJump();
+      return;
+    }
     if (plain && (e.key === '[' || e.key === ']')) {
       e.preventDefault();
       stepFile(e.key === ']' ? 1 : -1);
@@ -341,6 +346,74 @@
     });
   });
 
+  // ── Go to branch: jump to a branch's latest commit ─────────────────────────
+  let jumpOpen = $state(false);
+  let jumpFilter = $state('');
+  let jumpIndex = $state(0);
+  /** Local branches (current first), then remote ones with no local copy. */
+  const jumpBranches = $derived.by(() => {
+    const locals = repo.branches.filter((b) => !b.isRemote);
+    const localNames = new Set(locals.map((b) => b.shorthand));
+    const remotes = repo.branches.filter((b) => {
+      if (!b.isRemote || b.shorthand.endsWith('/HEAD')) return false;
+      const slash = b.shorthand.indexOf('/');
+      return !localNames.has(slash < 0 ? b.shorthand : b.shorthand.slice(slash + 1));
+    });
+    const q = jumpFilter.trim().toLowerCase();
+    return [...locals.sort((a, b) => Number(b.isHead) - Number(a.isHead)), ...remotes].filter(
+      (b) => !!b.targetOid && b.shorthand.toLowerCase().includes(q),
+    );
+  });
+
+  function openJump() {
+    jumpFilter = '';
+    jumpIndex = 0;
+    jumpOpen = true;
+  }
+
+  function closeJump(refocus = true) {
+    jumpOpen = false;
+    if (refocus) void tick().then(() => focusListItem(listEl, Math.max(0, commitIndex)));
+  }
+
+  async function goToBranch(name: string, oid: string) {
+    closeJump(false);
+    // Its tip may be outside what's shown (another branch, a filter): show
+    // every branch first.
+    if (!commits.some((c) => c.oid === oid)) {
+      repo.clearFileHistory();
+      if (repo.historyFilter !== 'all') await repo.setHistoryFilter('all');
+      await tick();
+    }
+    const i = commits.findIndex((c) => c.oid === oid);
+    if (i < 0) {
+      toast.addToast(`${name}'s latest commit isn't in the loaded history.`, 'info', 3000);
+      return;
+    }
+    await pick(oid);
+    await tick();
+    focusListItem(listEl, i);
+    listEl
+      ?.querySelector<HTMLElement>(`[data-nav-index="${i}"]`)
+      ?.scrollIntoView?.({ block: 'center' });
+  }
+
+  function onJumpKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeJump();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = jumpBranches.length;
+      if (n) jumpIndex = (jumpIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const b = jumpBranches[Math.min(jumpIndex, jumpBranches.length - 1)];
+      if (b?.targetOid) void goToBranch(b.shorthand, b.targetOid);
+    }
+  }
+
   // ── Context menu (kept: rebase, copy summary) ──────────────────────────────
   let commitMenu = $state<{ x: number; y: number; commit: GraphCommit } | null>(null);
 </script>
@@ -370,6 +443,47 @@
           >
         </span>
       {/if}
+      <span class="jump">
+        <ActionButton
+          chord="g"
+          title="Jump to a branch's latest commit"
+          onclick={() => (jumpOpen ? closeJump() : openJump())}>Go to branch</ActionButton
+        >
+        {#if jumpOpen}
+          <div class="picker jump-picker" role="dialog" aria-label="Go to branch">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="picker-filter"
+              placeholder="Branch"
+              aria-label="Find a branch"
+              autofocus
+              bind:value={jumpFilter}
+              oninput={() => (jumpIndex = 0)}
+              onkeydown={onJumpKeydown}
+              onblur={(e) => {
+                if (!(e.relatedTarget as Element | null)?.closest('.jump-picker')) closeJump(false);
+              }}
+            />
+            <div class="picker-list" role="listbox" aria-label="Branches">
+              {#each jumpBranches as b, i (b.name)}
+                <button
+                  class="picker-row"
+                  class:active={i === jumpIndex}
+                  role="option"
+                  aria-selected={i === jumpIndex}
+                  tabindex="-1"
+                  onclick={() => b.targetOid && goToBranch(b.shorthand, b.targetOid)}
+                >
+                  <span class="branch-name">{b.shorthand}</span>
+                  {#if b.isHead}<span class="current">current</span>{/if}
+                </button>
+              {:else}
+                <p class="picker-empty">No branch matches.</p>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </span>
       {#if repo.graphLoading}
         <span class="loading"><Spinner size={12} /> Loading…</span>
       {/if}
@@ -377,7 +491,8 @@
       <span class="hint">
         <Kbd single chord="ArrowUp" />
         <Kbd single chord="ArrowDown" /> move ·
-        <Kbd single chord="Enter" /> open · <Kbd single chord="f" /> filter
+        <Kbd single chord="Enter" /> open · <Kbd single chord="f" /> filter ·
+        <Kbd single chord="g" /> go to branch
       </span>
     </div>
 
@@ -1140,6 +1255,23 @@
   }
   .picker-list {
     overflow-y: auto;
+  }
+  /* Go to branch opens downwards from the toolbar. */
+  .jump {
+    position: relative;
+  }
+  .jump-picker {
+    top: calc(100% + 6px);
+    bottom: auto;
+  }
+  .picker-row.active {
+    background: var(--color-bg-hover);
+  }
+  .picker-empty {
+    margin: 0;
+    padding: 6px var(--spacing-2);
+    color: var(--color-text-faint);
+    font-size: var(--font-size-sm);
   }
   .picker-row {
     display: flex;

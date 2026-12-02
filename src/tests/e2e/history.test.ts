@@ -106,6 +106,40 @@ describe('HistoryView', () => {
     __resetPreferencesStore();
   });
 
+  it('g opens Go to branch; picking one selects its latest commit', async () => {
+    const repo = setup();
+    repo.branches = [
+      {
+        name: 'refs/heads/feature',
+        shorthand: 'feature',
+        isHead: true,
+        isRemote: false,
+        upstream: null,
+        targetOid: 'aaaaaaa1',
+      },
+      {
+        name: 'refs/heads/main',
+        shorthand: 'main',
+        isHead: false,
+        isRemote: false,
+        upstream: null,
+        targetOid: 'bbbbbbb2',
+      },
+    ];
+    const select = vi.spyOn(repo, 'selectCommit').mockImplementation(async (oid) => {
+      repo.selectedCommit = oid;
+    });
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Commit history' });
+    await fireEvent.keyDown(list, { key: 'g' });
+    const input = screen.getByRole('textbox', { name: 'Find a branch' });
+    await fireEvent.input(input, { target: { value: 'mai' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await tick();
+    expect(select).toHaveBeenLastCalledWith('bbbbbbb2');
+    expect(screen.queryByRole('dialog', { name: 'Go to branch' })).toBeNull();
+  });
+
   it('rows start just past the graph, however many lanes it has', () => {
     setup(2);
     const list = screen.getByRole('listbox', { name: 'Commit history' });
