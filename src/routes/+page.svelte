@@ -594,7 +594,7 @@
     }
     const remote = repo.syncRemote;
     const branch = repo.status?.branch ?? 'HEAD';
-    // Failures land in repo.error, which the status bar shows; only success
+    // Failures land in repo.error, which pops up as a toast; only success
     // needs a word here.
     try {
       if (kind === 'force-push') {

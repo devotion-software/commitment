@@ -1,29 +1,29 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
 
-  // Branch, upstream and sync state live in the header now. The status bar is
-  // only shown when there's something that needs attention: an in-progress
-  // merge/rebase with conflicts, or the last operation's error.
+  // Branch, upstream and sync state live in the header. The status bar is
+  // only shown during an in-progress merge/rebase with conflicts. The last
+  // operation's error pops up as a toast instead.
   let { repo }: { repo: RepoStore } = $props();
+
+  const toast = useToast();
+
+  // Each new error (the store clears it when the next action starts, so a
+  // repeat of the same message still shows) becomes an error toast.
+  let shown: string | null = null;
+  $effect(() => {
+    const err = repo.error;
+    if (err && err !== shown) toast.addToast(err, 'error', 8000);
+    shown = err;
+  });
 </script>
 
-{#if repo.inConflict || repo.error}
+{#if repo.inConflict}
   <div class="status-bar" role="status">
-    {#if repo.inConflict}
-      <span class="conflict-tag"
-        >{repo.operation.kind} · {repo.operation.conflicted.length} conflicts</span
-      >
-    {/if}
-
-    <span class="spacer"></span>
-
-    {#if repo.error}
-      <span class="err" title={repo.error}>{repo.error}</span>
-      <button class="dismiss" aria-label="Dismiss error" onclick={() => (repo.error = null)}>
-        <CloseIcon width={11} height={11} />
-      </button>
-    {/if}
+    <span class="conflict-tag"
+      >{repo.operation.kind} · {repo.operation.conflicted.length} conflicts</span
+    >
   </div>
 {/if}
 
@@ -40,38 +40,11 @@
     color: var(--color-text-muted);
   }
 
-  .spacer {
-    flex: 1;
-  }
-
   .conflict-tag {
     padding: 0 var(--spacing-2);
     border-radius: var(--radius-sm);
     background: var(--color-warning-subtle);
     color: var(--color-warning);
     text-transform: capitalize;
-  }
-
-  .err {
-    min-width: 0;
-    color: var(--color-danger);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .dismiss {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-  }
-  .dismiss:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
   }
 </style>

@@ -121,8 +121,8 @@
         {/if}
       </div>
     {/if}
-    <!-- Conflicts and the last error show in a slim strip at the foot of the
-         view (only while there is one). -->
+    <!-- Conflicts show in a slim strip at the foot of the view (only while
+         there are some); errors pop up as toasts. -->
     <StatusBar {repo} />
   </div>
 </div>
