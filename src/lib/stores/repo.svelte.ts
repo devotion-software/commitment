@@ -1135,7 +1135,8 @@ export class RepoStore {
           (async () => forge.getCiStatus(this.path, pr.sourceBranch))().catch(() => null),
           (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
         ]);
-        this.prRowInfo = { ...this.prRowInfo, [pr.number]: { ci, details } };
+        // In place: each row reads only its own entry.
+        this.prRowInfo[pr.number] = { ci, details };
       }
     };
     await Promise.all([worker(), worker(), worker()]);
@@ -1163,7 +1164,7 @@ export class RepoStore {
       this.prComments = comments;
       this.prReviews = reviews;
       this.prDetails = details;
-      if (details) this.prRowInfo = { ...this.prRowInfo, [pr.number]: { ci, details } };
+      if (details) this.prRowInfo[pr.number] = { ci, details };
       this.prCiStatus = ci;
       this.prDiffs = diffs;
       this.prSelectedFile = diffs[0]?.path ?? null;

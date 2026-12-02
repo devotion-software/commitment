@@ -28,6 +28,16 @@
     return row?.offsetHeight || 34;
   }
 
+  /** Scroll events come faster than frames: measure once per frame. */
+  let frame = 0;
+  function onScroll() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      measure();
+    });
+  }
+
   function measure() {
     if (!el) return;
     const below = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -55,7 +65,7 @@
 </script>
 
 <div class="wrap" class:fade-top={scrolledDown} class:fade-bottom={rowsBelow > 0}>
-  <div class="scroller" bind:this={el} onscroll={measure} style="--max-rows: {maxRows}">
+  <div class="scroller" bind:this={el} onscroll={onScroll} style="--max-rows: {maxRows}">
     {@render children()}
   </div>
   {#if rowsBelow > 0}
@@ -135,12 +145,10 @@
     transform: translateX(-50%);
     border: 1px solid var(--color-border-strong);
     border-radius: 999px;
-    /* Solid underneath (control colours can be translucent), plus a blur, so
-       the rows scrolling behind never show through the label. */
+    /* Solid underneath (control colours can be translucent), so the rows
+       scrolling behind never show through the label. */
     background:
       linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);

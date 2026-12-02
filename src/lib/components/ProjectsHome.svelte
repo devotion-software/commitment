@@ -181,7 +181,8 @@
   let sectionsEl = $state<HTMLDivElement>();
   let navCursor = $state(-1);
   const navProjects = $derived(sections.filter(isOpen).flatMap((s) => s.projects));
-  const navIndexOf = (path: string) => navProjects.findIndex((p) => p.path === path);
+  const navIndexByPath = $derived(new Map(navProjects.map((p, i) => [p.path, i])));
+  const navIndexOf = (path: string) => navIndexByPath.get(path) ?? -1;
   const navIndex = $derived(
     navCursor >= 0
       ? Math.min(navCursor, Math.max(0, navProjects.length - 1))

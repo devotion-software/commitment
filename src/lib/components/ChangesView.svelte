@@ -85,8 +85,13 @@
     return repo.selection?.file === e.path && repo.selection?.staged === isStagedSide(side);
   }
 
+  /** The selected row in each list, found once (rows ask per render). */
+  const selIdx = $derived({
+    changed: changed.findIndex((e) => isSelected('changed', e)),
+    staged: staged.findIndex((e) => isSelected('staged', e)),
+  });
   function selectedIndex(side: Side): number {
-    return entries(side).findIndex((e) => isSelected(side, e));
+    return selIdx[side];
   }
 
   let rootEl = $state<HTMLDivElement>();

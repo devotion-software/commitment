@@ -2,7 +2,7 @@
  * ScrollRows: a card's list is capped at ten rows and scrolls, with a fade and
  * a "N more" pill while there's more below.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
@@ -35,12 +35,15 @@ describe('ScrollRows', () => {
     const scroller = container.querySelector<HTMLElement>('.scroller')!;
     fakeLayout(scroller, 0);
     await fireEvent.scroll(scroller);
-    expect(screen.getByRole('button', { name: /5 more files/ })).toBeInTheDocument();
+    // Scrolling is measured once per frame.
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: /5 more files/ })).toBeInTheDocument(),
+    );
     expect(container.querySelector('.wrap')).toHaveClass('fade-bottom');
 
     fakeLayout(scroller, 5 * 35);
     await fireEvent.scroll(scroller);
-    expect(screen.queryByRole('button', { name: /more files/ })).toBeNull();
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /more files/ })).toBeNull());
     expect(container.querySelector('.wrap')).toHaveClass('fade-top');
   });
 });

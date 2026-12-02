@@ -81,6 +81,8 @@
   });
   /** Rows in display order, for arrow keys. */
   const ordered = $derived(groups.flatMap((g) => g.items));
+  /** Each PR's position in `ordered`, for its row's keyboard index. */
+  const orderIndex = $derived(new Map(ordered.map((p, i) => [p.number, i])));
 
   // ── Selection ──────────────────────────────────────────────────────────────
   let selectedNumber = $state<number | null>(null);
@@ -489,7 +491,7 @@
             <div class="group-label" role="presentation">{g.label} · {g.items.length}</div>
             <section class="card" role="presentation">
               {#each g.items as pr (pr.number)}
-                {@const i = ordered.indexOf(pr)}
+                {@const i = orderIndex.get(pr.number) ?? -1}
                 {@const p = pill(pr)}
                 {@const cs = chip === 'open' ? checksSummary(rowCi(pr)) : null}
                 {@const d = rowDetails(pr)}

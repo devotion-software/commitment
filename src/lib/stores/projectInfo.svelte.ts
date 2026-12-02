@@ -51,10 +51,15 @@ export class ProjectInfoStore {
   /** Refresh the overview of every project; count lines for new ones and
    *  recount any whose HEAD or working tree changed. */
   refreshAll(paths: string[]): void {
-    for (const p of paths) {
-      void this.loadLines(p);
-      void this.loadInfo(p);
-    }
+    // A few repos at a time: each reads its working tree (and line counts
+    // read every tracked file), so all at once would swamp the disk.
+    const queue = [...paths];
+    const worker = async () => {
+      for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+        await Promise.all([this.loadLines(p), this.loadInfo(p)]);
+      }
+    };
+    for (let i = 0; i < Math.min(3, queue.length); i += 1) void worker();
   }
 
   private async fetch<T>(

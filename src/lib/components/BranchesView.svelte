@@ -78,9 +78,9 @@
     { id: 'merged', label: 'Merged · safe to delete' },
     { id: 'stale', label: `Stale > ${STALE_DAYS} days` },
   ]);
+  const needle = $derived(query.trim().toLowerCase());
   const passes = (b: BranchStats) => {
-    if (query.trim() && !display(b).toLowerCase().includes(query.trim().toLowerCase()))
-      return false;
+    if (needle && !display(b).toLowerCase().includes(needle)) return false;
     switch (chip) {
       case 'mine':
         return isMine(b);

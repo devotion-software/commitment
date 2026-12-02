@@ -177,15 +177,25 @@
   // ── Preview of the first (or chosen) file ──────────────────────────────────
   let previewPath = $state<string | null>(null);
   let preview = $state<FileDiff | null>(null);
-  $effect(() => {
+  /** Which stash file to preview, as plain values: a refresh hands back new
+   *  stash objects with the same contents, which mustn't refetch the diff. */
+  const previewTarget = $derived.by(() => {
     const s = selected;
-    if (!s) return;
+    if (!s) return null;
     const path =
       previewPath && s.files.some((f) => f.path === previewPath) ? previewPath : s.files[0]?.path;
+    return { oid: s.oid, path: path ?? null };
+  });
+  const previewOid = $derived(previewTarget?.oid ?? null);
+  const previewFile = $derived(previewTarget?.path ?? null);
+  $effect(() => {
+    const oid = previewOid;
+    const path = previewFile;
+    if (!oid) return;
     preview = null;
     if (!path) return;
     let stale = false;
-    void stashFileDiff(repo.path, s.oid, path)
+    void stashFileDiff(repo.path, oid, path)
       .then((d) => {
         if (!stale) preview = d;
       })
