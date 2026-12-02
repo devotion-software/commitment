@@ -12,6 +12,7 @@
   findings appear between the two.
 -->
 <script lang="ts">
+  import { reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { Account, Contributor } from '$lib/types';
   import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
@@ -385,6 +386,7 @@
     {#if descOpen}
       <div class="hairline"></div>
       <textarea
+        transition:reveal
         bind:this={descEl}
         bind:value={description}
         class="description"
@@ -397,7 +399,7 @@
 
   <!-- Warnings: account mismatch, then secret-scan findings -->
   {#if mismatch && chosen}
-    <div class="warn" role="note">
+    <div class="warn" role="note" transition:reveal>
       ⚠ This repo's remote is {repoHost}/{repoOwner}.
       {#if chosen.host.toLowerCase() !== repoHost}
         Commits from {chosen.email} won't be linked to an account on {repoHost}.
@@ -407,7 +409,7 @@
     </div>
   {/if}
   {#if sortedFindings.length > 0}
-    <div class="warn secrets" role="alert">
+    <div class="warn secrets" role="alert" transition:reveal>
       <div class="warn-head">
         <strong>
           ⚠ {plural(sortedFindings.length, 'possible secret')} in the staged changes
@@ -473,6 +475,7 @@
       {#if repo.accountMenuOpen}
         <div
           class="menu"
+          out:pop
           role="menu"
           tabindex="-1"
           aria-label="Commit as"
@@ -685,7 +688,6 @@
     color: var(--color-text-secondary);
     font-size: var(--font-size-md);
     line-height: 1.5;
-    animation: reveal var(--duration-reveal) var(--ease-out) both;
   }
 
   /* ── Warnings ── */
@@ -696,7 +698,6 @@
     background: var(--color-warning-subtle);
     color: var(--color-warning-text);
     font-size: var(--font-size-sm);
-    animation: reveal var(--duration-reveal) var(--ease-out) both;
   }
   .warn-head {
     display: flex;
@@ -1018,16 +1019,6 @@
     font-family: var(--font-family-mono);
   }
 
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
   @keyframes pop {
     from {
       opacity: 0;

@@ -6,7 +6,7 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
-  import { panelSlide } from '$lib/util/motion';
+  import { panelSlide, reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, GraphCommit, RefLabel } from '$lib/types';
   import CommitGraph from './CommitGraph.svelte';
@@ -451,7 +451,7 @@
           onclick={() => (jumpOpen ? closeJump() : openJump())}>Go to branch</ActionButton
         >
         {#if jumpOpen}
-          <div class="picker jump-picker" role="dialog" aria-label="Go to branch">
+          <div class="picker jump-picker" role="dialog" aria-label="Go to branch" out:pop>
             <!-- svelte-ignore a11y_autofocus -->
             <input
               class="picker-filter"
@@ -659,7 +659,7 @@
                   </span>
                 </button>
                 {#if open}
-                  <div class="file-diff">
+                  <div class="file-diff" transition:reveal>
                     <div class="file-diff-body">
                       <DiffViewer diff={d} showHeader={false} />
                     </div>
@@ -705,7 +705,7 @@
               }}>Copy to branch…</ActionButton
             >
             {#if branchPicker}
-              <div class="picker" role="dialog" aria-label="Copy to branch">
+              <div class="picker" role="dialog" aria-label="Copy to branch" out:pop>
                 <!-- svelte-ignore a11y_autofocus -->
                 <input
                   class="picker-filter"
@@ -1200,7 +1200,6 @@
   .file-diff {
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-tertiary);
-    animation: reveal var(--duration-reveal) var(--ease-out) both;
   }
   .file-diff-body {
     max-height: 360px;
@@ -1335,16 +1334,6 @@
     min-height: 0;
   }
 
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
   @keyframes pop {
     from {
       opacity: 0;

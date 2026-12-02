@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop } from '$lib/util/motion';
   import { portal } from '$lib/actions/portal';
   import { restoreFocus } from '$lib/actions/restoreFocus';
   import type { Snippet } from 'svelte';
@@ -102,6 +103,7 @@
   <div
     bind:this={menuEl}
     class="ctx-menu motion-pop {className}"
+    out:pop|global
     role="menu"
     tabindex="-1"
     style:top="{top}px"

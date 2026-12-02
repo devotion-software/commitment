@@ -909,7 +909,7 @@
       {@const repo = useRepo(tabs.active.path)}
       <!-- Kept mounted (just hidden) while the Repositories page shows, so the
            repo's dialogs and list state carry on. -->
-      <div class="repo-region" class:gone={showHome} inert={showHome}>
+      <div class="repo-region motion-rise" class:gone={showHome} inert={showHome}>
         {#if panels.sidebar}
           <div class="sidebar-slot" transition:panelSlide={{ edge: 'left' }}>
             <ViewsSidebar

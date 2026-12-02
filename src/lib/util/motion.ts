@@ -54,3 +54,63 @@ export function panelSlide(
     `,
   };
 }
+
+/**
+ * Something unfolding in place (a section's body, an inline diff, a warning):
+ * its height opens from (or folds to) nothing while it fades and drops 4px,
+ * so what's below moves smoothly rather than jumping.
+ */
+export function reveal(node: HTMLElement): TransitionConfig {
+  const style = getComputedStyle(node);
+  const height = node.getBoundingClientRect().height;
+  const pt = parseFloat(style.paddingTop) || 0;
+  const pb = parseFloat(style.paddingBottom) || 0;
+  const mt = parseFloat(style.marginTop) || 0;
+  const mb = parseFloat(style.marginBottom) || 0;
+  return {
+    duration: tokenMs('--duration-reveal'),
+    easing: easeOut,
+    css: (t) => `
+      overflow: hidden;
+      height: ${t * height}px;
+      padding-top: ${t * pt}px;
+      padding-bottom: ${t * pb}px;
+      margin-top: ${t * mt}px;
+      margin-bottom: ${t * mb}px;
+      opacity: ${t};
+      transform: translateY(${(t - 1) * 4}px);
+    `,
+  };
+}
+
+/** A menu or popover: fades and scales from 0.96 about its anchor corner. */
+export function pop(_node: HTMLElement): TransitionConfig {
+  return {
+    duration: tokenMs('--duration-menu'),
+    easing: easeOut,
+    css: (t) => `opacity: ${t}; transform: scale(${0.96 + 0.04 * t});`,
+  };
+}
+
+/** A scrim or overlay fading in or out. */
+export function fade(_node: HTMLElement): TransitionConfig {
+  return {
+    duration: tokenMs('--duration-reveal'),
+    css: (t) => `opacity: ${t};`,
+  };
+}
+
+/** A toast sliding in from (and back out to) the right, the stack closing
+ *  the gap as it goes. */
+export function toast(node: HTMLElement): TransitionConfig {
+  const height = node.getBoundingClientRect().height;
+  return {
+    duration: tokenMs('--duration-reveal'),
+    easing: easeOut,
+    css: (t, u) => `
+      opacity: ${t};
+      height: ${t * height}px;
+      transform: translate(${u * 24}px, ${u * 8}px);
+    `,
+  };
+}

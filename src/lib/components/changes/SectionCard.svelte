@@ -9,6 +9,7 @@
   commit, push, …), which clears `repo.sectionOverrides`.
 -->
 <script lang="ts">
+  import { reveal } from '$lib/util/motion';
   import type { Snippet } from 'svelte';
   import type { RepoStore, ChangesSection } from '$lib/stores/repo.svelte';
 
@@ -78,7 +79,7 @@
     {/if}
   </header>
   {#if open}
-    <div class="body" id="section-{id}-body">
+    <div class="body" id="section-{id}-body" transition:reveal>
       {@render children()}
     </div>
   {/if}
@@ -198,20 +199,7 @@
     flex-wrap: wrap;
   }
 
-  /* Things unfolding: fade in and slide down 4px (SPEC §10). */
-  .body {
-    animation: reveal var(--duration-reveal) var(--ease-out) both;
-  }
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
+  /* Opening and closing unfold the body (SPEC §10): see util/motion. */
 
   .sr-only {
     position: absolute;

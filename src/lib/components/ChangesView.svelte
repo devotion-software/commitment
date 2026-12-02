@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reveal } from '$lib/util/motion';
   /**
    * The Changes view (SPEC §3): a centred column of four cards with a down
    * arrow between each — Changed ↓ Staged ↓ Committed ↓ On <forge> — showing
@@ -737,7 +738,7 @@
           </button>
         </li>
         {#if !panels.details && previewKey === keyOf(side, e)}
-          <li class="preview-item" role="presentation">
+          <li class="preview-item" role="presentation" transition:reveal>
             <InlinePreview diff={previewDiff(side, e)} onOpenFull={() => openFull(side, e)} />
           </li>
         {/if}

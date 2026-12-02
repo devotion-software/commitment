@@ -59,17 +59,6 @@
     background: var(--color-bg-tertiary);
     border-top: 1px solid var(--color-border);
     border-bottom: 1px solid var(--color-border);
-    animation: reveal var(--duration-reveal) var(--ease-out) both;
-  }
-  @keyframes reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
 
   .code {

@@ -5,6 +5,7 @@
   repository behind the page; Enter or Open shows it.
 -->
 <script lang="ts">
+  import { reveal } from '$lib/util/motion';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
   import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
@@ -359,7 +360,7 @@
   }}
 />
 
-<div class="repos" data-focus-region="rail">
+<div class="repos motion-rise" data-focus-region="rail">
   <header class="head">
     <h1>Repos</h1>
     <span class="count">{projects.projects.length}</span>
@@ -525,7 +526,7 @@
         {/if}
 
         {#if open}
-          <div class="grid motion-reveal" role="list" aria-label={section.title || 'Repos'}>
+          <div class="grid" transition:reveal role="list" aria-label={section.title || 'Repos'}>
             {#each section.projects as project (project.path)}
               <div
                 class="card-wrap"

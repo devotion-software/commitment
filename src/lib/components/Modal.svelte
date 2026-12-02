@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade } from '$lib/util/motion';
   import { portal } from '$lib/actions/portal';
   import { restoreFocus } from '$lib/actions/restoreFocus';
 
@@ -16,6 +17,7 @@
 
 <div
   class="modal-backdrop motion-fade"
+  out:fade|global
   style="z-index: {zindex}"
   role="dialog"
   aria-modal="true"

@@ -410,6 +410,12 @@ One curve (`--ease-out: cubic-bezier(.2,.8,.2,1)`), four durations:
 | Menus / popovers (account menu, group ··· menu) | 140ms | fade + scale 0.96 → 1 from the anchor corner |
 | Overlay scrim | 200ms | fade |
 
+Everything that unfolds, pops or slides in also goes out the same way
+(reversed): collapsing a section folds its body, closing a menu shrinks it,
+a dismissed toast slides away, a dialog's scrim fades. Unfolding things
+animate their height so what's below moves smoothly. The Svelte transitions
+live in `src/lib/util/motion.ts` and read the duration tokens.
+
 `prefers-reduced-motion: reduce` (and the existing reduced-motion setting) sets
 all durations to 0. Existing `--transition-panel` may stay for resizable panels.
 

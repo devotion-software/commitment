@@ -3,6 +3,7 @@
   Reads from the toast store; each toast auto-dismisses after its duration.
 -->
 <script lang="ts">
+  import { toast as toastMotion } from '$lib/util/motion';
   import { useToast } from '$lib/stores/toast.svelte';
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
@@ -15,7 +16,12 @@
 
 <div class="toast-stack" aria-live="polite" aria-atomic="false">
   {#each toastStore.toasts as toast (toast.id)}
-    <div class="toast toast--{toast.type}" role="status" aria-label="{toast.type}: {toast.message}">
+    <div
+      class="toast toast--{toast.type}"
+      transition:toastMotion
+      role="status"
+      aria-label="{toast.type}: {toast.message}"
+    >
       <span class="toast-icon" aria-hidden="true">
         {#if toast.type === 'success'}
           <CheckIcon width={13} height={13} strokeWidth={2.5} />
@@ -83,18 +89,6 @@
     box-shadow: var(--shadow-overlay);
     background: var(--color-bg-overlay);
     pointer-events: auto;
-    animation: toast-in var(--duration-reveal) var(--ease-out) forwards;
-  }
-
-  @keyframes toast-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
   }
 
   .toast--info {
