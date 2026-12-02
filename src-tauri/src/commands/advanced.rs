@@ -35,12 +35,14 @@ pub fn stash_list(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<
 }
 
 /// Everything the Stashes view shows, with a dry-run conflict check.
-#[tauri::command(async)]
-pub fn stash_overview(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn stash_overview(
+    registry: State<'_, RepoRegistry>,
     path: String,
 ) -> AppResult<Vec<stash_info::StashInfo>> {
-    Ok(registry.with_repo_mut(&path, stash_info::stash_overview)?)
+    Ok(registry
+        .detached_mut(&path, stash_info::stash_overview)
+        .await?)
 }
 
 /// One file's change in a stash.

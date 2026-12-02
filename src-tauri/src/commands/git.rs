@@ -329,12 +329,12 @@ pub fn list_branches(registry: State<RepoRegistry>, path: String) -> AppResult<V
 }
 
 /// Per-branch stats for the full-size branch view (single panel mode).
-#[tauri::command(async)]
-pub fn branch_stats(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn branch_stats(
+    registry: State<'_, RepoRegistry>,
     path: String,
 ) -> AppResult<Vec<branch_stats::BranchStats>> {
-    Ok(registry.with_repo(&path, branch_stats::branch_stats)?)
+    Ok(registry.detached(&path, branch_stats::branch_stats).await?)
 }
 
 #[tauri::command(async)]

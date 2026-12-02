@@ -181,7 +181,8 @@ impl RepoRegistry {
 
     /// Run `f` on a fresh handle to the repository at `path`, on a blocking
     /// thread and without the registry's lock: for long network operations
-    /// (fetch, pull, push), so status and diffs aren't held up meanwhile.
+    /// (fetch, pull, push) and slow reads (the graph, branch stats, stashes),
+    /// so status and diffs aren't held up meanwhile.
     /// (libgit2 handles are independent; its own lock files guard writes.)
     pub async fn detached<T: Send + 'static>(
         &self,
@@ -193,6 +194,22 @@ impl RepoRegistry {
             let repo =
                 Repository::open(&path).map_err(|_| CommitmentError::RepoNotFound(path.clone()))?;
             f(&repo)
+        })
+        .await
+        .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?
+    }
+
+    /// [`Self::detached`] for operations that need `&mut Repository`.
+    pub async fn detached_mut<T: Send + 'static>(
+        &self,
+        path: &str,
+        f: impl FnOnce(&mut Repository) -> Result<T, CommitmentError> + Send + 'static,
+    ) -> Result<T, CommitmentError> {
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || {
+            let mut repo =
+                Repository::open(&path).map_err(|_| CommitmentError::RepoNotFound(path.clone()))?;
+            f(&mut repo)
         })
         .await
         .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?
