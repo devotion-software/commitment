@@ -1,6 +1,6 @@
 <script lang="ts">
   import Kbd from '$lib/components/ui/Kbd.svelte';
-  import { searchPalette, type PaletteItem } from '$lib/palette/search';
+  import { paletteIndex, searchPalette, type PaletteItem } from '$lib/palette/search';
   import Modal from '$lib/components/Modal.svelte';
   import SearchIcon from '$lib/components/icons/SearchIcon.svelte';
 
@@ -20,7 +20,10 @@
   let inputEl = $state<HTMLInputElement | null>(null);
   let dynamicItems = $state<PaletteItem[]>([]);
 
-  const staticResults = $derived(open ? searchPalette(items(), query) : []);
+  // Items and their search index are built once per opening, not per key.
+  const allItems = $derived(open ? items() : []);
+  const index = $derived(paletteIndex(allItems));
+  const staticResults = $derived(open ? searchPalette(allItems, query, 50, index) : []);
   const results = $derived([...staticResults, ...dynamicItems]);
 
   // Reset + focus when opened.
@@ -41,12 +44,16 @@
       dynamicItems = [];
       return;
     }
+    // Wait for a pause in typing: commit and file search hit the backend.
     let cancelled = false;
-    dynamic(q).then((r) => {
-      if (!cancelled) dynamicItems = r;
-    });
+    const timer = setTimeout(() => {
+      dynamic(q).then((r) => {
+        if (!cancelled) dynamicItems = r;
+      });
+    }, 150);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   });
 

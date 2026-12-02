@@ -99,12 +99,28 @@ function escapeHtml(s: string): string {
  * across lines — an acceptable trade-off for diff rendering.
  */
 export function highlightLine(content: string, language: string | null): string {
-  if (!language) return escapeHtml(content);
+  // Very long lines (minified code, data) are slow to highlight and unreadable
+  // as code anyway.
+  if (!language || content.length > MAX_HIGHLIGHT_LENGTH) return escapeHtml(content);
   ensureRegistered();
   if (!hljs.getLanguage(language)) return escapeHtml(content);
+  // A diff reloads after every staging click or save with mostly the same
+  // lines: remember recent results.
+  const key = language + '\0' + content;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  let html: string;
   try {
-    return hljs.highlight(content, { language, ignoreIllegals: true }).value;
+    html = hljs.highlight(content, { language, ignoreIllegals: true }).value;
   } catch {
-    return escapeHtml(content);
+    html = escapeHtml(content);
   }
+  if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+  cache.set(key, html);
+  return html;
 }
+
+const MAX_HIGHLIGHT_LENGTH = 1000;
+const CACHE_SIZE = 20000;
+/** Recently highlighted lines, oldest first (a Map keeps insertion order). */
+const cache = new Map<string, string>();

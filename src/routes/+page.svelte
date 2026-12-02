@@ -243,14 +243,27 @@
   // Query-dependent palette results: search the active repo's commits (by
   // message/author/hash) and tracked files (plan §8 — the palette searches
   // commits and files in one place).
+  /** The open repo's tracked files, for the palette (cleared on close). */
+  let paletteFiles: { path: string; files: Promise<string[]> } | null = null;
+  $effect(() => {
+    if (!paletteOpen) paletteFiles = null;
+  });
+
   async function paletteDynamicSearch(query: string) {
     const active = tabs.active;
     if (!active) return [];
     const repo = useRepo(active.path);
     const q = query.toLowerCase();
+    // The file list doesn't depend on the query: fetch it once per opening.
+    if (!paletteFiles || paletteFiles.path !== active.path) {
+      paletteFiles = {
+        path: active.path,
+        files: listTreeFiles(active.path, 50000).catch(() => []),
+      };
+    }
     const [commits, files] = await Promise.all([
       searchCommits(active.path, query, 15).catch(() => []),
-      listTreeFiles(active.path, 5000).catch(() => []),
+      paletteFiles.files,
     ]);
     const commitItems = commits.map((c) => ({
       id: `commit:${c.oid}`,
