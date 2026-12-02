@@ -3,7 +3,7 @@
 use tauri::State;
 
 use crate::error::AppResult;
-use crate::git::dto::{BranchComparison, CommitGraph, CommitInfo, FileDiff};
+use crate::git::dto::{BranchComparison, CommitGraph, CommitInfo, FileDiff, UnpushedCommit};
 use crate::git::{history, RepoRegistry};
 
 /// Default number of commits loaded for the graph view.
@@ -56,6 +56,16 @@ pub fn list_tree_files(
 ) -> AppResult<Vec<String>> {
     let limit = limit.unwrap_or(5000).clamp(1, 50_000);
     Ok(registry.with_repo(&path, |repo| history::list_tree_files(repo, limit))?)
+}
+
+#[tauri::command]
+pub fn unpushed_commits(
+    registry: State<RepoRegistry>,
+    path: String,
+    limit: Option<usize>,
+) -> AppResult<Vec<UnpushedCommit>> {
+    let limit = limit.unwrap_or(100).clamp(1, 1000);
+    Ok(registry.with_repo(&path, |repo| history::unpushed_commits(repo, limit))?)
 }
 
 #[tauri::command]

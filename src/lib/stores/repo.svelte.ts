@@ -295,6 +295,7 @@ export class RepoStore {
       this.branches = branches;
       this.remotes = remotes;
       this.stashes = stashes;
+      await this.loadUnpushed();
       await this.loadPinnedBranches();
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
@@ -307,6 +308,19 @@ export class RepoStore {
     } finally {
       this.loading = false;
       this.loadedOnce = true;
+    }
+  }
+
+  /** Commits on this branch not on its remote yet (the Changes view's
+   *  Committed card). */
+  unpushed = $state<import('$lib/types').UnpushedCommit[]>([]);
+
+  /** Load the unpushed commits (best-effort: a failure shows none). */
+  async loadUnpushed(): Promise<void> {
+    try {
+      this.unpushed = await git.unpushedCommits(this.path, 100);
+    } catch {
+      this.unpushed = [];
     }
   }
 

@@ -9,6 +9,7 @@ use super::commit::commit_info;
 use super::diff::build_all_file_diffs;
 use super::dto::{
     BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
+    UnpushedCommit,
 };
 use crate::error::CommitmentError;
 
@@ -283,6 +284,56 @@ pub fn compare_branches(
     })
 }
 
+/// Commits on HEAD that aren't on its remote yet, newest first: those not in
+/// the branch's upstream, or — with no upstream (an unpublished branch, a
+/// detached HEAD) — not on any remote-tracking branch. Each carries its line
+/// counts against its first parent. At most `limit`.
+pub fn unpushed_commits(
+    repo: &Repository,
+    limit: usize,
+) -> Result<Vec<UnpushedCommit>, CommitmentError> {
+    let head = match repo.head() {
+        Ok(h) => h,
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let head_oid = head.peel_to_commit()?.id();
+
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    walk.push(head_oid)?;
+    let upstream = head
+        .is_branch()
+        .then(|| head.shorthand().map(str::to_string))
+        .flatten()
+        .and_then(|name| repo.find_branch(&name, git2::BranchType::Local).ok())
+        .and_then(|b| b.upstream().ok())
+        .and_then(|u| u.get().target());
+    match upstream {
+        Some(oid) => walk.hide(oid)?,
+        None => walk.hide_glob("refs/remotes/*")?,
+    }
+
+    let mut out = Vec::new();
+    for oid in walk.take(limit) {
+        let commit = repo.find_commit(oid?)?;
+        let tree = commit.tree()?;
+        let parent_tree = match commit.parent(0) {
+            Ok(parent) => Some(parent.tree()?),
+            Err(_) => None,
+        };
+        let stats = repo
+            .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None)?
+            .stats()?;
+        out.push(UnpushedCommit {
+            info: commit_info(&commit),
+            additions: stats.insertions(),
+            deletions: stats.deletions(),
+        });
+    }
+    Ok(out)
+}
+
 /// Full metadata for a single commit.
 pub fn get_commit(repo: &Repository, oid_str: &str) -> Result<CommitInfo, CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
@@ -315,6 +366,39 @@ mod tests {
     use crate::git::branch::{checkout_branch, create_branch};
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn unpushed_commits_without_a_remote_lists_every_commit_with_counts() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        assert!(unpushed_commits(&repo, 50).unwrap().is_empty());
+        commit_file(&repo, "a.txt", "one\n", "first");
+        commit_file(&repo, "a.txt", "one\ntwo\nthree\n", "second");
+        let commits = unpushed_commits(&repo, 50).unwrap();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].info.summary, "second");
+        assert_eq!((commits[0].additions, commits[0].deletions), (2, 0));
+        assert_eq!(unpushed_commits(&repo, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unpushed_commits_stop_at_the_remote_tracking_branch() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let pushed = commit_file(&repo, "a.txt", "one\n", "pushed");
+        // Pretend `pushed` is what the remote has.
+        repo.reference(
+            "refs/remotes/origin/main",
+            Oid::from_str(&pushed).unwrap(),
+            true,
+            "test",
+        )
+        .unwrap();
+        commit_file(&repo, "a.txt", "one\ntwo\n", "local");
+        let commits = unpushed_commits(&repo, 50).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].info.summary, "local");
+    }
 
     #[test]
     fn empty_repo_has_empty_graph() {

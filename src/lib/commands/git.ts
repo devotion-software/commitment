@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  UnpushedCommit,
   BranchComparison,
   BranchInfo,
   BranchStats,
@@ -235,6 +236,11 @@ export function searchCommits(path: string, query: string, limit?: number): Prom
 
 export function listTreeFiles(path: string, limit?: number): Promise<string[]> {
   return invoke<string[]>('list_tree_files', { path, limit: limit ?? null });
+}
+
+/** Commits on HEAD not on its remote yet (newest first, at most `limit`). */
+export function unpushedCommits(path: string, limit?: number): Promise<UnpushedCommit[]> {
+  return invoke<UnpushedCommit[]>('unpushed_commits', { path, limit });
 }
 
 export function compareBranches(

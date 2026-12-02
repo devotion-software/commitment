@@ -3,7 +3,7 @@
  * single-key file actions / Esc in the changes view.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import type { DiffViewerActions, FileDiff, RepoStatus } from '$lib/types';
 
 vi.mock('$lib/commands/advanced', () => ({
@@ -135,6 +135,27 @@ describe('changes view keys', () => {
     expect(screen.queryByRole('button', { name: /Open full diff/ })).toBeNull();
   });
 
+  it('selects the first changed file once the status arrives', async () => {
+    const repo = new RepoStore('/repo');
+    const select = vi.spyOn(repo, 'select').mockImplementation(async (file, staged) => {
+      repo.selection = { file, staged };
+    });
+    render(ChangesView, { props: { repo } });
+    await tick();
+    expect(select).not.toHaveBeenCalled();
+    repo.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [entry('a.ts', false), entry('c.ts', false)],
+    } as RepoStatus;
+    await tick();
+    expect(select).toHaveBeenCalledWith('a.ts', false);
+  });
+
   it('s and d are left for the panel-jump keys', async () => {
     const { list, stage, discard } = setup();
     await fireEvent.keyDown(list, { key: 's' });
@@ -188,10 +209,60 @@ describe('changes view keys', () => {
     expect(screen.getByText(/Partly staged · 12 of 16 lines/)).toBeInTheDocument();
   });
 
+  it('Committed lists the commits to push; a click opens one in History', async () => {
+    const repo = new RepoStore('/repo');
+    repo.status = {
+      branch: 'main',
+      upstream: 'origin/main',
+      ahead: 2,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
+    const commit = (oid: string, summary: string, additions: number, deletions: number) => ({
+      oid,
+      shortOid: oid.slice(0, 7),
+      summary,
+      body: '',
+      author: 'Priya',
+      authorEmail: 'p@example.com',
+      timestamp: Math.floor(Date.now() / 1000),
+      parents: [],
+      additions,
+      deletions,
+    });
+    repo.unpushed = [
+      commit('a41c9e2aaaa', 'Validate postcode format', 49, 2),
+      commit('7be03f1bbbb', 'Add address step to checkout', 36, 44),
+    ];
+    const setView = vi.spyOn(repo, 'setView').mockResolvedValue();
+    const selectCommit = vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    const push = vi.spyOn(repo, 'push').mockResolvedValue();
+    render(ChangesView, { props: { repo } });
+
+    const list = screen.getByRole('listbox', { name: 'Commits not on GitHub yet' });
+    const rows = within(list).getAllByRole('option');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Validate postcode format');
+    expect(rows[0]).toHaveTextContent('a41c9e2');
+    expect(rows[0]).toHaveTextContent('+49');
+    expect(rows[1]).toHaveTextContent('−44');
+
+    await fireEvent.click(rows[1]);
+    expect(setView).toHaveBeenCalledWith('history');
+    await tick();
+    expect(selectCommit).toHaveBeenCalledWith('7be03f1bbbb');
+
+    await fireEvent.click(screen.getByRole('button', { name: /Push 2/ }));
+    expect(push).toHaveBeenCalledWith('origin');
+  });
+
   it('a section with nothing to do shows no buttons', () => {
     setup({ unstaged: [] });
     expect(screen.queryByRole('button', { name: /Stage all/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Stash all for later/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Stash/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Unstage all/ })).toBeInTheDocument();
   });
 
@@ -206,7 +277,7 @@ describe('changes view keys', () => {
     );
     await fireEvent.click(committed);
     expect(committed).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(/Every commit is on/)).toBeInTheDocument();
+    expect(screen.getByText('This repository has no remote yet.')).toBeInTheDocument();
     // The next state-changing action hands it back to auto.
     repo.resetSections();
     await tick();

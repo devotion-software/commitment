@@ -80,7 +80,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'stash',
-    label: 'Stash All for Later',
+    label: 'Stash All',
     category: 'Changes',
     defaultChord: 'Mod+Alt+s',
   },

@@ -240,6 +240,17 @@ pub struct OperationState {
     pub conflicted: Vec<String>,
 }
 
+/// A commit on the current branch that isn't on its remote yet, with its
+/// line counts against its first parent (the Changes view's Committed card).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpushedCommit {
+    #[serde(flatten)]
+    pub info: CommitInfo,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
 /// Result of comparing two branches (base..compare).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

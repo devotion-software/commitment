@@ -19,6 +19,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import SectionCard from '$lib/components/changes/SectionCard.svelte';
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
+  import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
@@ -27,6 +28,7 @@
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
+  import { fullTime, shortTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
   let {
@@ -261,8 +263,12 @@
   // the first changed file (else the first staged) whenever the selection
   // isn't in its list any more.
   $effect(() => {
+    // Read both lists up front so this re-runs when the status arrives (a
+    // short-circuit on an empty selection would otherwise never track them).
+    const lists = { changed, staged };
     const sel = repo.selection;
-    const valid = sel && (sel.staged ? staged : changed).some((e) => e.path === sel.file);
+    const valid =
+      !!sel && (sel.staged ? lists.staged : lists.changed).some((e) => e.path === sel.file);
     if (valid) return;
     untrack(() => {
       if (changed[0]) void repo.select(changed[0].path, false);
@@ -320,6 +326,33 @@
   /** A branch with somewhere to push it, but no upstream yet. */
   const unpublished = $derived(!!status?.branch && !status?.upstream && repo.remotes.length > 0);
 
+  /** Commits to push: ahead of the upstream, or — unpublished — every commit
+   *  not on any remote branch. None without a remote to push to. */
+  const pushCount = $derived(
+    repo.remotes.length === 0 ? 0 : unpublished ? repo.unpushed.length : ahead,
+  );
+
+  // Committed rows: ↑/↓ move, ⏎ or a click opens the commit in History.
+  let commitCursor = $state(0);
+  async function openCommit(i: number) {
+    const c = repo.unpushed[i];
+    if (!c) return;
+    commitCursor = i;
+    await repo.setView('history');
+    await repo.selectCommit(c.oid);
+  }
+  function onCommitsKeydown(e: KeyboardEvent) {
+    handleListKeydown(e, {
+      count: repo.unpushed.length,
+      index: Math.min(commitCursor, repo.unpushed.length - 1),
+      select: (i) => {
+        commitCursor = i;
+        focusListItem(rootEl?.querySelector<HTMLElement>('[data-commit-list]'), i);
+      },
+      activate: (i) => void openCommit(i),
+    });
+  }
+
   const remoteStatus = $derived(
     repo.remotes.length === 0
       ? 'no remote yet'
@@ -362,7 +395,7 @@
           chord={kb.chordFor('stash')}
           disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
           title="Put all uncommitted changes aside for later"
-          onclick={() => repo.stashSave(null, true)}>Stash all for later</ActionButton
+          onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
         >
       {/snippet}
       {#if changed.length}
@@ -489,19 +522,61 @@
       id="committed"
       title="Committed"
       description="not on {remote} yet"
-      count={unpublished ? null : ahead}
-      hasAction={ahead > 0 || unpublished}
+      count={pushCount}
+      hasAction={pushCount > 0}
     >
-      {#if unpublished}
-        <p class="note">
-          This branch is only on {thisComputer()}. Push to publish it to {remote}
-          <Kbd single chord={kb.chordFor('push')} />
-        </p>
-      {:else if ahead > 0}
-        <p class="note">
-          {plural(ahead, 'commit')} to push to {remote}
-          <Kbd single chord={kb.chordFor('push')} />
-        </p>
+      {#snippet actions()}
+        <ActionButton
+          chord={kb.chordFor('push')}
+          disabled={repo.busy}
+          title={unpublished
+            ? `Publish ${status?.branch} to ${remote} and push its commits`
+            : `Push to ${status?.upstream}`}
+          onclick={() => repo.push(repo.syncRemote)}>↑ Push {pushCount}</ActionButton
+        >
+      {/snippet}
+      {#if repo.remotes.length === 0}
+        <p class="empty">This repository has no remote yet.</p>
+      {:else if repo.unpushed.length}
+        {#if unpublished}
+          <p class="note">
+            This branch is only on {thisComputer()}. Pushing publishes it to {remote}.
+          </p>
+        {/if}
+        <ScrollRows noun="commit">
+          <ul
+            class="rows"
+            role="listbox"
+            aria-label="Commits not on {remote} yet"
+            data-commit-list
+            onkeydown={onCommitsKeydown}
+          >
+            {#each repo.unpushed as c, i (c.oid)}
+              <li class="row-item">
+                <button
+                  class="row commit-row"
+                  role="option"
+                  aria-selected={commitCursor === i}
+                  data-nav-index={i}
+                  tabindex={commitCursor === i ? 0 : -1}
+                  title="{c.summary} — open in History"
+                  onclick={() => openCommit(i)}
+                >
+                  <span class="summary">{c.summary}</span>
+                  <span class="sha mono">{c.shortOid}</span>
+                  <span class="when" title={fullTime(c.timestamp)}>{shortTime(c.timestamp)}</span>
+                  <span class="stat wide">
+                    {#if c.additions}<span class="add">+{c.additions}</span>{/if}
+                    {#if c.deletions}<span class="del">−{c.deletions}</span>{/if}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </ScrollRows>
+        {#if pushCount > repo.unpushed.length}
+          <p class="empty">and {plural(pushCount - repo.unpushed.length, 'more commit')}</p>
+        {/if}
       {:else}
         <p class="empty">Every commit is on {remote}.</p>
       {/if}
@@ -547,53 +622,62 @@
 {#snippet fileList(side: Side, label: string)}
   {@const list = entries(side)}
   {@const sel = selectedIndex(side)}
-  <ul
-    class="rows"
-    role="listbox"
-    aria-label={label}
-    data-file-list={side}
-    onkeydown={(e) => onListKeydown(e, side)}
-  >
-    {#each list as e, i (e.path)}
-      {@const word = statusWord(e.status)}
-      {@const parts = fileParts(e.path)}
-      {@const partial = partialText(side, e)}
-      <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, e.path)}>
-        <button
-          class="row"
-          role="option"
-          aria-selected={isSelected(side, e)}
-          data-nav-index={i}
-          tabindex={(sel < 0 ? i === 0 : sel === i) ? 0 : -1}
-          title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
-          onclick={() => choose(side, e)}
-        >
-          <span class="word {word.tone}">{word.label}</span>
-          <span class="name">
-            {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
-          </span>
-          {#if partial}
-            <span class="pill" title="Partly staged: {partial}">
-              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                <circle cx="5" cy="5" r="4" stroke="currentColor" stroke-width="1.3" fill="none" />
-                <path d="M5 1a4 4 0 0 1 0 8z" fill="currentColor" />
-              </svg>
-              <span class="pill-text">Partly staged · {partial}</span>
+  <ScrollRows noun="file">
+    <ul
+      class="rows"
+      role="listbox"
+      aria-label={label}
+      data-file-list={side}
+      onkeydown={(e) => onListKeydown(e, side)}
+    >
+      {#each list as e, i (e.path)}
+        {@const word = statusWord(e.status)}
+        {@const parts = fileParts(e.path)}
+        {@const partial = partialText(side, e)}
+        <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, e.path)}>
+          <button
+            class="row"
+            role="option"
+            aria-selected={isSelected(side, e)}
+            data-nav-index={i}
+            tabindex={(sel < 0 ? i === 0 : sel === i) ? 0 : -1}
+            title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
+            onclick={() => choose(side, e)}
+          >
+            <span class="word {word.tone}">{word.label}</span>
+            <span class="name">
+              {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
             </span>
-          {/if}
-          <span class="stat">
-            {#if e.additions}<span class="add">+{e.additions}</span>{/if}
-            {#if e.deletions}<span class="del">−{e.deletions}</span>{/if}
-          </span>
-        </button>
-      </li>
-      {#if !panels.details && previewKey === keyOf(side, e)}
-        <li class="preview-item" role="presentation">
-          <InlinePreview diff={previewDiff(side, e)} onOpenFull={() => openFull(side, e)} />
+            {#if partial}
+              <span class="pill" title="Partly staged: {partial}">
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                  <circle
+                    cx="5"
+                    cy="5"
+                    r="4"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    fill="none"
+                  />
+                  <path d="M5 1a4 4 0 0 1 0 8z" fill="currentColor" />
+                </svg>
+                <span class="pill-text">Partly staged · {partial}</span>
+              </span>
+            {/if}
+            <span class="stat">
+              {#if e.additions}<span class="add">+{e.additions}</span>{/if}
+              {#if e.deletions}<span class="del">−{e.deletions}</span>{/if}
+            </span>
+          </button>
         </li>
-      {/if}
-    {/each}
-  </ul>
+        {#if !panels.details && previewKey === keyOf(side, e)}
+          <li class="preview-item" role="presentation">
+            <InlinePreview diff={previewDiff(side, e)} onOpenFull={() => openFull(side, e)} />
+          </li>
+        {/if}
+      {/each}
+    </ul>
+  </ScrollRows>
 {/snippet}
 
 {#if fileMenu}
@@ -775,8 +859,34 @@
     flex-shrink: 0;
     font-size: var(--font-size-sm);
   }
+  .stat.wide {
+    justify-content: flex-end;
+    width: 72px;
+  }
   .add {
     color: var(--color-success);
+  }
+
+  /* Committed rows (SPEC §3.6): message · short SHA · time · +/−. */
+  .summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sha {
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .when {
+    flex-shrink: 0;
+    width: 48px;
+    text-align: right;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    white-space: nowrap;
   }
   .del {
     color: var(--color-danger);

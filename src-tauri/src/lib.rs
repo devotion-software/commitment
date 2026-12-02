@@ -99,6 +99,7 @@ pub fn run() {
             commands::history::search_commits,
             commands::history::list_tree_files,
             commands::history::compare_branches,
+            commands::history::unpushed_commits,
             // Session / config
             commands::config::load_session,
             commands::config::save_session,

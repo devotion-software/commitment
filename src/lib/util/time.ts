@@ -13,6 +13,21 @@ export function relTime(epochSeconds: number, now = Date.now()): string {
   return `${Math.floor(months / 12)}y ago`;
 }
 
+/** A short clock-style time: `10:42` today, `3 Dec` this year, else
+ *  `3 Dec 2025`. */
+export function shortTime(epochSeconds: number, now = new Date()): string {
+  const d = new Date(epochSeconds * 1000);
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
 /** Full local date and time for a tooltip. */
 export function fullTime(epochSeconds: number): string {
   return new Date(epochSeconds * 1000).toLocaleString();

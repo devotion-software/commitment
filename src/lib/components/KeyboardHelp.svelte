@@ -51,7 +51,7 @@
         { keys: ['u'], label: 'Unstage' },
         { keys: ['Backspace'], label: 'Discard changes' },
         { keys: [bound('stage-all')], label: 'Stage / unstage everything' },
-        { keys: [bound('stash')], label: 'Stash all for later' },
+        { keys: [bound('stash')], label: 'Stash all' },
       ],
     },
     {

@@ -219,7 +219,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
     items.push({
       id: 'action:stash',
-      title: 'Stash All for Later',
+      title: 'Stash All',
       group: 'Actions',
       shortcut: chord('stash'),
       keywords: ['stash', 'wip', 'shelve'],

@@ -167,6 +167,13 @@ export interface CommitInfo {
   parents: string[];
 }
 
+/** A commit on the current branch that isn't on its remote yet, with its
+ *  line counts against its first parent. */
+export interface UnpushedCommit extends CommitInfo {
+  additions: number;
+  deletions: number;
+}
+
 /** A named remote. */
 export interface RemoteInfo {
   name: string;
