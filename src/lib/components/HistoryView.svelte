@@ -815,6 +815,9 @@
     text-align: left;
     font-size: var(--font-size-md);
     transition: background-color var(--duration-state) var(--ease-out);
+    /* Its content box (the space right of the graph) decides which columns
+       fit: the message always stays; the author goes first, then the time. */
+    container-type: inline-size;
   }
   .commit-row:hover {
     background: var(--color-bg-row-hover);
@@ -830,7 +833,8 @@
     white-space: nowrap;
   }
   .summary {
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: min(8em, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--color-text-secondary);
@@ -852,11 +856,23 @@
     color: var(--color-text-muted);
     white-space: nowrap;
   }
+  @container (max-width: 420px) {
+    .author {
+      display: none;
+    }
+  }
+  @container (max-width: 300px) {
+    .when {
+      display: none;
+    }
+  }
 
   /* Ref pills in plain words. */
-  /* A long branch name can't push the message out of view. */
+  /* A long branch name can't push the message out of view: pills shrink
+     (down to a stub) before the message does. */
   .pill {
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 2.5em;
     max-width: 180px;
     overflow: hidden;
     text-overflow: ellipsis;
