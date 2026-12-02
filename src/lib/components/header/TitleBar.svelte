@@ -182,9 +182,10 @@
     align-self: stretch;
   }
 
-  /* Space runs out in this order: the command bar narrows to just its
-     keycap, then the crumbs' keycaps go, then the branch name is cut short
-     with an ellipsis (its tooltip has it in full). */
+  /* Space runs out in this order: the command bar narrows to a readable
+     minimum, then the crumbs' keycaps go, then the branch name is cut short
+     with an ellipsis (its tooltip has it in full) — a long branch never
+     squeezes the command bar to a stub. */
   .crumbs {
     display: flex;
     align-items: center;
@@ -225,13 +226,16 @@
     background: var(--color-bg-hover);
   }
 
-  /* The repo name shrinks; the branch is always shown in full. */
+  /* The branch name gives way first; the repo name only in a very narrow
+     window. */
   .repo {
-    flex-shrink: 0;
+    flex-shrink: 0.2;
+    min-width: 4em;
     max-width: 200px;
     color: var(--color-text-muted);
   }
   .crumb-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -256,18 +260,9 @@
   .center {
     container-type: inline-size;
     flex: 1 1 0;
-    min-width: 64px;
+    min-width: 180px;
     display: flex;
     justify-content: center;
-  }
-  /* Too narrow for the placeholder to read: show just the keycap. */
-  @container (max-width: 200px) {
-    .placeholder {
-      display: none;
-    }
-    .command-bar {
-      justify-content: center;
-    }
   }
   .command-bar {
     justify-content: space-between;
