@@ -1,11 +1,30 @@
 <script lang="ts">
   import type { CommitGraph } from '$lib/types';
+  import { edgeBranches } from '$lib/util/graphBranches';
 
   let {
     graph,
     rowHeight,
     colWidth = 14,
-  }: { graph: CommitGraph; rowHeight: number; colWidth?: number } = $props();
+    base = null,
+  }: {
+    graph: CommitGraph;
+    rowHeight: number;
+    colWidth?: number;
+    /** The base branch (main), which claims its line first. */
+    base?: string | null;
+  } = $props();
+
+  /** The branch each line is for, shown when you hover it. */
+  const branches = $derived(edgeBranches(graph, base));
+
+  /** The graph sits over the rows; a click on a line still picks the row. */
+  function passClick(e: MouseEvent) {
+    const row = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => el.matches('[data-nav-index]')) as HTMLElement | undefined;
+    row?.click();
+  }
 
   const width = $derived((graph.columns + 1) * colWidth);
   const height = $derived(graph.commits.length * rowHeight);
@@ -39,6 +58,7 @@
   viewBox={`0 0 ${width} ${height}`}
   role="presentation"
   aria-hidden="true"
+  onclick={passClick}
 >
   {#each graph.edges as edge, i (i)}
     <path
@@ -47,6 +67,19 @@
       stroke={laneColor(edge.toColumn)}
       stroke-width="1.5"
     />
+  {/each}
+  <!-- Wider invisible copies of the lines: easy to hover, and they name the
+       branch. Drawn over the dots so the label wins where they meet. -->
+  {#each graph.edges as edge, i (i)}
+    {#if branches[i]}
+      <path
+        class="hit"
+        d={edgePath(edge.fromRow, edge.fromColumn, edge.toRow, edge.toColumn)}
+        fill="none"
+        stroke="transparent"
+        stroke-width="8"><title>{branches[i]}</title></path
+      >
+    {/if}
   {/each}
   {#each graph.commits as commit, row (commit.oid)}
     <circle
@@ -64,5 +97,9 @@
   .graph {
     display: block;
     flex-shrink: 0;
+  }
+  /* The layer ignores the pointer except on the lines themselves. */
+  .hit {
+    pointer-events: stroke;
   }
 </style>

@@ -413,7 +413,12 @@
         <div class="commit-rows">
           {#if showGraph && repo.graph}
             <div class="graph-layer">
-              <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} colWidth={GRAPH_COL_WIDTH} />
+              <CommitGraph
+                graph={repo.graph}
+                rowHeight={ROW_HEIGHT}
+                colWidth={GRAPH_COL_WIDTH}
+                {base}
+              />
             </div>
           {/if}
           <ul
