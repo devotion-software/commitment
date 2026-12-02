@@ -21,16 +21,17 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+a',
   },
   { id: 'cycle-theme', label: 'Cycle Theme', category: 'General', defaultChord: 'Mod+Shift+t' },
-  { id: 'next-tab', label: 'Next Tab', category: 'Tabs', defaultChord: 'Mod+Alt+ArrowRight' },
-  {
-    id: 'prev-tab',
-    label: 'Previous Tab',
-    category: 'Tabs',
-    defaultChord: 'Mod+Alt+ArrowLeft',
-  },
-  { id: 'close-tab', label: 'Close Tab', category: 'Tabs', defaultChord: 'Mod+w' },
   { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'Mod+1' },
   { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'Mod+2' },
+  { id: 'show-branches', label: 'Show Branches', category: 'View', defaultChord: 'Mod+3' },
+  { id: 'show-stashes', label: 'Show Stashes', category: 'View', defaultChord: 'Mod+4' },
+  { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'Mod+5' },
+  {
+    id: 'toggle-details',
+    label: 'Show / Hide Details',
+    category: 'View',
+    defaultChord: 'Mod+i',
+  },
   { id: 'refresh', label: 'Refresh', category: 'View', defaultChord: 'Mod+r' },
   {
     id: 'switch-branch',
@@ -40,11 +41,10 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'toggle-projects',
-    label: 'Cycle Projects Panel (expanded / compact / hidden)',
+    label: 'Repositories',
     category: 'View',
     defaultChord: 'Mod+Shift+e',
   },
-  { id: 'toggle-sidebar', label: 'Toggle Side Panel', category: 'View', defaultChord: 'Mod+b' },
   {
     id: 'toggle-file-list',
     label: 'Toggle File List',
@@ -52,22 +52,10 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+l',
   },
   {
-    id: 'toggle-pr-panel',
-    label: 'Show / Hide Pull Requests',
-    category: 'View',
-    defaultChord: 'Mod+Shift+p',
-  },
-  {
     id: 'toggle-diff-layout',
     label: 'Toggle Unified / Split Diff',
     category: 'View',
     defaultChord: 'Mod+Shift+d',
-  },
-  {
-    id: 'toggle-single-panel',
-    label: 'Single Panel Mode',
-    category: 'View',
-    defaultChord: 'Mod+Shift+f',
   },
   { id: 'commit', label: 'Commit…', category: 'Changes', defaultChord: 'Mod+c' },
   {

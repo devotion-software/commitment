@@ -1,5 +1,5 @@
 import type { TabsStore } from '$lib/stores/tabs.svelte';
-import type { RepoStore } from '$lib/stores/repo.svelte';
+import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
 import type { PaletteItem } from './search';
 
 /** Context needed to build the palette's actionable items. */
@@ -8,9 +8,18 @@ export interface PaletteContext {
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
-  /** Show/hide a layout panel: the projects rail, the side panel, the file
-   *  list, or the side panel's pull requests tab (`pr`). */
-  onTogglePanel?: (_key: 'rail' | 'sidebar' | 'changes' | 'pr') => void;
+  /** Show/hide a layout panel (the Changes view's file list). */
+  onTogglePanel?: (_key: 'changes') => void;
+  /** Switch the open repository to a view (defaults to `repo.setView`). */
+  onShowView?: (_view: ViewMode) => void;
+  /** Show the Repositories page (or go back from it). */
+  onRepositories?: () => void;
+  /** Show or hide the current view's details panel. */
+  onToggleDetails?: () => void;
+  /** Saved repositories, offered as "Open …" items. */
+  projects?: { path: string; name: string }[];
+  /** Open a saved repository. */
+  onOpenProject?: (_path: string) => void;
   onOpenSettings?: () => void;
   onManageAccounts?: () => void;
   onEditKeybindings?: () => void;
@@ -96,42 +105,50 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
   }
 
+  if (ctx.onRepositories) {
+    items.push({
+      id: 'action:repositories',
+      title: 'Repositories',
+      subtitle: 'All your repositories',
+      group: 'Actions',
+      shortcut: chord('toggle-projects'),
+      keywords: ['projects', 'repositories', 'repos', 'switch', 'open'],
+      run: ctx.onRepositories,
+    });
+  }
+
   if (repo) {
-    items.push({
-      id: 'action:show-changes',
-      title: 'Show Changes',
-      group: 'Actions',
-      shortcut: chord('show-changes'),
-      keywords: ['status', 'staging', 'diff'],
-      run: () => repo.setView('changes'),
-    });
-    items.push({
-      id: 'action:show-history',
-      title: 'Show History',
-      group: 'Actions',
-      shortcut: chord('show-history'),
-      keywords: ['graph', 'log', 'commits'],
-      run: () => repo.setView('history'),
-    });
+    const showView = ctx.onShowView ?? ((view: ViewMode) => void repo.setView(view));
+    const views: { view: ViewMode; title: string; keywords: string[] }[] = [
+      { view: 'changes', title: 'Show Changes', keywords: ['status', 'staging', 'diff'] },
+      { view: 'history', title: 'Show History', keywords: ['graph', 'log', 'commits'] },
+      { view: 'branches', title: 'Show Branches', keywords: ['branch', 'local', 'remote'] },
+      { view: 'stashes', title: 'Show Stashes', keywords: ['stash', 'shelve', 'saved'] },
+      { view: 'prs', title: 'Show Pull Requests', keywords: ['pr', 'pull request', 'review'] },
+    ];
+    for (const v of views) {
+      items.push({
+        id: `action:show-${v.view}`,
+        title: v.title,
+        group: 'Actions',
+        shortcut: chord(`show-${v.view}`),
+        keywords: v.keywords,
+        run: () => showView(v.view),
+      });
+    }
+    if (ctx.onToggleDetails) {
+      items.push({
+        id: 'action:toggle-details',
+        title: 'Show / Hide Details',
+        subtitle: 'The panel on the right of the view',
+        group: 'Actions',
+        shortcut: chord('toggle-details'),
+        keywords: ['details', 'diff', 'panel', 'right', 'hide', 'show'],
+        run: ctx.onToggleDetails,
+      });
+    }
     if (ctx.onTogglePanel) {
       const toggle = ctx.onTogglePanel;
-      items.push({
-        id: 'action:toggle-projects',
-        title: 'Cycle Projects Panel',
-        subtitle: 'Expanded → compact → hidden',
-        group: 'Actions',
-        shortcut: chord('toggle-projects'),
-        keywords: ['projects', 'rail', 'repositories', 'hide', 'show', 'panel', 'left'],
-        run: () => toggle('rail'),
-      });
-      items.push({
-        id: 'action:toggle-sidebar',
-        title: 'Toggle Side Panel',
-        group: 'Actions',
-        shortcut: chord('toggle-sidebar'),
-        keywords: ['branches', 'pull requests', 'sidebar', 'hide', 'show', 'panel'],
-        run: () => toggle('sidebar'),
-      });
       items.push({
         id: 'action:toggle-file-list',
         title: 'Toggle File List',
@@ -140,16 +157,6 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         keywords: ['files', 'changes', 'hide', 'show', 'panel'],
         run: () => toggle('changes'),
       });
-      if (repo.hasForge) {
-        items.push({
-          id: 'action:toggle-pr-panel',
-          title: 'Show / Hide Pull Requests',
-          group: 'Actions',
-          shortcut: chord('toggle-pr-panel'),
-          keywords: ['pr', 'pull request', 'merge request', 'hide', 'show', 'panel'],
-          run: () => toggle('pr'),
-        });
-      }
     }
     items.push({
       id: 'action:toggle-diff-layout',
@@ -285,16 +292,20 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     }
   }
 
-  for (const tab of tabs.tabs) {
-    if (tab.id === tabs.activeId) continue;
-    items.push({
-      id: `repo:${tab.id}`,
-      title: `Switch to ${tab.name}`,
-      subtitle: tab.path,
-      group: 'Repositories',
-      keywords: [tab.name],
-      run: () => tabs.select(tab.id),
-    });
+  if (ctx.projects && ctx.onOpenProject) {
+    const open = ctx.onOpenProject;
+    const current = tabs.active?.path;
+    for (const p of ctx.projects) {
+      if (p.path === current) continue;
+      items.push({
+        id: `repo:${p.path}`,
+        title: `Open ${p.name}`,
+        subtitle: p.path,
+        group: 'Repositories',
+        keywords: [p.name, 'switch', 'repository'],
+        run: () => open(p.path),
+      });
+    }
   }
 
   return items;

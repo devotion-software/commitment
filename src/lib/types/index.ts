@@ -71,7 +71,7 @@ export interface BranchInfo {
   targetOid: string | null;
 }
 
-/** Per-branch stats for the full-size branch view (single panel mode). */
+/** Per-branch stats for the Branches view. */
 export interface BranchStats {
   name: string;
   isHead: boolean;

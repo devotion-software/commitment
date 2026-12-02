@@ -18,11 +18,14 @@
   let {
     repo,
     detailed = false,
+    section = 'branches',
   }: {
     repo: RepoStore;
-    /** Full-size branch view (single panel mode): each local branch shows its
-     *  stats in columns. */
+    /** Full-size branch view: each local branch shows its stats in columns. */
     detailed?: boolean;
+    /** Which lists to show: branches (local, remote, worktrees, submodules)
+     *  for the Branches view, or the stashes for the Stashes view. */
+    section?: 'branches' | 'stashes';
   } = $props();
 
   // Stats load the first time the detailed view shows; the repo store keeps
@@ -207,36 +210,38 @@
 </script>
 
 <div class="sidebar" class:detailed data-focus-region="sidebar">
-  <div class="filter-row">
-    <input
-      class="filter"
-      placeholder="Filter branches (/)"
-      aria-label="Filter branches"
-      data-region-filter
-      bind:value={filter}
-      onkeydown={(e) => {
-        if (e.key === 'Escape') {
-          // Clear the filter and step back to the branch list.
-          e.preventDefault();
-          filter = '';
-          focusListItem(branchEl, 0);
-        } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-          // Straight from the filter into the (filtered) list.
-          e.preventDefault();
-          focusListItem(branchEl, 0);
-        }
-      }}
-    />
-    <button
-      class="icon-btn"
-      title="New…"
-      aria-label="New branch, stash, worktree or submodule"
-      aria-haspopup="menu"
-      onclick={openAddMenu}><PlusIcon width={14} height={14} /></button
-    >
-  </div>
+  {#if section === 'branches'}
+    <div class="filter-row">
+      <input
+        class="filter"
+        placeholder="Filter branches (/)"
+        aria-label="Filter branches"
+        data-region-filter
+        bind:value={filter}
+        onkeydown={(e) => {
+          if (e.key === 'Escape') {
+            // Clear the filter and step back to the branch list.
+            e.preventDefault();
+            filter = '';
+            focusListItem(branchEl, 0);
+          } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+            // Straight from the filter into the (filtered) list.
+            e.preventDefault();
+            focusListItem(branchEl, 0);
+          }
+        }}
+      />
+      <button
+        class="icon-btn"
+        title="New…"
+        aria-label="New branch, stash, worktree or submodule"
+        aria-haspopup="menu"
+        onclick={openAddMenu}><PlusIcon width={14} height={14} /></button
+      >
+    </div>
+  {/if}
 
-  {#if creating}
+  {#if creating && section === 'branches'}
     <div class="new-branch">
       <!-- svelte-ignore a11y_autofocus -->
       <input
@@ -253,165 +258,173 @@
   {/if}
 
   <div class="scroll">
-    <SidebarSection id="local" title="Branches" count={localBranches.length}>
-      {#if detailed}
-        <div class="cols col-head" aria-hidden="true">
-          <span>Branch</span>
-          <span>Last commit</span>
-          <span>Commits by</span>
-          <span>Remote</span>
-          <span title="Commits ahead (↑) of / behind (↓) the base branch"
-            >vs {statsBase ?? 'base'}</span
-          >
-          <span>Changes</span>
-          <span>Stashes</span>
-          <span title="From the local reflog: when the branch was created or first fetched here"
-            >Created</span
-          >
-        </div>
-      {/if}
-      <ul
-        class="branch-list"
-        role="listbox"
-        aria-label="Local branches"
-        bind:this={branchEl}
-        onkeydown={onBranchKeydown}
-      >
-        {#each localBranches as b, i (b.name)}
-          <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
-            {#if renaming === b.shorthand}
-              <!-- svelte-ignore a11y_autofocus -->
-              <input
-                class="filter rename-input"
-                autofocus
-                bind:value={renameValue}
-                onblur={confirmRename}
-                onkeydown={(e) => {
-                  if (e.key === 'Enter') confirmRename();
-                  if (e.key === 'Escape') renaming = null;
-                }}
-              />
-            {:else}
-              <button
-                class="branch"
-                class:head={b.isHead}
-                disabled={repo.busy}
-                role="option"
-                aria-selected={branchCursorClamped === i}
-                data-nav-index={i}
-                tabindex={branchCursorClamped === i ? 0 : -1}
-                ondblclick={() => repo.checkout(b.shorthand)}
-                title={`Double-click (or Enter) to checkout ${b.shorthand}`}
-              >
-                {#if detailed}
-                  {@const st = statsByName.get(b.shorthand)}
-                  <span class="cols">
-                    <span class="cell name-cell">
-                      <span class="dot" class:on={b.isHead}></span>
-                      <span class="branch-name">{b.shorthand}</span>
-                    </span>
-                    {#if st}
-                      <span class="cell commit-cell">
-                        <span class="ellipsis">{st.lastCommitSummary ?? '—'}</span>
-                        {#if st.lastCommitTime !== null}
-                          <span class="sub" title={fullTime(st.lastCommitTime)}
-                            >{st.lastCommitAuthor ?? 'Unknown'} · {relTime(st.lastCommitTime)}</span
-                          >
-                        {/if}
-                      </span>
-                      <span
-                        class="cell ellipsis muted"
-                        title={st.authors.map((a) => `${a.name}: ${a.commits}`).join('\n') ||
-                          undefined}>{authorsText(st)}</span
-                      >
-                      <span
-                        class="cell ellipsis"
-                        class:warn={st.upstreamGone && !isMerged(st)}
-                        class:ok={st.upstreamGone && isMerged(st)}
-                        class:muted={!st.upstream && !st.upstreamGone}
-                        title={remoteTitle(st)}>{remoteText(st)}</span
-                      >
-                      <span
-                        class="cell"
-                        class:ok={isMerged(st)}
-                        class:muted={!isMerged(st)}
-                        title={baseTitle(st)}>{baseText(st)}</span
-                      >
-                      <span
-                        class="cell"
-                        class:warn={st.dirty}
-                        class:muted={!st.dirty}
-                        title={st.checkedOutAt ? `Checked out at ${st.checkedOutAt}` : undefined}
-                        >{st.dirty === null ? '—' : st.dirty ? 'Uncommitted' : 'Clean'}</span
-                      >
-                      <span class="cell muted">{st.stashes || '—'}</span>
-                      <span
-                        class="cell muted"
-                        title={st.createdTime !== null ? fullTime(st.createdTime) : undefined}
-                        >{st.createdTime !== null ? relTime(st.createdTime) : '—'}</span
-                      >
-                    {:else}
-                      <span class="cell muted loading">Loading…</span>
-                    {/if}
-                  </span>
-                {:else}
-                  <span class="dot" class:on={b.isHead}></span>
-                  <span class="branch-name">{b.shorthand}</span>
-                {/if}
-              </button>
-              <button
-                class="branch-action pin-action"
-                class:pinned={repo.isPinned(b)}
-                title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-                aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-                onclick={() => repo.togglePin(b)}
-                ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
-              >
-            {/if}
-          </li>
-        {:else}
-          <li class="empty">{filter ? 'No matching branches' : 'No branches'}</li>
-        {/each}
-      </ul>
-    </SidebarSection>
-
-    {#if remoteBranches.length > 0}
-      <SidebarSection id="remote" title="Remote" count={remoteBranches.length}>
+    {#if section === 'branches'}
+      <SidebarSection id="local" title="Branches" count={localBranches.length}>
+        {#if detailed}
+          <div class="cols col-head" aria-hidden="true">
+            <span>Branch</span>
+            <span>Last commit</span>
+            <span>Commits by</span>
+            <span>Remote</span>
+            <span title="Commits ahead (↑) of / behind (↓) the base branch"
+              >vs {statsBase ?? 'base'}</span
+            >
+            <span>Changes</span>
+            <span>Stashes</span>
+            <span title="From the local reflog: when the branch was created or first fetched here"
+              >Created</span
+            >
+          </div>
+        {/if}
         <ul
           class="branch-list"
           role="listbox"
-          aria-label="Remote branches"
-          bind:this={remoteEl}
-          onkeydown={onRemoteKeydown}
+          aria-label="Local branches"
+          bind:this={branchEl}
+          onkeydown={onBranchKeydown}
         >
-          {#each remoteBranches as b, i (b.name)}
+          {#each localBranches as b, i (b.name)}
             <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
-              <span
-                class="branch remote"
-                role="option"
-                aria-selected={remoteCursorClamped === i}
-                data-nav-index={i}
-                tabindex={remoteCursorClamped === i ? 0 : -1}
-                title={`Enter to compare ${b.shorthand} with current branch`}
-              >
-                <span class="dot"></span>
-                <span class="branch-name">{b.shorthand}</span>
-              </span>
-              <button
-                class="branch-action pin-action"
-                class:pinned={repo.isPinned(b)}
-                title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-                aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
-                onclick={() => repo.togglePin(b)}
-                ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
-              >
+              {#if renaming === b.shorthand}
+                <!-- svelte-ignore a11y_autofocus -->
+                <input
+                  class="filter rename-input"
+                  autofocus
+                  bind:value={renameValue}
+                  onblur={confirmRename}
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter') confirmRename();
+                    if (e.key === 'Escape') renaming = null;
+                  }}
+                />
+              {:else}
+                <button
+                  class="branch"
+                  class:head={b.isHead}
+                  disabled={repo.busy}
+                  role="option"
+                  aria-selected={branchCursorClamped === i}
+                  data-nav-index={i}
+                  tabindex={branchCursorClamped === i ? 0 : -1}
+                  ondblclick={() => repo.checkout(b.shorthand)}
+                  title={`Double-click (or Enter) to checkout ${b.shorthand}`}
+                >
+                  {#if detailed}
+                    {@const st = statsByName.get(b.shorthand)}
+                    <span class="cols">
+                      <span class="cell name-cell">
+                        <span class="dot" class:on={b.isHead}></span>
+                        <span class="branch-name">{b.shorthand}</span>
+                      </span>
+                      {#if st}
+                        <span class="cell commit-cell">
+                          <span class="ellipsis">{st.lastCommitSummary ?? '—'}</span>
+                          {#if st.lastCommitTime !== null}
+                            <span class="sub" title={fullTime(st.lastCommitTime)}
+                              >{st.lastCommitAuthor ?? 'Unknown'} · {relTime(
+                                st.lastCommitTime,
+                              )}</span
+                            >
+                          {/if}
+                        </span>
+                        <span
+                          class="cell ellipsis muted"
+                          title={st.authors.map((a) => `${a.name}: ${a.commits}`).join('\n') ||
+                            undefined}>{authorsText(st)}</span
+                        >
+                        <span
+                          class="cell ellipsis"
+                          class:warn={st.upstreamGone && !isMerged(st)}
+                          class:ok={st.upstreamGone && isMerged(st)}
+                          class:muted={!st.upstream && !st.upstreamGone}
+                          title={remoteTitle(st)}>{remoteText(st)}</span
+                        >
+                        <span
+                          class="cell"
+                          class:ok={isMerged(st)}
+                          class:muted={!isMerged(st)}
+                          title={baseTitle(st)}>{baseText(st)}</span
+                        >
+                        <span
+                          class="cell"
+                          class:warn={st.dirty}
+                          class:muted={!st.dirty}
+                          title={st.checkedOutAt ? `Checked out at ${st.checkedOutAt}` : undefined}
+                          >{st.dirty === null ? '—' : st.dirty ? 'Uncommitted' : 'Clean'}</span
+                        >
+                        <span class="cell muted">{st.stashes || '—'}</span>
+                        <span
+                          class="cell muted"
+                          title={st.createdTime !== null ? fullTime(st.createdTime) : undefined}
+                          >{st.createdTime !== null ? relTime(st.createdTime) : '—'}</span
+                        >
+                      {:else}
+                        <span class="cell muted loading">Loading…</span>
+                      {/if}
+                    </span>
+                  {:else}
+                    <span class="dot" class:on={b.isHead}></span>
+                    <span class="branch-name">{b.shorthand}</span>
+                  {/if}
+                </button>
+                <button
+                  class="branch-action pin-action"
+                  class:pinned={repo.isPinned(b)}
+                  title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                  aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                  onclick={() => repo.togglePin(b)}
+                  ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+                >
+              {/if}
             </li>
+          {:else}
+            <li class="empty">{filter ? 'No matching branches' : 'No branches'}</li>
           {/each}
         </ul>
       </SidebarSection>
-    {/if}
 
-    {#if repo.stashes.length > 0}
+      {#if remoteBranches.length > 0}
+        <SidebarSection id="remote" title="Remote" count={remoteBranches.length}>
+          <ul
+            class="branch-list"
+            role="listbox"
+            aria-label="Remote branches"
+            bind:this={remoteEl}
+            onkeydown={onRemoteKeydown}
+          >
+            {#each remoteBranches as b, i (b.name)}
+              <li class="branch-row" oncontextmenu={(e) => openBranchMenu(e, b)}>
+                <span
+                  class="branch remote"
+                  role="option"
+                  aria-selected={remoteCursorClamped === i}
+                  data-nav-index={i}
+                  tabindex={remoteCursorClamped === i ? 0 : -1}
+                  title={`Enter to compare ${b.shorthand} with current branch`}
+                >
+                  <span class="dot"></span>
+                  <span class="branch-name">{b.shorthand}</span>
+                </span>
+                <button
+                  class="branch-action pin-action"
+                  class:pinned={repo.isPinned(b)}
+                  title={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                  aria-label={repo.isPinned(b) ? `Unpin ${b.shorthand}` : `Pin ${b.shorthand}`}
+                  onclick={() => repo.togglePin(b)}
+                  ><PinIcon filled={repo.isPinned(b)} width={12} height={12} /></button
+                >
+              </li>
+            {/each}
+          </ul>
+        </SidebarSection>
+      {/if}
+    {/if}
+    {#if section === 'stashes'}
+      {#if repo.stashes.length === 0}
+        <p class="empty-view">No stashes. Stash your changes to put them aside for later.</p>
+      {/if}
+    {/if}
+    {#if section === 'stashes' && repo.stashes.length > 0}
       <SidebarSection id="stashes" title="Stashes" count={repo.stashes.length}>
         <ul
           class="branch-list"
@@ -436,8 +449,10 @@
       </SidebarSection>
     {/if}
 
-    <WorktreesSection {repo} bind:adding={addingWorktree} />
-    <SubmodulesSection {repo} bind:adding={addingSubmodule} />
+    {#if section === 'branches'}
+      <WorktreesSection {repo} bind:adding={addingWorktree} />
+      <SubmodulesSection {repo} bind:adding={addingSubmodule} />
+    {/if}
   </div>
 </div>
 
@@ -588,8 +603,13 @@
 {/if}
 
 <style>
-  /* Tab content of the right panel (RightPanel provides the floating shell,
-     tabs and resize handle). */
+  /* The Branches and Stashes views' content (the view area provides the
+     shell). */
+  .empty-view {
+    padding: var(--spacing-4);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
+  }
   .sidebar {
     display: flex;
     flex-direction: column;
@@ -734,7 +754,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* ── Detailed (single panel) branch table ── */
+  /* ── Detailed branch table (the Branches view) ── */
   .detailed .scroll {
     overflow-x: auto;
   }

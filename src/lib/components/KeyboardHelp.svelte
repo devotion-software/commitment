@@ -84,10 +84,7 @@
       id: 'panels',
       title: 'Jump to a panel',
       regions: [],
-      rows: [
-        ...FOCUS_PANELS.map((p) => ({ keys: [p.key], label: p.label })),
-        { keys: [bound('toggle-single-panel')], label: 'Single panel mode: one panel at a time' },
-      ],
+      rows: FOCUS_PANELS.map((p) => ({ keys: [p.key], label: p.label })),
     },
     {
       id: 'anywhere',
@@ -103,9 +100,18 @@
         { keys: [bound('switch-branch')], label: 'Switch or create a branch' },
         { keys: ['/'], label: 'Filter the current list' },
         { keys: [bound('command-palette')], label: 'Command palette' },
-        { keys: [bound('show-changes'), bound('show-history')], label: 'Changes / History' },
-        { keys: [bound('toggle-projects')], label: 'Projects: expanded / compact / hidden' },
-        { keys: [bound('toggle-sidebar')], label: 'Show / hide side panel' },
+        {
+          keys: [
+            bound('show-changes'),
+            bound('show-history'),
+            bound('show-branches'),
+            bound('show-stashes'),
+            bound('show-prs'),
+          ],
+          label: 'Changes / History / Branches / Stashes / Pull requests',
+        },
+        { keys: [bound('toggle-details')], label: 'Show / hide details' },
+        { keys: [bound('toggle-projects')], label: 'Repositories (Esc goes back)' },
         { keys: ['?'], label: 'This help' },
       ],
     },

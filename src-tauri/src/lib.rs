@@ -325,6 +325,10 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
 
     let show_changes = MenuItem::with_id(app, "show-changes", "Show Changes", true, Some("cmd+1"))?;
     let show_history = MenuItem::with_id(app, "show-history", "Show History", true, Some("cmd+2"))?;
+    let show_branches =
+        MenuItem::with_id(app, "show-branches", "Show Branches", true, Some("cmd+3"))?;
+    let show_stashes = MenuItem::with_id(app, "show-stashes", "Show Stashes", true, Some("cmd+4"))?;
+    let show_prs = MenuItem::with_id(app, "show-prs", "Show Pull Requests", true, Some("cmd+5"))?;
     let command_palette = MenuItem::with_id(
         app,
         "command-palette",
@@ -332,17 +336,12 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some("cmd+k"),
     )?;
-    let toggle_projects = MenuItem::with_id(
+    let toggle_projects =
+        MenuItem::with_id(app, "toggle-projects", "Repositories", true, None::<&str>)?;
+    let toggle_details = MenuItem::with_id(
         app,
-        "toggle-projects",
-        "Cycle Projects Panel",
-        true,
-        None::<&str>,
-    )?;
-    let toggle_sidebar = MenuItem::with_id(
-        app,
-        "toggle-sidebar",
-        "Toggle Side Panel",
+        "toggle-details",
+        "Show / Hide Details",
         true,
         None::<&str>,
     )?;
@@ -355,24 +354,10 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let toggle_pr_panel = MenuItem::with_id(
-        app,
-        "toggle-pr-panel",
-        "Show / Hide Pull Requests",
-        true,
-        None::<&str>,
-    )?;
     let toggle_diff_layout = MenuItem::with_id(
         app,
         "toggle-diff-layout",
         "Toggle Unified / Split Diff",
-        true,
-        None::<&str>,
-    )?;
-    let toggle_single_panel = MenuItem::with_id(
-        app,
-        "toggle-single-panel",
-        "Single Panel Mode",
         true,
         None::<&str>,
     )?;
@@ -385,15 +370,16 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         &[
             &show_changes,
             &show_history,
+            &show_branches,
+            &show_stashes,
+            &show_prs,
             &PredefinedMenuItem::separator(app)?,
             &command_palette,
-            &PredefinedMenuItem::separator(app)?,
             &toggle_projects,
-            &toggle_sidebar,
+            &PredefinedMenuItem::separator(app)?,
+            &toggle_details,
             &toggle_file_list,
-            &toggle_pr_panel,
             &toggle_diff_layout,
-            &toggle_single_panel,
             &PredefinedMenuItem::separator(app)?,
             &cycle_theme,
         ],

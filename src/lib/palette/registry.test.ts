@@ -94,14 +94,36 @@ describe('buildItems', () => {
     expect(repo.checkout).toHaveBeenCalledWith('dev');
   });
 
-  it('lists other open repos to switch to, excluding the active one', () => {
-    const a = tabs.open('/repos/alpha');
-    tabs.open('/repos/beta'); // beta becomes active
-    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+  it('lists saved repositories to open, excluding the open one', () => {
+    tabs.open('/repos/beta');
+    const onOpenProject = vi.fn();
+    const items = buildItems({
+      tabs,
+      repo: null,
+      onOpenRepo,
+      onToggleTheme,
+      projects: [
+        { path: '/repos/alpha', name: 'alpha' },
+        { path: '/repos/beta', name: 'beta' },
+      ],
+      onOpenProject,
+    });
     const repoItems = items.filter((i) => i.group === 'Repositories');
     expect(repoItems).toHaveLength(1);
-    expect(repoItems[0].title).toBe('Switch to alpha');
+    expect(repoItems[0].title).toBe('Open alpha');
     repoItems[0].run();
-    expect(tabs.activeId).toBe(a.id);
+    expect(onOpenProject).toHaveBeenCalledWith('/repos/alpha');
+  });
+
+  it('offers every view when a repository is open', () => {
+    const repo = fakeRepo([]);
+    const onShowView = vi.fn();
+    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme, onShowView });
+    const ids = items.map((i) => i.id);
+    for (const v of ['changes', 'history', 'branches', 'stashes', 'prs']) {
+      expect(ids).toContain(`action:show-${v}`);
+    }
+    items.find((i) => i.id === 'action:show-stashes')!.run();
+    expect(onShowView).toHaveBeenCalledWith('stashes');
   });
 });

@@ -258,8 +258,7 @@
 </div>
 
 <style>
-  /* Tab content of the right panel (RightPanel provides the floating shell,
-     tabs and resize handle). */
+  /* The Pull requests view's content (the view area provides the shell). */
   .pr-panel {
     display: flex;
     flex-direction: column;

@@ -24,7 +24,7 @@
   }: {
     repo: RepoStore;
     /** A file was chosen on purpose (click, or Enter on it), not just arrowed
-     *  to. Single panel mode uses it to switch to the diff. */
+     *  to. (Unused for now; the inline preview of SPEC §3.3 hooks in here.) */
     onOpenFile?: () => void;
   } = $props();
 

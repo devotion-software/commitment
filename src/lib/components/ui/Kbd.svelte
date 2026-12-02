@@ -9,18 +9,25 @@
     /** Raw chord, e.g. `Mod+Shift+p`. */
     chord: string | null;
     size?: 'sm' | 'md';
+    /** One keycap for the whole chord (⌘⇧E), as in the redesign's title bar
+     *  and views sidebar, instead of one per key. */
+    single?: boolean;
   }
 
-  let { chord, size = 'sm' }: Props = $props();
+  let { chord, size = 'sm', single = false }: Props = $props();
 
   const keys = $derived(chordKeys(chord));
 </script>
 
 {#if keys.length}
   <span class="kbd kbd--{size}" aria-label={displayChord(chord)}>
-    {#each keys as key, i (i)}
-      <kbd aria-hidden="true">{key}</kbd>
-    {/each}
+    {#if single}
+      <kbd aria-hidden="true">{keys.join('')}</kbd>
+    {:else}
+      {#each keys as key, i (i)}
+        <kbd aria-hidden="true">{key}</kbd>
+      {/each}
+    {/if}
   </span>
 {/if}
 
@@ -39,11 +46,11 @@
     min-width: 18px;
     height: 18px;
     padding: 0 4px;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-border-kbd);
     border-bottom-width: 2px;
     border-radius: var(--radius-sm);
-    background: var(--color-bg-primary);
-    color: var(--color-text-secondary);
+    background: var(--color-bg-control);
+    color: var(--color-text-tertiary);
     font-family: var(--font-family-ui);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);

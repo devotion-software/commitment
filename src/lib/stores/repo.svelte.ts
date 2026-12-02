@@ -50,7 +50,8 @@ export interface Selection {
 }
 
 /** Center-panel mode. */
-export type ViewMode = 'changes' | 'history';
+/** The views in the sidebar (⌘1–⌘5). */
+export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs';
 
 /** The currently-inspected commit in the history view. */
 export interface CommitDetail {

@@ -132,7 +132,7 @@ describe('focusRegionEntry', () => {
     container.remove();
   });
 
-  it('skips a hidden (inert) region, e.g. the hidden projects rail', () => {
+  it('skips a hidden (inert) region, e.g. a hidden page', () => {
     const container = regionFixture();
     const a = container.querySelector('[data-focus-region="a"]')!;
     a.setAttribute('inert', '');

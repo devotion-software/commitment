@@ -1,15 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
-  import TabBar from '$lib/components/TabBar.svelte';
   import RepoView from '$lib/components/RepoView.svelte';
   import ProjectsHome from '$lib/components/ProjectsHome.svelte';
-  import ProjectsRail from '$lib/components/ProjectsRail.svelte';
+  import ViewsSidebar from '$lib/components/ViewsSidebar.svelte';
   import CloneDialog from '$lib/components/CloneDialog.svelte';
   import OpenRepoResolveDialog from '$lib/components/OpenRepoResolveDialog.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
-  import RepoHeader from '$lib/components/header/RepoHeader.svelte';
-  import StatusRow from '$lib/components/StatusRow.svelte';
+  import TitleBar from '$lib/components/header/TitleBar.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useTabs } from '$lib/stores/tabs.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
@@ -17,6 +15,7 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels, FOCUS_PANELS, type FocusPanel } from '$lib/stores/panels.svelte';
+  import type { ViewMode } from '$lib/stores/repo.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import {
@@ -40,7 +39,6 @@
   import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
   import { tick } from 'svelte';
   import { useToast } from '$lib/stores/toast.svelte';
-  import GearIcon from '$lib/components/icons/GearIcon.svelte';
   import type { AppError } from '$lib/types';
 
   const tabs = useTabs();
@@ -64,11 +62,11 @@
   let resolveBusy = $state(false);
   let settingsSection = $state<SettingsSection>('general');
   let restored = $state(false);
-  /** When true, show the projects home screen even if a repo tab is active. */
+  /** When true, show the Repositories page even if a repository is open. */
   let showHome = $state(false);
   /** Force push waiting on confirmation: the repo path, branch and remote. */
   let forcePush = $state<{ path: string; branch: string; remote: string } | null>(null);
-  /** The workspace element — spans the projects rail + repo panels for ←/→ nav. */
+  /** The workspace element — spans the views sidebar + the view for ←/→ nav. */
   let workspaceEl = $state<HTMLElement>();
 
   function openSettings(section: SettingsSection = 'general') {
@@ -92,18 +90,32 @@
     }
   }
 
-  /**
-   * Open a repo path and reveal it. In single-repo mode (tabs disabled) this
-   * replaces whatever was open; with tabs enabled it adds/focuses a tab.
-   */
-  function openProject(path: string) {
-    if (!prefs.current.showTabs) {
-      for (const t of [...tabs.tabs]) {
-        if (t.path !== path) handleCloseTab(t.id);
-      }
+  /** Make `path` the open repository (one at a time), staying on the
+   *  Repositories page if it's showing. */
+  function switchProject(path: string) {
+    for (const t of [...tabs.tabs]) {
+      if (t.path !== path) handleCloseTab(t.id);
     }
     tabs.open(path);
+  }
+
+  /** Open a repository and show it. */
+  function openProject(path: string) {
+    switchProject(path);
     showHome = false;
+  }
+
+  /** ⇧⌘E / the repo name: show the Repositories page, or go back from it. */
+  function toggleRepositories() {
+    showHome = tabs.active ? !showHome : true;
+  }
+
+  /** Switch the open repository to a view (⌘1–⌘5, the views sidebar). */
+  async function showView(view: ViewMode) {
+    if (!tabs.active) return;
+    showHome = false;
+    const repo = useRepo(tabs.active.path);
+    if (repo.view !== view) await repo.setView(view);
   }
 
   async function handleOpenRepo() {
@@ -193,12 +205,12 @@
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
-      onTogglePanel: (key) =>
-        key === 'pr'
-          ? panels.toggleRightTab('prs')
-          : key === 'rail'
-            ? panels.cycleRailMode()
-            : panels.toggleCollapsed(key),
+      onTogglePanel: (key) => panels.toggleCollapsed(key),
+      onShowView: (view) => void showView(view),
+      onRepositories: toggleRepositories,
+      onToggleDetails: () => panels.toggleDetails(),
+      projects: projects.projects,
+      onOpenProject: openProject,
       onOpenSettings: () => openSettings('general'),
       onManageAccounts: () => openSettings('accounts'),
       onEditKeybindings: () => openSettings('keyboard'),
@@ -375,13 +387,14 @@
           case 'refresh':
           case 'switch-branch':
           case 'toggle-projects':
-          case 'toggle-sidebar':
           case 'toggle-file-list':
-          case 'toggle-pr-panel':
+          case 'toggle-details':
           case 'toggle-diff-layout':
           case 'show-changes':
           case 'show-history':
-          case 'toggle-single-panel':
+          case 'show-branches':
+          case 'show-stashes':
+          case 'show-prs':
           case 'commit':
           case 'commit-all':
           case 'force-push':
@@ -418,31 +431,25 @@
     'open-settings': () => openSettings('general'),
     'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
-    'next-tab': () => tabs.selectRelative(1),
-    'prev-tab': () => tabs.selectRelative(-1),
-    'close-tab': () => {
-      if (tabs.activeId) handleCloseTab(tabs.activeId);
-    },
-    'show-changes': () => tabs.active && useRepo(tabs.active.path).setView('changes'),
-    'show-history': () => {
-      if (tabs.active && !showHome) void jumpToPanel('history');
-    },
+    'show-changes': () => void showView('changes'),
+    'show-history': () => void showView('history'),
+    'show-branches': () => void showView('branches'),
+    'show-stashes': () => void showView('stashes'),
+    'show-prs': () => void showView('prs'),
+    'toggle-details': () => panels.toggleDetails(),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
       if (!tabs.active || showHome) return;
       const repo = useRepo(tabs.active.path);
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
-    'toggle-projects': () => panels.cycleRailMode(),
-    'toggle-sidebar': () => panels.toggleCollapsed('sidebar'),
+    'toggle-projects': toggleRepositories,
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
-    'toggle-pr-panel': () => panels.toggleRightTab('prs'),
     'toggle-diff-layout': () => {
       if (!tabs.active) return;
       const repo = useRepo(tabs.active.path);
       repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
     },
-    'toggle-single-panel': toggleSinglePanel,
     commit: () => openCommit('staged'),
     'commit-all': () => openCommit('all'),
     push: () => void remoteAction('push'),
@@ -456,19 +463,17 @@
     },
   };
 
-  // ── Panels: single panel mode + jumping between them ─────────────────────────
+  // ── Jumping between panels with a single key ───────────────────────────────
 
-  /** The repo shown in the workspace (null on the projects home screen). */
+  /** The repo shown in the workspace (null on the Repositories page). */
   function activeRepo() {
     return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
   }
 
-  const PANEL_REGION: Record<FocusPanel, string> = {
-    projects: 'rail',
+  const PANEL_REGION: Partial<Record<FocusPanel, string>> = {
     branches: 'sidebar',
     files: 'changes',
     diff: 'diff',
-    split: 'changes',
     history: 'commits',
     prs: 'pr',
   };
@@ -476,53 +481,36 @@
   /** Focus the panel's list (or the diff) once it has rendered. */
   async function focusPanel(panel: FocusPanel) {
     await tick();
-    const region = workspaceEl?.querySelector<HTMLElement>(
-      `[data-focus-region="${PANEL_REGION[panel]}"]`,
-    );
+    const name = PANEL_REGION[panel];
+    const region = name
+      ? workspaceEl?.querySelector<HTMLElement>(`[data-focus-region="${name}"]`)
+      : null;
     if (region) focusRegionEntry(region);
   }
 
   /**
-   * p / b / f / d / s / r: jump to a panel. In single panel mode it replaces
-   * the visible panel; otherwise it's revealed (if hidden) and focused.
+   * p / b / f / d / h / r: p opens the Repositories page; the others switch to
+   * the view the panel lives in (revealing the diff if details are hidden) and
+   * focus it.
    */
   async function jumpToPanel(panel: FocusPanel) {
-    const repo = tabs.active ? useRepo(tabs.active.path) : null;
-    if (!repo) return;
-    if (panel === 'prs' && !repo.hasForge) {
-      toast.addToast(
-        'No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.',
-        'info',
-        3000,
-      );
+    if (panel === 'projects') {
+      showHome = true;
       return;
     }
-    showHome = false;
-    if (panel === 'files' || panel === 'diff' || panel === 'split') {
-      if (repo.view !== 'changes') await repo.setView('changes');
-    } else if (panel === 'history') {
-      if (repo.view !== 'history') await repo.setView('history');
-    }
-    panels.showPanel(panel);
+    if (!tabs.active) return;
+    const view: ViewMode =
+      panel === 'files' || panel === 'diff'
+        ? 'changes'
+        : panel === 'history'
+          ? 'history'
+          : panel === 'branches'
+            ? 'branches'
+            : 'prs';
+    if (panel === 'diff' && !panels.details) panels.setDetails(true);
+    if (panel === 'files' && panels.collapsed.changes) panels.setCollapsed('changes', false);
+    await showView(view);
     await focusPanel(panel);
-  }
-
-  /** Entering single panel mode keeps you in the panel you were using. */
-  function toggleSinglePanel() {
-    if (!panels.singlePanel) {
-      const fromRegion: Record<string, FocusPanel> = {
-        rail: 'projects',
-        sidebar: 'branches',
-        pr: 'prs',
-        diff: 'diff',
-        commits: 'history',
-        detail: 'history',
-      };
-      const viewPanel = activeRepo()?.view === 'history' ? 'history' : 'split';
-      panels.panel = (lastRegionName && fromRegion[lastRegionName]) || viewPanel;
-    }
-    panels.toggleSinglePanel();
-    void focusPanel(panels.panel);
   }
 
   // ── Commit / push / pull from the keyboard ──────────────────────────────────
@@ -591,7 +579,7 @@
   }
 
   // Horizontal panel navigation: ← / → move focus between adjacent panels
-  // (projects rail ↔ sidebar ↔ list ↔ diff ↔ PR panel). Only hijacked when a
+  // (views sidebar ↔ list ↔ diff / detail). Only hijacked when a
   // list item or the diff itself is focused, so segmented controls, inputs and
   // checkboxes keep their native arrow behaviour.
   function handleRegionNav(e: KeyboardEvent): boolean {
@@ -726,6 +714,17 @@
       helpOpen = true;
       return true;
     }
+    if (e.key === 'p') {
+      e.preventDefault();
+      await jumpToPanel('projects');
+      return true;
+    }
+    // Esc on the Repositories page goes back to the open repository.
+    if (e.key === 'Escape' && showHome && tabs.active) {
+      e.preventDefault();
+      showHome = false;
+      return true;
+    }
     const active = tabs.active && !showHome ? tabs.active : null;
     if (!active) return false;
     const repo = useRepo(active.path);
@@ -739,10 +738,6 @@
       case 'c': {
         e.preventDefault();
         await repo.setView('changes');
-        // The commit box is in the file list; bring it up in single panel mode.
-        if (panels.singlePanel && panels.panel !== 'files' && panels.panel !== 'split') {
-          panels.showPanel('split');
-        }
         await tick();
         document.querySelector<HTMLElement>('[data-commit-message]')?.focus();
         return true;
@@ -751,9 +746,8 @@
         e.preventDefault();
         let input = lastRegion?.querySelector<HTMLElement>('[data-region-filter]') ?? null;
         if (!input) {
-          // No filter in the current panel: filter branches in the side panel.
-          panels.setRightTab('branches');
-          panels.setCollapsed('sidebar', false);
+          // No filter in the current panel: filter branches in the Branches view.
+          await showView('branches');
           await tick();
           input = document.querySelector<HTMLElement>(
             '[data-focus-region="sidebar"] [data-region-filter]',
@@ -815,99 +809,52 @@
 />
 
 <div class="app">
-  <div class="titlebar" data-tauri-drag-region>
-    {#if tabs.active && !showHome}
-      <RepoHeader
-        tab={tabs.active}
-        onOpenProject={openProject}
-        onHome={() => (panels.singlePanel ? void jumpToPanel('projects') : (showHome = true))}
-      />
-    {:else}
-      <span class="title" data-tauri-drag-region>Commitment</span>
-    {/if}
-    <div class="titlebar-actions">
-      {#if panels.singlePanel && tabs.active && !showHome}
-        {@const hasForge = useRepo(tabs.active.path).hasForge}
-        <div class="panel-switch" role="group" aria-label="Panel">
-          {#each FOCUS_PANELS.filter((p) => p.id !== 'prs' || hasForge) as p (p.id)}
-            <button
-              class="panel-btn"
-              class:active={panels.panel === p.id}
-              aria-pressed={panels.panel === p.id}
-              title="{p.label} ({p.key.toUpperCase()})"
-              onclick={() => jumpToPanel(p.id)}
-            >
-              <span class="panel-key">{p.key.toUpperCase()}</span>
-              {#if panels.panel === p.id}<span class="panel-label">{p.label}</span>{/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-      <button
-        class="ghost-btn"
-        title="Settings"
-        aria-label="Settings"
-        onclick={() => openSettings('general')}
-      >
-        <GearIcon width={16} height={16} />
-      </button>
-    </div>
-  </div>
-
-  {#if prefs.current.showTabs}
-    <TabBar {tabs} onOpenRepo={handleOpenRepo} onCloseTab={handleCloseTab} />
-  {/if}
+  <TitleBar
+    repo={tabs.active && !showHome ? useRepo(tabs.active.path) : null}
+    repoName={tabs.active?.name}
+    onRepositories={toggleRepositories}
+    onPalette={() => (paletteOpen = true)}
+  />
 
   <main
     bind:this={workspaceEl}
     onfocusin={onWorkspaceFocusin}
     onfocusout={onWorkspaceFocusout}
     class="workspace"
-    style="--rail-width: {panels.widths.rail}px; --sidebar-width: {panels.widths
-      .sidebar}px; --changes-width: {panels.widths.changes}px;"
+    style="--changes-width: {panels.widths.changes}px;"
   >
     {#if showHome || !tabs.active}
+      <!-- The Repositories page fills the window. Arrowing onto a card opens
+           that repository behind the page; Enter or Open shows it. -->
       <ProjectsHome
-        onOpen={openProject}
+        detailed
+        activePath={tabs.active?.path ?? null}
+        onOpen={switchProject}
         onAddRepo={handleOpenRepo}
         onNewRepo={handleInitRepo}
         onClone={() => (cloneOpen = true)}
+        onActivate={() => (showHome = false)}
       />
-    {:else}
-      {@const single = panels.singlePanel ? panels.panel : null}
-      {#if single === 'projects'}
-        <!-- Single panel mode: the full Projects page (folders, its buttons),
-             with a detail card per project. -->
-        <ProjectsHome
-          detailed
-          activePath={tabs.active.path}
-          onOpen={openProject}
-          onAddRepo={handleOpenRepo}
-          onNewRepo={handleInitRepo}
-          onClone={() => (cloneOpen = true)}
-          onActivate={() => jumpToPanel('split')}
+    {/if}
+    {#if tabs.active}
+      {@const repo = useRepo(tabs.active.path)}
+      <!-- Kept mounted (just hidden) while the Repositories page shows, so the
+           repo's dialogs and list state carry on. -->
+      <div class="repo-region" class:gone={showHome} inert={showHome}>
+        <ViewsSidebar
+          {repo}
+          onView={(v) => void showView(v)}
+          onSettings={() => openSettings('general')}
+          onShortcuts={() => (helpOpen = true)}
         />
-      {:else if !single}
-        <ProjectsRail
-          activePath={tabs.active.path}
-          onOpen={openProject}
-          onHome={() => (showHome = true)}
-        />
-      {/if}
-      <!-- Kept mounted (just hidden) while the projects panel fills the
-           window, so the repo's dialogs and list state carry on. -->
-      <div class="repo-region" class:gone={single === 'projects'} inert={single === 'projects'}>
-        {#key tabs.active.id}
-          <RepoView tab={tabs.active} />
-        {/key}
+        <div class="view-area">
+          {#key tabs.active.id}
+            <RepoView tab={tabs.active} />
+          {/key}
+        </div>
       </div>
     {/if}
   </main>
-
-  <StatusRow
-    repo={tabs.active && !showHome ? useRepo(tabs.active.path) : null}
-    projectCount={projects.projects.length}
-  />
 </div>
 
 <style>
@@ -915,91 +862,7 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    /* The backdrop shows through the gaps around every floating panel — the
-       header included. */
     background: var(--app-background);
-  }
-
-  .titlebar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-2);
-    height: var(--titlebar-height);
-    /* Leave room for the macOS traffic lights (positioned at x=30 in
-       tauri.conf.json): 68px for the buttons plus the usual 16px inset. */
-    padding: 0 var(--spacing-3) 0 84px;
-    background: var(--color-bg-primary);
-    /* Floating panel: gap on top/left/right; the workspace's top padding
-       supplies the gap below, so no bottom margin. */
-    margin: var(--panel-spacing) var(--panel-spacing) 0;
-    border: 1px solid var(--color-border);
-    border-radius: var(--panel-radius);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    opacity: var(--panel-opacity);
-    overflow: hidden;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  .title {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-text-muted);
-    letter-spacing: 0.02em;
-  }
-
-  .titlebar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-1);
-  }
-
-  .ghost-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-sm);
-    color: var(--color-text-muted);
-  }
-  .ghost-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-
-  .panel-switch {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-right: var(--spacing-2);
-  }
-  .panel-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 6px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-  }
-  .panel-btn:hover {
-    background: var(--color-bg-hover);
-    color: var(--color-text-primary);
-  }
-  .panel-btn.active {
-    background: var(--color-bg-active);
-    color: var(--color-text-primary);
-  }
-  .panel-key {
-    font-family: var(--font-family-mono);
-    font-weight: var(--font-weight-semibold);
-  }
-  .panel-label {
-    font-weight: var(--font-weight-medium);
   }
 
   .workspace {
@@ -1007,10 +870,6 @@
     overflow: hidden;
     display: flex;
     min-height: 0;
-    /* Floating-panel layout: gaps between panels over the app backdrop. */
-    gap: var(--panel-spacing);
-    padding: var(--panel-spacing);
-    background: var(--app-background);
   }
 
   .repo-region {
@@ -1021,5 +880,14 @@
   }
   .repo-region.gone {
     display: none;
+  }
+
+  /* The current view. On the classic floating themes it sits inset in the
+     backdrop; the flat themes set --panel-spacing to 0. */
+  .view-area {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    padding: var(--panel-spacing);
   }
 </style>

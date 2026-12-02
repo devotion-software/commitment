@@ -132,7 +132,12 @@
 </script>
 
 <div class="history">
-  <div class="commit-pane" style:width="{panels.widths.history}px" data-focus-region="commits">
+  <div
+    class="commit-pane"
+    class:fill={!panels.details}
+    style:width={panels.details ? `${panels.widths.history}px` : undefined}
+    data-focus-region="commits"
+  >
     <!-- Graph vs plain list is a setting now (Appearance › Show Commit Graph);
          this strip only appears while history loads. -->
     {#if repo.graphLoading}
@@ -187,66 +192,73 @@
         </div>
       {/if}
     </div>
-    <PanelResizer panel="history" edge="right" label="Resize commit list" />
-  </div>
-
-  <div class="detail-pane" data-focus-region="detail">
-    {#if detail}
-      <div class="detail-header selectable">
-        <div class="detail-summary">
-          <span class="detail-summary-text">{detail.info.summary}</span>
-          {#if detail.signature?.signed}
-            <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
-              <KeyIcon width={11} height={11} />
-              {detail.signature.kind ?? 'signed'}
-            </span>
-          {/if}
-          <button
-            class="actions-btn"
-            title="Commit actions"
-            aria-label="Commit actions"
-            aria-haspopup="menu"
-            onclick={openActionsMenu}
-          >
-            <DotsIcon width={14} height={14} />
-          </button>
-        </div>
-        <div class="detail-meta">
-          {detail.info.author} &lt;{detail.info.authorEmail}&gt; · {fmtDate(detail.info.timestamp)}
-        </div>
-        <div class="detail-oid mono">{detail.info.oid}</div>
-        {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
-      </div>
-      <div
-        class="detail-files"
-        role="listbox"
-        aria-label="Commit files"
-        tabindex="-1"
-        bind:this={filesEl}
-        onkeydown={onFileKeydown}
-      >
-        {#each detail.diffs as d, i (d.path)}
-          <button
-            class="detail-file"
-            class:selected={selectedFile === d.path}
-            role="option"
-            aria-selected={selectedFile === d.path}
-            data-nav-index={i}
-            tabindex={(fileIndex < 0 ? i === 0 : fileIndex === i) ? 0 : -1}
-            onclick={() => (selectedFile = d.path)}
-            oncontextmenu={(e) => openFileMenu(e, d.path)}
-          >
-            <span class="glyph {d.status}">{d.status[0].toUpperCase()}</span>
-            <span class="detail-file-name">{d.path}</span>
-          </button>
-        {/each}
-      </div>
-      <!-- No file-name header: the selected file in the list above says which. -->
-      <div class="detail-diff"><DiffViewer diff={currentDiff} showHeader={false} /></div>
-    {:else}
-      <div class="placeholder">Select a commit to view its changes.</div>
+    {#if panels.details}
+      <PanelResizer panel="history" edge="right" label="Resize commit list" />
     {/if}
   </div>
+
+  <!-- ⌘I: the commit detail is the History view's details panel. -->
+  {#if panels.details}
+    <div class="detail-pane" data-focus-region="detail">
+      {#if detail}
+        <div class="detail-header selectable">
+          <div class="detail-summary">
+            <span class="detail-summary-text">{detail.info.summary}</span>
+            {#if detail.signature?.signed}
+              <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
+                <KeyIcon width={11} height={11} />
+                {detail.signature.kind ?? 'signed'}
+              </span>
+            {/if}
+            <button
+              class="actions-btn"
+              title="Commit actions"
+              aria-label="Commit actions"
+              aria-haspopup="menu"
+              onclick={openActionsMenu}
+            >
+              <DotsIcon width={14} height={14} />
+            </button>
+          </div>
+          <div class="detail-meta">
+            {detail.info.author} &lt;{detail.info.authorEmail}&gt; · {fmtDate(
+              detail.info.timestamp,
+            )}
+          </div>
+          <div class="detail-oid mono">{detail.info.oid}</div>
+          {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
+        </div>
+        <div
+          class="detail-files"
+          role="listbox"
+          aria-label="Commit files"
+          tabindex="-1"
+          bind:this={filesEl}
+          onkeydown={onFileKeydown}
+        >
+          {#each detail.diffs as d, i (d.path)}
+            <button
+              class="detail-file"
+              class:selected={selectedFile === d.path}
+              role="option"
+              aria-selected={selectedFile === d.path}
+              data-nav-index={i}
+              tabindex={(fileIndex < 0 ? i === 0 : fileIndex === i) ? 0 : -1}
+              onclick={() => (selectedFile = d.path)}
+              oncontextmenu={(e) => openFileMenu(e, d.path)}
+            >
+              <span class="glyph {d.status}">{d.status[0].toUpperCase()}</span>
+              <span class="detail-file-name">{d.path}</span>
+            </button>
+          {/each}
+        </div>
+        <!-- No file-name header: the selected file in the list above says which. -->
+        <div class="detail-diff"><DiffViewer diff={currentDiff} showHeader={false} /></div>
+      {:else}
+        <div class="placeholder">Select a commit to view its changes.</div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 {#if commitMenu}
@@ -412,6 +424,13 @@
   .ref.tag {
     background: var(--color-ref-tag-bg);
     color: var(--color-ref-tag-text);
+  }
+
+  /* Details hidden: the commit list takes the whole width. */
+  .commit-pane.fill {
+    flex: 1;
+    max-width: none;
+    border-right-width: 0;
   }
 
   .detail-pane {

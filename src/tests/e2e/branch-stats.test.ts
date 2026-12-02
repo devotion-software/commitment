@@ -1,5 +1,5 @@
 /**
- * The full-size branch view (single panel mode): each local branch shows its
+ * The Branches view: each local branch shows its
  * stats — last commit, authors, remote state, divergence from the base
  * branch, uncommitted changes, stashes and creation time.
  */

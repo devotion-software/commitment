@@ -89,7 +89,7 @@ export function isTextEntry(el: Element | null): boolean {
 
 /** Focus a region's entry element. Returns true if something was focused. */
 export function focusRegionEntry(region: Element): boolean {
-  // A hidden (inert) panel — e.g. the projects rail or a collapsed side panel —
+  // A hidden (inert) panel — e.g. a collapsed column —
   // can't take focus; skip it.
   if (region.closest('[inert]')) return false;
   const el =
@@ -144,12 +144,9 @@ export function cycleRegionFocus(
 }
 
 /**
- * Whether a view that just appeared may take focus for itself: not while the
- * user is typing, and not while they're browsing the projects rail (arrowing
- * through projects opens each one — its view mustn't pull focus away).
+ * Whether a view that just appeared may take keyboard focus: not while the
+ * user is typing.
  */
 export function mayGrabFocus(): boolean {
-  const active = document.activeElement;
-  if (isTextEntry(active)) return false;
-  return !active?.closest('[data-focus-region="rail"]');
+  return !isTextEntry(document.activeElement);
 }

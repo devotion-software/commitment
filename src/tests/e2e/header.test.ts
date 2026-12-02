@@ -4,8 +4,8 @@
  * creates a branch from the keyboard.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import type { BranchInfo, RepoStatus } from '$lib/types';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import type { BranchInfo, RepoStatus, StatusEntry } from '$lib/types';
 
 vi.mock('$lib/commands/advanced', () => ({
   stashList: vi.fn().mockResolvedValue([]),
@@ -23,9 +23,10 @@ vi.mock('$lib/commands/advanced', () => ({
 
 import SyncButton from '$lib/components/header/SyncButton.svelte';
 import BranchPicker from '$lib/components/header/BranchPicker.svelte';
-import RepoHeader from '$lib/components/header/RepoHeader.svelte';
+import TitleBar from '$lib/components/header/TitleBar.svelte';
+import ViewsSidebar from '$lib/components/ViewsSidebar.svelte';
 import { usePanels, __resetPanelsStore } from '$lib/stores/panels.svelte';
-import { RepoStore, useRepo } from '$lib/stores/repo.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
 
 function status(over: Partial<RepoStatus> = {}): RepoStatus {
   return {
@@ -38,6 +39,10 @@ function status(over: Partial<RepoStatus> = {}): RepoStatus {
     unstaged: [],
     ...over,
   };
+}
+
+function entry(path: string): StatusEntry {
+  return { path, origPath: null, status: 'modified', staged: false, unstaged: true };
 }
 
 function branch(shorthand: string, isHead = false): BranchInfo {
@@ -144,33 +149,109 @@ describe('BranchPicker', () => {
   });
 });
 
-describe('RepoHeader', () => {
+describe('TitleBar', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetPanelsStore();
   });
 
-  const props = {
-    tab: { id: 't1', path: '/repo', name: 'repo' },
-    onOpenProject: vi.fn(),
-    onHome: vi.fn(),
-  };
+  function setup(view: 'changes' | 'branches' = 'changes') {
+    const repo = new RepoStore('/repo');
+    repo.status = status({ branch: 'feature/a-really-long-branch-name' });
+    repo.view = view;
+    const onRepositories = vi.fn();
+    const onPalette = vi.fn();
+    render(TitleBar, { props: { repo, repoName: 'repo', onRepositories, onPalette } });
+    return { repo, onRepositories, onPalette };
+  }
 
-  it('shows the Changes / History toggle normally', () => {
-    render(RepoHeader, { props });
-    expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument();
+  it('the repo name opens Repositories and the command bar opens the palette', async () => {
+    const { onRepositories, onPalette } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: /^repo/ }));
+    expect(onRepositories).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+    expect(onPalette).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Do something...')).toBeInTheDocument();
   });
 
-  it('has no Pull requests button (the right panel tab and r cover it)', () => {
-    const repo = useRepo('/repo');
-    repo.hasForge = true;
-    render(RepoHeader, { props });
-    expect(screen.queryByRole('button', { name: /Pull requests/ })).toBeNull();
+  it('shows the full branch name and opens the branch picker', async () => {
+    const { repo } = setup();
+    const branch = screen.getByRole('button', { name: /feature\/a-really-long-branch-name/ });
+    await fireEvent.click(branch);
+    expect(repo.branchPickerOpen).toBe(true);
   });
 
-  it('hides it in single panel mode, where History is its own panel', () => {
-    usePanels().setSinglePanel(true);
-    render(RepoHeader, { props });
-    expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
+  it('Show / Hide details toggles the details panel', async () => {
+    setup();
+    const panels = usePanels();
+    await fireEvent.click(screen.getByRole('button', { name: /Hide details/ }));
+    expect(panels.details).toBe(false);
+    expect(screen.getByRole('button', { name: /Show details/ })).toBeInTheDocument();
+  });
+
+  it('has no details toggle on views without a details panel yet', () => {
+    setup('branches');
+    expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
+  });
+
+  it('on the Repositories page there is no repo or branch, just the command bar', () => {
+    render(TitleBar, {
+      props: { repo: null, onRepositories: vi.fn(), onPalette: vi.fn() },
+    });
+    expect(screen.getByText('Repositories')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Command palette' })).toBeInTheDocument();
+  });
+});
+
+describe('ViewsSidebar', () => {
+  function setup() {
+    const repo = new RepoStore('/repo');
+    repo.status = status({
+      staged: [entry('a.ts')],
+      unstaged: [entry('a.ts'), entry('b.ts')],
+    });
+    repo.branches = [
+      branch('main', true),
+      branch('dev'),
+      { ...branch('origin/main'), name: 'refs/remotes/origin/main', isRemote: true },
+    ];
+    const onView = vi.fn();
+    const onSettings = vi.fn();
+    const onShortcuts = vi.fn();
+    render(ViewsSidebar, { props: { repo, onView, onSettings, onShortcuts } });
+    return { repo, onView, onSettings, onShortcuts };
+  }
+
+  it('lists the views with counts, marking the current one', () => {
+    setup();
+    const nav = screen.getByRole('navigation', { name: 'Views' });
+    const changes = within(nav).getByRole('button', { name: /Changes/ });
+    expect(changes).toHaveAttribute('aria-current', 'page');
+    // a.ts is partly staged: it counts once.
+    expect(changes).toHaveTextContent('Changes 2');
+    expect(within(nav).getByRole('button', { name: /Branches/ })).toHaveTextContent('Branches 2');
+    for (const name of ['History', 'Stashes', 'Pull requests', 'Settings', 'All shortcuts']) {
+      expect(within(nav).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
+    }
+  });
+
+  it('clicking a view opens it; Settings and All shortcuts have their own actions', async () => {
+    const { onView, onSettings, onShortcuts } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: /Stashes/ }));
+    expect(onView).toHaveBeenCalledWith('stashes');
+    await fireEvent.click(screen.getByRole('button', { name: /Settings/ }));
+    expect(onSettings).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: /All shortcuts/ }));
+    expect(onShortcuts).toHaveBeenCalled();
+  });
+
+  it('arrows move between views and Enter opens one', async () => {
+    const { onView } = setup();
+    const changes = screen.getByRole('button', { name: /Changes/ });
+    changes.focus();
+    await fireEvent.keyDown(changes, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /History/ }));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(onView).toHaveBeenCalledWith('history');
   });
 });

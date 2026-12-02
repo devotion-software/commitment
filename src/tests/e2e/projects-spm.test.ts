@@ -1,5 +1,5 @@
 /**
- * Single panel mode's Projects panel: the full Projects page (folders and its
+ * The Repositories page: the full Projects page (folders and its
  * buttons) with a detail card per project, navigable with the arrow keys.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -40,7 +40,7 @@ function setup() {
   return { onOpen, onActivate };
 }
 
-describe('Projects panel (single panel mode)', () => {
+describe('Repositories page', () => {
   beforeEach(() => __resetProjectsStore());
 
   it('has the Projects page buttons and shows every folder', () => {

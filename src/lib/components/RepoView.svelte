@@ -7,7 +7,8 @@
   import HistoryView from './HistoryView.svelte';
   import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
-  import RightPanel from './RightPanel.svelte';
+  import Sidebar from './Sidebar.svelte';
+  import PrPanel from './PrPanel.svelte';
   import BisectBar from './BisectBar.svelte';
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
@@ -16,14 +17,10 @@
   import CommitDialog from './CommitDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
-  import { usePreferences } from '$lib/stores/preferences.svelte';
-  import { focusRegionEntry } from '$lib/util/listNav';
-  import { tick, untrack } from 'svelte';
 
   let { tab }: { tab: RepoTab } = $props();
 
   const panels = usePanels();
-  const prefs = usePreferences();
 
   // One store per repo path; re-derives when the active tab changes.
   const repo = $derived(useRepo(tab.path));
@@ -36,46 +33,16 @@
     }
   });
 
-  // Single panel mode: one of the jumpable panels fills the workspace. The
-  // repo-level panels (projects) are handled by the page; here we decide which
-  // of the center columns / right panel show.
-  const single = $derived(panels.singlePanel ? panels.panel : null);
-  const showCenter = $derived(!single || ['files', 'diff', 'split', 'history'].includes(single));
-  const showFiles = $derived(!single || single !== 'diff');
-  const showDiff = $derived(!single || single !== 'files');
-  const showRight = $derived(!single || single === 'branches' || single === 'prs');
-  const rightTab = $derived(single === 'branches' || single === 'prs' ? single : null);
-
-  // Single panel mode: History is its own panel, so switching the view by
-  // other means (the header's Changes / History control, ⌘1 / ⌘2, the palette)
-  // moves to the matching panel. Only the view is tracked here.
-  // On first show (app start, or switching to this tab) the remembered panel
-  // wins instead: a History panel brings up this repo's history.
-  let syncedOnce = false;
+  // History needs the commit graph, however the view was reached (⌘2, the
+  // sidebar, or a repository opening on History by default).
   $effect(() => {
-    const view = repo.view;
-    untrack(() => {
-      const first = !syncedOnce;
-      syncedOnce = true;
-      if (!panels.singlePanel) return;
-      if (first && panels.panel === 'history' && view !== 'history') {
-        repo.setView('history');
-      } else if (view === 'history' && ['files', 'diff', 'split'].includes(panels.panel)) {
-        panels.showPanel('history');
-      } else if (view === 'changes' && panels.panel === 'history') {
-        panels.showPanel('split');
-      }
-    });
+    if (repo.view === 'history' && repo.loadedOnce && repo.graph === null && !repo.graphLoading) {
+      repo.loadGraph();
+    }
   });
 
-  // Single panel mode, file list only: choosing a file opens its diff.
-  let viewEl = $state<HTMLDivElement>();
-  async function openFileDiff() {
-    panels.showPanel('diff');
-    await tick();
-    const region = viewEl?.querySelector<HTMLElement>('[data-focus-region="diff"]');
-    if (region) focusRegionEntry(region);
-  }
+  // ⌘I: the details panel on the right of the view (the diff in Changes).
+  const showDiff = $derived(panels.details);
 
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.
@@ -90,56 +57,60 @@
   });
 </script>
 
-<!-- Changes/history sit in the middle; the tabbed right panel (branches, pull
-     requests) is on the right, so the main work area is centred. -->
-<div class="repo-view" bind:this={viewEl}>
-  {#if showCenter}
-    <div class="center">
-      <BisectBar {repo} />
-      {#if repo.inConflict}
-        <div class="split"><ConflictView {repo} /></div>
-      {:else if repo.view === 'changes'}
-        <div class="split">
-          {#if showFiles}
-            <div
-              class="changes-col"
-              class:collapsed={!single && panels.collapsed.changes}
-              class:fill={single === 'files'}
-              class:no-anim={panels.dragging}
-              data-focus-region="changes"
-            >
-              <ChangesView {repo} onOpenFile={single === 'files' ? openFileDiff : undefined} />
-              {#if !single && !panels.collapsed.changes}
-                <PanelResizer panel="changes" edge="right" label="Resize file list" />
-              {/if}
-            </div>
-          {/if}
-          {#if showDiff}
-            <div class="diff-col" data-focus-region="diff">
-              <div class="diff-body">
-                <DiffViewer
-                  diff={repo.diff}
-                  view={repo.diffView}
-                  actions={diffActions}
-                  busy={repo.busy}
-                />
-              </div>
-            </div>
+<!-- The current view (⌘1–⌘5) fills the area right of the views sidebar. -->
+<div class="repo-view">
+  <div class="center">
+    <BisectBar {repo} />
+    {#if repo.inConflict}
+      <div class="split"><ConflictView {repo} /></div>
+    {:else if repo.view === 'changes'}
+      <div class="split">
+        <div
+          class="changes-col"
+          class:collapsed={showDiff && panels.collapsed.changes}
+          class:fill={!showDiff}
+          class:no-anim={panels.dragging}
+          data-focus-region="changes"
+        >
+          <ChangesView {repo} />
+          {#if showDiff && !panels.collapsed.changes}
+            <PanelResizer panel="changes" edge="right" label="Resize file list" />
           {/if}
         </div>
-      {:else}
-        <div class="split"><HistoryView {repo} /></div>
-      {/if}
-      {#if !prefs.current.showStatusBar}
-        <!-- With the bottom status bar hidden, conflicts and errors still need
-           somewhere to show: a slim strip at the foot of the center panel. -->
-        <StatusBar {repo} />
-      {/if}
-    </div>
-  {/if}
-  {#if showRight}
-    <RightPanel {repo} fill={rightTab} />
-  {/if}
+        {#if showDiff}
+          <div class="diff-col" data-focus-region="diff">
+            <div class="diff-body">
+              <DiffViewer
+                diff={repo.diff}
+                view={repo.diffView}
+                actions={diffActions}
+                busy={repo.busy}
+              />
+            </div>
+          </div>
+        {/if}
+      </div>
+    {:else if repo.view === 'history'}
+      <div class="split"><HistoryView {repo} /></div>
+    {:else if repo.view === 'branches'}
+      <div class="split"><Sidebar {repo} detailed section="branches" /></div>
+    {:else if repo.view === 'stashes'}
+      <div class="split"><Sidebar {repo} section="stashes" /></div>
+    {:else if repo.view === 'prs'}
+      <div class="split" data-focus-region="pr">
+        {#if repo.hasForge}
+          <PrPanel {repo} />
+        {:else}
+          <p class="empty-view">
+            No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.
+          </p>
+        {/if}
+      </div>
+    {/if}
+    <!-- Conflicts and the last error show in a slim strip at the foot of the
+         view (only while there is one). -->
+    <StatusBar {repo} />
+  </div>
 </div>
 
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
@@ -155,8 +126,12 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    /* Gap between the center and right floating panels. */
-    gap: var(--panel-spacing);
+  }
+
+  .empty-view {
+    padding: var(--spacing-4);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
   }
 
   .center {
@@ -193,7 +168,7 @@
     width: 0;
     border-right-width: 0;
   }
-  /* Single panel mode, file list only: it takes the whole width. */
+  /* Details hidden: the file list takes the whole width. */
   .changes-col.fill {
     flex: 1;
     width: auto;

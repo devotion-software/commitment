@@ -189,8 +189,7 @@
 
   // Per-section "is at defaults?" — drives the reset link visibility.
   const generalIsDefault = $derived(
-    prefs.isDefault('showTabs') &&
-      prefs.isDefault('restoreSession') &&
+    prefs.isDefault('restoreSession') &&
       prefs.isDefault('confirmBeforeDiscard') &&
       prefs.isDefault('separateStagingSections') &&
       prefs.isDefault('autoUpdateCheck'),
@@ -198,8 +197,6 @@
   const appearanceIsDefault = $derived(
     prefs.isDefault('defaultView') &&
       prefs.isDefault('defaultDiffView') &&
-      prefs.isDefault('showStatusBar') &&
-      prefs.isDefault('showPanelToggles') &&
       prefs.isDefault('showCommitGraph') &&
       APPEARANCE_KEYS.every((k) => prefs.isDefault(k)) &&
       theme.current === DEFAULT_THEME,
@@ -207,7 +204,6 @@
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
 
   async function resetGeneral() {
-    await prefs.reset('showTabs');
     await prefs.reset('restoreSession');
     await prefs.reset('confirmBeforeDiscard');
     await prefs.reset('separateStagingSections');
@@ -217,8 +213,6 @@
   async function resetAppearance() {
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
-    await prefs.reset('showStatusBar');
-    await prefs.reset('showPanelToggles');
     await prefs.reset('showCommitGraph');
     for (const k of APPEARANCE_KEYS) await prefs.reset(k);
     theme.set(DEFAULT_THEME);
@@ -364,21 +358,6 @@
             </div>
 
             <div class="setting-group">
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="label-text">Use Tabs</span>
-                  <span class="label-hint"
-                    >Keep multiple repositories open in tabs. When off, one repository is open at a
-                    time and you switch from the projects list.</span
-                  >
-                </div>
-                <Checkbox
-                  aria-label="Use Tabs"
-                  checked={prefs.current.showTabs}
-                  onchange={(c) => prefs.set('showTabs', c)}
-                />
-              </div>
-
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="label-text">Restore Previous Session</span>
@@ -579,37 +558,6 @@
                     { value: 'split', label: 'Split' },
                   ]}
                   onchange={(v) => prefs.set('defaultDiffView', v as 'unified' | 'split')}
-                />
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="label-text">Show Status Bar</span>
-                  <span class="label-hint"
-                    >A bar along the bottom showing the branch, its upstream and remote, and the
-                    working-tree state</span
-                  >
-                </div>
-                <Checkbox
-                  aria-label="Show Status Bar"
-                  checked={prefs.current.showStatusBar}
-                  onchange={(c) => prefs.set('showStatusBar', c)}
-                />
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="label-text">Show Panel Buttons</span>
-                  <span class="label-hint"
-                    >Buttons at either end of the status bar to show or hide the projects panel and
-                    the side panel</span
-                  >
-                </div>
-                <Checkbox
-                  aria-label="Show Panel Buttons"
-                  checked={prefs.current.showPanelToggles}
-                  disabled={!prefs.current.showStatusBar}
-                  onchange={(c) => prefs.set('showPanelToggles', c)}
                 />
               </div>
 

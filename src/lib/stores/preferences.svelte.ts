@@ -11,9 +11,6 @@ export interface AppPreferences {
   defaultDiffView: 'unified' | 'split';
   /** Reopen the previous workspace on startup. */
   restoreSession: boolean;
-  /** Show the tab bar and allow multiple repositories open at once. When off,
-   *  one repository is open at a time and you switch via the projects list. */
-  showTabs: boolean;
   /** Check for a newer signed build automatically at startup. */
   autoUpdateCheck: boolean;
   /** Ask for confirmation before discarding a file's changes. */
@@ -22,11 +19,6 @@ export interface AppPreferences {
    *  off (default), files are shown in one list with checkboxes to stage them
    *  inline, GitHub-Desktop style. */
   separateStagingSections: boolean;
-  /** Show the status bar along the bottom of the window. */
-  showStatusBar: boolean;
-  /** Show the show/hide buttons for the left and right panels at either end
-   *  of the status bar (only while the status bar is shown). */
-  showPanelToggles: boolean;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
 
@@ -55,12 +47,9 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultView: 'changes',
   defaultDiffView: 'unified',
   restoreSession: true,
-  showTabs: false,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
   separateStagingSections: false,
-  showStatusBar: true,
-  showPanelToggles: true,
   showCommitGraph: true,
   accent: 'blue',
   customAccent: '#6ea8fe',

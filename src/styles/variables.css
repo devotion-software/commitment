@@ -62,9 +62,13 @@
 
   /* ── Layout dimensions ──────────────────────────────────────────────────── */
   --sidebar-width: 240px;
+  /* The views sidebar (Changes, History, …). */
+  --nav-width: 212px;
   --sidebar-min-width: 160px;
   --sidebar-max-width: 500px;
-  --titlebar-height: 46px;
+  /* Fixed, not scaled by density: the native window buttons are positioned
+     for it (trafficLightPosition in tauri.conf.json centres them at 26px). */
+  --titlebar-height: 52px;
   --tabbar-height: 38px;
   --toolbar-height: 46px;
   --statusbar-height: 30px;

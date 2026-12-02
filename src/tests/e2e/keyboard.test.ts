@@ -98,7 +98,7 @@ describe('changes view keys', () => {
     return { repo, list, stage, unstage, discard };
   }
 
-  it('clicking a file opens it (single panel mode switches to the diff)', async () => {
+  it('clicking a file opens it', async () => {
     const onOpenFile = vi.fn();
     const { repo } = setup(onOpenFile);
     await fireEvent.click(screen.getByRole('option', { name: /a\.ts/ }));
@@ -246,41 +246,15 @@ describe('diff keyboard', () => {
   });
 });
 
-describe('projects rail', () => {
-  it('arrowing onto a project opens it after a short pause (no Enter)', async () => {
-    vi.useFakeTimers();
-    const { default: ProjectsRail } = await import('$lib/components/ProjectsRail.svelte');
-    const { useProjects } = await import('$lib/stores/projects.svelte');
-    const projects = useProjects();
-    projects.projects = [
-      { path: '/a', name: 'alpha', lastOpened: 0, groupId: null, sortOrder: 0 },
-      { path: '/b', name: 'beta', lastOpened: 0, groupId: null, sortOrder: 1 },
-      { path: '/c', name: 'gamma', lastOpened: 0, groupId: null, sortOrder: 2 },
-    ];
-    const onOpen = vi.fn();
-    render(ProjectsRail, { props: { activePath: '/a', onOpen, onHome: vi.fn() } });
-    const list = screen.getByRole('listbox', { name: 'Projects' });
-    await fireEvent.keyDown(list, { key: 'ArrowDown' });
-    await fireEvent.keyDown(list, { key: 'ArrowDown' });
-    // Ran past beta without stopping: nothing opened yet.
-    expect(onOpen).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(200);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledWith('/c');
-    vi.useRealTimers();
-  });
-
-  it('views that appear do not pull focus out of the rail', async () => {
+describe('mayGrabFocus', () => {
+  it('views that appear do not pull focus out of a text field', async () => {
     const { mayGrabFocus } = await import('$lib/util/listNav');
-    const rail = document.createElement('nav');
-    rail.dataset.focusRegion = 'rail';
-    const item = document.createElement('button');
-    rail.appendChild(item);
-    document.body.appendChild(rail);
-    item.focus();
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
     expect(mayGrabFocus()).toBe(false);
-    item.blur();
+    input.blur();
     expect(mayGrabFocus()).toBe(true);
-    rail.remove();
+    input.remove();
   });
 });
