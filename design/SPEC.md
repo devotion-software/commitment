@@ -55,7 +55,7 @@ History, Branches, Stashes, Pull requests.
 - **Current branch** (semibold) with keycap → existing `switch-branch` picker.
 - Centred **command bar**: a button that looks like a search field, placeholder
   **"Do something..."**, keycap ⌘K → existing `CommandPalette`.
-- Right: a **Show / Hide details** icon button (right-sidebar icon, accent tint while
+- Right: a **Show / Hide details** icon button (right-sidebar icon, filled in while
   shown; ⌘I in its tooltip) → toggles the screen's right panel.
 
 **Sidebar** (212px, `--color-bg-chrome`, 1px right border):
@@ -66,6 +66,8 @@ History, Branches, Stashes, Pull requests.
   doesn't use the key itself.
 - Current view: `--color-bg-active` background, semibold.
 - Bottom: **Settings** ⌘, and **All shortcuts ?** (existing `KeyboardHelp`).
+- Collapsible: ⌘B (`toggle-sidebar`) or the sidebar icon button at the left of
+  the title bar hides / shows it; remembered between launches.
 
 Map to code: `Sidebar.svelte` (views), `header/` (title bar), `RepoView.svelte`
 (view switching), `KeyboardHelp`, `CommandPalette`.

@@ -211,6 +211,7 @@
       onShowView: (view) => void showView(view),
       onRepositories: toggleRepositories,
       onToggleDetails: () => panels.toggleDetails(),
+      onToggleSidebar: () => panels.toggleSidebar(),
       projects: projects.projects,
       onOpenProject: openProject,
       onOpenSettings: () => openSettings('appearance'),
@@ -392,6 +393,7 @@
           case 'toggle-projects':
           case 'toggle-file-list':
           case 'toggle-details':
+          case 'toggle-sidebar':
           case 'toggle-diff-layout':
           case 'show-changes':
           case 'show-history':
@@ -442,6 +444,7 @@
     'show-stashes': () => void showViewByKey('stashes'),
     'show-prs': () => void showViewByKey('prs'),
     'toggle-details': () => panels.toggleDetails(),
+    'toggle-sidebar': () => panels.toggleSidebar(),
     refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
     'switch-branch': () => {
       if (!tabs.active || showHome) return;
@@ -906,12 +909,14 @@
       <!-- Kept mounted (just hidden) while the Repositories page shows, so the
            repo's dialogs and list state carry on. -->
       <div class="repo-region" class:gone={showHome} inert={showHome}>
-        <ViewsSidebar
-          {repo}
-          onView={(v) => void showView(v)}
-          onSettings={() => openSettings('appearance')}
-          onShortcuts={() => (helpOpen = true)}
-        />
+        {#if panels.sidebar}
+          <ViewsSidebar
+            {repo}
+            onView={(v) => void showView(v)}
+            onSettings={() => openSettings('appearance')}
+            onShortcuts={() => (helpOpen = true)}
+          />
+        {/if}
         <div class="view-area">
           {#key tabs.active.id}
             <RepoView tab={tabs.active} onManageAccounts={() => openSettings('accounts')} />

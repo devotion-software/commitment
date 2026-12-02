@@ -41,6 +41,7 @@ const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history'];
 
 const STORAGE_KEY = 'commitment_panels';
 const DETAILS_KEY = 'commitment_details';
+const SIDEBAR_KEY = 'commitment_sidebar';
 
 type Widths = Record<PanelKey, number>;
 type Collapsed = Record<PanelKey, boolean>;
@@ -88,11 +89,19 @@ function load(): Persisted {
   return { widths, collapsed };
 }
 
-function loadDetails(): boolean {
+function loadShown(key: string): boolean {
   try {
-    return localStorage.getItem(DETAILS_KEY) !== 'hidden';
+    return localStorage.getItem(key) !== 'hidden';
   } catch {
     return true;
+  }
+}
+
+function saveShown(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? 'shown' : 'hidden');
+  } catch {
+    // Storage unavailable — still applies this session.
   }
 }
 
@@ -102,6 +111,8 @@ export class PanelsStore {
   /** The current view's right-hand details panel (⌘I): the diff in Changes,
    *  the commit detail in History. */
   details = $state(true);
+  /** The views sidebar on the left (⌘B). */
+  sidebar = $state(true);
   /** True while a resize drag is in progress — panels suppress their width
    *  transition so dragging tracks the pointer instead of lagging behind it. */
   dragging = $state(false);
@@ -110,16 +121,22 @@ export class PanelsStore {
     const loaded = load();
     this.widths = loaded.widths;
     this.collapsed = loaded.collapsed;
-    this.details = loadDetails();
+    this.details = loadShown(DETAILS_KEY);
+    this.sidebar = loadShown(SIDEBAR_KEY);
   }
 
   setDetails(on: boolean): void {
     this.details = on;
-    try {
-      localStorage.setItem(DETAILS_KEY, on ? 'shown' : 'hidden');
-    } catch {
-      // Storage unavailable — still applies this session.
-    }
+    saveShown(DETAILS_KEY, on);
+  }
+
+  setSidebar(on: boolean): void {
+    this.sidebar = on;
+    saveShown(SIDEBAR_KEY, on);
+  }
+
+  toggleSidebar(): void {
+    this.setSidebar(!this.sidebar);
   }
 
   toggleDetails(): void {

@@ -16,6 +16,8 @@ export interface PaletteContext {
   onRepositories?: () => void;
   /** Show or hide the current view's details panel. */
   onToggleDetails?: () => void;
+  /** Show or hide the views sidebar on the left. */
+  onToggleSidebar?: () => void;
   /** Saved repositories, offered as "Open …" items. */
   projects?: { path: string; name: string }[];
   /** Open a saved repository. */
@@ -145,6 +147,17 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         shortcut: chord('toggle-details'),
         keywords: ['details', 'diff', 'panel', 'right', 'hide', 'show'],
         run: ctx.onToggleDetails,
+      });
+    }
+    if (ctx.onToggleSidebar) {
+      items.push({
+        id: 'action:toggle-sidebar',
+        title: 'Show / Hide Sidebar',
+        subtitle: 'The views list on the left',
+        group: 'Actions',
+        shortcut: chord('toggle-sidebar'),
+        keywords: ['sidebar', 'views', 'left', 'collapse', 'expand', 'hide', 'show'],
+        run: ctx.onToggleSidebar,
       });
     }
     if (ctx.onTogglePanel) {

@@ -359,6 +359,13 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         Some("cmd+k"),
     )?;
     let toggle_projects = MenuItem::with_id(app, "toggle-projects", "Repos", true, None::<&str>)?;
+    let toggle_sidebar = MenuItem::with_id(
+        app,
+        "toggle-sidebar",
+        "Show / Hide Sidebar",
+        true,
+        None::<&str>,
+    )?;
     let toggle_details = MenuItem::with_id(
         app,
         "toggle-details",
@@ -398,6 +405,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &command_palette,
             &toggle_projects,
             &PredefinedMenuItem::separator(app)?,
+            &toggle_sidebar,
             &toggle_details,
             &toggle_file_list,
             &toggle_diff_layout,

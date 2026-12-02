@@ -105,6 +105,13 @@ describe('PanelsStore', () => {
     expect(new PanelsStore().details).toBe(true);
   });
 
+  it('the sidebar is shown by default and remembers being hidden', () => {
+    const p = new PanelsStore();
+    expect(p.sidebar).toBe(true);
+    p.toggleSidebar();
+    expect(new PanelsStore().sidebar).toBe(false);
+  });
+
   it('usePanels returns a stable singleton', () => {
     expect(usePanels()).toBe(usePanels());
   });

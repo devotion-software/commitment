@@ -16,6 +16,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import BranchPicker from './BranchPicker.svelte';
   import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
+  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
 
   interface Props {
     /** The open repository, or null on the Repositories page. */
@@ -128,6 +129,18 @@
        (None in full screen, where the buttons are hidden.) -->
   {#if !fullscreen}
     <div class="lights" data-tauri-drag-region></div>
+  {/if}
+
+  {#if repo}
+    <button
+      class="btn icon"
+      aria-pressed={panels.sidebar}
+      aria-label={panels.sidebar ? 'Hide sidebar' : 'Show sidebar'}
+      title={`${panels.sidebar ? 'Hide' : 'Show'} the sidebar${keyHint('toggle-sidebar')}`}
+      onclick={() => panels.toggleSidebar()}
+    >
+      <SidebarLeftIcon />
+    </button>
   {/if}
 
   <div class="crumbs" data-tauri-drag-region>
@@ -325,17 +338,18 @@
     }
   }
 
-  /* Show / hide details: an icon button, tinted while the panel is shown. */
+  /* Show / hide the sidebar and the details: icon buttons, filled in while
+     their panel is shown. */
   .btn.icon {
+    flex-shrink: 0;
     justify-content: center;
     width: var(--control-height);
     padding: 0;
     color: var(--color-text-muted);
   }
   .btn.icon[aria-pressed='true'] {
-    background: var(--color-accent-faint);
-    border-color: var(--color-accent-border);
-    color: var(--color-accent-text);
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
   }
 
   .actions {
