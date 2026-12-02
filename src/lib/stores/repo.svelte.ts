@@ -77,6 +77,10 @@ function errorMessage(e: unknown): string {
  * Per-tab repository state. One instance per open repo, keyed by path — never a
  * global singleton, so multiple repos stay isolated (see plan §8).
  */
+/** History loads commits a page at a time, up to the backend's cap. */
+const GRAPH_PAGE = 500;
+const GRAPH_MAX = 20_000;
+
 /** `all`: everything; `files`: a working-tree / index change only. */
 export type RefreshScope = 'all' | 'files';
 
@@ -377,6 +381,24 @@ export class RepoStore {
   }
 
   private graphRequest = 0;
+
+  /** How many commits History loads; "Load more" adds a page. (The walk is
+   *  lazy, so a page costs about its own size, wherever it starts.) */
+  graphLimit = $state(GRAPH_PAGE);
+
+  /** The last load filled the limit, so there may be older commits. */
+  get hasMoreHistory(): boolean {
+    const n = this.graph?.commits.length ?? 0;
+    return n > 0 && n >= this.graphLimit && this.graphLimit < GRAPH_MAX;
+  }
+
+  /** History's "Load more": the next page of older commits. */
+  async loadMoreHistory(): Promise<void> {
+    if (!this.hasMoreHistory || this.graphLoading) return;
+    this.graphLimit = Math.min(GRAPH_MAX, this.graphLimit + GRAPH_PAGE);
+    await this.loadGraph();
+  }
+
   async loadGraph(): Promise<void> {
     // Only the latest request lands (a filter change can overtake a refresh).
     const n = ++this.graphRequest;
@@ -384,7 +406,7 @@ export class RepoStore {
     try {
       const graph = await git.getCommitGraph(
         this.path,
-        undefined,
+        this.graphLimit,
         this.historyFilter === 'branch' ? 'branch' : 'all',
       );
       if (n === this.graphRequest) this.graph = graph;

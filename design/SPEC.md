@@ -213,6 +213,8 @@ Built to fit a narrow column (the diff panel is often open). Two blocks:
 
 Map to code: `HistoryView.svelte`, `CommitGraph.svelte`.
 
+- The list loads 500 commits at a time: **Load older commits** at its foot
+  (or ↓ off the last commit) adds the next 500, up to 20,000.
 - Filter chips above the list: **This branch + main** (default) · **All
   branches** · **Only mine**. Hint: ↑↓ move · ⏎ open · F filter.
 - List in a card: graph (56px) · ref pills · message · author (100px) · when

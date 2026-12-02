@@ -185,6 +185,24 @@ describe('RepoStore', () => {
     expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
   });
 
+  it('History loads 500 commits, and Load more asks for the next 500', async () => {
+    const page = (n: number) => ({
+      commits: Array.from({ length: n }, (_, i) => ({ oid: `c${i}` })),
+      edges: [],
+      columns: 1,
+    });
+    mocked.getCommitGraph.mockResolvedValueOnce(page(500) as never);
+    const store = new RepoStore('/repo');
+    await store.loadGraph();
+    expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 500, 'branch');
+    expect(store.hasMoreHistory).toBe(true);
+    mocked.getCommitGraph.mockResolvedValueOnce(page(730) as never);
+    await store.loadMoreHistory();
+    expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 1000, 'branch');
+    // Fewer than asked for: that's everything.
+    expect(store.hasMoreHistory).toBe(false);
+  });
+
   it('a files-only refresh reloads just status and the operation state', async () => {
     const store = new RepoStore('/repo');
     await store.refresh('files');

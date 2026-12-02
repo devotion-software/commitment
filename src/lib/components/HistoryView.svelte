@@ -194,6 +194,18 @@
       stepFile(e.key === ']' ? 1 : -1);
       return;
     }
+    // ↓ off the last commit loads older ones and carries on into them.
+    if (
+      plain &&
+      !e.shiftKey &&
+      e.key === 'ArrowDown' &&
+      commitIndex === commits.length - 1 &&
+      repo.hasMoreHistory
+    ) {
+      e.preventDefault();
+      void loadMore(true);
+      return;
+    }
     handleListKeydown(e, {
       count: commits.length,
       index: commitIndex,
@@ -347,6 +359,17 @@
       }
     });
   });
+
+  // ── Load more: the next page of older commits ──────────────────────────────
+  async function loadMore(moveOn = false) {
+    const last = commits.length - 1;
+    await repo.loadMoreHistory();
+    await tick();
+    if (moveOn && commits[last + 1]) {
+      void pick(commits[last + 1].oid);
+      focusListItem(listEl, last + 1);
+    }
+  }
 
   // ── Go to branch: jump to a branch's latest commit ─────────────────────────
   let jumpOpen = $state(false);
@@ -583,6 +606,11 @@
             {/each}
           </ul>
         </div>
+        {#if repo.hasMoreHistory}
+          <button class="load-more" disabled={repo.graphLoading} onclick={() => void loadMore()}>
+            {repo.graphLoading ? 'Loading…' : 'Load older commits'}
+          </button>
+        {/if}
       {/if}
     </section>
   </div>
@@ -925,6 +953,20 @@
     font-weight: var(--font-weight-semibold);
   }
 
+  .load-more {
+    display: block;
+    width: 100%;
+    padding: 10px var(--spacing-4);
+    color: var(--color-accent-text);
+    font-size: var(--font-size-sm);
+    text-align: center;
+  }
+  .load-more:hover:not(:disabled) {
+    background: var(--color-bg-row-hover);
+  }
+  .load-more:disabled {
+    color: var(--color-text-faint);
+  }
   .commit-rows {
     position: relative;
   }

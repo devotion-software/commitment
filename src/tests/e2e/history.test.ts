@@ -167,6 +167,20 @@ describe('HistoryView', () => {
     expect(screen.queryByRole('dialog', { name: 'Go to branch' })).toBeNull();
   });
 
+  it('offers older commits when the list is full, and ↓ off the end loads them', async () => {
+    const repo = setup();
+    repo.graphLimit = 2; // the fixture's two commits fill it
+    const more = vi.spyOn(repo, 'loadMoreHistory').mockResolvedValue();
+    await tick();
+    await fireEvent.click(screen.getByRole('button', { name: 'Load older commits' }));
+    expect(more).toHaveBeenCalledTimes(1);
+    const list = screen.getByRole('listbox', { name: 'Commit history' });
+    repo.selectedCommit = 'bbbbbbb2';
+    await tick();
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(more).toHaveBeenCalledTimes(2);
+  });
+
   it('rows start just past the graph, however many lanes it has', () => {
     setup(2);
     const list = screen.getByRole('listbox', { name: 'Commit history' });
