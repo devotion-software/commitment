@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   UnpushedCommit,
+  Person,
+  Contributor,
   BranchComparison,
   BranchInfo,
   BranchStats,
@@ -236,6 +238,16 @@ export function searchCommits(path: string, query: string, limit?: number): Prom
 
 export function listTreeFiles(path: string, limit?: number): Promise<string[]> {
   return invoke<string[]>('list_tree_files', { path, limit: limit ?? null });
+}
+
+/** The repo's git-config identity (`user.name` / `user.email`), if set. */
+export function gitIdentity(path: string): Promise<Person | null> {
+  return invoke<Person | null>('git_identity', { path });
+}
+
+/** Recent authors on HEAD, most commits first (for co-author trailers). */
+export function contributors(path: string): Promise<Contributor[]> {
+  return invoke<Contributor[]>('contributors', { path });
 }
 
 /** Commits on HEAD not on its remote yet (newest first, at most `limit`). */

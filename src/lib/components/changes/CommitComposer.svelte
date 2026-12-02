@@ -1,0 +1,993 @@
+<!--
+  CommitComposer — the commit box at the foot of the Staged card (SPEC §3.5),
+  built to fit a narrow column:
+
+  1. One message field: the summary on the first line (with a 72-character
+     counter) and, below a hairline, the description. ⏎ in the summary opens /
+     moves to the description; ⌘⏎ commits from either.
+  2. A footer row: who the commit is by (account chip → menu, ⌘U), add a
+     co-author, and Commit N files.
+
+  A mismatch warning (account vs the repo's remote) and the secret-scan
+  findings appear between the two.
+-->
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { Account, Contributor } from '$lib/types';
+  import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { contributors as loadContributors, type CommitAuthor } from '$lib/commands/git';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { plural } from '$lib/util/wording';
+  import { shortRemote } from '$lib/util/projectFormat';
+  import { onMount, tick } from 'svelte';
+
+  interface Props {
+    repo: RepoStore;
+    /** Open Settings › Accounts. */
+    onManageAccounts?: () => void;
+    /** Esc, or after committing: back to the file lists. */
+    onBackToFiles?: () => void;
+  }
+
+  let { repo, onManageAccounts, onBackToFiles }: Props = $props();
+
+  const accounts = useAccounts();
+  const kb = useKeybindings();
+  onMount(() => accounts.load());
+
+  /** The summary's soft limit: past it the counter warns (never blocks). */
+  const SUMMARY_LIMIT = 72;
+
+  // ── The message: summary + blank line + description ────────────────────────
+  // The draft is saved per repository as the whole message, so it survives
+  // switching views, branches or projects, and restarts.
+
+  let summary = $state('');
+  let description = $state('');
+  let descOpen = $state(false);
+  let draftPath: string | null = null;
+  let draftVersion = -1;
+
+  /** The commit message these fields make. */
+  const message = $derived(
+    description.trim() ? `${summary.trim()}\n\n${description.trimEnd()}` : summary.trim(),
+  );
+
+  $effect.pre(() => {
+    const path = repo.path;
+    const version = repo.draftVersion;
+    if (path === draftPath && version === draftVersion) return;
+    draftPath = path;
+    draftVersion = version;
+    const draft = getCommitDraft(path);
+    const nl = draft.indexOf('\n');
+    summary = nl < 0 ? draft : draft.slice(0, nl);
+    description = nl < 0 ? '' : draft.slice(nl + 1).replace(/^\n+/, '');
+    descOpen = description.length > 0;
+  });
+  $effect(() => {
+    const text = description ? `${summary}\n\n${description}` : summary;
+    if (draftPath) setCommitDraft(draftPath, text);
+  });
+
+  let summaryEl = $state<HTMLInputElement>();
+  let descEl = $state<HTMLTextAreaElement>();
+
+  async function openDescription(focus: boolean) {
+    descOpen = true;
+    if (!focus) return;
+    await tick();
+    descEl?.focus();
+  }
+
+  const staged = $derived(repo.status?.staged ?? []);
+  const canCommit = $derived(staged.length > 0 && summary.trim().length > 0 && !repo.busy);
+
+  async function doCommit(force = false) {
+    if (!canCommit && !force) return;
+    const committed = await repo.commit(message, force, author);
+    if (committed) {
+      summary = '';
+      description = '';
+      descOpen = false;
+      await tick();
+      onBackToFiles?.();
+    }
+  }
+
+  function onFieldKeydown(e: KeyboardEvent, field: 'summary' | 'description') {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void doCommit();
+    } else if (e.key === 'Escape') {
+      // Step back out of the message to the file list (the draft is kept).
+      e.preventDefault();
+      onBackToFiles?.();
+    } else if (field === 'summary' && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void openDescription(true);
+    }
+  }
+
+  // ── Who the commit is by ───────────────────────────────────────────────────
+  // A linked account with an email, or the repo's git-config identity.
+
+  /** Accounts that carry an email can serve as a git commit identity. */
+  const authorAccounts = $derived(accounts.accounts.filter((a) => a.email));
+  const chosen = $derived(authorAccounts.find((a) => a.id === repo.commitAuthorId) ?? null);
+  const author = $derived<CommitAuthor | null>(
+    chosen && chosen.email
+      ? { name: chosen.displayName || chosen.username, email: chosen.email }
+      : null,
+  );
+
+  const PROVIDERS: Record<string, string> = {
+    github: 'GitHub',
+    gitlab: 'GitLab',
+    bitbucket: 'Bitbucket',
+  };
+  const accountName = (a: Account) => a.displayName || a.username;
+  const accountKind = (a: Account) => PROVIDERS[a.provider] ?? a.host;
+
+  /** Who's shown on the chip: the chosen account, else git config. */
+  const who = $derived(
+    chosen
+      ? { name: accountName(chosen), email: chosen.email ?? '', kind: accountKind(chosen) }
+      : {
+          name: repo.identity?.name ?? 'No name set',
+          email: repo.identity?.email ?? 'Set user.email in git config',
+          kind: 'git config',
+        },
+  );
+
+  const signed = $derived(!!repo.signing?.signCommits);
+  const signingText = $derived(
+    signed ? `Signed with ${repo.signing?.format === 'ssh' ? 'SSH' : 'GPG'} key` : 'Not signed',
+  );
+
+  function initials(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2);
+    return letters.toUpperCase();
+  }
+
+  /** A stable avatar colour per email, from the theme's accent-ish tokens. */
+  const AVATAR_COLOURS = [
+    'var(--color-accent)',
+    'var(--color-warning)',
+    'var(--color-success)',
+    'var(--color-info)',
+    'var(--color-danger)',
+  ];
+  function avatarColour(seed: string): string {
+    let h = 0;
+    for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    return AVATAR_COLOURS[Math.abs(h) % AVATAR_COLOURS.length];
+  }
+
+  const chipTitle = $derived.by(() => {
+    const k = kb.chordFor('pick-commit-account');
+    const keys = k ? ` (${k.replace('Mod+', '⌘').replace(/\+/g, '').toUpperCase()})` : '';
+    return `Commit as ${who.name} <${who.email}> · ${who.kind} · ${signingText}${keys}`;
+  });
+
+  // The menu: git config first, then each linked account; 1–9 pick.
+  type Choice = { id: string | null; name: string; email: string; detail: string };
+  const choices = $derived<Choice[]>([
+    {
+      id: null,
+      name: repo.identity?.name ?? 'Git config',
+      email: repo.identity?.email ?? '',
+      detail: `From git config · ${signingText}`,
+    },
+    ...authorAccounts.map((a) => ({
+      id: a.id,
+      name: accountName(a),
+      email: a.email ?? '',
+      detail: `${accountKind(a)} · ${a.host} · ${signingText}`,
+    })),
+  ]);
+
+  let menuEl = $state<HTMLDivElement>();
+  let chipEl = $state<HTMLButtonElement>();
+
+  function pick(id: string | null) {
+    repo.setCommitAuthor(id);
+    repo.accountMenuOpen = false;
+    chipEl?.focus();
+  }
+
+  // Focus the menu's current row when it opens (by click or ⌘U).
+  $effect(() => {
+    if (!repo.accountMenuOpen) return;
+    void tick().then(() => {
+      const current = menuEl?.querySelector<HTMLElement>('[aria-checked="true"]');
+      (current ?? menuEl?.querySelector<HTMLElement>('[role="menuitemradio"]'))?.focus();
+    });
+  });
+
+  function onMenuKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      repo.accountMenuOpen = false;
+      chipEl?.focus();
+      return;
+    }
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= Math.min(9, choices.length)) {
+      e.preventDefault();
+      pick(choices[n - 1].id);
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const items = [...(menuEl?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      const next = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+      next?.focus();
+    }
+  }
+
+  // Close a popover on a click outside it.
+  function closeOnOutside(node: HTMLElement, close: () => void) {
+    const onDown = (e: PointerEvent) => {
+      if (!node.contains(e.target as Node)) close();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return { destroy: () => window.removeEventListener('pointerdown', onDown, true) };
+  }
+
+  // ── Mismatch: the account's host isn't where this repo lives ───────────────
+  const remote = $derived.by(() => {
+    const name = repo.status?.upstream?.split('/')[0];
+    return (
+      repo.remotes.find((r) => r.name === name) ??
+      repo.remotes.find((r) => r.name === 'origin') ??
+      repo.remotes[0] ??
+      null
+    );
+  });
+  const remoteShort = $derived(remote ? shortRemote(remote.url) : '');
+  const mismatch = $derived(
+    !!chosen && !!remoteShort && !remoteShort.toLowerCase().startsWith(chosen.host.toLowerCase()),
+  );
+
+  // ── Co-authors ─────────────────────────────────────────────────────────────
+  let coOpen = $state(false);
+  let coFilter = $state('');
+  let people = $state<Contributor[]>([]);
+
+  async function openCoAuthors() {
+    coOpen = !coOpen;
+    if (!coOpen) return;
+    coFilter = '';
+    people = await loadContributors(repo.path).catch(() => []);
+  }
+
+  const coChoices = $derived(
+    people
+      .filter((p) => p.email.toLowerCase() !== who.email.toLowerCase())
+      .filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(coFilter.trim().toLowerCase()))
+      .slice(0, 8),
+  );
+
+  /** Add a `Co-authored-by:` trailer to the end of the description. */
+  async function addCoAuthor(p: Contributor) {
+    const trailer = `Co-authored-by: ${p.name} <${p.email}>`;
+    if (!description.includes(trailer)) {
+      const body = description.trimEnd();
+      const sep = !body ? '' : /\nCo-authored-by: [^\n]*$/.test(`\n${body}`) ? '\n' : '\n\n';
+      description = `${body}${sep}${trailer}`;
+    }
+    coOpen = false;
+    await openDescription(false);
+  }
+
+  // ── Secret-scan findings ───────────────────────────────────────────────────
+  const confidenceOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const sortedFindings = $derived(
+    [...repo.secretFindings].sort(
+      (a, b) => confidenceOrder[a.confidence] - confidenceOrder[b.confidence],
+    ),
+  );
+  const findingFiles = $derived([...new Set(sortedFindings.map((f) => f.file))]);
+
+  async function unstageFlagged(file: string) {
+    await repo.unstage(file);
+    repo.secretFindings = repo.secretFindings.filter((f) => f.file !== file);
+  }
+</script>
+
+<div class="composer">
+  <!-- 1. The message field -->
+  <div class="msgbox">
+    <div class="summary-row">
+      <input
+        bind:this={summaryEl}
+        bind:value={summary}
+        class="summary"
+        aria-label="Commit summary"
+        placeholder="Summary (required)"
+        data-commit-message
+        autocomplete="off"
+        spellcheck="true"
+        onkeydown={(e) => onFieldKeydown(e, 'summary')}
+      />
+      <span
+        class="counter"
+        class:over={summary.length > SUMMARY_LIMIT}
+        title="Keep the summary under {SUMMARY_LIMIT} characters so it reads well everywhere"
+        >{summary.length} / {SUMMARY_LIMIT}</span
+      >
+      <button
+        class="icon-btn"
+        aria-label={descOpen ? 'Hide description' : 'Show description'}
+        title={descOpen ? 'Hide description' : 'Add a description (or press ⏎ in the summary)'}
+        onclick={() => (descOpen ? (descOpen = false) : openDescription(true))}
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path
+            d={descOpen ? 'M2 6.5l3-3 3 3' : 'M2 3.5l3 3 3-3'}
+            stroke="currentColor"
+            stroke-width="1.5"
+            fill="none"
+          />
+        </svg>
+      </button>
+    </div>
+    {#if descOpen}
+      <div class="hairline"></div>
+      <textarea
+        bind:this={descEl}
+        bind:value={description}
+        class="description"
+        aria-label="Commit description"
+        placeholder="Description: why is this change needed? (optional)"
+        onkeydown={(e) => onFieldKeydown(e, 'description')}
+      ></textarea>
+    {/if}
+  </div>
+
+  <!-- Warnings: account mismatch, then secret-scan findings -->
+  {#if mismatch && chosen}
+    <div class="warn" role="note">
+      ⚠ This repo's remote is {remoteShort}. Commits from {chosen.email} won't be linked to your
+      {chosen.host} profile.
+    </div>
+  {/if}
+  {#if sortedFindings.length > 0}
+    <div class="warn secrets" role="alert">
+      <div class="warn-head">
+        <strong>
+          ⚠ {plural(sortedFindings.length, 'possible secret')} in the staged changes
+        </strong>
+        <button class="link" onclick={() => repo.dismissSecretFindings()}>Dismiss</button>
+      </div>
+      <ul class="findings">
+        {#each sortedFindings as f (f.file + f.line + f.ruleId + f.snippet)}
+          <li>
+            <span class="conf {f.confidence}">{f.confidence}</span>
+            <span class="mono">{f.file}:{f.line}</span>
+            <span class="rule">{f.ruleName}</span>
+          </li>
+        {/each}
+      </ul>
+      <div class="warn-actions">
+        {#each findingFiles as file (file)}
+          <button class="small-btn" disabled={repo.busy} onclick={() => unstageFlagged(file)}
+            >Unstage {file.split('/').pop()}</button
+          >
+        {/each}
+        <button class="small-btn danger" disabled={repo.busy} onclick={() => doCommit(true)}
+          >Commit anyway</button
+        >
+      </div>
+    </div>
+  {/if}
+
+  <!-- 2. Footer: who, co-author, Commit -->
+  <div class="footer">
+    <div class="pop-anchor">
+      <button
+        bind:this={chipEl}
+        class="chip"
+        aria-haspopup="menu"
+        aria-expanded={repo.accountMenuOpen}
+        title={chipTitle}
+        onclick={() => (repo.accountMenuOpen = !repo.accountMenuOpen)}
+      >
+        <span class="avatar" style:background={avatarColour(who.email)} aria-hidden="true"
+          >{initials(who.name)}</span
+        >
+        <span class="who">
+          <span class="who-name">{who.name} <span class="who-kind">· {who.kind}</span></span>
+          <span class="who-email">{who.email}</span>
+        </span>
+        <span class="lock" class:signed aria-label={signingText}>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <rect x="2" y="5.5" width="8" height="5.5" rx="1.2" fill="currentColor" />
+            <path
+              d="M4 5.5V4a2 2 0 0 1 4 0v1.5"
+              stroke="currentColor"
+              stroke-width="1.3"
+              fill="none"
+            />
+          </svg>
+        </span>
+        <svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M2 6.5l3-3 3 3" stroke="currentColor" stroke-width="1.5" fill="none" />
+        </svg>
+      </button>
+
+      {#if repo.accountMenuOpen}
+        <div
+          class="menu"
+          role="menu"
+          tabindex="-1"
+          aria-label="Commit as"
+          bind:this={menuEl}
+          onkeydown={onMenuKeydown}
+          use:closeOnOutside={() => (repo.accountMenuOpen = false)}
+        >
+          <div class="menu-head">Commit as…</div>
+          {#each choices as c, i (c.id ?? 'git-config')}
+            {@const current = c.id === (chosen?.id ?? null)}
+            <button
+              class="menu-row"
+              class:current
+              role="menuitemradio"
+              aria-checked={current}
+              onclick={() => pick(c.id)}
+            >
+              <span class="avatar sm" style:background={avatarColour(c.email)} aria-hidden="true"
+                >{initials(c.name)}</span
+              >
+              <span class="row-text">
+                <span>{c.name} <span class="faint">{c.email}</span></span>
+                <span class="row-detail">{c.detail}</span>
+              </span>
+              <span class="check" aria-hidden="true">{current ? '✓' : ''}</span>
+              {#if i < 9}<Kbd single chord={String(i + 1)} />{/if}
+            </button>
+          {/each}
+          <div class="menu-sep"></div>
+          <button
+            class="menu-row plain"
+            role="menuitemcheckbox"
+            aria-checked={repo.rememberAuthor}
+            onclick={() => repo.setRememberAuthor(!repo.rememberAuthor)}
+          >
+            <span class="tick" class:on={repo.rememberAuthor} aria-hidden="true">✓</span>
+            Remember for {repo.path.split('/').pop()}
+          </button>
+          <button
+            class="menu-row plain"
+            role="menuitem"
+            onclick={() => {
+              repo.accountMenuOpen = false;
+              onManageAccounts?.();
+            }}
+          >
+            <span class="grow">Manage accounts…</span>
+            <Kbd single chord={kb.chordFor('open-settings')} />
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <div class="pop-anchor">
+      <button
+        class="square"
+        aria-label="Add co-author"
+        title="Add co-author"
+        aria-expanded={coOpen}
+        onclick={openCoAuthors}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="6" cy="5" r="2.6" stroke="currentColor" stroke-width="1.4" fill="none" />
+          <path
+            d="M1.5 13.5c.6-2.6 2.4-4 4.5-4s3.9 1.4 4.5 4"
+            stroke="currentColor"
+            stroke-width="1.4"
+            fill="none"
+          />
+          <path d="M12.5 5v5M10 7.5h5" stroke="currentColor" stroke-width="1.4" />
+        </svg>
+      </button>
+      {#if coOpen}
+        <div
+          class="menu co"
+          role="dialog"
+          aria-label="Add co-author"
+          use:closeOnOutside={() => (coOpen = false)}
+        >
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="co-filter"
+            placeholder="Find a contributor"
+            aria-label="Find a contributor"
+            autofocus
+            bind:value={coFilter}
+            onkeydown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                coOpen = false;
+              } else if (e.key === 'Enter' && coChoices[0]) {
+                e.preventDefault();
+                void addCoAuthor(coChoices[0]);
+              }
+            }}
+          />
+          {#each coChoices as p (p.email)}
+            <button class="menu-row" onclick={() => addCoAuthor(p)}>
+              <span class="avatar sm" style:background={avatarColour(p.email)} aria-hidden="true"
+                >{initials(p.name)}</span
+              >
+              <span class="row-text">
+                <span>{p.name}</span>
+                <span class="row-detail">{p.email} · {plural(p.commits, 'commit')}</span>
+              </span>
+            </button>
+          {:else}
+            <p class="menu-empty">No other contributors found.</p>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    <span class="grow"></span>
+
+    <button class="commit" disabled={!canCommit} onclick={() => doCommit()}>
+      Commit {plural(staged.length, 'file')}
+      <Kbd single chord="Mod+Enter" />
+    </button>
+  </div>
+</div>
+
+<style>
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: var(--spacing-3) 18px 14px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg-secondary);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  }
+
+  /* ── Message field ── */
+  .msgbox {
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-tertiary);
+    overflow: hidden;
+    transition:
+      border-color var(--duration-state) var(--ease-out),
+      box-shadow var(--duration-state) var(--ease-out);
+  }
+  .msgbox:hover {
+    border-color: var(--color-line);
+  }
+  .msgbox:focus-within {
+    border-color: var(--color-accent-border);
+    box-shadow: 0 0 0 3px var(--color-accent-faint);
+  }
+  .summary-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding-right: var(--spacing-2);
+  }
+  .summary {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 var(--spacing-3);
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-size: 14px;
+    font-weight: var(--font-weight-semibold);
+  }
+  .summary::placeholder,
+  .description::placeholder {
+    color: var(--color-text-faint);
+    font-weight: var(--font-weight-normal);
+  }
+  .counter {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+    white-space: nowrap;
+  }
+  .counter.over {
+    color: var(--color-warning-text);
+  }
+  .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-faint);
+  }
+  .icon-btn:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+  .hairline {
+    height: 1px;
+    margin: 0 var(--spacing-3);
+    background: var(--color-border);
+  }
+  .description {
+    display: block;
+    width: 100%;
+    min-height: 84px;
+    padding: 10px var(--spacing-3);
+    border: 0;
+    outline: none;
+    resize: vertical;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-md);
+    line-height: 1.5;
+    animation: reveal var(--duration-reveal) var(--ease-out) both;
+  }
+
+  /* ── Warnings ── */
+  .warn {
+    padding: 7px 10px;
+    border: 1px solid var(--color-warning-border);
+    border-radius: var(--radius-md);
+    background: var(--color-warning-subtle);
+    color: var(--color-warning-text);
+    font-size: var(--font-size-sm);
+    animation: reveal var(--duration-reveal) var(--ease-out) both;
+  }
+  .warn-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-2);
+  }
+  .findings {
+    margin: 6px 0;
+    padding: 0;
+    list-style: none;
+    max-height: 120px;
+    overflow-y: auto;
+  }
+  .findings li {
+    display: flex;
+    gap: var(--spacing-2);
+    align-items: center;
+    padding: 2px 0;
+    font-size: var(--font-size-xs);
+  }
+  .conf {
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+    font-size: 9px;
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    background: var(--color-bg-active);
+    color: var(--color-text-muted);
+  }
+  .conf.high {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger-text);
+  }
+  .conf.medium {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning-text);
+  }
+  .rule {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+  }
+  .warn-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--spacing-2);
+  }
+  .small-btn {
+    height: var(--control-height-sm);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .small-btn.danger {
+    border-color: var(--color-danger);
+    background: var(--color-danger);
+    color: var(--color-text-on-accent);
+  }
+  .small-btn:disabled {
+    opacity: 0.5;
+  }
+  .link {
+    color: var(--color-warning-text);
+    font-size: var(--font-size-sm);
+    text-decoration: underline;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+  }
+  .grow {
+    flex: 1;
+  }
+  .pop-anchor {
+    position: relative;
+    min-width: 0;
+  }
+  .chip,
+  .square,
+  .commit {
+    display: inline-flex;
+    align-items: center;
+    height: 40px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
+  }
+  .chip:hover,
+  .square:hover {
+    background: var(--color-bg-hover);
+  }
+  .chip:active,
+  .square:active,
+  .commit:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .chip {
+    gap: 9px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 10px 0 6px;
+    text-align: left;
+  }
+  .avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    color: var(--color-text-on-accent);
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .avatar.sm {
+    width: 24px;
+    height: 24px;
+    font-size: 9px;
+  }
+  .who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .who-name {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .who-kind {
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text-faint);
+  }
+  .who-email {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .lock {
+    display: flex;
+    flex-shrink: 0;
+    color: var(--color-line);
+  }
+  .lock.signed {
+    color: var(--color-success-text);
+  }
+  .chev {
+    flex-shrink: 0;
+    color: var(--color-text-faint);
+  }
+  .square {
+    justify-content: center;
+    width: 40px;
+    color: var(--color-text-secondary);
+  }
+  .commit {
+    gap: var(--spacing-2);
+    flex-shrink: 0;
+    padding: 0 var(--spacing-4);
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+  }
+  .commit:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
+  }
+  .commit:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .commit :global(kbd) {
+    background: var(--color-accent-press);
+    border-color: var(--color-accent-press);
+    color: var(--color-text-on-accent);
+  }
+
+  /* ── Menus (open upwards from the footer) ── */
+  .menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 400px;
+    max-width: calc(100vw - 48px);
+    padding: 6px;
+    border: 1px solid var(--color-border-kbd);
+    border-radius: var(--radius-lg);
+    /* Opaque even where the control colour is translucent (classic themes). */
+    background:
+      linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
+    box-shadow: var(--shadow-overlay);
+    transform-origin: bottom left;
+    animation: pop var(--duration-menu) var(--ease-out) both;
+  }
+  .menu.co {
+    width: 320px;
+  }
+  .menu-head {
+    padding: 6px var(--spacing-2) var(--spacing-1);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .menu-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px var(--spacing-2);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-md);
+    text-align: left;
+  }
+  .menu-row:hover,
+  .menu-row:focus-visible {
+    background: var(--color-bg-hover);
+    outline: none;
+  }
+  .menu-row.current {
+    background: var(--color-accent-subtle);
+  }
+  .menu-row.plain {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .row-text > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-detail {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .faint {
+    color: var(--color-text-faint);
+  }
+  .check {
+    width: 16px;
+    color: var(--color-accent);
+    font-weight: 700;
+  }
+  .tick {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--color-line);
+    border-radius: var(--radius-sm);
+    color: transparent;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .tick.on {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+  .menu-sep {
+    height: 1px;
+    margin: var(--spacing-1) 0;
+    background: var(--color-border);
+  }
+  .co-filter {
+    height: var(--control-height);
+    margin-bottom: var(--spacing-1);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+  }
+  .menu-empty {
+    margin: 0;
+    padding: var(--spacing-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
+  }
+  .mono {
+    font-family: var(--font-family-mono);
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+</style>

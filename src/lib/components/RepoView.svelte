@@ -18,7 +18,14 @@
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
 
-  let { tab }: { tab: RepoTab } = $props();
+  let {
+    tab,
+    onManageAccounts,
+  }: {
+    tab: RepoTab;
+    /** Open Settings › Accounts (the commit composer's account menu). */
+    onManageAccounts?: () => void;
+  } = $props();
 
   const panels = usePanels();
 
@@ -70,7 +77,7 @@
       <div class="split" style="--diff-width: {panels.widths.diff}px">
         {#if !diffFills}
           <div class="changes-col" data-focus-region="changes">
-            <ChangesView {repo} />
+            <ChangesView {repo} {onManageAccounts} />
           </div>
         {/if}
         {#if showDiff}

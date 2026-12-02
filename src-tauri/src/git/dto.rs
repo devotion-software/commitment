@@ -240,6 +240,23 @@ pub struct OperationState {
     pub conflicted: Vec<String>,
 }
 
+/// A name and email: the repo's git-config identity, or a contributor.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub name: String,
+    pub email: String,
+}
+
+/// Someone who has committed on this branch, with how many commits.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contributor {
+    pub name: String,
+    pub email: String,
+    pub commits: usize,
+}
+
 /// A commit on the current branch that isn't on its remote yet, with its
 /// line counts against its first parent (the Changes view's Committed card).
 #[derive(Debug, Clone, Serialize)]

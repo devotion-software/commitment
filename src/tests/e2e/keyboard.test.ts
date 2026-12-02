@@ -194,7 +194,7 @@ describe('changes view keys', () => {
 
   it('Esc in the commit message steps back to the file list', async () => {
     setup();
-    const box = screen.getByPlaceholderText('Commit message (c)');
+    const box = screen.getByPlaceholderText('Summary (required)');
     box.focus();
     await fireEvent.keyDown(box, { key: 'Escape' });
     expect(document.activeElement?.closest('[role="listbox"]')).not.toBeNull();

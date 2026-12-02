@@ -1,0 +1,155 @@
+/**
+ * The commit composer (SPEC §3.5): one message field (summary + description),
+ * then who the commit is by, a co-author button and Commit.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import type { RepoStatus, Account } from '$lib/types';
+
+vi.mock('$lib/commands/credentials', () => ({
+  listAccounts: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('$lib/commands/git', async (orig) => ({
+  ...(await orig<typeof import('$lib/commands/git')>()),
+  contributors: vi.fn().mockResolvedValue([
+    { name: 'Tom Ellis', email: 'tom@acme.com', commits: 12 },
+    { name: 'Priya Shah', email: 'priya@acme.com', commits: 30 },
+  ]),
+}));
+
+import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
+import { useAccounts } from '$lib/stores/accounts.svelte';
+
+const entry = (path: string) => ({
+  path,
+  origPath: null,
+  status: 'modified' as const,
+  staged: true,
+  unstaged: false,
+  additions: 1,
+  deletions: 0,
+});
+
+function setup() {
+  const repo = new RepoStore('/work/acme-web');
+  repo.status = {
+    branch: 'main',
+    upstream: 'origin/main',
+    ahead: 0,
+    behind: 0,
+    detached: false,
+    staged: [entry('a.ts'), entry('b.ts')],
+    unstaged: [],
+  } as RepoStatus;
+  repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
+  repo.identity = { name: 'Priya Shah', email: 'priya@acme.com' };
+  const commit = vi.spyOn(repo, 'commit').mockResolvedValue(true);
+  const onBackToFiles = vi.fn();
+  const onManageAccounts = vi.fn();
+  render(CommitComposer, { props: { repo, onBackToFiles, onManageAccounts } });
+  const summary = screen.getByRole('textbox', { name: 'Commit summary' });
+  return { repo, commit, summary, onBackToFiles, onManageAccounts };
+}
+
+describe('CommitComposer', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useAccounts().accounts = [];
+  });
+
+  it('⏎ in the summary opens the description; ⌘⏎ commits summary + description', async () => {
+    const { commit, summary, onBackToFiles } = setup();
+    expect(screen.queryByRole('textbox', { name: 'Commit description' })).toBeNull();
+    await fireEvent.input(summary, { target: { value: 'Add address step' } });
+    await fireEvent.keyDown(summary, { key: 'Enter' });
+    await tick();
+    const desc = screen.getByRole('textbox', { name: 'Commit description' });
+    expect(document.activeElement).toBe(desc);
+    await fireEvent.input(desc, { target: { value: 'Collect it in one step.' } });
+    await fireEvent.keyDown(desc, { key: 'Enter', metaKey: true });
+    expect(commit).toHaveBeenCalledWith('Add address step\n\nCollect it in one step.', false, null);
+    await tick();
+    expect(onBackToFiles).toHaveBeenCalled();
+  });
+
+  it('counts the summary against 72 and warns past it, without blocking', async () => {
+    const { summary } = setup();
+    await fireEvent.input(summary, { target: { value: 'x'.repeat(80) } });
+    const counter = screen.getByText('80 / 72');
+    expect(counter).toHaveClass('over');
+    expect(screen.getByRole('button', { name: /Commit 2 files/ })).toBeEnabled();
+  });
+
+  it('shows the git-config identity when no account is chosen', () => {
+    setup();
+    const chip = screen.getByRole('button', { name: /Priya Shah/ });
+    expect(chip).toHaveTextContent('git config');
+    expect(chip).toHaveTextContent('priya@acme.com');
+  });
+
+  it('the account menu opens upwards, 1–9 pick, and the choice is remembered', async () => {
+    const work: Account = {
+      id: 'acc-work',
+      provider: 'github',
+      host: 'github.com',
+      username: 'priya',
+      displayName: 'Priya Shah',
+      email: 'priya@acme.com',
+      authType: 'oauth',
+      createdAt: 0,
+    };
+    useAccounts().accounts = [work];
+    const { repo } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: /Priya Shah/ }));
+    const menu = screen.getByRole('menu', { name: 'Commit as' });
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2);
+    await fireEvent.keyDown(menu, { key: '2' });
+    expect(repo.commitAuthorId).toBe('acc-work');
+    expect(screen.queryByRole('menu')).toBeNull();
+    // Remembered for this repo.
+    expect(new RepoStore('/work/acme-web').commitAuthorId).toBe('acc-work');
+  });
+
+  it('warns when the chosen account is on a different host from the remote', async () => {
+    useAccounts().accounts = [
+      {
+        id: 'acc-lab',
+        provider: 'gitlab',
+        host: 'gitlab.com',
+        username: 'ps',
+        displayName: 'P. Shah',
+        email: 'pshah@lab.ac.uk',
+        authType: 'pat',
+        createdAt: 0,
+      },
+    ];
+    const { repo } = setup();
+    repo.setCommitAuthor('acc-lab');
+    await tick();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "This repo's remote is github.com/acme/web. Commits from pshah@lab.ac.uk won't be linked",
+    );
+  });
+
+  it('Add co-author inserts a Co-authored-by trailer, skipping the author', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add co-author' }));
+    await tick();
+    await tick();
+    const picker = screen.getByRole('dialog', { name: 'Add co-author' });
+    expect(within(picker).queryByText('Priya Shah')).toBeNull();
+    await fireEvent.click(within(picker).getByText('Tom Ellis'));
+    await tick();
+    const desc = screen.getByRole('textbox', { name: 'Commit description' }) as HTMLTextAreaElement;
+    expect(desc.value).toBe('Co-authored-by: Tom Ellis <tom@acme.com>');
+  });
+
+  it('Manage accounts… opens Settings', async () => {
+    const { onManageAccounts } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: /Priya Shah/ }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Manage accounts/ }));
+    expect(onManageAccounts).toHaveBeenCalled();
+  });
+});

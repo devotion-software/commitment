@@ -455,6 +455,12 @@
     push: () => void remoteAction('push'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
+    'pick-commit-account': () => {
+      const repo = activeRepo();
+      if (!repo || repo.inConflict) return;
+      void repo.setView('changes');
+      repo.accountMenuOpen = !repo.accountMenuOpen;
+    },
     stash: () => {
       const repo = activeRepo();
       if (repo && !repo.inConflict) void repo.stashSave(null, true);
@@ -852,7 +858,7 @@
         />
         <div class="view-area">
           {#key tabs.active.id}
-            <RepoView tab={tabs.active} />
+            <RepoView tab={tabs.active} onManageAccounts={() => openSettings('accounts')} />
           {/key}
         </div>
       </div>

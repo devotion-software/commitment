@@ -75,6 +75,8 @@ pub fn run() {
             commands::git::discard_selected_lines,
             // Commit
             commands::git::create_commit,
+            commands::git::git_identity,
+            commands::git::contributors,
             commands::git::amend_commit,
             // Branches
             commands::git::list_branches,

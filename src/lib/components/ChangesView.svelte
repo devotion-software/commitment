@@ -6,25 +6,20 @@
    * panel is closed; with it open, choosing a file shows it there.
    */
   import type { RepoStore, ChangesSection } from '$lib/stores/repo.svelte';
-  import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
   import type { StatusEntry } from '$lib/types';
-  import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
-  import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
-  import Select from '$lib/components/ui/Select.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import SectionCard from '$lib/components/changes/SectionCard.svelte';
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
+  import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
-  import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
-  import type { CommitAuthor } from '$lib/commands/git';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
@@ -33,50 +28,16 @@
 
   let {
     repo,
+    onManageAccounts,
   }: {
     repo: RepoStore;
+    /** Open Settings › Accounts (from the composer's account menu). */
+    onManageAccounts?: () => void;
   } = $props();
 
   const prefs = usePreferences();
   const panels = usePanels();
-  const accounts = useAccounts();
   const kb = useKeybindings();
-
-  // Load linked accounts once so the commit-author picker can populate. The
-  // store is a shared singleton, so this is cheap and idempotent.
-  onMount(() => accounts.load());
-
-  // Accounts that carry an email can serve as a git commit identity.
-  const authorAccounts = $derived(accounts.accounts.filter((a) => a.email));
-
-  const authorLabel = (a: (typeof authorAccounts)[number]) =>
-    `${a.displayName || a.username} <${a.email}>`;
-
-  // The identity to commit as: the account matching the repo's chosen id, or
-  // null to fall back to the repo's git-config user.name/user.email.
-  const selectedAuthor = $derived.by<CommitAuthor | null>(() => {
-    const a = authorAccounts.find((x) => x.id === repo.commitAuthorId);
-    return a && a.email ? { name: a.displayName || a.username, email: a.email } : null;
-  });
-
-  // The draft message is saved per repository, so it survives switching to
-  // History, to another branch or project, and app restarts.
-  let message = $state('');
-  let draftPath: string | null = null;
-  let draftVersion = -1;
-  $effect.pre(() => {
-    const path = repo.path;
-    const version = repo.draftVersion;
-    if (path !== draftPath || version !== draftVersion) {
-      draftPath = path;
-      draftVersion = version;
-      message = getCommitDraft(path);
-    }
-  });
-  $effect(() => {
-    const text = message;
-    if (draftPath) setCommitDraft(draftPath, text);
-  });
 
   let pendingDiscard = $state<string | null>(null);
   let fileMenu = $state<{
@@ -101,7 +62,6 @@
   const staged = $derived(repo.status?.staged ?? []);
   const changedByPath = $derived(new Map(changed.map((e) => [e.path, e])));
   const stagedByPath = $derived(new Map(staged.map((e) => [e.path, e])));
-  const canCommit = $derived(staged.length > 0 && message.trim().length > 0 && !repo.busy);
 
   const entries = (side: Side) => (side === 'changed' ? changed : staged);
   const isStagedSide = (side: Side) => side === 'staged';
@@ -297,24 +257,6 @@
     else if (staged.length) focusListItem(listEl('staged'), 0);
   }
 
-  async function doCommit(force = false) {
-    if (!canCommit && !force) return;
-    const committed = await repo.commit(message.trim(), force, selectedAuthor);
-    if (committed) {
-      message = '';
-      // Back to the files (if any are left) so the keyboard carries on.
-      await tick();
-      focusFileList();
-    }
-  }
-
-  const confidenceOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
-  const sortedFindings = $derived(
-    [...repo.secretFindings].sort(
-      (a, b) => confidenceOrder[a.confidence] - confidenceOrder[b.confidence],
-    ),
-  );
-
   // ── Committed and On <forge> ───────────────────────────────────────────────
   // Their full contents (commit list, Push / Fetch / Pull) arrive in SPEC §14
   // step 5; for now each says where the branch stands.
@@ -440,79 +382,7 @@
           Nothing staged yet. Pick files in Changed and press Space, or Stage all.
         </p>
       {/if}
-      <div class="commit-box">
-        {#if repo.secretFindings.length > 0}
-          <div class="secret-warning" role="alert">
-            <div class="secret-head">
-              <span class="secret-title">
-                <WarningIcon width={13} height={13} />
-                {repo.secretFindings.length} potential secret{repo.secretFindings.length === 1
-                  ? ''
-                  : 's'} detected
-              </span>
-              <button
-                class="secret-dismiss"
-                aria-label="Dismiss"
-                onclick={() => repo.dismissSecretFindings()}
-                ><CloseIcon width={14} height={14} /></button
-              >
-            </div>
-            <ul class="secret-list">
-              {#each sortedFindings as f (f.file + f.line + f.ruleId + f.snippet)}
-                <li class="secret-item">
-                  <span class="secret-conf {f.confidence}">{f.confidence}</span>
-                  <span class="secret-loc mono">{f.file}:{f.line}</span>
-                  <span class="secret-rule">{f.ruleName}</span>
-                  <span class="secret-snippet mono">{f.snippet}</span>
-                </li>
-              {/each}
-            </ul>
-            <div class="secret-actions">
-              <button class="ghost" onclick={() => repo.dismissSecretFindings()}>Review</button>
-              <button class="danger" disabled={repo.busy} onclick={() => doCommit(true)}>
-                Commit anyway
-              </button>
-            </div>
-          </div>
-        {/if}
-
-        <textarea
-          bind:value={message}
-          placeholder="Commit message (c)"
-          rows="3"
-          data-commit-message
-          title="Commit with ⌘↵ · Esc to go back to the files"
-          onkeydown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-              e.preventDefault();
-              doCommit();
-            } else if (e.key === 'Escape') {
-              // Step back out of the message to the file list (the draft is kept).
-              e.preventDefault();
-              focusFileList();
-            }
-          }}
-        ></textarea>
-        {#if authorAccounts.length > 0}
-          <label class="author-row">
-            <span class="author-label">Author</span>
-            <Select
-              size="sm"
-              aria-label="Commit author"
-              value={repo.commitAuthorId ?? ''}
-              onchange={(v) => (repo.commitAuthorId = v || null)}
-              options={[
-                { value: '', label: 'Default (git config)' },
-                ...authorAccounts.map((a) => ({ value: a.id, label: authorLabel(a) })),
-              ]}
-              style="flex:1;min-width:0"
-            />
-          </label>
-        {/if}
-        <button class="commit-btn" disabled={!canCommit} onclick={() => doCommit()}>
-          Commit {staged.length} file{staged.length === 1 ? '' : 's'}
-        </button>
-      </div>
+      <CommitComposer {repo} {onManageAccounts} onBackToFiles={focusFileList} />
     </SectionCard>
 
     {@render arrow()}
@@ -935,161 +805,11 @@
     white-space: nowrap;
   }
 
-  .secret-warning {
-    border: 1px solid var(--color-warning);
-    border-radius: var(--radius-md);
-    background: var(--color-warning-subtle);
-    margin-bottom: var(--spacing-2);
-    overflow: hidden;
-  }
-  .secret-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--spacing-1) var(--spacing-2);
-  }
-  .secret-title {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-warning);
-  }
-  .secret-dismiss {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--color-text-muted);
-  }
-  .secret-dismiss:hover {
-    color: var(--color-text-primary);
-  }
-  .secret-list {
-    list-style: none;
-    max-height: 120px;
-    overflow-y: auto;
-    padding: 0 var(--spacing-2);
-  }
-  .secret-item {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    padding: 2px 0;
-    font-size: var(--font-size-xs);
-  }
-  .secret-conf {
-    padding: 0 4px;
-    border-radius: var(--radius-xs);
-    text-transform: uppercase;
-    font-size: 9px;
-    font-weight: var(--font-weight-semibold);
-  }
-  .secret-conf.high {
-    background: var(--color-danger-subtle);
-    color: var(--color-danger);
-  }
-  .secret-conf.medium {
-    background: var(--color-warning-subtle);
-    color: var(--color-warning);
-  }
-  .secret-conf.low {
-    background: var(--color-bg-active);
-    color: var(--color-text-muted);
-  }
-  .secret-loc {
-    color: var(--color-text-secondary);
-    flex-shrink: 0;
-  }
-  .secret-rule {
-    color: var(--color-text-muted);
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .secret-snippet {
-    color: var(--color-text-muted);
-  }
-  .secret-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--spacing-2);
-    padding: var(--spacing-2);
-  }
-  .secret-actions .ghost {
-    padding: 2px var(--spacing-3);
-    border-radius: var(--radius-sm);
-    color: var(--color-text-secondary);
-  }
-  .secret-actions .ghost:hover {
-    background: var(--color-bg-hover);
-  }
-  .secret-actions .danger {
-    padding: 2px var(--spacing-3);
-    border-radius: var(--radius-sm);
-    background: var(--color-danger);
-    color: var(--color-text-on-accent);
-  }
-  .secret-actions .danger:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
   .mono {
     font-family: var(--font-family-mono);
   }
 
   .mono {
     font-family: var(--font-family-mono);
-  }
-
-  /* The commit box moves into its full composer in SPEC §14 step 5. */
-  .commit-box {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-2);
-    padding: var(--spacing-3) 18px;
-    border-top: 1px solid var(--color-border);
-    background: var(--color-bg-secondary);
-    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-  }
-
-  textarea {
-    resize: none;
-    padding: var(--spacing-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-primary);
-    -webkit-user-select: text;
-    user-select: text;
-  }
-  textarea:focus {
-    outline: none;
-    border-color: var(--color-accent);
-  }
-
-  .author-row {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    min-width: 0;
-  }
-  .author-label {
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    flex-shrink: 0;
-  }
-
-  .commit-btn {
-    padding: var(--spacing-2);
-    background: var(--color-accent);
-    color: var(--color-text-on-accent);
-    border-radius: var(--radius-md);
-    font-weight: var(--font-weight-medium);
-  }
-  .commit-btn:disabled {
-    background: var(--color-bg-active);
-    color: var(--color-text-disabled);
-    cursor: not-allowed;
   }
 </style>

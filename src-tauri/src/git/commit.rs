@@ -2,7 +2,7 @@
 
 use git2::{Repository, Signature};
 
-use super::dto::CommitInfo;
+use super::dto::{CommitInfo, Contributor, Person};
 use crate::error::CommitmentError;
 
 /// An explicit author/committer identity chosen for a commit (e.g. from a
@@ -27,6 +27,46 @@ fn signature(
         Ok(sig) => Ok(sig.to_owned()),
         Err(_) => Ok(Signature::now("Commitment", "commitment@localhost")?),
     }
+}
+
+/// The repo's git-config identity (`user.name` / `user.email`), if set — who
+/// a commit is authored as when no account is chosen.
+pub fn git_identity(repo: &Repository) -> Option<Person> {
+    let sig = repo.signature().ok()?;
+    Some(Person {
+        name: sig.name()?.to_string(),
+        email: sig.email()?.to_string(),
+    })
+}
+
+/// People who authored the last `scan` commits on HEAD, most commits first
+/// (for `Co-authored-by:` trailers). Grouped by email.
+pub fn contributors(repo: &Repository, scan: usize) -> Result<Vec<Contributor>, CommitmentError> {
+    let mut walk = repo.revwalk()?;
+    match repo.head() {
+        Ok(head) => walk.push(head.peel_to_commit()?.id())?,
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    }
+    let mut by_email: Vec<Contributor> = Vec::new();
+    for oid in walk.take(scan) {
+        let commit = repo.find_commit(oid?)?;
+        let author = commit.author();
+        let (Some(name), Some(email)) = (author.name(), author.email()) else {
+            continue;
+        };
+        let key = email.to_lowercase();
+        match by_email.iter_mut().find(|c| c.email.to_lowercase() == key) {
+            Some(c) => c.commits += 1,
+            None => by_email.push(Contributor {
+                name: name.to_string(),
+                email: email.to_string(),
+                commits: 1,
+            }),
+        }
+    }
+    by_email.sort_by(|a, b| b.commits.cmp(&a.commits).then(a.name.cmp(&b.name)));
+    Ok(by_email)
 }
 
 /// Create a commit from the current index on top of HEAD (or as the root commit
@@ -118,6 +158,28 @@ mod tests {
     use crate::git::stage::stage_file;
     use crate::git::status::get_status;
     use crate::git::test_support::{init_repo, write_file};
+
+    #[test]
+    fn contributors_are_grouped_by_email_most_commits_first() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        assert!(contributors(&repo, 100).unwrap().is_empty());
+        let dir = repo.workdir().unwrap().to_path_buf();
+        let commit_as = |name: &str, email: &str, n: u8| {
+            write_file(&dir, "f.txt", &format!("{name}{n}"));
+            stage_file(&repo, "f.txt").unwrap();
+            let who = Identity { name, email };
+            create_commit(&repo, &format!("c{n}"), Some(&who)).unwrap();
+        };
+        commit_as("Ann", "ann@example.com", 1);
+        commit_as("Bo", "bo@example.com", 2);
+        commit_as("Ann", "ANN@example.com", 3);
+        let people = contributors(&repo, 100).unwrap();
+        assert_eq!(people.len(), 2);
+        assert_eq!(people[0].name, "Ann");
+        assert_eq!(people[0].commits, 2);
+        assert_eq!(people[1].email, "bo@example.com");
+    }
 
     #[test]
     fn create_commit_on_unborn_branch_makes_root_commit() {

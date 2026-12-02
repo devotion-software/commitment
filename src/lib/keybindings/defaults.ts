@@ -79,6 +79,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+s',
   },
   {
+    id: 'pick-commit-account',
+    label: 'Commit As…',
+    category: 'Changes',
+    defaultChord: 'Mod+u',
+  },
+  {
     id: 'stash',
     label: 'Stash All',
     category: 'Changes',

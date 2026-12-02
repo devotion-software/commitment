@@ -257,6 +257,24 @@ fn identity_of<'a>(name: Option<&'a str>, email: Option<&'a str>) -> Option<comm
     }
 }
 
+/// The repo's git-config identity, if set.
+#[tauri::command]
+pub fn git_identity(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Option<crate::git::dto::Person>> {
+    Ok(registry.with_repo(&path, |repo| Ok(commit::git_identity(repo)))?)
+}
+
+/// Recent authors on HEAD (for co-author trailers).
+#[tauri::command]
+pub fn contributors(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Vec<crate::git::dto::Contributor>> {
+    Ok(registry.with_repo(&path, |repo| commit::contributors(repo, 2000))?)
+}
+
 #[tauri::command]
 pub fn create_commit(
     registry: State<RepoRegistry>,

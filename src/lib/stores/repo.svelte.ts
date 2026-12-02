@@ -150,6 +150,55 @@ export class RepoStore {
   // Id of the linked account chosen to author commits in this repo; null uses
   // the repo's git-config `user.name`/`user.email`.
   commitAuthorId = $state<string | null>(null);
+  /** Keep the chosen commit account for this repo across restarts. */
+  rememberAuthor = $state(true);
+  /** The commit composer's account menu is open (⌘U). */
+  accountMenuOpen = $state(false);
+  /** The repo's git-config identity: who a commit is authored as when no
+   *  account is chosen. */
+  identity = $state<import('$lib/types').Person | null>(null);
+
+  /** Choose the account to commit as (null: the git-config identity),
+   *  remembered for this repo unless that's turned off. */
+  setCommitAuthor(id: string | null): void {
+    this.commitAuthorId = id;
+    this.#saveAuthor();
+  }
+
+  setRememberAuthor(on: boolean): void {
+    this.rememberAuthor = on;
+    this.#saveAuthor();
+  }
+
+  #authorKey(): string {
+    return `commitment_commit_author:${this.path}`;
+  }
+
+  #saveAuthor(): void {
+    try {
+      if (this.rememberAuthor) {
+        localStorage.setItem(this.#authorKey(), JSON.stringify({ id: this.commitAuthorId }));
+      } else {
+        localStorage.setItem(this.#authorKey(), JSON.stringify({ remember: false }));
+      }
+    } catch {
+      // Storage unavailable — the choice still applies this session.
+    }
+  }
+
+  #loadAuthor(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.#authorKey()) ?? 'null') as {
+        id?: string | null;
+        remember?: boolean;
+      } | null;
+      if (!saved) return;
+      this.rememberAuthor = saved.remember !== false;
+      if (this.rememberAuthor) this.commitAuthorId = saved.id ?? null;
+    } catch {
+      // Corrupt storage → defaults.
+    }
+  }
 
   // Forge (PR/MR/CI) state.
   hasForge = $state(false);
@@ -173,6 +222,7 @@ export class RepoStore {
     const prefs = usePreferences().current;
     this.diffView = prefs.defaultDiffView;
     this.view = prefs.defaultView;
+    this.#loadAuthor();
   }
 
   get currentBranch(): string | null {
@@ -296,6 +346,7 @@ export class RepoStore {
       this.remotes = remotes;
       this.stashes = stashes;
       await this.loadUnpushed();
+      await this.loadIdentity();
       await this.loadPinnedBranches();
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
@@ -314,6 +365,15 @@ export class RepoStore {
   /** Commits on this branch not on its remote yet (the Changes view's
    *  Committed card). */
   unpushed = $state<import('$lib/types').UnpushedCommit[]>([]);
+
+  /** Load the git-config identity (best-effort: a failure shows none). */
+  async loadIdentity(): Promise<void> {
+    try {
+      this.identity = await git.gitIdentity(this.path);
+    } catch {
+      this.identity = null;
+    }
+  }
 
   /** Load the unpushed commits (best-effort: a failure shows none). */
   async loadUnpushed(): Promise<void> {

@@ -167,6 +167,17 @@ export interface CommitInfo {
   parents: string[];
 }
 
+/** A name and email: the repo's git-config identity, or a contributor. */
+export interface Person {
+  name: string;
+  email: string;
+}
+
+/** Someone who has committed on this branch, with how many commits. */
+export interface Contributor extends Person {
+  commits: number;
+}
+
 /** A commit on the current branch that isn't on its remote yet, with its
  *  line counts against its first parent. */
 export interface UnpushedCommit extends CommitInfo {
