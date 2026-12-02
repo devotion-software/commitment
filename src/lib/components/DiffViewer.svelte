@@ -690,7 +690,7 @@
       <div class="shortcut-strip" aria-label="Diff panel keys">
         <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Move line</span>
         <span><Kbd single chord="Space" /> Stage / unstage line</span>
-        <span><Kbd single chord="Shift" />-click Range</span>
+        <span><Kbd single chord="Shift+Click" /> Stage / unstage range</span>
         <span><Kbd single chord="s" /> / <Kbd single chord="u" /> Stage / unstage hunk</span>
       </div>
     {/if}
