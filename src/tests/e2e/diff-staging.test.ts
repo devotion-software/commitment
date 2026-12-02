@@ -81,7 +81,7 @@ describe('Diff viewer gutter staging', () => {
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
   });
 
-  it('the hunk row has a tri-state checkbox, a count and a Stage hunk button', async () => {
+  it('the hunk row has a tri-state checkbox and a count, and no hunk buttons', async () => {
     const { actions, container } = setup([true, false, false]);
     const bar = container.querySelector('.hunk-bar') as HTMLElement;
     const hunk = within(bar).getByRole('checkbox', { name: 'Stage all changes in hunk 1' });
@@ -89,14 +89,12 @@ describe('Diff viewer gutter staging', () => {
     expect(bar).toHaveTextContent('1 of 3 lines staged');
     await fireEvent.click(hunk);
     expect(actions.setStaged).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
-    await fireEvent.click(within(bar).getByRole('button', { name: /Stage hunk/ }));
-    expect(actions.setStaged).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+    expect(within(bar).queryByRole('button', { name: /Stage hunk/ })).toBeNull();
   });
 
-  it('a fully staged hunk offers Unstage hunk', () => {
+  it('a fully staged hunk shows a ticked checkbox', () => {
     const { container } = setup([true, true, true]);
     const bar = container.querySelector('.hunk-bar') as HTMLElement;
-    expect(within(bar).getByRole('button', { name: /Unstage hunk/ })).toBeInTheDocument();
     expect(within(bar).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
   });
 

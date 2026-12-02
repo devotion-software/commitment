@@ -132,8 +132,8 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
 - Header: path (dir faint, file bold, mono) · "**12 of 16 changed lines
   staged**" (accent text) · Split (existing `toggle-diff-layout`) · Close (Esc).
 - Each **hunk header** row: tri-state checkbox (✓ all / – some / empty none) ·
-  `@@` header text · "X of Y lines staged" · **Stage hunk (S)** or **Unstage
-  hunk (U)** button.
+  `@@` header text · "X of Y lines staged". No hunk buttons: the checkbox
+  and S / U (listed in the key strip) stage or unstage the whole hunk.
 - Each **changed line**: a 14px checkbox in the gutter (✓ when staged) · old
   line no. · new line no. · `+`/`−` · code. **Unstaged lines fade to 50%** and use
   the `*-bg-unstaged` diff colours so the reader sees exactly what will be

@@ -579,12 +579,6 @@
             </button>
             <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
             <span class="hunk-count">{st.staged} of {st.total} lines staged</span>
-            <ActionButton
-              chord={st.all ? 'u' : 's'}
-              disabled={busy}
-              onclick={() => setHunkStaged(hi, !st.all)}
-              >{st.all ? 'Unstage hunk' : 'Stage hunk'}</ActionButton
-            >
           </div>
         {:else}
           <div class="hunk-bar">
