@@ -80,6 +80,51 @@ pub struct CiCheck {
     /// "success" | "failure" | "pending" | "skipped".
     pub status: String,
     pub url: Option<String>,
+    /// One line on why it failed / how far along it is (e.g. a failing test).
+    pub summary: Option<String>,
+    /// How long it ran (or has been running), in seconds.
+    pub duration_secs: Option<u64>,
+}
+
+/// A review thread (file comments that can be resolved).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewThread {
+    pub id: String,
+    pub resolved: bool,
+    pub path: Option<String>,
+    pub line: Option<u64>,
+    pub comments: Vec<ReviewComment>,
+}
+
+/// A preview deployment linked to the PR's head commit.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Deployment {
+    pub environment: String,
+    pub url: String,
+}
+
+/// Everything the details panel needs beyond the list entry. Each field is
+/// optional: a forge fills in what it can.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrDetails {
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
+    pub changed_files: Option<u64>,
+    pub commits: Option<u64>,
+    /// Commits on the target branch the PR doesn't have yet (0 = up to date).
+    pub behind_by: Option<u64>,
+    pub has_conflicts: Option<bool>,
+    /// Approvals the target branch requires before merging.
+    pub required_approvals: Option<u64>,
+    /// Merge methods the repository allows ("merge" | "squash" | "rebase").
+    pub merge_methods: Vec<String>,
+    /// Whether `threads` is meaningful (the forge reports review threads).
+    pub threads_supported: bool,
+    pub threads: Vec<ReviewThread>,
+    pub deployments: Vec<Deployment>,
 }
 
 /// Aggregate CI status for a ref/PR.
@@ -133,6 +178,51 @@ pub trait ForgeProvider: Send + Sync {
     /// Each reviewer's latest verdict (none where the forge isn't supported).
     async fn list_reviews(&self, _number: u64) -> Result<Vec<Review>, CommitmentError> {
         Ok(Vec::new())
+    }
+    /// Pull requests in a state: "open" | "merged" | "closed".
+    async fn list_pull_requests_in(
+        &self,
+        state: &str,
+    ) -> Result<Vec<PullRequest>, CommitmentError> {
+        if state == "open" {
+            self.list_pull_requests().await
+        } else {
+            Ok(Vec::new())
+        }
+    }
+    /// Size, review threads, merge rules and deployments for one PR.
+    async fn pr_details(&self, _number: u64) -> Result<PrDetails, CommitmentError> {
+        Ok(PrDetails::default())
+    }
+    /// Mark a review thread resolved (or unresolved).
+    async fn resolve_thread(
+        &self,
+        _number: u64,
+        _thread_id: &str,
+        _resolved: bool,
+    ) -> Result<(), CommitmentError> {
+        Err(unsupported("Resolving conversations"))
+    }
+    /// Reply within a review thread.
+    async fn reply_to_thread(
+        &self,
+        _number: u64,
+        _thread_id: &str,
+        _body: &str,
+    ) -> Result<(), CommitmentError> {
+        Err(unsupported("Replying to a conversation"))
+    }
+    /// Ask people (logins / usernames) to review.
+    async fn request_review(&self, _number: u64, _who: &[String]) -> Result<(), CommitmentError> {
+        Err(unsupported("Requesting a review"))
+    }
+    /// Re-run the failed checks on the PR's head commit.
+    async fn rerun_failed_checks(
+        &self,
+        _number: u64,
+        _head_ref: &str,
+    ) -> Result<(), CommitmentError> {
+        Err(unsupported("Re-running checks"))
     }
     async fn create_pr(
         &self,
@@ -221,6 +311,43 @@ pub fn build_provider(cfg: ForgeConfig) -> Option<Box<dyn ForgeProvider>> {
 }
 
 /// Shared reqwest client builder.
+/// Seconds since the epoch for an ISO-8601 UTC time ("2026-12-01T10:00:00Z").
+pub(crate) fn iso_secs(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 19 {
+        return None;
+    }
+    let num = |a: usize, z: usize| s.get(a..z)?.parse::<i64>().ok();
+    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (h, mi, se) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    // Days from civil (Howard Hinnant's algorithm).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (mo + if mo > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + h * 3600 + mi * 60 + se)
+}
+
+/// Seconds between two ISO times, or from `start` until now when `end` is None.
+pub(crate) fn duration_between(start: Option<&str>, end: Option<&str>) -> Option<u64> {
+    let a = iso_secs(start?)?;
+    let b = match end {
+        Some(e) => iso_secs(e)?,
+        None => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs() as i64,
+    };
+    u64::try_from(b - a).ok()
+}
+
+/// A plain-words refusal for something this forge can't do from here.
+pub(crate) fn unsupported(what: &str) -> CommitmentError {
+    CommitmentError::Refused(format!("{what} isn't available for this forge yet."))
+}
+
 pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
     reqwest::Client::builder()
         .user_agent("commitment")
@@ -230,6 +357,13 @@ pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn iso_secs_parses_utc_times() {
+        assert_eq!(super::iso_secs("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(super::iso_secs("2026-12-01T10:00:00Z"), Some(1_796_119_200));
+        assert_eq!(super::iso_secs("nope"), None);
+    }
+
     use super::*;
 
     #[test]

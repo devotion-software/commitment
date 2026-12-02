@@ -13,6 +13,7 @@ import type {
   CiStatus,
   PullRequest,
   RepoStatus,
+  PrDetails,
   Review,
   ReviewComment,
   SecretFinding,
@@ -209,6 +210,14 @@ export class RepoStore {
   prComments = $state<ReviewComment[]>([]);
   prCiStatus = $state<CiStatus | null>(null);
   prReviews = $state<Review[]>([]);
+  prDetails = $state<PrDetails | null>(null);
+  /** Merged / closed PRs, fetched when their chip is first chosen. */
+  prOther = $state<Record<'merged' | 'closed', PullRequest[] | null>>({
+    merged: null,
+    closed: null,
+  });
+  /** Checks and size per row, fetched in the background after the list. */
+  prRowInfo = $state<Record<number, { ci: CiStatus | null; details: PrDetails | null }>>({});
   /** When the PR list was last fetched (epoch seconds). */
   prSyncedAt = $state<number | null>(null);
   prDiffs = $state<FileDiff[]>([]);
@@ -970,7 +979,9 @@ export class RepoStore {
     this.prLoading = true;
     try {
       this.pullRequests = await forge.listPullRequests(this.path);
+      this.prRowInfo = {};
       this.prSyncedAt = Math.floor(Date.now() / 1000);
+      this.prOther = { merged: null, closed: null };
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
@@ -979,25 +990,55 @@ export class RepoStore {
     }
   }
 
+  /** Merged or closed PRs (fetched once per sync). */
+  async loadPrState(state: 'merged' | 'closed'): Promise<void> {
+    if (this.prOther[state]) return;
+    try {
+      this.prOther = { ...this.prOther, [state]: await forge.listPullRequests(this.path, state) };
+    } catch (e) {
+      this.error = errorMessage(e);
+      this.prOther = { ...this.prOther, [state]: [] };
+    }
+  }
+
+  /** Checks and size for each open PR row, a few at a time. */
+  async loadPrRowInfo(prs: PullRequest[]): Promise<void> {
+    const queue = prs.filter((p) => !this.prRowInfo[p.number]);
+    const worker = async () => {
+      for (let pr = queue.shift(); pr; pr = queue.shift()) {
+        const [ci, details] = await Promise.all([
+          (async () => forge.getCiStatus(this.path, pr.sourceBranch))().catch(() => null),
+          (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
+        ]);
+        this.prRowInfo = { ...this.prRowInfo, [pr.number]: { ci, details } };
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  }
+
   /** Select a PR and load its comments, CI status and file diff. */
   async selectPr(pr: PullRequest): Promise<void> {
     this.selectedPr = pr;
     this.prComments = [];
     this.prCiStatus = null;
     this.prReviews = [];
+    this.prDetails = null;
     this.prDiffs = [];
     this.prSelectedFile = null;
     this.prDiffLoading = true;
     try {
-      const [comments, ci, diffs, reviews] = await Promise.all([
+      const [comments, ci, diffs, reviews, details] = await Promise.all([
         forge.getPrComments(this.path, pr.number),
         forge.getCiStatus(this.path, pr.sourceBranch).catch(() => null),
         forge.getPrDiff(this.path, pr.number).catch(() => []),
         (async () => forge.getPrReviews(this.path, pr.number))().catch(() => []),
+        (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
       ]);
       if (this.selectedPr?.number !== pr.number) return;
       this.prComments = comments;
       this.prReviews = reviews;
+      this.prDetails = details;
+      if (details) this.prRowInfo = { ...this.prRowInfo, [pr.number]: { ci, details } };
       this.prCiStatus = ci;
       this.prDiffs = diffs;
       this.prSelectedFile = diffs[0]?.path ?? null;
@@ -1017,6 +1058,7 @@ export class RepoStore {
     this.selectedPr = null;
     this.prComments = [];
     this.prReviews = [];
+    this.prDetails = null;
     this.prCiStatus = null;
     this.prDiffs = [];
     this.prSelectedFile = null;
@@ -1043,6 +1085,68 @@ export class RepoStore {
       this.closePr();
       await this.loadPullRequests();
     });
+  }
+
+  private async refreshPrDetails(number: number): Promise<void> {
+    try {
+      const d = await forge.getPrDetails(this.path, number);
+      if (this.selectedPr?.number === number) this.prDetails = d;
+    } catch {
+      // Keep what's shown.
+    }
+  }
+
+  async resolvePrThread(threadId: string, resolved: boolean): Promise<void> {
+    const pr = this.selectedPr;
+    if (!pr) return;
+    try {
+      await forge.resolvePrThread(this.path, pr.number, threadId, resolved);
+      await this.refreshPrDetails(pr.number);
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    }
+  }
+
+  async replyPrThread(threadId: string, body: string): Promise<void> {
+    const pr = this.selectedPr;
+    if (!pr) return;
+    try {
+      await forge.replyPrThread(this.path, pr.number, threadId, body);
+      await this.refreshPrDetails(pr.number);
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    }
+  }
+
+  async requestPrReview(reviewers: string[]): Promise<void> {
+    const pr = this.selectedPr;
+    if (!pr || !reviewers.length) return;
+    try {
+      await forge.requestPrReview(this.path, pr.number, reviewers);
+      const add = reviewers.filter((r) => !pr.requestedReviewers.includes(r));
+      const next = { ...pr, requestedReviewers: [...pr.requestedReviewers, ...add] };
+      this.selectedPr = next;
+      this.pullRequests = this.pullRequests.map((p) => (p.number === pr.number ? next : p));
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    }
+  }
+
+  async rerunPrChecks(): Promise<void> {
+    const pr = this.selectedPr;
+    if (!pr) return;
+    try {
+      await forge.rerunPrChecks(this.path, pr.number, pr.sourceBranch);
+      this.prCiStatus = await forge
+        .getCiStatus(this.path, pr.sourceBranch)
+        .catch(() => this.prCiStatus);
+    } catch (e) {
+      this.error = errorMessage(e);
+      throw e;
+    }
   }
 
   /** Check out a PR's branch: the local copy if there is one, else a

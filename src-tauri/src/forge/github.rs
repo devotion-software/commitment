@@ -180,6 +180,8 @@ pub fn parse_ci(combined: &Value, check_runs: &Value) -> CiStatus {
                     .get("target_url")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                summary: None,
+                duration_secs: None,
             });
         }
     }
@@ -203,6 +205,16 @@ pub fn parse_ci(combined: &Value, check_runs: &Value) -> CiStatus {
                     .get("html_url")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                summary: r
+                    .get("output")
+                    .and_then(|o| o.get("title"))
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_string),
+                duration_secs: super::duration_between(
+                    r.get("started_at").and_then(Value::as_str),
+                    r.get("completed_at").and_then(Value::as_str),
+                ),
             });
         }
     }
@@ -235,6 +247,157 @@ pub fn aggregate(checks: &[CiCheck]) -> String {
     }
 }
 
+const DETAILS_QUERY: &str = "query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){additions deletions changedFiles headRefOid baseRefName commits{totalCount} mergeable baseRef{branchProtectionRule{requiredApprovingReviewCount}} reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}";
+
+/// The PR details from the GraphQL response (`data.repository`).
+pub fn parse_details(v: &Value) -> super::PrDetails {
+    let repo = v.pointer("/data/repository").unwrap_or(&Value::Null);
+    let pr = repo.get("pullRequest").unwrap_or(&Value::Null);
+    let mut methods = Vec::new();
+    for (key, name) in [
+        ("squashMergeAllowed", "squash"),
+        ("mergeCommitAllowed", "merge"),
+        ("rebaseMergeAllowed", "rebase"),
+    ] {
+        if repo.get(key).and_then(Value::as_bool) == Some(true) {
+            methods.push(name.to_string());
+        }
+    }
+    let threads = pr
+        .pointer("/reviewThreads/nodes")
+        .and_then(Value::as_array)
+        .map(|nodes| {
+            nodes
+                .iter()
+                .map(|t| super::ReviewThread {
+                    id: t
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    resolved: t
+                        .get("isResolved")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    path: t.get("path").and_then(Value::as_str).map(str::to_string),
+                    line: t
+                        .get("line")
+                        .and_then(Value::as_u64)
+                        .or_else(|| t.get("originalLine").and_then(Value::as_u64)),
+                    comments: t
+                        .pointer("/comments/nodes")
+                        .and_then(Value::as_array)
+                        .map(|cs| {
+                            cs.iter()
+                                .map(|c| ReviewComment {
+                                    id: c
+                                        .get("databaseId")
+                                        .and_then(Value::as_u64)
+                                        .map(|n| n.to_string())
+                                        .unwrap_or_default(),
+                                    author: c
+                                        .pointer("/author/login")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    body: c
+                                        .get("body")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    path: t.get("path").and_then(Value::as_str).map(str::to_string),
+                                    line: t.get("line").and_then(Value::as_u64),
+                                    created_at: c
+                                        .get("createdAt")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    super::PrDetails {
+        additions: pr.get("additions").and_then(Value::as_u64),
+        deletions: pr.get("deletions").and_then(Value::as_u64),
+        changed_files: pr.get("changedFiles").and_then(Value::as_u64),
+        commits: pr.pointer("/commits/totalCount").and_then(Value::as_u64),
+        behind_by: None,
+        has_conflicts: match pr.get("mergeable").and_then(Value::as_str) {
+            Some("CONFLICTING") => Some(true),
+            Some("MERGEABLE") => Some(false),
+            _ => None,
+        },
+        required_approvals: pr
+            .pointer("/baseRef/branchProtectionRule/requiredApprovingReviewCount")
+            .and_then(Value::as_u64),
+        merge_methods: methods,
+        threads_supported: true,
+        threads,
+        deployments: Vec::new(),
+    }
+}
+
+impl GithubProvider {
+    fn graphql_url(&self) -> String {
+        match self.api_base.strip_suffix("/v3") {
+            Some(base) => format!("{base}/graphql"),
+            None => format!("{}/graphql", self.api_base),
+        }
+    }
+
+    async fn graphql(&self, query: &str, variables: Value) -> Result<Value, CommitmentError> {
+        let client = http_client()?;
+        let req = self
+            .auth(client.post(self.graphql_url()))
+            .json(&serde_json::json!({ "query": query, "variables": variables }));
+        let v = get_json(req).await?;
+        if let Some(err) = v.pointer("/errors/0/message").and_then(Value::as_str) {
+            return Err(CommitmentError::Network(format!("GitHub: {err}")));
+        }
+        Ok(v)
+    }
+
+    /// Preview deployments for a commit (environment + its live URL).
+    async fn deployments(&self, sha: &str) -> Vec<super::Deployment> {
+        let Ok(client) = http_client() else {
+            return Vec::new();
+        };
+        let url = self.repo_url(&format!("/deployments?sha={sha}&per_page=5"));
+        let Ok(list) = get_json(self.auth(client.get(url))).await else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for d in list.as_array().into_iter().flatten() {
+            let (Some(id), Some(env)) = (
+                d.get("id").and_then(Value::as_u64),
+                d.get("environment").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            let url = self.repo_url(&format!("/deployments/{id}/statuses?per_page=1"));
+            if let Ok(st) = get_json(self.auth(client.get(url))).await {
+                if let Some(link) = st
+                    .pointer("/0/environment_url")
+                    .and_then(Value::as_str)
+                    .filter(|u| !u.is_empty())
+                {
+                    if !out.iter().any(|x: &super::Deployment| x.environment == env) {
+                        out.push(super::Deployment {
+                            environment: env.to_string(),
+                            url: link.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
     let resp = req
         .send()
@@ -261,6 +424,136 @@ impl ForgeProvider for GithubProvider {
         Ok(v.as_array()
             .map(|arr| arr.iter().map(parse_pull).collect())
             .unwrap_or_default())
+    }
+
+    async fn list_pull_requests_in(
+        &self,
+        state: &str,
+    ) -> Result<Vec<PullRequest>, CommitmentError> {
+        if state == "open" {
+            return self.list_pull_requests().await;
+        }
+        let client = http_client()?;
+        let url = self.repo_url("/pulls?state=closed&sort=updated&direction=desc&per_page=50");
+        let v = get_json(self.auth(client.get(url))).await?;
+        Ok(v.as_array()
+            .map(|arr| {
+                arr.iter()
+                    .map(parse_pull)
+                    .filter(|p| p.state == state)
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    async fn pr_details(&self, number: u64) -> Result<super::PrDetails, CommitmentError> {
+        let v = self
+            .graphql(
+                DETAILS_QUERY,
+                serde_json::json!({ "owner": self.owner, "repo": self.repo, "n": number }),
+            )
+            .await?;
+        let mut d = parse_details(&v);
+        let pr = v.pointer("/data/repository/pullRequest");
+        let head = pr.and_then(|p| p.get("headRefOid")).and_then(Value::as_str);
+        let base = pr
+            .and_then(|p| p.get("baseRefName"))
+            .and_then(Value::as_str);
+        if let (Some(head), Some(base)) = (head, base) {
+            let client = http_client()?;
+            let url = self.repo_url(&format!("/compare/{base}...{head}"));
+            if let Ok(cmp) = get_json(self.auth(client.get(url))).await {
+                d.behind_by = cmp.get("behind_by").and_then(Value::as_u64);
+            }
+            d.deployments = self.deployments(head).await;
+        }
+        Ok(d)
+    }
+
+    async fn resolve_thread(
+        &self,
+        _number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), CommitmentError> {
+        let m = if resolved {
+            "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id}}}"
+        } else {
+            "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{id}}}"
+        };
+        self.graphql(m, serde_json::json!({ "id": thread_id }))
+            .await
+            .map(|_| ())
+    }
+
+    async fn reply_to_thread(
+        &self,
+        _number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), CommitmentError> {
+        let m = "mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}";
+        self.graphql(m, serde_json::json!({ "id": thread_id, "body": body }))
+            .await
+            .map(|_| ())
+    }
+
+    async fn request_review(&self, number: u64, who: &[String]) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pulls/{number}/requested_reviewers"));
+        let req = self
+            .auth(client.post(url))
+            .json(&serde_json::json!({ "reviewers": who }));
+        get_json(req).await.map(|_| ())
+    }
+
+    async fn rerun_failed_checks(
+        &self,
+        number: u64,
+        _head_ref: &str,
+    ) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let pr =
+            get_json(self.auth(client.get(self.repo_url(&format!("/pulls/{number}"))))).await?;
+        let sha = pr
+            .pointer("/head/sha")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CommitmentError::Network("GitHub: no head commit".into()))?;
+        let url = self.repo_url(&format!("/actions/runs?head_sha={sha}&per_page=50"));
+        let runs = get_json(self.auth(client.get(url))).await?;
+        let failed: Vec<u64> = runs
+            .get("workflow_runs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|r| {
+                matches!(
+                    r.get("conclusion").and_then(Value::as_str),
+                    Some("failure" | "timed_out" | "cancelled")
+                )
+            })
+            .filter_map(|r| r.get("id").and_then(Value::as_u64))
+            .collect();
+        if failed.is_empty() {
+            return Err(CommitmentError::Refused(
+                "There are no failed GitHub Actions runs to re-run.".into(),
+            ));
+        }
+        for id in failed {
+            let url = self.repo_url(&format!("/actions/runs/{id}/rerun-failed-jobs"));
+            let resp = self
+                .auth(client.post(url))
+                .send()
+                .await
+                .map_err(|e| CommitmentError::Network(e.to_string()))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                return Err(CommitmentError::Network(format!(
+                    "GitHub API {status}: couldn't re-run the checks"
+                )));
+            }
+        }
+        Ok(())
     }
 
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError> {
@@ -412,6 +705,51 @@ mod tests {
     }
 
     #[test]
+    fn parse_details_reads_size_threads_and_rules() {
+        let v = serde_json::json!({"data": {"repository": {
+            "squashMergeAllowed": true, "mergeCommitAllowed": false, "rebaseMergeAllowed": true,
+            "pullRequest": {
+                "additions": 120, "deletions": 30, "changedFiles": 7, "commits": {"totalCount": 4},
+                "mergeable": "CONFLICTING",
+                "baseRef": {"branchProtectionRule": {"requiredApprovingReviewCount": 2}},
+                "reviewThreads": {"nodes": [
+                    {"id": "T1", "isResolved": false, "path": "src/a.ts", "line": 12,
+                     "comments": {"nodes": [{"databaseId": 9, "author": {"login": "tom"}, "body": "Rename", "createdAt": "x"}]}},
+                    {"id": "T2", "isResolved": true, "path": "b.ts", "line": null, "originalLine": 3,
+                     "comments": {"nodes": []}}
+                ]}
+            }
+        }}});
+        let d = parse_details(&v);
+        assert_eq!(
+            (d.additions, d.deletions, d.changed_files, d.commits),
+            (Some(120), Some(30), Some(7), Some(4))
+        );
+        assert_eq!(d.has_conflicts, Some(true));
+        assert_eq!(d.required_approvals, Some(2));
+        assert_eq!(d.merge_methods, vec!["squash", "rebase"]);
+        assert_eq!(d.threads.len(), 2);
+        assert_eq!(d.threads[0].comments[0].author, "tom");
+        assert_eq!(d.threads[1].line, Some(3));
+        assert!(d.threads[1].resolved);
+    }
+
+    #[test]
+    fn check_runs_carry_summary_and_duration() {
+        let runs = serde_json::json!({"check_runs": [{
+            "name": "e2e", "conclusion": "failure", "html_url": "u",
+            "output": {"title": "checkout.spec: 1 failed"},
+            "started_at": "2026-12-01T10:00:00Z", "completed_at": "2026-12-01T10:03:20Z"
+        }]});
+        let ci = parse_ci(&serde_json::Value::Null, &runs);
+        assert_eq!(
+            ci.checks[0].summary.as_deref(),
+            Some("checkout.spec: 1 failed")
+        );
+        assert_eq!(ci.checks[0].duration_secs, Some(200));
+    }
+
+    #[test]
     fn parse_pull_reads_labels_and_requested_reviewers() {
         let v = serde_json::json!({
             "number": 7, "state": "open", "labels": [{"name": "bug"}],
@@ -495,12 +833,16 @@ mod tests {
             name: "a".into(),
             status: "success".into(),
             url: None,
+            summary: None,
+            duration_secs: None,
         }];
         assert_eq!(aggregate(&ok), "success");
         let pending = vec![CiCheck {
             name: "a".into(),
             status: "pending".into(),
             url: None,
+            summary: None,
+            duration_secs: None,
         }];
         assert_eq!(aggregate(&pending), "pending");
     }

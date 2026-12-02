@@ -512,7 +512,45 @@ export interface CiCheck {
   /** 'success' | 'failure' | 'pending' | 'skipped' */
   status: string;
   url: string | null;
+  /** Why it failed / how far along it is (e.g. a failing test). */
+  summary: string | null;
+  durationSecs: number | null;
 }
+
+/** A resolvable review thread on a PR. */
+export interface ReviewThread {
+  id: string;
+  resolved: boolean;
+  path: string | null;
+  line: number | null;
+  comments: ReviewComment[];
+}
+
+/** A preview deployment of the PR's head commit. */
+export interface Deployment {
+  environment: string;
+  url: string;
+}
+
+/** Details for one PR beyond its list entry; each part is filled in when the
+ *  forge reports it. */
+export interface PrDetails {
+  additions: number | null;
+  deletions: number | null;
+  changedFiles: number | null;
+  commits: number | null;
+  /** Commits on the target the PR doesn't have yet (0 = up to date). */
+  behindBy: number | null;
+  hasConflicts: boolean | null;
+  requiredApprovals: number | null;
+  /** Merge methods the repository allows. */
+  mergeMethods: MergeMethod[];
+  threadsSupported: boolean;
+  threads: ReviewThread[];
+  deployments: Deployment[];
+}
+
+export type PrState = 'open' | 'merged' | 'closed';
 
 export interface CiStatus {
   /** 'success' | 'failure' | 'pending' | 'none' */

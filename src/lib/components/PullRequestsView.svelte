@@ -1,16 +1,26 @@
 <!--
-  PullRequestsView — the Pull requests screen (SPEC §7): open pull requests
-  grouped into yours, waiting for your review and the rest, each with a status
-  pill; the selected one's details panel (⌘I) leads with a verdict and a
-  checklist of what stands between it and merging, then checks, reviewers and
-  conversations, with Merge / Check out / Open on the forge at the foot.
+  PullRequestsView — the Pull requests screen (SPEC §7): Open / Merged /
+  Closed chips; open pull requests grouped into yours, waiting for your review
+  and the rest, each row with a status pill, checks summary, comments and size.
+  The selected one's details panel (⌘I) leads with a verdict and a checklist of
+  what stands between it and merging, then checks (Re-run failed, previews),
+  reviewers (Request review…), conversations (Reply, Go to code, Resolve), and
+  Merge / Check out / Open on the forge at the foot.
 -->
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { MergeMethod, PullRequest } from '$lib/types';
+  import type {
+    CiStatus,
+    MergeMethod,
+    PrDetails,
+    PrState,
+    PullRequest,
+    ReviewThread,
+  } from '$lib/types';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
+  import { openInExternalEditor } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -30,14 +40,30 @@
     if (repo.hasForge && !repo.prLoaded && !repo.prLoading) void repo.loadPullRequests();
   });
 
+  // Checks and size for each row, fetched in the background while the view is open.
+  $effect(() => {
+    const list = repo.pullRequests;
+    if (list.length) untrack(() => void repo.loadPrRowInfo(list));
+  });
+
   const origin = $derived(repo.remotes.find((r) => r.name === 'origin') ?? repo.remotes[0] ?? null);
   const forge = $derived((origin && forgeFromUrl(origin.url)) ?? 'the forge');
   const mine = $derived(new Set(accounts.accounts.map((a) => a.username.toLowerCase())));
   const isMine = (who: string) => mine.has(who.toLowerCase());
 
-  // ── Groups ─────────────────────────────────────────────────────────────────
-  const prs = $derived(repo.pullRequests);
+  // ── Chips and groups ───────────────────────────────────────────────────────
+  let chip = $state<PrState>('open');
+  function choose(state: PrState) {
+    chip = state;
+    if (state !== 'open') void repo.loadPrState(state);
+  }
+  const prs = $derived(chip === 'open' ? repo.pullRequests : (repo.prOther[chip] ?? []));
+  const listLoaded = $derived(chip === 'open' ? repo.prLoaded : repo.prOther[chip] !== null);
   const groups = $derived.by(() => {
+    if (chip !== 'open')
+      return [{ id: chip, label: chip === 'merged' ? 'Merged' : 'Closed', items: prs }].filter(
+        (g) => g.items.length,
+      );
     const yours: PullRequest[] = [];
     const review: PullRequest[] = [];
     const other: PullRequest[] = [];
@@ -64,7 +90,7 @@
     if (!list.length || list.some((p) => p.number === selectedNumber)) return;
     untrack(() => (selectedNumber = list[0].number));
   });
-  // Load the selected PR's details (reviews, checks, comments).
+  // Load the selected PR's details (reviews, checks, comments, threads).
   $effect(() => {
     const pr = selected;
     if (!pr) return;
@@ -74,7 +100,7 @@
   });
   /** Details for the selected PR, once they've arrived. */
   const loaded = $derived(
-    selected && repo.selectedPr?.number === selected.number && !repo.prDiffLoading,
+    !!selected && repo.selectedPr?.number === selected.number && !repo.prDiffLoading,
   );
 
   let listEl = $state<HTMLElement>();
@@ -95,7 +121,9 @@
   function onListKeydown(e: KeyboardEvent) {
     if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && selected) {
       e.preventDefault();
-      replyEl?.focus();
+      const first = openThreads[0];
+      if (first) void startThreadReply(first);
+      else replyEl?.focus();
       return;
     }
     handleListKeydown(e, {
@@ -108,7 +136,7 @@
 
   // ── Words ──────────────────────────────────────────────────────────────────
   type Tone = 'success' | 'danger' | 'warning' | 'muted' | 'accent';
-  type Item = { tone: 'bad' | 'wait' | 'ok'; text: string };
+  type Item = { tone: 'bad' | 'wait' | 'ok' | 'info'; text: string };
 
   const initials = (who: string) =>
     who
@@ -126,77 +154,166 @@
     const t = epoch(iso);
     return t === null ? '' : relTime(t);
   };
+  function duration(s: number | null): string {
+    if (s == null) return '';
+    if (s < 60) return `${s}s`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+    return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  }
+
+  const rowCi = (pr: PullRequest): CiStatus | null =>
+    pr.number === selected?.number && loaded
+      ? repo.prCiStatus
+      : (repo.prRowInfo[pr.number]?.ci ?? null);
+  const rowDetails = (pr: PullRequest): PrDetails | null =>
+    pr.number === selected?.number && loaded
+      ? repo.prDetails
+      : (repo.prRowInfo[pr.number]?.details ?? null);
+  const conflicts = (pr: PullRequest) => rowDetails(pr)?.hasConflicts ?? pr.hasConflicts;
+
+  /** "✕ 11 of 12 checks passed" / "◐ 8 of 12 done · 4 running" / "✓ 12 checks passed". */
+  function checksSummary(c: CiStatus | null): { text: string; tone: 'bad' | 'wait' | 'ok' } | null {
+    const all = (c?.checks ?? []).filter((x) => x.status !== 'skipped');
+    if (!all.length) return null;
+    const failed = all.filter((x) => x.status === 'failure').length;
+    const pending = all.filter((x) => x.status === 'pending').length;
+    const ok = all.length - failed - pending;
+    if (failed) return { text: `✕ ${ok} of ${all.length} checks passed`, tone: 'bad' };
+    if (pending)
+      return {
+        text: `◐ ${all.length - pending} of ${all.length} done · ${pending} running`,
+        tone: 'wait',
+      };
+    return { text: `✓ ${plural(all.length, 'check')} passed`, tone: 'ok' };
+  }
 
   const ci = $derived(loaded ? repo.prCiStatus : null);
+  const details = $derived(loaded ? repo.prDetails : null);
   const checks = $derived(ci?.checks ?? []);
   const failing = $derived(checks.filter((c) => c.status === 'failure'));
   const running = $derived(checks.filter((c) => c.status === 'pending'));
   const passed = $derived(checks.filter((c) => c.status === 'success'));
   const reviews = $derived(loaded ? repo.prReviews : []);
+  const threads = $derived(details?.threadsSupported ? details.threads : []);
+  const openThreads = $derived(threads.filter((t) => !t.resolved));
+  const doneThreads = $derived(threads.filter((t) => t.resolved));
+  /** Comments not attached to a thread (with thread support), or all of them. */
+  const generalComments = $derived(
+    loaded
+      ? details?.threadsSupported
+        ? repo.prComments.filter((c) => !c.path)
+        : repo.prComments
+      : [],
+  );
 
   /** What stands between the selected PR and merging. */
   const checklist = $derived.by((): Item[] => {
     const pr = selected;
-    if (!pr || !loaded) return [];
+    if (!pr || !loaded || pr.state === 'merged' || pr.state === 'closed') return [];
     const out: Item[] = [];
+    const target = pr.targetBranch;
     if (pr.draft) out.push({ tone: 'bad', text: "It's still a draft" });
     for (const r of reviews.filter((r) => r.state === 'changes_requested'))
       out.push({ tone: 'bad', text: `${r.author} asked for changes` });
     for (const c of failing) out.push({ tone: 'bad', text: `${c.name} is failing` });
-    if (pr.hasConflicts === true)
-      out.push({ tone: 'bad', text: `Conflicts with ${pr.targetBranch}` });
-    if (running.length)
+    if (conflicts(pr) === true) out.push({ tone: 'bad', text: `Conflicts with ${target}` });
+    if (openThreads.length)
       out.push({
         tone: 'wait',
-        text: `${plural(running.length, 'check')} still running`,
+        text: `${plural(openThreads.length, 'conversation')} not resolved`,
       });
+    if (running.length)
+      out.push({ tone: 'wait', text: `${plural(running.length, 'check')} still running` });
+    const approvals = reviews.filter((r) => r.state === 'approved');
+    const required = details?.requiredApprovals ?? null;
+    if (required) {
+      out.push({
+        tone: approvals.length >= required ? 'ok' : 'wait',
+        text: `${Math.min(approvals.length, required)} of ${required} required approvals`,
+      });
+    }
     const reviewed = new Set(reviews.map((r) => r.author));
     for (const who of pr.requestedReviewers.filter((w) => !reviewed.has(w)))
-      out.push({ tone: 'wait', text: `Waiting for a review from ${who}` });
-    for (const r of reviews.filter((r) => r.state === 'approved'))
-      out.push({ tone: 'ok', text: `Approved by ${r.author}` });
+      out.push({ tone: required ? 'info' : 'wait', text: `Waiting for a review from ${who}` });
+    for (const r of approvals) out.push({ tone: 'ok', text: `Approved by ${r.author}` });
     if (checks.length && !failing.length && !running.length)
       out.push({ tone: 'ok', text: 'All checks passed' });
-    if (pr.hasConflicts === false)
-      out.push({ tone: 'ok', text: `No conflicts with ${pr.targetBranch}` });
+    if (conflicts(pr) === false) out.push({ tone: 'ok', text: `No conflicts with ${target}` });
+    const behind = details?.behindBy;
+    if (behind === 0) out.push({ tone: 'ok', text: `Up to date with ${target}` });
+    else if (behind)
+      out.push({ tone: 'info', text: `${plural(behind, 'commit')} behind ${target}` });
     return out;
   });
   const toFix = $derived(checklist.filter((i) => i.tone === 'bad').length);
   const waiting = $derived(checklist.filter((i) => i.tone === 'wait').length);
-  const mergeable = $derived(!!loaded && !toFix && !waiting);
+  const isOpen = $derived(!!selected && selected.state !== 'merged' && selected.state !== 'closed');
+  const mergeable = $derived(loaded && isOpen && !toFix && !waiting);
   const verdict = $derived(
-    !loaded
-      ? 'Checking…'
-      : toFix
-        ? `Can't merge yet: ${plural(toFix, 'thing')} to fix`
-        : waiting
-          ? `Almost there: waiting on ${plural(waiting, 'thing')}`
-          : 'Ready to merge',
+    !selected
+      ? ''
+      : selected.state === 'merged'
+        ? 'Merged'
+        : selected.state === 'closed'
+          ? 'Closed without merging'
+          : !loaded
+            ? 'Checking…'
+            : toFix
+              ? `Can't merge yet: ${plural(toFix, 'thing')} to fix`
+              : waiting
+                ? `Almost there: waiting on ${plural(waiting, 'thing')}`
+                : 'Ready to merge',
   );
 
   /** The status pill: what's most worth knowing about a PR. */
   function pill(pr: PullRequest): { label: string; tone: Tone } {
+    if (pr.state === 'merged') return { label: 'Merged', tone: 'accent' };
+    if (pr.state === 'closed') return { label: 'Closed', tone: 'muted' };
     if (pr.draft) return { label: 'Draft', tone: 'muted' };
-    if (pr.hasConflicts) return { label: 'Has conflicts', tone: 'danger' };
-    if (pr.number === selected?.number && loaded) {
-      if (reviews.some((r) => r.state === 'changes_requested'))
-        return { label: 'Changes requested', tone: 'danger' };
-      if (failing.length) return { label: 'Checks failing', tone: 'danger' };
-      if (running.length) return { label: 'Checks running', tone: 'warning' };
-      if (mergeable) return { label: 'Ready to merge', tone: 'success' };
-    }
+    if (conflicts(pr)) return { label: 'Has conflicts', tone: 'danger' };
+    const sel = pr.number === selected?.number && loaded;
+    if (sel && reviews.some((r) => r.state === 'changes_requested'))
+      return { label: 'Changes requested', tone: 'danger' };
+    const c = checksSummary(rowCi(pr));
+    if (c?.tone === 'bad') return { label: 'Checks failing', tone: 'danger' };
+    if (c?.tone === 'wait') return { label: 'Checks running', tone: 'warning' };
+    if (sel && mergeable) return { label: 'Ready to merge', tone: 'success' };
     if (pr.requestedReviewers.length) return { label: 'Needs review', tone: 'accent' };
     return { label: 'Open', tone: 'muted' };
   }
 
-  // ── Actions ────────────────────────────────────────────────────────────────
-  const METHODS: { id: MergeMethod; label: string }[] = [
-    { id: 'squash', label: 'Squash and merge' },
-    { id: 'merge', label: 'Merge' },
-    { id: 'rebase', label: 'Rebase and merge' },
-  ];
-  let method = $state<MergeMethod>('squash');
-  const methodLabel = $derived(METHODS.find((m) => m.id === method)?.label ?? 'Merge');
+  // ── Merge ──────────────────────────────────────────────────────────────────
+  const METHOD_LABEL: Record<MergeMethod, string> = {
+    squash: 'Squash and merge',
+    merge: 'Merge',
+    rebase: 'Rebase and merge',
+  };
+  const methodKey = $derived(`commitment.prMergeMethod:${repo.path}`);
+  let chosenMethod = $state<MergeMethod | null>(null);
+  $effect(() => {
+    const key = methodKey;
+    untrack(() => {
+      try {
+        chosenMethod = (localStorage.getItem(key) as MergeMethod | null) ?? null;
+      } catch {
+        chosenMethod = null;
+      }
+    });
+  });
+  const allowedMethods = $derived<MergeMethod[]>(
+    details?.mergeMethods?.length ? details.mergeMethods : ['squash', 'merge', 'rebase'],
+  );
+  const method = $derived<MergeMethod>(
+    chosenMethod && allowedMethods.includes(chosenMethod) ? chosenMethod : allowedMethods[0],
+  );
+  function setMethod(m: MergeMethod) {
+    chosenMethod = m;
+    try {
+      localStorage.setItem(methodKey, m);
+    } catch {
+      // Not remembered; fine.
+    }
+  }
 
   async function merge() {
     const pr = selected;
@@ -222,6 +339,89 @@
     else toast.addToast(`Couldn't work out where to open a pull request.`, 'info');
   }
 
+  // ── Checks ─────────────────────────────────────────────────────────────────
+  let rerunning = $state(false);
+  async function rerun() {
+    rerunning = true;
+    try {
+      await repo.rerunPrChecks();
+      toast.addToast('Re-running the failed checks.', 'success', 2500);
+    } catch {
+      // Shown by the store.
+    } finally {
+      rerunning = false;
+    }
+  }
+
+  // ── Reviewers ──────────────────────────────────────────────────────────────
+  let requesting = $state(false);
+  let requestValue = $state('');
+  let requestEl = $state<HTMLInputElement>();
+  async function startRequest() {
+    requesting = true;
+    requestValue = '';
+    await tick();
+    requestEl?.focus();
+  }
+  async function sendRequest() {
+    const who = requestValue
+      .split(/[\s,]+/)
+      .map((w) => w.replace(/^@/, ''))
+      .filter(Boolean);
+    requesting = false;
+    if (!who.length) return;
+    try {
+      await repo.requestPrReview(who);
+      toast.addToast(`Asked ${who.join(', ')} to review.`, 'success', 2500);
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  // ── Conversations ──────────────────────────────────────────────────────────
+  let replyingTo = $state<string | null>(null);
+  let threadReply = $state('');
+  let threadReplyEl = $state<HTMLTextAreaElement>();
+  let showResolved = $state(false);
+  async function startThreadReply(t: ReviewThread) {
+    replyingTo = t.id;
+    threadReply = '';
+    await tick();
+    threadReplyEl?.focus();
+  }
+  async function sendThreadReply(t: ReviewThread) {
+    const body = threadReply.trim();
+    if (!body) return;
+    try {
+      await repo.replyPrThread(t.id, body);
+      replyingTo = null;
+      threadReply = '';
+    } catch {
+      // Kept for a retry; shown by the store.
+    }
+  }
+  async function resolve(t: ReviewThread, resolved: boolean) {
+    try {
+      await repo.resolvePrThread(t.id, resolved);
+    } catch {
+      // Shown by the store.
+    }
+  }
+  /** Open the file: in the editor when the PR's branch is checked out here,
+   *  otherwise the forge's diff page. */
+  function goToCode(t: ReviewThread) {
+    const pr = selected;
+    if (!pr || !t.path) return;
+    if (repo.status?.branch === pr.sourceBranch) {
+      void openInExternalEditor(repo.path, t.path).catch(() => openExternal(filesUrl(pr)));
+    } else void openExternal(filesUrl(pr));
+  }
+  function filesUrl(pr: PullRequest): string {
+    if (forge === 'GitLab') return `${pr.webUrl}/diffs`;
+    if (forge === 'Bitbucket') return `${pr.webUrl}/diff`;
+    return `${pr.webUrl}/files`;
+  }
+
   let reply = $state('');
   async function sendReply() {
     const body = reply.trim();
@@ -239,7 +439,22 @@
   <div class="main-col" data-focus-region="sidebar">
     <div class="column">
       <div class="toolbar">
-        <span class="chip on" aria-current="true">Open · {prs.length}</span>
+        <div class="chips" role="radiogroup" aria-label="Show">
+          {#each [{ id: 'open', label: 'Open' }, { id: 'merged', label: 'Merged' }, { id: 'closed', label: 'Closed' }] as c (c.id)}
+            {@const list =
+              c.id === 'open' ? repo.pullRequests : repo.prOther[c.id as 'merged' | 'closed']}
+            <button
+              class="chip"
+              class:on={chip === c.id}
+              role="radio"
+              aria-checked={chip === c.id}
+              onclick={() => choose(c.id as PrState)}
+              >{c.label}{list && (c.id === 'open' || list.length)
+                ? ` · ${list.length}`
+                : ''}</button
+            >
+          {/each}
+        </div>
         <span class="synced">
           {#if repo.prLoading}
             Syncing with {forge}…
@@ -257,10 +472,10 @@
         <ActionButton size="md" onclick={newPullRequest}>New pull request</ActionButton>
       </div>
 
-      {#if !repo.prLoaded}
+      {#if !listLoaded}
         <p class="empty">Loading pull requests…</p>
       {:else if !prs.length}
-        <p class="empty">No open pull requests.</p>
+        <p class="empty">No {chip} pull requests.</p>
       {:else}
         <div
           role="listbox"
@@ -275,6 +490,8 @@
               {#each g.items as pr (pr.number)}
                 {@const i = ordered.indexOf(pr)}
                 {@const p = pill(pr)}
+                {@const cs = chip === 'open' ? checksSummary(rowCi(pr)) : null}
+                {@const d = rowDetails(pr)}
                 <button
                   class="row"
                   role="option"
@@ -293,11 +510,18 @@
                     <span class="meta">#{pr.number}</span>
                     <span class="avatar" title={pr.author}>{initials(pr.author)}</span>
                     <span class="branch mono">{pr.sourceBranch}</span>
+                    {#if cs}<span class="checks {cs.tone}">{cs.text}</span>{/if}
                     {#if pr.commentCount}
                       <span
                         class="meta"
                         aria-label={plural(pr.commentCount, 'comment')}
                         title={plural(pr.commentCount, 'comment')}>💬 {pr.commentCount}</span
+                      >
+                    {/if}
+                    {#if d?.additions != null}
+                      <span class="meta"
+                        ><span class="add">+{d.additions}</span>
+                        <span class="del">−{d.deletions ?? 0}</span></span
                       >
                     {/if}
                     {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
@@ -330,21 +554,39 @@
           <span class="branch mono">{pr.sourceBranch}</span>
           <span class="meta">→</span>
           <span class="branch mono">{pr.targetBranch}</span>
-          {#if loaded && repo.prDiffs.length}
+        </div>
+        <div class="head-line">
+          {#if details?.commits != null}<span class="meta">{plural(details.commits, 'commit')}</span
+            >{/if}
+          {#if details?.changedFiles != null}
+            <span class="meta">{plural(details.changedFiles, 'file')}</span>
+          {:else if loaded && repo.prDiffs.length}
             <span class="meta">{plural(repo.prDiffs.length, 'file')}</span>
+          {/if}
+          {#if details?.additions != null}
+            <span class="meta"
+              ><span class="add">+{details.additions}</span>
+              <span class="del">−{details.deletions ?? 0}</span></span
+            >
           {/if}
           {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
         </div>
       </div>
 
-      <div class="verdict" class:ok={mergeable} class:bad={!!toFix}>
+      <div class="verdict" class:ok={mergeable || pr.state === 'merged'} class:bad={!!toFix}>
         <div class="verdict-line">{verdict}</div>
         {#if checklist.length}
           <ul class="checklist">
             {#each checklist as item (item.text)}
               <li class={item.tone}>
                 <span class="mark" aria-hidden="true"
-                  >{item.tone === 'bad' ? '✕' : item.tone === 'wait' ? '◐' : '✓'}</span
+                  >{item.tone === 'bad'
+                    ? '✕'
+                    : item.tone === 'wait'
+                      ? '◐'
+                      : item.tone === 'info'
+                        ? '·'
+                        : '✓'}</span
                 >
                 {item.text}
               </li>
@@ -353,16 +595,28 @@
         {/if}
       </div>
 
-      {#if checks.length}
-        <div class="label">Checks</div>
+      {#if checks.length || details?.deployments?.length}
+        <div class="label label-row">
+          <span>Checks</span>
+          {#if failing.length && isOpen}
+            <button class="link" disabled={rerunning} onclick={rerun}
+              >{rerunning ? 'Re-running…' : 'Re-run failed'}</button
+            >
+          {/if}
+        </div>
         <div class="list">
           {#each [...failing, ...running] as c (c.name)}
             <div class="check">
               <span class="mark {c.status === 'failure' ? 'bad' : 'wait'}"
                 >{c.status === 'failure' ? '✕' : '◐'}</span
               >
-              <span class="grow">{c.name}</span>
-              <span class="meta">{c.status === 'failure' ? 'failing' : 'running'}</span>
+              <span class="grow check-text">
+                <span>{c.name}</span>
+                <span class="quote"
+                  >{c.summary ?? (c.status === 'failure' ? 'Failing' : 'In progress')}</span
+                >
+              </span>
+              {#if c.durationSecs != null}<span class="meta">{duration(c.durationSecs)}</span>{/if}
               {#if c.url}
                 <button class="link" onclick={() => openExternal(c.url ?? '')}>Logs</button>
               {/if}
@@ -372,17 +626,51 @@
             <div class="check passed">
               <span class="mark ok">✓</span>
               <span class="grow"
-                >{failing.length || running.length ? '+ ' : ''}{plural(passed.length, 'check')} passed:
-                {passed.map((c) => c.name).join(', ')}</span
+                >{failing.length || running.length
+                  ? `+ ${passed.length} more`
+                  : plural(passed.length, 'check')}
+                passed: {passed.map((c) => c.name).join(', ')}</span
               >
             </div>
           {/if}
+          {#each details?.deployments ?? [] as dep (dep.environment)}
+            <div class="check">
+              <span class="mark ok">↗</span>
+              <span class="grow">Preview · {dep.environment}</span>
+              <button class="link" onclick={() => openExternal(dep.url)}>Open</button>
+            </div>
+          {/each}
         </div>
       {/if}
 
-      {#if loaded && (reviews.length || pr.requestedReviewers.length)}
-        <div class="label">Reviewers</div>
+      {#if loaded}
+        <div class="label label-row">
+          <span>Reviewers</span>
+          {#if isOpen}
+            <button class="link" onclick={startRequest}>Request review…</button>
+          {/if}
+        </div>
         <div class="list">
+          {#if requesting}
+            <input
+              bind:this={requestEl}
+              bind:value={requestValue}
+              class="text-input"
+              placeholder="{forge} usernames, separated by commas"
+              aria-label="Who to ask for a review"
+              onkeydown={(e) => {
+                if (e.key === 'Enter') void sendRequest();
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  requesting = false;
+                }
+              }}
+              onblur={() => (requesting = false)}
+            />
+          {/if}
+          {#if !reviews.length && !pr.requestedReviewers.length && !requesting}
+            <p class="empty small">No reviewers yet.</p>
+          {/if}
           {#each reviews as r (r.author)}
             <div class="reviewer">
               <span class="avatar">{initials(r.author)}</span>
@@ -413,16 +701,81 @@
         </div>
       {/if}
 
-      <div class="label">
-        Conversation{loaded && repo.prComments.length ? ` · ${repo.prComments.length}` : ''}
+      <div class="label label-row">
+        <span>Conversations</span>
+        {#if threads.length}
+          <span class="label-meta"
+            >{openThreads.length} unresolved · {doneThreads.length} resolved</span
+          >
+        {/if}
       </div>
       <div class="list">
         {#if !loaded}
           <p class="empty small">Loading…</p>
-        {:else if !repo.prComments.length}
+        {:else if !threads.length && !generalComments.length}
           <p class="empty small">No comments yet.</p>
         {/if}
-        {#each loaded ? repo.prComments : [] as c (c.id)}
+        {#each [...openThreads, ...(showResolved ? doneThreads : [])] as t (t.id)}
+          {@const first = t.comments[0]}
+          <div class="comment" class:resolved={t.resolved}>
+            <div class="comment-head">
+              <span class="avatar">{initials(first?.author ?? '?')}</span>
+              <span class="who">{first?.author ?? ''}</span>
+              {#if t.path}<span class="mono meta">{t.path}{t.line ? `:${t.line}` : ''}</span>{/if}
+              <span class="grow"></span>
+              <span class="meta">{first ? when(first.createdAt) : ''}</span>
+            </div>
+            {#if first}<p class="comment-body selectable">{first.body}</p>{/if}
+            {#each t.comments.slice(1) as c (c.id)}
+              <div class="thread-reply">
+                <span class="who">{c.author}</span>
+                <span class="selectable">{c.body}</span>
+              </div>
+            {/each}
+            {#if replyingTo === t.id}
+              <textarea
+                bind:this={threadReplyEl}
+                bind:value={threadReply}
+                class="reply"
+                rows="2"
+                placeholder="Reply…"
+                aria-label="Reply to this conversation"
+                onkeydown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void sendThreadReply(t);
+                  }
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    replyingTo = null;
+                  }
+                }}
+              ></textarea>
+            {/if}
+            <div class="thread-actions">
+              {#if replyingTo === t.id}
+                <ActionButton chord="Mod+Enter" onclick={() => sendThreadReply(t)}
+                  >Send</ActionButton
+                >
+              {:else}
+                <button class="link" onclick={() => startThreadReply(t)}
+                  >Reply <Kbd single chord="r" /></button
+                >
+              {/if}
+              {#if t.path}<button class="link" onclick={() => goToCode(t)}>Go to code</button>{/if}
+              <button class="link" onclick={() => resolve(t, !t.resolved)}
+                >{t.resolved ? 'Unresolve' : 'Resolve'}</button
+              >
+            </div>
+          </div>
+        {/each}
+        {#if doneThreads.length}
+          <button class="link show-resolved" onclick={() => (showResolved = !showResolved)}
+            >{showResolved ? 'Hide' : 'Show'}
+            {plural(doneThreads.length, 'resolved conversation')}</button
+          >
+        {/if}
+        {#each generalComments as c (c.id)}
           <div class="comment">
             <div class="comment-head">
               <span class="avatar">{initials(c.author)}</span>
@@ -439,8 +792,8 @@
           bind:value={reply}
           class="reply"
           rows="2"
-          placeholder="Reply…"
-          aria-label="Reply"
+          placeholder="Comment…"
+          aria-label="Comment"
           onkeydown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -460,19 +813,27 @@
       </div>
 
       <div class="actions">
+        {#if isOpen}
+          <div class="merge-row">
+            <select
+              class="method"
+              aria-label="How to merge"
+              value={method}
+              onchange={(e) => setMethod(e.currentTarget.value as MergeMethod)}
+            >
+              {#each allowedMethods as m (m)}<option value={m}>{METHOD_LABEL[m]}</option>{/each}
+            </select>
+            <button
+              class="act"
+              class:primary={mergeable}
+              disabled={!mergeable || repo.busy}
+              title={mergeable ? '' : verdict}
+              onclick={merge}>{mergeable ? METHOD_LABEL[method] : 'Merge (blocked)'}</button
+            >
+          </div>
+        {/if}
         <div class="merge-row">
-          <select class="method" aria-label="How to merge" bind:value={method}>
-            {#each METHODS as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
-          </select>
-          <button
-            class="act primary"
-            disabled={!mergeable || repo.busy}
-            title={mergeable ? '' : verdict}
-            onclick={merge}>{mergeable ? methodLabel : 'Merge (blocked)'}</button
-          >
-        </div>
-        <div class="merge-row">
-          <button class="act" disabled={repo.busy} onclick={() => checkOut(pr)}>
+          <button class="act" disabled={repo.busy || !isOpen} onclick={() => checkOut(pr)}>
             <span>Check out</span><Kbd single chord="Enter" />
           </button>
           <button class="act" onclick={() => openExternal(pr.webUrl)}>Open on {forge}</button>
@@ -512,15 +873,111 @@
   .toolbar > :global(*) {
     flex-shrink: 0;
   }
+  .chips {
+    display: flex;
+    gap: var(--spacing-2);
+  }
   .chip {
     display: inline-flex;
     align-items: center;
     height: var(--control-height-sm);
     padding: 0 var(--spacing-3);
-    border: 1px solid var(--color-accent-border);
+    border: 1px solid var(--color-border-strong);
     border-radius: 999px;
-    background: var(--color-accent-subtle);
+    background: var(--color-bg-control);
+    color: var(--color-text-secondary);
     font-size: var(--font-size-sm);
+  }
+  .chip:hover {
+    background: var(--color-bg-hover);
+  }
+  .chip.on {
+    border-color: var(--color-accent-border);
+    background: var(--color-accent-subtle);
+    color: var(--color-text-primary);
+  }
+  .checks {
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+  }
+  .checks.bad {
+    color: var(--color-danger-text);
+  }
+  .checks.wait {
+    color: var(--color-warning-text);
+  }
+  .checks.ok {
+    color: var(--color-success-text);
+  }
+  .add {
+    color: var(--color-success);
+  }
+  .del {
+    color: var(--color-danger);
+  }
+  .label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding-right: 20px;
+  }
+  .label-row .link {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: var(--font-weight-medium);
+  }
+  .label-meta {
+    font-weight: var(--font-weight-normal);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--color-text-muted);
+  }
+  .check-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .info > .mark {
+    color: var(--color-text-muted);
+  }
+  .text-input {
+    height: var(--control-height);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-accent-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .comment.resolved {
+    opacity: 0.7;
+  }
+  .thread-reply {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+    padding-left: 10px;
+    border-left: 2px solid var(--color-divider);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+  }
+  .thread-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .thread-actions .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .comment .reply {
+    margin-top: 8px;
+  }
+  .show-resolved {
+    align-self: flex-start;
   }
   .toolbar > .synced {
     flex-shrink: 1;

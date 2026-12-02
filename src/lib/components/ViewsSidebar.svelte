@@ -8,6 +8,8 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { onMount } from 'svelte';
 
   interface Props {
     repo: RepoStore;
@@ -20,6 +22,23 @@
   let { repo, onView, onSettings, onShortcuts }: Props = $props();
 
   const kb = useKeybindings();
+  const accounts = useAccounts();
+  onMount(() => {
+    if (!accounts.accounts.length) void accounts.load();
+  });
+  // The PR count needs the list; fetch it once in the background.
+  $effect(() => {
+    if (repo.hasForge && !repo.prLoaded && !repo.prLoading) void repo.loadPullRequests();
+  });
+
+  /** Pull requests needing your attention: yours, plus ones waiting for your review. */
+  const prAttention = $derived.by(() => {
+    if (!repo.hasForge || !repo.prLoaded) return null;
+    const mine = new Set(accounts.accounts.map((a) => a.username.toLowerCase()));
+    const isMine = (who: string) => mine.has(who.toLowerCase());
+    return repo.pullRequests.filter((p) => isMine(p.author) || p.requestedReviewers.some(isMine))
+      .length;
+  });
 
   /** Files with changes, staged or not (a partly staged file counts once). */
   const changedCount = $derived.by(() => {
@@ -49,9 +68,7 @@
       id: 'prs',
       label: 'Pull requests',
       command: 'show-prs',
-      // Open pull requests for now; "needs your attention" (yours + review
-      // requested) needs the reviewer data that comes with the PR view.
-      count: repo.hasForge ? repo.pullRequests.length : null,
+      count: prAttention,
     },
   ]);
 

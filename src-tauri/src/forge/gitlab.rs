@@ -146,6 +146,8 @@ pub fn parse_ci(pipelines: &Value) -> CiStatus {
                         p.get("status").and_then(Value::as_str).unwrap_or("pending"),
                     ),
                     url: p.get("web_url").and_then(Value::as_str).map(str::to_string),
+                    summary: None,
+                    duration_secs: None,
                 })
                 .collect()
         })
@@ -208,6 +210,66 @@ pub fn parse_changes(v: &Value) -> Vec<FileDiff> {
         .unwrap_or_default()
 }
 
+/// Resolvable discussions as review threads.
+pub fn parse_discussions(v: &Value) -> Vec<super::ReviewThread> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let notes = d.get("notes")?.as_array()?;
+            let first = notes.first()?;
+            if first.get("resolvable").and_then(Value::as_bool) != Some(true) {
+                return None;
+            }
+            let path = first
+                .pointer("/position/new_path")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let line = first.pointer("/position/new_line").and_then(Value::as_u64);
+            Some(super::ReviewThread {
+                id: d
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                resolved: first
+                    .get("resolved")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                path: path.clone(),
+                line,
+                comments: notes
+                    .iter()
+                    .map(|n| ReviewComment {
+                        id: n
+                            .get("id")
+                            .and_then(Value::as_u64)
+                            .map(|x| x.to_string())
+                            .unwrap_or_default(),
+                        author: n
+                            .pointer("/author/username")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        body: n
+                            .get("body")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        path: path.clone(),
+                        line,
+                        created_at: n
+                            .get("created_at")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
     let resp = req
         .send()
@@ -234,6 +296,163 @@ impl ForgeProvider for GitlabProvider {
         Ok(v.as_array()
             .map(|a| a.iter().map(parse_mr).collect())
             .unwrap_or_default())
+    }
+
+    async fn list_pull_requests_in(
+        &self,
+        state: &str,
+    ) -> Result<Vec<PullRequest>, CommitmentError> {
+        let gl = match state {
+            "merged" => "merged",
+            "closed" => "closed",
+            _ => "opened",
+        };
+        let client = http_client()?;
+        let url = self.project_url(&format!(
+            "/merge_requests?state={gl}&order_by=updated_at&per_page=50"
+        ));
+        let v = get_json(self.auth(client.get(url))).await?;
+        Ok(v.as_array()
+            .map(|a| a.iter().map(parse_mr).collect())
+            .unwrap_or_default())
+    }
+
+    async fn pr_details(&self, number: u64) -> Result<super::PrDetails, CommitmentError> {
+        let client = http_client()?;
+        let get = |suffix: String| {
+            let url = self.project_url(&suffix);
+            get_json(self.auth(client.get(url)))
+        };
+        let mr = get(format!(
+            "/merge_requests/{number}?include_diverged_commits_count=true"
+        ))
+        .await?;
+        let approvals = get(format!("/merge_requests/{number}/approvals"))
+            .await
+            .ok();
+        let commits = get(format!("/merge_requests/{number}/commits?per_page=100"))
+            .await
+            .ok();
+        let discussions = get(format!("/merge_requests/{number}/discussions?per_page=100"))
+            .await
+            .ok();
+        let project = get(String::new()).await.ok();
+        let mut methods = vec!["merge".to_string()];
+        if project
+            .as_ref()
+            .and_then(|p| p.get("squash_option"))
+            .and_then(Value::as_str)
+            != Some("never")
+        {
+            methods.insert(0, "squash".into());
+        }
+        Ok(super::PrDetails {
+            additions: None,
+            deletions: None,
+            changed_files: mr
+                .get("changes_count")
+                .and_then(Value::as_str)
+                .and_then(|s| s.trim_end_matches('+').parse().ok()),
+            commits: commits
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(|a| a.len() as u64),
+            behind_by: mr.get("diverged_commits_count").and_then(Value::as_u64),
+            has_conflicts: mr.get("has_conflicts").and_then(Value::as_bool),
+            required_approvals: approvals
+                .as_ref()
+                .and_then(|a| a.get("approvals_required"))
+                .and_then(Value::as_u64),
+            merge_methods: methods,
+            threads_supported: discussions.is_some(),
+            threads: discussions
+                .as_ref()
+                .map(parse_discussions)
+                .unwrap_or_default(),
+            deployments: Vec::new(),
+        })
+    }
+
+    async fn resolve_thread(
+        &self,
+        number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!(
+            "/merge_requests/{number}/discussions/{thread_id}?resolved={resolved}"
+        ));
+        get_json(self.auth(client.put(url))).await.map(|_| ())
+    }
+
+    async fn reply_to_thread(
+        &self,
+        number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!(
+            "/merge_requests/{number}/discussions/{thread_id}/notes"
+        ));
+        get_json(
+            self.auth(client.post(url))
+                .json(&serde_json::json!({ "body": body })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn request_review(&self, number: u64, who: &[String]) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let mr =
+            get_json(self.auth(client.get(self.project_url(&format!("/merge_requests/{number}")))))
+                .await?;
+        let mut ids: Vec<u64> = mr
+            .get("reviewers")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.get("id").and_then(Value::as_u64))
+            .collect();
+        for name in who {
+            let url = format!("{}/users?username={name}", self.api_base);
+            let users = get_json(self.auth(client.get(url))).await?;
+            match users.pointer("/0/id").and_then(Value::as_u64) {
+                Some(id) if !ids.contains(&id) => ids.push(id),
+                Some(_) => {}
+                None => {
+                    return Err(CommitmentError::Refused(format!(
+                        "There's no GitLab user called {name}."
+                    )))
+                }
+            }
+        }
+        let url = self.project_url(&format!("/merge_requests/{number}"));
+        get_json(
+            self.auth(client.put(url))
+                .json(&serde_json::json!({ "reviewer_ids": ids })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn rerun_failed_checks(
+        &self,
+        number: u64,
+        _head_ref: &str,
+    ) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/merge_requests/{number}/pipelines?per_page=1"));
+        let v = get_json(self.auth(client.get(url))).await?;
+        let Some(id) = v.pointer("/0/id").and_then(Value::as_u64) else {
+            return Err(CommitmentError::Refused(
+                "This merge request has no pipeline to re-run.".into(),
+            ));
+        };
+        let url = self.project_url(&format!("/pipelines/{id}/retry"));
+        get_json(self.auth(client.post(url))).await.map(|_| ())
     }
 
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError> {
@@ -341,6 +560,20 @@ impl ForgeProvider for GitlabProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_discussions_keeps_resolvable_threads() {
+        let v = serde_json::json!([
+            {"id": "d1", "notes": [{"id": 1, "resolvable": true, "resolved": false, "body": "Hm",
+              "author": {"username": "mei"}, "created_at": "x",
+              "position": {"new_path": "a.rb", "new_line": 4}}]},
+            {"id": "d2", "notes": [{"id": 2, "resolvable": false, "body": "general"}]}
+        ]);
+        let t = parse_discussions(&v);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].path.as_deref(), Some("a.rb"));
+        assert_eq!(t[0].comments[0].author, "mei");
+    }
 
     #[test]
     fn parse_mr_reads_conflicts_reviewers_and_notes() {

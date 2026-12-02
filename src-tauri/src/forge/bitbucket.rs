@@ -144,6 +144,8 @@ pub fn parse_ci(statuses: &Value) -> CiStatus {
                             .unwrap_or("INPROGRESS"),
                     ),
                     url: s.get("url").and_then(Value::as_str).map(str::to_string),
+                    summary: None,
+                    duration_secs: None,
                 })
                 .collect()
         })
@@ -191,6 +193,24 @@ impl ForgeProvider for BitbucketProvider {
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
         let client = http_client()?;
         let v = get_json(self.auth(client.get(self.repo_url("/pullrequests?state=OPEN")))).await?;
+        Ok(v.get("values")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(parse_pull).collect())
+            .unwrap_or_default())
+    }
+
+    async fn list_pull_requests_in(
+        &self,
+        state: &str,
+    ) -> Result<Vec<PullRequest>, CommitmentError> {
+        let bb = match state {
+            "merged" => "MERGED",
+            "closed" => "DECLINED",
+            _ => "OPEN",
+        };
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pullrequests?state={bb}&sort=-updated_on"));
+        let v = get_json(self.auth(client.get(url))).await?;
         Ok(v.get("values")
             .and_then(Value::as_array)
             .map(|a| a.iter().map(parse_pull).collect())

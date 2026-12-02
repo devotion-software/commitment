@@ -75,9 +75,11 @@ pub async fn list_pull_requests(
     config: State<'_, ConfigStore>,
     keychain: State<'_, AppKeychain>,
     path: String,
+    state: Option<String>,
 ) -> AppResult<Vec<PullRequest>> {
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
-    Ok(provider.list_pull_requests().await?)
+    let state = state.unwrap_or_else(|| "open".into());
+    Ok(provider.list_pull_requests_in(&state).await?)
 }
 
 #[tauri::command]
@@ -114,6 +116,74 @@ pub async fn get_pr_comments(
 ) -> AppResult<Vec<ReviewComment>> {
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
     Ok(provider.list_comments(number).await?)
+}
+
+#[tauri::command]
+pub async fn get_pr_details(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+) -> AppResult<crate::forge::PrDetails> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.pr_details(number).await?)
+}
+
+#[tauri::command]
+pub async fn resolve_pr_thread(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    thread_id: String,
+    resolved: bool,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider
+        .resolve_thread(number, &thread_id, resolved)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn reply_pr_thread(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    thread_id: String,
+    body: String,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.reply_to_thread(number, &thread_id, &body).await?)
+}
+
+#[tauri::command]
+pub async fn request_pr_review(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    reviewers: Vec<String>,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.request_review(number, &reviewers).await?)
+}
+
+#[tauri::command]
+pub async fn rerun_pr_checks(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    head_ref: String,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.rerun_failed_checks(number, &head_ref).await?)
 }
 
 #[tauri::command]
