@@ -46,6 +46,10 @@
       regions: ['changes'],
       rows: [
         { keys: ['Space'], label: 'Stage (in Changed) / unstage (in Staged) the file' },
+        {
+          keys: ['Shift+ArrowUp', 'Shift+ArrowDown'],
+          label: 'Select several files (Space acts on all)',
+        },
         { keys: ['Enter'], label: 'Show the start of its diff (with details hidden)' },
         { keys: ['Shift+Enter'], label: 'Open the full diff' },
         { keys: ['u'], label: 'Unstage' },

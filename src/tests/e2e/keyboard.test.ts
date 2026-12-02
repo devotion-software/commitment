@@ -233,6 +233,36 @@ describe('changes view keys', () => {
     expect(stops[0]).toHaveAccessibleName(/b\.ts/);
   });
 
+  it('⇧↓ selects several files and Space stages them all', async () => {
+    const { repo, list } = setup({
+      unstaged: [entry('a.ts', false), entry('c.ts', false), entry('d.ts', false)],
+    });
+    const stageAll = vi.spyOn(repo, 'stageAll').mockResolvedValue();
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await tick();
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await tick();
+    const selected = within(list)
+      .getAllByRole('option')
+      .filter((o) => o.getAttribute('aria-selected') === 'true');
+    expect(selected).toHaveLength(3);
+    expect(screen.getByRole('button', { name: /^Stage 3/ })).toBeInTheDocument();
+    await fireEvent.keyDown(list, { key: ' ' });
+    expect(stageAll).toHaveBeenCalledWith(['a.ts', 'c.ts', 'd.ts']);
+  });
+
+  it('a plain arrow ends the range', async () => {
+    const { list } = setup({ unstaged: [entry('a.ts', false), entry('c.ts', false)] });
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await tick();
+    await fireEvent.keyDown(list, { key: 'ArrowUp' });
+    await tick();
+    const selected = within(list)
+      .getAllByRole('option')
+      .filter((o) => o.getAttribute('aria-selected') === 'true');
+    expect(selected).toHaveLength(1);
+  });
+
   it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });

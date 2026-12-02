@@ -126,6 +126,9 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
   "◐ Partly staged · N lines not staged"; Staged shows "◐ Partly staged · X of Y
   lines". The pill is accent-faint with an accent border and a half-filled
   circle icon.
+- ⇧↑ / ⇧↓ select a range of files in one list; Space (or the header
+  button, which becomes "Stage N" / "Unstage N") acts on all of them. A
+  plain arrow, a click or Esc ends the range.
 - Header buttons — Changed: **Stage (Space)**, **Stage all**, **Stash all for
   later (⌘S)**. Staged: **Unstage (Space)**, **Unstage all**. Every button shows
   its keycap.

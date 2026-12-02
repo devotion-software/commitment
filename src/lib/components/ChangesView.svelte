@@ -107,6 +107,7 @@
   const keyOf = (side: Side, e: StatusEntry) => `${side}:${e.path}`;
 
   function choose(side: Side, e: StatusEntry) {
+    range = null;
     void repo.select(e.path, isStagedSide(side));
     if (panels.details) return;
     const key = keyOf(side, e);
@@ -152,8 +153,46 @@
   }
 
   function moveSelected(side: Side) {
+    if (rangeFiles(side)) return void moveRange(side);
     const i = selectedIndex(side);
     if (i >= 0) void moveRow(side, i);
+  }
+
+  // ── Several files at once: ⇧↑ / ⇧↓ grow a range from where it started ─────
+  // The range lives in one list; Space (or the header button) stages or
+  // unstages every file in it. Any plain move or click ends it.
+  let range = $state<{ side: Side; anchor: number } | null>(null);
+
+  /** The [from, to] rows of the range in `side`, or null (none / one row). */
+  function rangeBounds(side: Side): [number, number] | null {
+    if (!range || range.side !== side) return null;
+    const i = selectedIndex(side);
+    if (i < 0 || i === range.anchor) return null;
+    return [Math.min(range.anchor, i), Math.max(range.anchor, i)];
+  }
+  function rangeFiles(side: Side): string[] | null {
+    const b = rangeBounds(side);
+    return b
+      ? entries(side)
+          .slice(b[0], b[1] + 1)
+          .map((e) => e.path)
+      : null;
+  }
+  function inRange(side: Side, i: number): boolean {
+    const b = rangeBounds(side);
+    return !!b && i >= b[0] && i <= b[1];
+  }
+
+  async function moveRange(side: Side) {
+    const files = rangeFiles(side);
+    const b = rangeBounds(side);
+    if (!files || !b || repo.busy) return;
+    range = null;
+    if (side === 'changed') await repo.stageAll(files);
+    else await repo.unstageAll(files);
+    await tick();
+    const list = entries(side);
+    if (list.length) await selectAndFocus(side, Math.min(b[0], list.length - 1));
   }
 
   /**
@@ -171,6 +210,28 @@
       e.preventDefault();
       openFull(side, cur);
       return;
+    }
+    // ⇧↑ / ⇧↓: grow or shrink the range (within this list).
+    const shiftOnly = e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (cur && shiftOnly && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      if (!range || range.side !== side) range = { side, anchor: i };
+      const next = i + (e.key === 'ArrowDown' ? 1 : -1);
+      if (next >= 0 && next < list.length) void selectAndFocus(side, next);
+      return;
+    }
+    // Space with a range stages / unstages all of it (⇧ may still be held).
+    if ((e.key === ' ' || e.key === 'Spacebar') && rangeFiles(side)) {
+      e.preventDefault();
+      void moveRange(side);
+      return;
+    }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(e.key) && range) {
+      range = null;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return;
+      }
     }
     if (cur && plain && !repo.busy) {
       if (e.key === 'u' && (side === 'staged' || stagedByPath.has(cur.path))) {
@@ -413,11 +474,12 @@
     >
       {#snippet actions()}
         {#if selectedIndex('changed') >= 0}
+          {@const n = rangeFiles('changed')?.length}
           <ActionButton
             chord="Space"
             disabled={repo.busy}
-            title="Stage the selected file"
-            onclick={() => moveSelected('changed')}>Stage</ActionButton
+            title={n ? `Stage the ${n} selected files` : 'Stage the selected file'}
+            onclick={() => moveSelected('changed')}>{n ? `Stage ${n}` : 'Stage'}</ActionButton
           >
         {/if}
         <ActionButton
@@ -456,11 +518,12 @@
     >
       {#snippet actions()}
         {#if selectedIndex('staged') >= 0}
+          {@const n = rangeFiles('staged')?.length}
           <ActionButton
             chord="Space"
             disabled={repo.busy}
-            title="Unstage the selected file"
-            onclick={() => moveSelected('staged')}>Unstage</ActionButton
+            title={n ? `Unstage the ${n} selected files` : 'Unstage the selected file'}
+            onclick={() => moveSelected('staged')}>{n ? `Unstage ${n}` : 'Unstage'}</ActionButton
           >
         {/if}
         <ActionButton
@@ -629,6 +692,7 @@
       class="rows"
       role="listbox"
       aria-label={label}
+      aria-multiselectable="true"
       data-file-list={side}
       onkeydown={(e) => onListKeydown(e, side)}
     >
@@ -640,7 +704,7 @@
           <button
             class="row"
             role="option"
-            aria-selected={isSelected(side, e)}
+            aria-selected={isSelected(side, e) || inRange(side, i)}
             data-nav-index={i}
             tabindex={fileTabStop(side, e, i) ? 0 : -1}
             title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
