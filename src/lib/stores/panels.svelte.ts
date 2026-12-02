@@ -8,7 +8,7 @@
 
 /** `changes` is the Changes view's centre column (collapsible, so the diff
  *  can fill the view); `diff` is its right-hand diff panel; `history` is the
- *  commit list beside the commit detail. */
+ *  History view's right-hand commit details panel. */
 export type PanelKey = 'changes' | 'diff' | 'history';
 
 /**
@@ -38,7 +38,7 @@ export interface PanelConfig {
 export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   changes: { min: 220, max: 640, default: 320 },
   diff: { min: 360, max: 1400, default: 620 },
-  history: { min: 280, max: 1200, default: 480 },
+  history: { min: 360, max: 1200, default: 520 },
 };
 
 const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history'];

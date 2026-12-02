@@ -221,8 +221,18 @@ export function push(path: string, remote: string, force = false): Promise<void>
 
 // ── History / graph ─────────────────────────────────────────────────────────
 
-export function getCommitGraph(path: string, limit?: number): Promise<CommitGraph> {
-  return invoke<CommitGraph>('get_commit_graph', { path, limit: limit ?? null });
+/** The commit graph: every branch, or with `scope: 'branch'` just HEAD and
+ *  the base branch (History's "This branch + main"). */
+export function getCommitGraph(
+  path: string,
+  limit?: number,
+  scope?: 'branch' | 'all',
+): Promise<CommitGraph> {
+  return invoke<CommitGraph>('get_commit_graph', {
+    path,
+    limit: limit ?? null,
+    scope: scope ?? null,
+  });
 }
 
 export function getCommit(path: string, oid: string): Promise<CommitInfo> {

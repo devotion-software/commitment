@@ -18,6 +18,7 @@ pub mod branch_stats;
 pub mod cherrypick;
 pub mod combined;
 pub mod commit;
+pub mod commit_actions;
 pub mod conflict;
 pub mod diff;
 pub mod dto;

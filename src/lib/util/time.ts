@@ -28,6 +28,18 @@ export function shortTime(epochSeconds: number, now = new Date()): string {
   });
 }
 
+/** History's "when" column: `10:42` today, `Yesterday`, a weekday within
+ *  the week (`Mon`), else a short date. */
+export function historyTime(epochSeconds: number, now = new Date()): string {
+  const d = new Date(epochSeconds * 1000);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86_400_000);
+  if (days <= 0) return shortTime(epochSeconds, now);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  return shortTime(epochSeconds, now);
+}
+
 /** Full local date and time for a tooltip. */
 export function fullTime(epochSeconds: number): string {
   return new Date(epochSeconds * 1000).toLocaleString();

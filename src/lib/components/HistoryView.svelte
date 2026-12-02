@@ -1,156 +1,395 @@
+<!--
+  HistoryView — the History screen (SPEC §4): filter chips over a card of
+  commits (graph · ref pills in plain words · message · author · when), with
+  "Uncommitted changes" first when the tree is dirty; the selected commit's
+  details panel on the right (⌘I): a status pill, the message, each changed
+  file as a collapsible row with its diff, and a 2×2 grid of actions.
+-->
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { FileDiff } from '$lib/types';
+  import type { FileDiff, GraphCommit, RefLabel } from '$lib/types';
   import CommitGraph from './CommitGraph.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import RebaseDialog from './RebaseDialog.svelte';
+  import Modal from './Modal.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { useAccounts } from '$lib/stores/accounts.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
+  import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
-  import DotsIcon from '$lib/components/icons/DotsIcon.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
-  import { onMount } from 'svelte';
+  import { fileParts, forgeFromUrl, plural, remoteLabel, statusWord } from '$lib/util/wording';
+  import { fullTime, historyTime } from '$lib/util/time';
+  import { onMount, tick, untrack } from 'svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
 
   let { repo }: { repo: RepoStore } = $props();
 
-  const ROW_HEIGHT = 28;
+  const ROW_HEIGHT = 34;
   /** Lane width in the graph (CommitGraph's default). */
   const GRAPH_COL_WIDTH = 14;
 
   const panels = usePanels();
   const prefs = usePreferences();
-  /** Graph or plain list: a setting (Appearance › Show Commit Graph). */
-  const showGraph = $derived(prefs.current.showCommitGraph);
+  const accounts = useAccounts();
+  const kb = useKeybindings();
+  const toast = useToast();
 
-  let selectedFile = $state<string | null>(null);
   let rebaseBase = $state<string | null>(null);
-
-  // DOM refs + one-shot focus grab for arrow-key navigation.
-  let commitListEl = $state<HTMLUListElement>();
-  let filesEl = $state<HTMLDivElement>();
+  let listEl = $state<HTMLUListElement>();
   let grabFocus = $state(false);
-  onMount(() => (grabFocus = true));
+  onMount(() => {
+    grabFocus = true;
+    accounts.load();
+  });
 
-  let commitMenu = $state<{
-    x: number;
-    y: number;
-    oid: string;
-    shortOid: string;
-    summary: string;
-  } | null>(null);
-  let fileMenu = $state<{ x: number; y: number; path: string } | null>(null);
+  // ── Filters (SPEC §4) ──────────────────────────────────────────────────────
+  type Filter = 'branch' | 'all' | 'mine';
+  const FILTERS: { id: Filter; label: string }[] = [
+    { id: 'branch', label: 'This branch + main' },
+    { id: 'all', label: 'All branches' },
+    { id: 'mine', label: 'Only mine' },
+  ];
+  const nextFilter = () =>
+    FILTERS[(FILTERS.findIndex((f) => f.id === repo.historyFilter) + 1) % FILTERS.length].id;
 
-  function openCommitMenu(e: MouseEvent, oid: string, shortOid: string, summary: string) {
-    e.preventDefault();
-    fileMenu = null;
-    commitMenu = { x: e.clientX, y: e.clientY, oid, shortOid, summary };
-  }
-  /** The detail header's Actions button opens the commit menu beneath it. */
-  function openActionsMenu(e: MouseEvent) {
-    if (!detail) return;
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    fileMenu = null;
-    commitMenu = {
-      x: r.left,
-      y: r.bottom + 4,
-      oid: detail.info.oid,
-      shortOid: detail.info.oid.slice(0, 7),
-      summary: detail.info.summary,
-    };
-  }
-  function openFileMenu(e: MouseEvent, path: string) {
-    e.preventDefault();
-    commitMenu = null;
-    fileMenu = { x: e.clientX, y: e.clientY, path };
-  }
+  /** My emails: git config plus every linked account. */
+  const myEmails = $derived(
+    new Set(
+      [repo.identity?.email, ...accounts.accounts.map((a) => a.email)]
+        .filter((e): e is string => !!e)
+        .map((e) => e.toLowerCase()),
+    ),
+  );
 
-  const commits = $derived(repo.graph?.commits ?? []);
-  // In graph mode each row's content starts just past the graph's lanes.
+  const commits = $derived<GraphCommit[]>(
+    repo.historyFilter === 'mine'
+      ? (repo.graph?.commits ?? []).filter((c) => myEmails.has(c.authorEmail.toLowerCase()))
+      : (repo.graph?.commits ?? []),
+  );
+  /** Lanes only make sense over the whole graph, not a filtered list. */
+  const showGraph = $derived(
+    prefs.current.showCommitGraph && repo.historyFilter !== 'mine' && !!repo.graph,
+  );
   const graphWidth = $derived(
     showGraph && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
   );
-  const detail = $derived(repo.commitDetail);
 
-  const currentDiff = $derived<FileDiff | null>(
-    detail && selectedFile ? (detail.diffs.find((d) => d.path === selectedFile) ?? null) : null,
+  // ── Uncommitted changes row ────────────────────────────────────────────────
+  const dirtyCount = $derived.by(() => {
+    const s = repo.status;
+    if (!s) return 0;
+    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
+  });
+  const headColumn = $derived(
+    repo.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.column ?? 0,
   );
 
-  function fmtDate(ts: number): string {
-    return new Date(ts * 1000).toLocaleString();
+  // ── Ref pills in plain words ───────────────────────────────────────────────
+  const base = $derived(repo.remoteOverview?.base ?? null);
+  function forgeOf(remoteName: string): string {
+    const r = repo.remotes.find((x) => x.name === remoteName);
+    return (r && forgeFromUrl(r.url)) ?? remoteName;
   }
+  type Pill = { label: string; kind: 'head' | 'local' | 'main' | 'remote' | 'tag'; title: string };
+  function pills(refs: RefLabel[]): Pill[] {
+    const locals = new Set(refs.filter((r) => r.kind === 'localBranch').map((r) => r.name));
+    const out: Pill[] = [];
+    for (const r of refs) {
+      if (r.kind === 'head') out.push({ label: 'You are here', kind: 'head', title: 'HEAD' });
+      else if (r.kind === 'localBranch')
+        out.push({ label: r.name, kind: r.name === base ? 'main' : 'local', title: r.name });
+      else if (r.kind === 'remoteBranch') {
+        const slash = r.name.indexOf('/');
+        const remote = slash < 0 ? r.name : r.name.slice(0, slash);
+        const branch = slash < 0 ? r.name : r.name.slice(slash + 1);
+        if (branch === 'HEAD') continue;
+        const where = `on ${forgeOf(remote)}`;
+        out.push({
+          label: locals.has(branch) ? where : `${branch} ${where}`,
+          kind: 'remote',
+          title: r.name,
+        });
+      } else out.push({ label: r.name, kind: 'tag', title: `Tag ${r.name}` });
+    }
+    // "You are here" first.
+    return out.sort((a, b) => Number(b.kind === 'head') - Number(a.kind === 'head'));
+  }
+
+  // ── Selection ──────────────────────────────────────────────────────────────
+  const detail = $derived(repo.commitDetail);
+  const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.selectedCommit));
+  /** The file whose diff is unfolded (the first, when a commit is chosen). */
+  let openFile = $state<string | null>(null);
 
   async function pick(oid: string) {
-    selectedFile = null;
+    openFile = null;
     await repo.selectCommit(oid);
-    // Auto-select the first changed file for convenience.
-    selectedFile = repo.commitDetail?.diffs[0]?.path ?? null;
+    openFile = repo.commitDetail?.diffs[0]?.path ?? null;
   }
 
-  // ── Keyboard navigation (GitFox-style arrow movement) ───────────────────────
-  const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.selectedCommit));
-  const fileIndex = $derived(detail ? detail.diffs.findIndex((d) => d.path === selectedFile) : -1);
+  // Opening History with nothing chosen (or a commit no longer listed, e.g.
+  // after changing filter) selects the newest commit, so the details panel
+  // has something to show.
+  $effect(() => {
+    const list = commits;
+    const sel = repo.selectedCommit;
+    if (!list.length || (sel && list.some((c) => c.oid === sel))) return;
+    untrack(() => void pick(list[0].oid));
+  });
 
-  function onCommitKeydown(e: KeyboardEvent) {
+  // A commit selected from elsewhere (the Committed card, the palette) opens
+  // its first file too.
+  $effect(() => {
+    const d = detail;
+    if (!d) return;
+    untrack(() => {
+      if (!openFile || !d.diffs.some((f) => f.path === openFile)) {
+        openFile = d.diffs[0]?.path ?? null;
+      }
+    });
+  });
+
+  function onListKeydown(e: KeyboardEvent) {
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && e.key.toLowerCase() === 'f' && !e.shiftKey) {
+      e.preventDefault();
+      void repo.setHistoryFilter(nextFilter());
+      return;
+    }
+    if (plain && (e.key === '[' || e.key === ']')) {
+      e.preventDefault();
+      stepFile(e.key === ']' ? 1 : -1);
+      return;
+    }
     handleListKeydown(e, {
       count: commits.length,
       index: commitIndex,
       select: (i) => {
-        pick(commits[i].oid);
-        focusListItem(commitListEl, i);
+        void pick(commits[i].oid);
+        focusListItem(listEl, i);
+      },
+      // ⏎ opens: the details panel (shown if hidden), focused.
+      activate: () => {
+        if (!panels.details) panels.setDetails(true);
+        void tick().then(() =>
+          document.querySelector<HTMLElement>('[data-focus-region="detail"] .file-row')?.focus(),
+        );
       },
     });
   }
 
-  function onFileKeydown(e: KeyboardEvent) {
-    if (!detail) return;
-    handleListKeydown(e, {
-      count: detail.diffs.length,
-      index: fileIndex,
-      select: (i) => {
-        selectedFile = detail.diffs[i].path;
-        focusListItem(filesEl, i);
-      },
-    });
-  }
-
-  // Grab focus for the commit list once it first has rows, so arrow keys work
-  // as soon as the history view appears (never while typing elsewhere).
+  // Grab focus for the list once it first has rows (never while typing).
   $effect(() => {
     if (grabFocus && commits.length > 0) {
       grabFocus = false;
-      if (mayGrabFocus()) {
-        focusListItem(commitListEl, commitIndex >= 0 ? commitIndex : 0);
-      }
+      if (mayGrabFocus()) focusListItem(listEl, commitIndex >= 0 ? commitIndex : 0);
     }
   });
+
+  // ── Details ────────────────────────────────────────────────────────────────
+  const unpushed = $derived(new Set(repo.unpushed.map((c) => c.oid)));
+  const remote = $derived(remoteLabel(repo.remotes, repo.status?.upstream));
+  const statusPill = $derived.by(() => {
+    if (!detail || repo.remotes.length === 0) return null;
+    return unpushed.has(detail.info.oid)
+      ? { label: `Committed · not on ${remote} yet`, kind: 'unpushed' }
+      : { label: `On ${remote}`, kind: 'pushed' };
+  });
+
+  function counts(d: FileDiff): { add: number; del: number } {
+    let add = 0;
+    let del = 0;
+    for (const h of d.hunks)
+      for (const l of h.lines) {
+        if (l.kind === 'addition') add += 1;
+        else if (l.kind === 'deletion') del += 1;
+      }
+    return { add, del };
+  }
+
+  function stepFile(dir: 1 | -1) {
+    const files = detail?.diffs ?? [];
+    if (!files.length) return;
+    const i = files.findIndex((f) => f.path === openFile);
+    const next = files[Math.min(files.length - 1, Math.max(0, i < 0 ? 0 : i + dir))];
+    openFile = next.path;
+    void tick().then(() =>
+      document
+        .querySelector<HTMLElement>(`[data-file-row="${CSS.escape(next.path)}"]`)
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
+  }
+
+  /** "Open full diff": the file in a large dialog. */
+  let fullDiff = $state<FileDiff | null>(null);
+
+  function onDetailKeydown(e: KeyboardEvent) {
+    // Keys inside the diff itself are the diff's own.
+    if ((e.target as Element).closest('.diff-viewer')) return;
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && (e.key === '[' || e.key === ']')) {
+      e.preventDefault();
+      stepFile(e.key === ']' ? 1 : -1);
+    } else if (plain && e.key === 'Enter' && e.shiftKey && openFile) {
+      e.preventDefault();
+      fullDiff = detail?.diffs.find((f) => f.path === openFile) ?? null;
+    } else if (
+      plain &&
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      !(e.target as Element).closest('button')
+    ) {
+      e.preventDefault();
+      void checkOut();
+    }
+  }
+
+  // ── Actions (SPEC §4) ──────────────────────────────────────────────────────
+  async function checkOut() {
+    if (!detail) return;
+    const short = detail.info.shortOid;
+    try {
+      await repo.checkoutCommit(detail.info.oid);
+      toast.addToast(
+        `Now looking at ${short}. Your branch isn't changed; switch back from the branch picker.`,
+        'success',
+        5000,
+      );
+    } catch {
+      // Shown by the store (repo.error).
+    }
+  }
+
+  async function undo() {
+    if (!detail) return;
+    try {
+      const made = await repo.revertCommit(detail.info.oid);
+      toast.addToast(
+        made
+          ? 'Undone with a new commit that reverses it.'
+          : 'Undo stopped on conflicts — resolve them to finish.',
+        made ? 'success' : 'error',
+        4000,
+      );
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  function copySha() {
+    if (detail) copyText(detail.info.oid, 'Commit SHA copied');
+  }
+
+  // Copy to branch…: a small picker of local branches.
+  let branchPicker = $state(false);
+  let branchFilter = $state('');
+  const localBranches = $derived(
+    repo.branches
+      .filter((b) => !b.isRemote)
+      .filter((b) => b.shorthand.toLowerCase().includes(branchFilter.trim().toLowerCase()))
+      .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+  );
+  async function copyTo(branch: string) {
+    if (!detail) return;
+    branchPicker = false;
+    try {
+      const made = await repo.copyToBranch(detail.info.oid, branch);
+      const current = repo.status?.branch === branch;
+      toast.addToast(
+        made
+          ? `Copied to ${branch}.`
+          : current
+            ? 'Copying stopped on conflicts — resolve them to finish.'
+            : `Already on ${branch}.`,
+        made ? 'success' : current ? 'error' : 'info',
+        4000,
+      );
+    } catch {
+      // Refusals (e.g. it would conflict on another branch) show from the store.
+    }
+  }
+
+  // Requests from the keymap / palette.
+  let lastAction = 0;
+  $effect(() => {
+    const a = repo.historyAction;
+    if (!a || a.n === lastAction) return;
+    lastAction = a.n;
+    untrack(() => {
+      if (!panels.details) panels.setDetails(true);
+      if (a.kind === 'revert') void undo();
+      else if (a.kind === 'copy-sha') copySha();
+      else {
+        branchFilter = '';
+        branchPicker = true;
+      }
+    });
+  });
+
+  // ── Context menu (kept: rebase, copy summary) ──────────────────────────────
+  let commitMenu = $state<{ x: number; y: number; commit: GraphCommit } | null>(null);
 </script>
 
 <div class="history">
-  <div
-    class="commit-pane"
-    class:fill={!panels.details}
-    style:width={panels.details ? `${panels.widths.history}px` : undefined}
-    data-focus-region="commits"
-  >
-    <!-- Graph vs plain list is a setting now (Appearance › Show Commit Graph);
-         this strip only appears while history loads. -->
-    {#if repo.graphLoading}
-      <div class="history-toolbar">
-        <span class="loading"><Spinner size={12} /> Loading…</span>
+  <div class="list-col" data-focus-region="commits">
+    <div class="toolbar">
+      <div class="chips" role="radiogroup" aria-label="Show">
+        {#each FILTERS as f (f.id)}
+          <button
+            class="chip"
+            class:on={repo.historyFilter === f.id}
+            role="radio"
+            aria-checked={repo.historyFilter === f.id}
+            onclick={() => repo.setHistoryFilter(f.id)}>{f.label}</button
+          >
+        {/each}
       </div>
-    {/if}
+      {#if repo.graphLoading}
+        <span class="loading"><Spinner size={12} /> Loading…</span>
+      {/if}
+      <span class="grow"></span>
+      <span class="hint">
+        <Kbd single chord="ArrowUp" />
+        <Kbd single chord="ArrowDown" /> move ·
+        <Kbd single chord="Enter" /> open · <Kbd single chord="f" /> filter
+      </span>
+    </div>
 
-    <div class="commit-scroll">
+    <section class="list-card" aria-label="History">
+      {#if dirtyCount > 0 && repo.historyFilter !== 'mine'}
+        <button
+          class="wip-row"
+          style:height="{ROW_HEIGHT}px"
+          title="Show the Changes view"
+          onclick={() => repo.setView('changes')}
+        >
+          {#if showGraph}
+            <span class="wip-graph" style:width="{graphWidth}px" aria-hidden="true">
+              <span
+                class="wip-node"
+                style:left="{headColumn * GRAPH_COL_WIDTH + GRAPH_COL_WIDTH / 2 - 5}px"
+              ></span>
+            </span>
+          {/if}
+          <span class="wip-text">Uncommitted changes · {plural(dirtyCount, 'file')}</span>
+        </button>
+      {/if}
+
       {#if commits.length === 0 && !repo.graphLoading}
-        <div class="placeholder">No commits yet.</div>
+        <div class="placeholder">
+          {repo.historyFilter === 'mine' ? 'None of these commits are yours.' : 'No commits yet.'}
+        </div>
       {:else}
-        <div class="commit-rows" style={`position: relative;`}>
+        <div class="commit-rows">
           {#if showGraph && repo.graph}
             <div class="graph-layer">
               <CommitGraph graph={repo.graph} rowHeight={ROW_HEIGHT} colWidth={GRAPH_COL_WIDTH} />
@@ -158,156 +397,259 @@
           {/if}
           <ul
             class="rows"
-            class:with-graph={showGraph}
             style:--graph-w="{graphWidth}px"
             role="listbox"
             aria-label="Commit history"
-            bind:this={commitListEl}
-            onkeydown={onCommitKeydown}
+            bind:this={listEl}
+            onkeydown={onListKeydown}
           >
             {#each commits as commit, i (commit.oid)}
               <li>
                 <button
                   class="commit-row"
-                  class:selected={repo.selectedCommit === commit.oid}
                   role="option"
                   aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
                   aria-selected={repo.selectedCommit === commit.oid}
                   data-nav-index={i}
                   tabindex={(commitIndex < 0 ? i === 0 : commitIndex === i) ? 0 : -1}
-                  style={`height: ${ROW_HEIGHT}px`}
+                  style:height="{ROW_HEIGHT}px"
                   onclick={() => pick(commit.oid)}
-                  oncontextmenu={(e) =>
-                    openCommitMenu(e, commit.oid, commit.shortOid, commit.summary)}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    commitMenu = { x: e.clientX, y: e.clientY, commit };
+                  }}
                 >
-                  {#each commit.refs as ref (ref.name)}
-                    <span class="ref {ref.kind}">{ref.name}</span>
-                  {/each}
-                  <span class="summary">{commit.summary}</span>
-                  <span class="meta">{commit.shortOid}</span>
+                  <span class="message">
+                    {#each pills(commit.refs) as p (p.title + p.label)}
+                      <span class="pill {p.kind}" title={p.title}>{p.label}</span>
+                    {/each}
+                    <span
+                      class="summary"
+                      class:mine={myEmails.has(commit.authorEmail.toLowerCase())}
+                      >{commit.summary}</span
+                    >
+                  </span>
+                  <span class="author" title={commit.authorEmail}>{commit.author}</span>
+                  <span class="when" title={fullTime(commit.timestamp)}
+                    >{historyTime(commit.timestamp)}</span
+                  >
                 </button>
               </li>
             {/each}
           </ul>
         </div>
       {/if}
-    </div>
-    {#if panels.details}
-      <PanelResizer panel="history" edge="right" label="Resize commit list" />
-    {/if}
+    </section>
   </div>
 
-  <!-- ⌘I: the commit detail is the History view's details panel. -->
+  <!-- ⌘I: the commit's details panel. -->
   {#if panels.details}
-    <div class="detail-pane" data-focus-region="detail">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <aside
+      class="detail-pane"
+      class:no-anim={panels.dragging}
+      style:width="{panels.widths.history}px"
+      aria-label="Commit details"
+      data-focus-region="detail"
+      onkeydown={onDetailKeydown}
+    >
+      <PanelResizer panel="history" edge="left" label="Resize commit details" />
       {#if detail}
-        <div class="detail-header selectable">
-          <div class="detail-summary">
-            <span class="detail-summary-text">{detail.info.summary}</span>
+        <div class="detail-head selectable">
+          {#if statusPill}
+            <span class="status-pill {statusPill.kind}">{statusPill.label}</span>
+          {/if}
+          <h2 class="detail-title">{detail.info.summary}</h2>
+          {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
+          <div class="detail-meta">
+            <span title={detail.info.authorEmail}>{detail.info.author}</span>
+            <span>{fullTime(detail.info.timestamp)}</span>
+            <span class="mono" title={detail.info.oid}>{detail.info.shortOid}</span>
             {#if detail.signature?.signed}
-              <span class="sig-badge" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
+              <span class="sig" title={`Signed (${detail.signature.kind ?? 'unknown'})`}>
                 <KeyIcon width={11} height={11} />
                 {detail.signature.kind ?? 'signed'}
               </span>
             {/if}
-            <button
-              class="actions-btn"
-              title="Commit actions"
-              aria-label="Commit actions"
-              aria-haspopup="menu"
-              onclick={openActionsMenu}
-            >
-              <DotsIcon width={14} height={14} />
-            </button>
           </div>
-          <div class="detail-meta">
-            {detail.info.author} &lt;{detail.info.authorEmail}&gt; · {fmtDate(
-              detail.info.timestamp,
-            )}
+        </div>
+
+        <div class="detail-scroll">
+          <div class="files-head">
+            <span class="label">{plural(detail.diffs.length, 'file')} changed</span>
+            <span class="hint">
+              <Kbd single chord="[" />
+              <Kbd single chord="]" /> prev / next file
+            </span>
           </div>
-          <div class="detail-oid mono">{detail.info.oid}</div>
-          {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
+          <div class="files">
+            {#each detail.diffs as d (d.path)}
+              {@const word = statusWord(d.status)}
+              {@const parts = fileParts(d.path)}
+              {@const c = counts(d)}
+              {@const open = openFile === d.path}
+              <div class="file" class:open>
+                <button
+                  class="file-row"
+                  data-file-row={d.path}
+                  aria-expanded={open}
+                  title={d.oldPath && d.oldPath !== d.path ? `${d.oldPath} → ${d.path}` : d.path}
+                  onclick={() => (openFile = open ? null : d.path)}
+                >
+                  <svg
+                    class="chev"
+                    class:shut={!open}
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.5" fill="none" />
+                  </svg>
+                  <span class="word {word.tone}">{word.label}</span>
+                  <span class="file-name">
+                    {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
+                  </span>
+                  <span class="stat">
+                    {#if c.add}<span class="add">+{c.add}</span>{/if}
+                    {#if c.del}<span class="del">−{c.del}</span>{/if}
+                  </span>
+                </button>
+                {#if open}
+                  <div class="file-diff">
+                    <div class="file-diff-body">
+                      <DiffViewer diff={d} showHeader={false} />
+                    </div>
+                    <div class="file-diff-foot">
+                      <ActionButton chord="Shift+Enter" onclick={() => (fullDiff = d)}
+                        >Open full diff</ActionButton
+                      >
+                    </div>
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
         </div>
-        <div
-          class="detail-files"
-          role="listbox"
-          aria-label="Commit files"
-          tabindex="-1"
-          bind:this={filesEl}
-          onkeydown={onFileKeydown}
-        >
-          {#each detail.diffs as d, i (d.path)}
-            <button
-              class="detail-file"
-              class:selected={selectedFile === d.path}
-              role="option"
-              aria-selected={selectedFile === d.path}
-              data-nav-index={i}
-              tabindex={(fileIndex < 0 ? i === 0 : fileIndex === i) ? 0 : -1}
-              onclick={() => (selectedFile = d.path)}
-              oncontextmenu={(e) => openFileMenu(e, d.path)}
+
+        <div class="actions">
+          <ActionButton
+            size="md"
+            chord="Enter"
+            disabled={repo.busy}
+            title="Look at the code as it was — your branch is not changed"
+            onclick={checkOut}>Check out</ActionButton
+          >
+          <ActionButton
+            size="md"
+            chord={kb.chordFor('revert-commit')}
+            disabled={repo.busy}
+            title="Adds a new commit that reverses this one (safe)"
+            onclick={undo}>Undo commit</ActionButton
+          >
+          <div class="pop-anchor">
+            <ActionButton
+              size="md"
+              chord={kb.chordFor('copy-to-branch')}
+              disabled={repo.busy}
+              title="Cherry-pick this commit onto another branch"
+              onclick={() => {
+                branchFilter = '';
+                branchPicker = !branchPicker;
+              }}>Copy to branch…</ActionButton
             >
-              <span class="glyph {d.status}">{d.status[0].toUpperCase()}</span>
-              <span class="detail-file-name">{d.path}</span>
-            </button>
-          {/each}
+            {#if branchPicker}
+              <div class="picker" role="dialog" aria-label="Copy to branch">
+                <!-- svelte-ignore a11y_autofocus -->
+                <input
+                  class="picker-filter"
+                  placeholder="Branch"
+                  aria-label="Find a branch"
+                  autofocus
+                  bind:value={branchFilter}
+                  onkeydown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      branchPicker = false;
+                    } else if (e.key === 'Enter' && localBranches[0]) {
+                      e.preventDefault();
+                      void copyTo(localBranches[0].shorthand);
+                    }
+                  }}
+                />
+                <div class="picker-list">
+                  {#each localBranches as b (b.name)}
+                    <button class="picker-row" onclick={() => copyTo(b.shorthand)}>
+                      <span class="branch-name">{b.shorthand}</span>
+                      {#if b.isHead}<span class="current">current</span>{/if}
+                    </button>
+                  {:else}
+                    <p class="picker-empty">No matching branch.</p>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
+          <ActionButton
+            size="md"
+            chord={kb.chordFor('copy-sha')}
+            title={detail.info.oid}
+            onclick={copySha}>Copy SHA</ActionButton
+          >
         </div>
-        <!-- No file-name header: the selected file in the list above says which. -->
-        <div class="detail-diff"><DiffViewer diff={currentDiff} showHeader={false} /></div>
       {:else}
         <div class="placeholder">Select a commit to view its changes.</div>
       {/if}
-    </div>
+    </aside>
   {/if}
 </div>
+
+{#if fullDiff}
+  {@const d = fullDiff}
+  <Modal label="Diff for {d.path}" onbackdropclick={() => (fullDiff = null)}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="full-diff"
+      onkeydown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          fullDiff = null;
+        }
+      }}
+    >
+      <div class="full-diff-head">
+        <span class="mono">{d.path}</span>
+        <ActionButton chord="Escape" onclick={() => (fullDiff = null)}>Close</ActionButton>
+      </div>
+      <div class="full-diff-body"><DiffViewer diff={d} showHeader={false} /></div>
+    </div>
+  </Modal>
+{/if}
 
 {#if commitMenu}
   {@const m = commitMenu}
   <ContextMenu x={m.x} y={m.y} open onclose={() => (commitMenu = null)}>
     <CtxItem
-      disabled={repo.busy}
       onclick={() => {
-        repo.cherryPick(m.oid);
-        commitMenu = null;
-      }}>Cherry-pick onto current</CtxItem
-    >
-    <CtxItem
-      disabled={repo.busy}
-      onclick={() => {
-        rebaseBase = m.oid;
-        commitMenu = null;
-      }}>Rebase children…</CtxItem
-    >
-    <CtxSep />
-    <CtxItem
-      onclick={() => {
-        copyText(m.oid, 'Commit SHA copied');
+        copyText(m.commit.oid, 'Commit SHA copied');
         commitMenu = null;
       }}>Copy SHA</CtxItem
     >
     <CtxItem
       onclick={() => {
-        copyText(m.shortOid, 'Short SHA copied');
-        commitMenu = null;
-      }}>Copy short SHA</CtxItem
-    >
-    <CtxItem
-      onclick={() => {
-        copyText(m.summary, 'Summary copied');
+        copyText(m.commit.summary, 'Summary copied');
         commitMenu = null;
       }}>Copy summary</CtxItem
     >
-  </ContextMenu>
-{/if}
-
-{#if fileMenu}
-  {@const m = fileMenu}
-  <ContextMenu x={m.x} y={m.y} open onclose={() => (fileMenu = null)}>
+    <CtxSep />
     <CtxItem
+      disabled={repo.busy}
       onclick={() => {
-        copyText(m.path, 'Path copied');
-        fileMenu = null;
-      }}>Copy path</CtxItem
+        rebaseBase = m.commit.oid;
+        commitMenu = null;
+      }}>Rebase children…</CtxItem
     >
   </ContextMenu>
 {/if}
@@ -319,29 +661,61 @@
     display: flex;
     height: 100%;
     min-height: 0;
+    flex: 1;
+    min-width: 0;
   }
 
-  .commit-pane {
-    position: relative;
+  /* ── The list ── */
+  .list-col {
     display: flex;
     flex-direction: column;
-    flex-shrink: 0;
-    /* Width is the user's (resizable, remembered); always leave the commit
-       detail some room. */
-    max-width: calc(100% - 240px);
-    /* Same treatment as the changes file list: themed background, divided
-       from the commit detail by a line. */
-    border-right: 1px solid var(--color-border);
+    flex: 1;
+    min-width: 0;
+    gap: 14px;
+    padding: 20px var(--spacing-6);
   }
-
-  .history-toolbar {
+  .toolbar {
     display: flex;
     align-items: center;
     gap: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3);
-    border-bottom: 1px solid var(--color-border);
+    flex-wrap: wrap;
   }
-
+  .chips {
+    display: flex;
+    gap: var(--spacing-2);
+    flex-wrap: wrap;
+  }
+  .chip {
+    height: var(--control-height-sm);
+    padding: 0 var(--spacing-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    background: var(--color-bg-control);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      border-color var(--duration-state) var(--ease-out);
+  }
+  .chip:hover {
+    background: var(--color-bg-hover);
+  }
+  .chip.on {
+    background: var(--color-accent-subtle);
+    border-color: var(--color-accent-border);
+    color: var(--color-text-primary);
+  }
+  .grow {
+    flex: 1;
+  }
+  .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
   .loading {
     display: inline-flex;
     align-items: center;
@@ -350,200 +724,147 @@
     color: var(--color-text-muted);
   }
 
-  .commit-scroll {
+  .list-card {
     flex: 1;
+    min-height: 0;
     overflow: auto;
+    border: 1px solid var(--color-border-card);
+    border-radius: var(--radius-xl);
+    background: var(--color-bg-card);
+  }
+
+  .wip-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+    width: 100%;
+    padding: 0 var(--spacing-4);
+    border-bottom: 1px solid var(--color-divider);
+    background: color-mix(in srgb, var(--color-warning-subtle) 60%, transparent);
+    text-align: left;
+  }
+  .wip-row:hover {
+    background: var(--color-warning-subtle);
+  }
+  .wip-graph {
+    position: relative;
+    flex-shrink: 0;
+    align-self: stretch;
+  }
+  .wip-node {
+    position: absolute;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    border: 2px solid var(--color-warning);
+    border-radius: 50%;
+    background: var(--color-bg-card);
+  }
+  .wip-text {
+    color: var(--color-warning-text);
+    font-weight: var(--font-weight-semibold);
   }
 
   .commit-rows {
     position: relative;
   }
-
   .graph-layer {
     position: absolute;
     top: 0;
-    left: var(--spacing-2);
+    left: var(--spacing-4);
     pointer-events: none;
   }
-
   .rows {
     list-style: none;
+    margin: 0;
+    padding: 0;
   }
-  .rows.with-graph .commit-row {
-    /* Content starts just past the graph (which sits at spacing-2 from the
-       left), so ref badges never sit under it and messages line up. */
-    padding-left: calc(var(--spacing-2) + var(--graph-w, 0px) + var(--spacing-1));
-  }
-
   .commit-row {
     display: flex;
     align-items: center;
-    gap: var(--spacing-2);
+    gap: var(--spacing-3);
     width: 100%;
-    padding: 0 var(--spacing-3);
+    /* Content starts just past the graph. */
+    padding: 0 var(--spacing-4) 0 calc(var(--spacing-4) + var(--graph-w, 0px) + var(--spacing-1));
+    border-bottom: 1px solid var(--color-divider);
     text-align: left;
+    font-size: var(--font-size-md);
+    transition: background-color var(--duration-state) var(--ease-out);
   }
   .commit-row:hover {
-    background: var(--list-row-hover);
+    background: var(--color-bg-row-hover);
   }
   /* Selected-row styling is centralised in base.css (role/aria-selected). */
-
-  .summary {
+  .message {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .summary {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-size-md);
-  }
-  .meta {
-    flex-shrink: 0;
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-  }
-
-  .ref {
-    flex-shrink: 0;
-    padding: 0 5px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-  }
-  .ref.head {
-    background: var(--color-success-subtle);
-    color: var(--color-success);
-  }
-  .ref.localBranch {
-    background: var(--color-ref-branch-bg);
-    color: var(--color-ref-branch-text);
-  }
-  .ref.remoteBranch {
-    background: var(--color-ref-remote-bg);
-    color: var(--color-ref-remote-text);
-  }
-  .ref.tag {
-    background: var(--color-ref-tag-bg);
-    color: var(--color-ref-tag-text);
-  }
-
-  /* Details hidden: the commit list takes the whole width. */
-  .commit-pane.fill {
-    flex: 1;
-    max-width: none;
-    border-right-width: 0;
-  }
-
-  .detail-pane {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .detail-header {
-    padding: var(--spacing-3);
-    border-bottom: 1px solid var(--color-border);
-  }
-  .detail-summary {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--spacing-2);
-    font-weight: var(--font-weight-semibold);
-    font-size: var(--font-size-md);
-  }
-  .detail-summary-text {
-    flex: 1;
-    min-width: 0;
-  }
-  .actions-btn {
-    display: inline-flex;
-    flex-shrink: 0;
-    margin: -2px 0;
-    padding: 4px;
-    border-radius: var(--radius-sm);
     color: var(--color-text-secondary);
   }
-  .actions-btn:hover {
-    background: var(--color-bg-hover);
+  .summary.mine {
     color: var(--color-text-primary);
   }
-  .sig-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-left: var(--spacing-2);
-    padding: 0 6px;
-    border-radius: var(--radius-sm);
-    background: var(--color-success-subtle);
-    color: var(--color-success);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-normal);
-  }
-  .detail-meta {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    margin-top: var(--spacing-1);
-  }
-  .detail-oid {
-    color: var(--color-text-disabled);
-    font-size: var(--font-size-xs);
-    margin-top: var(--spacing-1);
-  }
-  .detail-body {
-    /* Long descriptions scroll instead of pushing the files and diff away. */
-    max-height: 160px;
-    overflow-y: auto;
-    margin-top: var(--spacing-2);
-    white-space: pre-wrap;
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-md);
-    color: var(--color-text-secondary);
-  }
-
-  .detail-files {
-    max-height: 30%;
-    overflow-y: auto;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .detail-file {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    width: 100%;
-    height: var(--row-height);
-    padding: 0 var(--spacing-3);
-    text-align: left;
-  }
-  .detail-file:hover {
-    background: var(--list-row-hover);
-  }
-  /* Selected-row styling is centralised in base.css (role/aria-selected). */
-  .detail-file-name {
+  .author {
+    flex-shrink: 0;
+    width: 100px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--font-size-md);
+    color: var(--color-text-tertiary);
   }
-  .glyph {
-    width: 14px;
-    text-align: center;
-    font-family: var(--font-family-mono);
+  .when {
+    flex-shrink: 0;
+    width: 76px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
+  /* Ref pills in plain words. */
+  /* A long branch name can't push the message out of view. */
+  .pill {
+    flex-shrink: 0;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 1px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
   }
-  .glyph.new {
-    color: var(--color-success);
+  .pill.head {
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
   }
-  .glyph.modified {
-    color: var(--color-warning);
+  .pill.local {
+    background: var(--color-accent-faint);
+    border-color: var(--color-accent-border);
+    color: var(--color-accent-text);
   }
-  .glyph.deleted {
-    color: var(--color-danger);
+  .pill.main {
+    background: var(--color-warning-subtle);
+    border-color: var(--color-warning-border);
+    color: var(--color-warning-text);
   }
-
-  .detail-diff {
-    flex: 1;
-    min-height: 0;
+  .pill.remote {
+    background: var(--color-bg-control);
+    border-color: var(--color-border-kbd);
+    color: var(--color-text-tertiary);
+  }
+  .pill.tag {
+    background: var(--color-bg-control);
+    border: 1px dashed var(--color-line);
+    color: var(--color-text-primary);
   }
 
   .placeholder {
@@ -551,7 +872,308 @@
     color: var(--color-text-muted);
   }
 
+  /* ── The details panel ── */
+  .detail-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    max-width: calc(100% - 360px);
+    background: var(--color-bg-secondary);
+    border-left: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
+  }
+  .detail-pane.no-anim {
+    transition: none;
+  }
+  .detail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .status-pill {
+    align-self: flex-start;
+    padding: 2px var(--spacing-2);
+    border-radius: 10px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+  .status-pill.unpushed {
+    background: var(--color-accent-faint);
+    color: var(--color-accent-text);
+  }
+  .status-pill.pushed {
+    background: var(--color-success-subtle);
+    color: var(--color-success-text);
+  }
+  .detail-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.35;
+  }
+  .detail-body {
+    margin: 0;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    font-family: var(--font-family-ui);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .sig {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--color-success-text);
+  }
   .mono {
     font-family: var(--font-family-mono);
+  }
+
+  .detail-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .files-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px 6px;
+  }
+  .label {
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .files {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 var(--spacing-3) var(--spacing-3);
+  }
+  .file {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-card);
+    overflow: hidden;
+  }
+  .file.open {
+    border-color: var(--color-accent-border);
+  }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    width: 100%;
+    padding: var(--spacing-2) 10px;
+    text-align: left;
+    font-size: var(--font-size-md);
+    color: var(--color-text-primary);
+  }
+  .file.open .file-row {
+    background: var(--color-accent-subtle);
+  }
+  .file-row:hover {
+    background: var(--color-bg-row-hover);
+  }
+  .chev {
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+    transition: transform var(--duration-state) var(--ease-out);
+  }
+  .chev.shut {
+    transform: rotate(-90deg);
+  }
+  .word {
+    width: 52px;
+    flex-shrink: 0;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+  .word.warning {
+    color: var(--color-warning);
+  }
+  .word.success {
+    color: var(--color-success);
+  }
+  .word.danger {
+    color: var(--color-danger);
+  }
+  .file-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dir {
+    margin-left: 0.5em;
+    color: var(--color-text-faint);
+  }
+  .stat {
+    display: inline-flex;
+    gap: 4px;
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+  }
+  .add {
+    color: var(--color-success);
+  }
+  .del {
+    color: var(--color-danger);
+  }
+  .file-diff {
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg-tertiary);
+    animation: reveal var(--duration-reveal) var(--ease-out) both;
+  }
+  .file-diff-body {
+    max-height: 360px;
+    overflow: auto;
+  }
+  .file-diff-foot {
+    display: flex;
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: var(--spacing-3) 20px var(--spacing-4);
+    border-top: 1px solid var(--color-border);
+  }
+  .actions :global(.action-btn) {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .pop-anchor {
+    position: relative;
+    min-width: 0;
+  }
+  .picker {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 280px;
+    max-height: 320px;
+    padding: 6px;
+    border: 1px solid var(--color-border-kbd);
+    border-radius: var(--radius-lg);
+    background:
+      linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
+    box-shadow: var(--shadow-overlay);
+    animation: pop var(--duration-menu) var(--ease-out) both;
+    transform-origin: bottom left;
+  }
+  .picker-filter {
+    height: var(--control-height);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+  }
+  .picker-list {
+    overflow-y: auto;
+  }
+  .picker-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    width: 100%;
+    padding: 6px var(--spacing-2);
+    border-radius: var(--radius-md);
+    text-align: left;
+    font-size: var(--font-size-md);
+  }
+  .picker-row:hover,
+  .picker-row:focus-visible {
+    background: var(--color-bg-hover);
+    outline: none;
+  }
+  .branch-name {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .current {
+    flex-shrink: 0;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .picker-empty {
+    margin: 0;
+    padding: var(--spacing-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
+  }
+
+  .full-diff {
+    display: flex;
+    flex-direction: column;
+    width: min(1100px, 92vw);
+    height: 84vh;
+    border: 1px solid var(--color-border-kbd);
+    border-radius: var(--radius-xl);
+    background: var(--color-bg-opaque);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+  .full-diff-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-3);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+  }
+  .full-diff-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 </style>

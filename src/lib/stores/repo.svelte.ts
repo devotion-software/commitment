@@ -295,10 +295,30 @@ export class RepoStore {
     }
   }
 
+  /** History's commit-action requests (from the keymap / palette), handled
+   *  by the History view, which owns the toasts and the branch picker. */
+  historyAction = $state<{ kind: 'revert' | 'copy-to-branch' | 'copy-sha'; n: number } | null>(
+    null,
+  );
+
+  /** History's filter chips (SPEC §4): this branch + main (default), every
+   *  branch, or only my commits (across every branch). */
+  historyFilter = $state<'branch' | 'all' | 'mine'>('branch');
+
+  setHistoryFilter(filter: 'branch' | 'all' | 'mine'): Promise<void> {
+    const reload = (filter === 'branch') !== (this.historyFilter === 'branch');
+    this.historyFilter = filter;
+    return reload ? this.loadGraph() : Promise.resolve();
+  }
+
   async loadGraph(): Promise<void> {
     this.graphLoading = true;
     try {
-      this.graph = await git.getCommitGraph(this.path);
+      this.graph = await git.getCommitGraph(
+        this.path,
+        undefined,
+        this.historyFilter === 'branch' ? 'branch' : 'all',
+      );
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
@@ -760,6 +780,34 @@ export class RepoStore {
     let result: string | null = null;
     await this.mutate(async () => {
       result = await adv.cherryPick(this.path, oid);
+    });
+    return result;
+  }
+
+  // ── History's commit actions (SPEC §4) ──────────────────────────────────
+
+  /** Look at the code as it was: a detached checkout of `oid`. */
+  checkoutCommit(oid: string): Promise<void> {
+    this.resetSections();
+    return this.mutate(() => adv.checkoutCommit(this.path, oid));
+  }
+
+  /** Undo `oid` with a new commit that reverses it. Null on conflicts. */
+  async revertCommit(oid: string): Promise<string | null> {
+    let result: string | null = null;
+    this.resetSections();
+    await this.mutate(async () => {
+      result = await adv.revertCommit(this.path, oid);
+    });
+    return result;
+  }
+
+  /** Copy `oid` onto `branch`. Null when it stopped on conflicts (current
+   *  branch) or the change was already there. */
+  async copyToBranch(oid: string, branch: string): Promise<string | null> {
+    let result: string | null = null;
+    await this.mutate(async () => {
+      result = await adv.cherryPickOnto(this.path, oid, branch);
     });
     return result;
   }

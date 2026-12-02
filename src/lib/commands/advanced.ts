@@ -47,6 +47,22 @@ export function cherryPick(path: string, oid: string): Promise<string | null> {
   return invoke<string | null>('cherry_pick', { path, oid });
 }
 
+/** Check out a commit as a detached HEAD. */
+export function checkoutCommit(path: string, oid: string): Promise<void> {
+  return invoke('checkout_commit', { path, oid });
+}
+
+/** Undo a commit with a new commit that reverses it; null on conflicts. */
+export function revertCommit(path: string, oid: string): Promise<string | null> {
+  return invoke<string | null>('revert_commit', { path, oid });
+}
+
+/** Copy a commit onto a branch (without switching to it); null when it
+ *  stopped on conflicts (current branch) or was already there. */
+export function cherryPickOnto(path: string, oid: string, branch: string): Promise<string | null> {
+  return invoke<string | null>('cherry_pick_onto', { path, oid, branch });
+}
+
 // ── Worktrees ─────────────────────────────────────────────────────────────────
 
 export function listWorktrees(path: string): Promise<WorktreeInfo[]> {

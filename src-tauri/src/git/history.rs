@@ -60,20 +60,64 @@ fn collect_refs(repo: &Repository) -> Result<HashMap<Oid, Vec<RefLabel>>, Commit
 /// Compute the commit graph with lane/column assignment across all local and
 /// remote branches, newest first, capped at `limit` commits.
 pub fn get_commit_graph(repo: &Repository, limit: usize) -> Result<CommitGraph, CommitmentError> {
+    let mut tips = Vec::new();
+    for reference in repo.references()?.flatten() {
+        if reference.is_branch() || reference.is_remote() {
+            if let Some(oid) = reference.target() {
+                tips.push(oid);
+            }
+        }
+    }
+    graph_from(repo, limit, tips, false)
+}
+
+/// The graph for History's default "This branch + main" filter: HEAD and its
+/// upstream, plus the base branch (`main`) and its remote copy, following
+/// first parents only — merges show as one commit rather than pulling in the
+/// merged branch's history (and its lanes).
+pub fn get_branch_graph(repo: &Repository, limit: usize) -> Result<CommitGraph, CommitmentError> {
+    let mut tips = Vec::new();
+    let mut add_branch = |name: &str| {
+        if let Ok(b) = repo.find_branch(name, git2::BranchType::Local) {
+            tips.extend(b.get().target());
+            if let Some(up) = b.upstream().ok().and_then(|u| u.get().target()) {
+                tips.push(up);
+            }
+        }
+    };
+    if let Ok(head) = repo.head() {
+        if head.is_branch() {
+            if let Some(name) = head.shorthand() {
+                add_branch(name);
+            }
+        }
+    }
+    if let Some(base) = super::branch_stats::base_branch(repo) {
+        add_branch(&base);
+    }
+    graph_from(repo, limit, tips, true)
+}
+
+/// The graph of every commit reachable from HEAD and `tips` (by first parents
+/// only when `first_parent`).
+fn graph_from(
+    repo: &Repository,
+    limit: usize,
+    tips: Vec<Oid>,
+    first_parent: bool,
+) -> Result<CommitGraph, CommitmentError> {
     let refs = collect_refs(repo)?;
 
     let mut walk = repo.revwalk()?;
     walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    // Seed from every branch tip so all lanes appear, plus HEAD.
+    if first_parent {
+        walk.simplify_first_parent()?;
+    }
     if walk.push_head().is_err() {
         // Unborn branch — no commits.
     }
-    for reference in repo.references()?.flatten() {
-        if reference.is_branch() || reference.is_remote() {
-            if let Some(oid) = reference.target() {
-                let _ = walk.push(oid);
-            }
-        }
+    for oid in tips {
+        let _ = walk.push(oid);
     }
 
     // Ordered list of commit oids (bounded).
@@ -117,8 +161,10 @@ pub fn get_commit_graph(repo: &Repository, limit: usize) -> Result<CommitGraph, 
         if let Some(first) = parents.first() {
             lanes[col] = Some(*first);
         }
+        // (Only for parents that will appear: one outside the loaded window —
+        // or left out by a first-parent walk — would hold a lane forever.)
         for parent in parents.iter().skip(1) {
-            if lanes.contains(&Some(*parent)) {
+            if lanes.contains(&Some(*parent)) || !in_set.contains(parent) {
                 continue;
             }
             let i = allocate_lane(&mut lanes);
@@ -435,6 +481,63 @@ mod tests {
     use crate::git::branch::{checkout_branch, create_branch};
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn branch_graph_leaves_out_other_branches() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        create_branch(&repo, "other", None).unwrap();
+        checkout_branch(&repo, "other").unwrap();
+        commit_file(&repo, "o.txt", "x\n", "on other");
+        checkout_branch(&repo, &main).unwrap();
+        commit_file(&repo, "b.txt", "y\n", "on main");
+        let summaries =
+            |g: CommitGraph| g.commits.into_iter().map(|c| c.summary).collect::<Vec<_>>();
+        let all = summaries(get_commit_graph(&repo, 100).unwrap());
+        let branch = summaries(get_branch_graph(&repo, 100).unwrap());
+        assert!(all.contains(&"on other".to_string()));
+        assert!(!branch.contains(&"on other".to_string()));
+        assert!(branch.contains(&"on main".to_string()));
+    }
+
+    #[test]
+    fn branch_graph_shows_a_merge_as_one_commit_on_one_lane() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        create_branch(&repo, "topic", None).unwrap();
+        checkout_branch(&repo, "topic").unwrap();
+        let topic = commit_file(&repo, "t.txt", "x\n", "on topic");
+        checkout_branch(&repo, &main).unwrap();
+        let head = commit_file(&repo, "m.txt", "y\n", "on main");
+        // Merge topic into main.
+        let sig = git2::Signature::now("T", "t@x").unwrap();
+        let ours = repo.find_commit(Oid::from_str(&head).unwrap()).unwrap();
+        let theirs = repo.find_commit(Oid::from_str(&topic).unwrap()).unwrap();
+        let mut idx = repo.merge_commits(&ours, &theirs, None).unwrap();
+        let tree = repo.find_tree(idx.write_tree_to(&repo).unwrap()).unwrap();
+        repo.commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            "merge topic",
+            &tree,
+            &[&ours, &theirs],
+        )
+        .unwrap();
+        repo.find_branch("topic", git2::BranchType::Local)
+            .unwrap()
+            .delete()
+            .unwrap();
+        let g = get_branch_graph(&repo, 100).unwrap();
+        let summaries: Vec<_> = g.commits.iter().map(|c| c.summary.as_str()).collect();
+        assert!(summaries.contains(&"merge topic"));
+        assert!(!summaries.contains(&"on topic"));
+        assert_eq!(g.columns, 1);
+    }
 
     #[test]
     fn remote_overview_compares_with_main_and_reads_the_upstream_tip() {

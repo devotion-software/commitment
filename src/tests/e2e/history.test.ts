@@ -1,10 +1,16 @@
 /**
- * History view layout: the commit list is resizable (and remembered), and in
- * graph mode rows start just past the graph so ref badges never sit under it.
+ * The History view (SPEC §4): filter chips, ref pills in plain words, the
+ * uncommitted row, rows clear of the graph, and the details panel (status
+ * pill, files with their diffs, the action grid).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import type { CommitGraph, GraphCommit } from '$lib/types';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import type { CommitGraph, GraphCommit, RepoStatus } from '$lib/types';
+
+vi.mock('$lib/commands/credentials', () => ({
+  listAccounts: vi.fn().mockResolvedValue([]),
+}));
 
 vi.mock('$lib/commands/advanced', () => ({
   stashList: vi.fn().mockResolvedValue([]),
@@ -26,13 +32,18 @@ import { usePanels, __resetPanelsStore, PANEL_CONFIG } from '$lib/stores/panels.
 import { usePreferences, __resetPreferencesStore } from '$lib/stores/preferences.svelte';
 import type { FileDiff } from '$lib/types';
 
-function commit(oid: string, column = 0, refs: GraphCommit['refs'] = []): GraphCommit {
+function commit(
+  oid: string,
+  column = 0,
+  refs: GraphCommit['refs'] = [],
+  authorEmail = 'a@x',
+): GraphCommit {
   return {
     oid,
     shortOid: oid.slice(0, 7),
     summary: `Commit ${oid}`,
     author: 'A',
-    authorEmail: 'a@x',
+    authorEmail,
     timestamp: 0,
     parents: [],
     column,
@@ -44,16 +55,43 @@ function setup(columns = 2, withDetail = false) {
   const repo = new RepoStore('/repo');
   repo.graph = {
     commits: [
-      commit('aaaaaaa1', 0, [{ name: 'main', kind: 'head' } as GraphCommit['refs'][number]]),
-      commit('bbbbbbb2', 1),
+      commit('aaaaaaa1', 0, [
+        { name: 'HEAD', kind: 'head' },
+        { name: 'feature', kind: 'localBranch' },
+        { name: 'origin/feature', kind: 'remoteBranch' },
+      ]),
+      commit('bbbbbbb2', 1, [{ name: 'main', kind: 'localBranch' }], 'me@acme.com'),
     ],
     edges: [],
     columns,
   } as CommitGraph;
+  repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
+  repo.identity = { name: 'Me', email: 'me@acme.com' };
+  repo.remoteOverview = {
+    latest: null,
+    base: 'main',
+    onBase: false,
+    baseBehind: 0,
+    baseAhead: 1,
+    lastFetched: null,
+  };
   if (withDetail) {
+    repo.selectedCommit = 'aaaaaaa1';
     repo.commitDetail = {
-      info: { oid: 'aaaaaaa1', summary: 'Commit aaaaaaa1', body: '', author: 'A' },
-      diffs: [{ path: 'src/a.ts', status: 'modified', hunks: [] } as unknown as FileDiff],
+      info: {
+        oid: 'aaaaaaa1',
+        shortOid: 'aaaaaaa',
+        summary: 'Commit aaaaaaa1',
+        body: '',
+        author: 'A',
+        authorEmail: 'a@x',
+        timestamp: 0,
+        parents: [],
+      },
+      diffs: [
+        { path: 'src/a.ts', status: 'modified', hunks: [] } as unknown as FileDiff,
+        { path: 'src/b.ts', status: 'new', hunks: [] } as unknown as FileDiff,
+      ],
       signature: null,
     } as unknown as RepoStore['commitDetail'];
   }
@@ -74,31 +112,127 @@ describe('HistoryView', () => {
     expect(list.style.getPropertyValue('--graph-w')).toBe('42px'); // (2 + 1) × 14
   });
 
-  it('the commit list is resizable from its edge', async () => {
+  it('the details panel is resizable from its left edge', async () => {
     setup();
-    const handle = screen.getByRole('separator', { name: 'Resize commit list' });
+    const handle = screen.getByRole('separator', { name: 'Resize commit details' });
     expect(handle).toHaveAttribute('aria-valuenow', String(PANEL_CONFIG.history.default));
-    await fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    await fireEvent.keyDown(handle, { key: 'ArrowLeft' });
     expect(usePanels().widths.history).toBe(PANEL_CONFIG.history.default + 8);
   });
 
-  it('has no Graph / List toggle; the graph follows the setting', () => {
+  it('with the graph setting off there is no graph and rows start at the edge', () => {
     usePreferences().current.showCommitGraph = false;
-    setup();
-    expect(screen.queryByRole('tab', { name: 'Graph' })).toBeNull();
-    const list = screen.getByRole('listbox', { name: 'Commit history' });
-    expect(list.classList.contains('with-graph')).toBe(false);
+    const { container } = render(HistoryView, { props: { repo: setupRepoOnly() } });
+    expect(container.querySelector('.graph-layer')).toBeNull();
   });
 
-  it('commit actions live in a menu, and the diff has no file-name header', async () => {
-    setup(1, true);
-    expect(screen.queryByRole('button', { name: 'Cherry-pick' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Commit actions' }));
-    expect(screen.getByText('Cherry-pick onto current')).toBeInTheDocument();
-    expect(screen.getByText('Rebase children…')).toBeInTheDocument();
-    // The selected file is only named in the file list, not again above the diff.
-    await fireEvent.click(screen.getByRole('option', { name: /src\/a\.ts/ }));
-    expect(screen.queryByText('Select a file to view its diff.')).toBeNull();
-    expect(screen.getAllByText('src/a.ts')).toHaveLength(1);
+  it('filter chips: This branch + main by default; Only mine shows just my commits', async () => {
+    const repo = setup();
+    const setFilter = vi.spyOn(repo, 'setHistoryFilter').mockImplementation(async (f) => {
+      repo.historyFilter = f;
+    });
+    expect(screen.getByRole('radio', { name: 'This branch + main' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await fireEvent.click(screen.getByRole('radio', { name: 'Only mine' }));
+    expect(setFilter).toHaveBeenCalledWith('mine');
+    const rows = within(screen.getByRole('listbox', { name: 'Commit history' })).getAllByRole(
+      'option',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Commit bbbbbbb2');
+  });
+
+  it('ref pills are in plain words', () => {
+    setup();
+    const rows = within(screen.getByRole('listbox', { name: 'Commit history' })).getAllByRole(
+      'option',
+    );
+    expect(within(rows[0]).getByText('You are here')).toHaveClass('head');
+    expect(within(rows[0]).getByText('feature')).toHaveClass('local');
+    // The remote copy of a branch shown on the same row is just "on GitHub".
+    expect(within(rows[0]).getByText('on GitHub')).toHaveAttribute('title', 'origin/feature');
+    expect(within(rows[1]).getByText('main')).toHaveClass('main');
+  });
+
+  it('shows Uncommitted changes first when the tree is dirty', async () => {
+    const repo = setup();
+    repo.status = {
+      branch: 'feature',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [
+        {
+          path: 'x.ts',
+          origPath: null,
+          status: 'modified',
+          staged: false,
+          unstaged: true,
+          additions: 1,
+          deletions: 0,
+        },
+      ],
+    } as RepoStatus;
+    await tick();
+    expect(screen.getByText('Uncommitted changes · 1 file')).toBeInTheDocument();
+  });
+
+  it('details: status pill, the first file open, and the action grid', async () => {
+    const repo = setup(1, true);
+    repo.unpushed = [{ ...repo.commitDetail!.info, additions: 1, deletions: 0 }];
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    expect(within(panel).getByText('Committed · not on GitHub yet')).toBeInTheDocument();
+    expect(within(panel).getByText('2 files changed')).toBeInTheDocument();
+    const [first, second] = within(panel)
+      .getAllByRole('button', { expanded: true })
+      .concat(within(panel).getAllByRole('button', { expanded: false }));
+    expect(first).toHaveTextContent('a.ts');
+    expect(second).toHaveTextContent('b.ts');
+    for (const name of ['Check out', 'Undo commit', 'Copy to branch…', 'Copy SHA']) {
+      expect(within(panel).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
+    }
+  });
+
+  it('Undo commit reverts; Copy to branch… picks a branch to copy onto', async () => {
+    const repo = setup(1, true);
+    repo.branches = [
+      {
+        name: 'refs/heads/feature',
+        shorthand: 'feature',
+        isHead: true,
+        isRemote: false,
+        upstream: null,
+        targetOid: null,
+      },
+      {
+        name: 'refs/heads/release',
+        shorthand: 'release',
+        isHead: false,
+        isRemote: false,
+        upstream: null,
+        targetOid: null,
+      },
+    ];
+    const revert = vi.spyOn(repo, 'revertCommit').mockResolvedValue('new');
+    const copy = vi.spyOn(repo, 'copyToBranch').mockResolvedValue('new');
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Undo commit/ }));
+    expect(revert).toHaveBeenCalledWith('aaaaaaa1');
+    await fireEvent.click(within(panel).getByRole('button', { name: /Copy to branch/ }));
+    const picker = screen.getByRole('dialog', { name: 'Copy to branch' });
+    await fireEvent.click(within(picker).getByText('release'));
+    expect(copy).toHaveBeenCalledWith('aaaaaaa1', 'release');
   });
 });
+
+function setupRepoOnly() {
+  const repo = new RepoStore('/repo');
+  repo.graph = { commits: [commit('aaaaaaa1')], edges: [], columns: 1 } as CommitGraph;
+  return repo;
+}

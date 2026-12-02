@@ -16,9 +16,18 @@ pub fn get_commit_graph(
     registry: State<RepoRegistry>,
     path: String,
     limit: Option<usize>,
+    scope: Option<String>,
 ) -> AppResult<CommitGraph> {
     let limit = limit.unwrap_or(DEFAULT_GRAPH_LIMIT).clamp(1, 20_000);
-    Ok(registry.with_repo(&path, |repo| history::get_commit_graph(repo, limit))?)
+    // "branch": HEAD + the base branch (History's default filter); else all.
+    let branch_only = scope.as_deref() == Some("branch");
+    Ok(registry.with_repo(&path, |repo| {
+        if branch_only {
+            history::get_branch_graph(repo, limit)
+        } else {
+            history::get_commit_graph(repo, limit)
+        }
+    })?)
 }
 
 #[tauri::command]

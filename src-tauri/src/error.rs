@@ -68,6 +68,11 @@ pub enum CommitmentError {
 
     #[error("Serialisation error: {0}")]
     Serialisation(#[from] serde_json::Error),
+
+    /// An operation we declined, with a plain sentence saying why and what to
+    /// do instead (shown to the user as-is).
+    #[error("{0}")]
+    Refused(String),
 }
 
 impl From<CommitmentError> for AppError {
@@ -101,6 +106,7 @@ impl From<CommitmentError> for AppError {
             CommitmentError::Serialisation(ref e) => {
                 AppError::new("SERIALISATION_ERROR", e.to_string())
             }
+            CommitmentError::Refused(ref msg) => AppError::new("REFUSED", msg.clone()),
         }
     }
 }

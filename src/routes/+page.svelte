@@ -459,6 +459,9 @@
       const repo = activeRepo();
       if (repo && repo.remotes.length) void repo.fetch(repo.syncRemote);
     },
+    'revert-commit': () => historyAction('revert'),
+    'copy-to-branch': () => historyAction('copy-to-branch'),
+    'copy-sha': () => historyAction('copy-sha'),
     'pick-commit-account': () => {
       const repo = activeRepo();
       if (!repo || repo.inConflict) return;
@@ -525,6 +528,14 @@
     if (panel === 'files' && panels.collapsed.changes) panels.setCollapsed('changes', false);
     await showView(view);
     await focusPanel(panel);
+  }
+
+  /** Hand a commit action to the History view (it acts on the selected
+   *  commit); only while History is showing. */
+  function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha') {
+    const repo = activeRepo();
+    if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;
+    repo.historyAction = { kind, n: (repo.historyAction?.n ?? 0) + 1 };
   }
 
   // ── Commit / push / pull from the keyboard ──────────────────────────────────

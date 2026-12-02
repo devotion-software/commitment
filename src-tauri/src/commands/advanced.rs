@@ -11,7 +11,8 @@ use crate::git::dto::{
 };
 use crate::git::rebase::{RebaseResult, RebaseTodo};
 use crate::git::{
-    cherrypick, conflict, lfs, rebase, signing, stash, submodule, worktree, RepoRegistry,
+    cherrypick, commit_actions, conflict, lfs, rebase, signing, stash, submodule, worktree,
+    RepoRegistry,
 };
 
 // ── Stash ─────────────────────────────────────────────────────────────────────
@@ -57,6 +58,35 @@ pub fn cherry_pick(
     oid: String,
 ) -> AppResult<Option<String>> {
     Ok(registry.with_repo(&path, |repo| cherrypick::cherry_pick(repo, &oid))?)
+}
+
+/// Check out a commit as a detached HEAD (History › Check out).
+#[tauri::command]
+pub fn checkout_commit(registry: State<RepoRegistry>, path: String, oid: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| commit_actions::checkout_commit(repo, &oid))?)
+}
+
+/// Undo a commit with a new commit that reverses it (History › Undo commit).
+#[tauri::command]
+pub fn revert_commit(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+) -> AppResult<Option<String>> {
+    Ok(registry.with_repo(&path, |repo| commit_actions::revert_commit(repo, &oid))?)
+}
+
+/// Copy a commit onto a branch (History › Copy to branch…).
+#[tauri::command]
+pub fn cherry_pick_onto(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    branch: String,
+) -> AppResult<Option<String>> {
+    Ok(registry.with_repo(&path, |repo| {
+        commit_actions::cherry_pick_onto(repo, &oid, &branch)
+    })?)
 }
 
 // ── Worktrees ─────────────────────────────────────────────────────────────────

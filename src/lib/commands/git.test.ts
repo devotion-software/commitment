@@ -80,7 +80,11 @@ describe('git command wrappers', () => {
   it('getCommitGraph passes a null limit by default', async () => {
     mockInvoke.mockResolvedValue({ commits: [], edges: [], columns: 1 });
     await git.getCommitGraph('/repo');
-    expect(mockInvoke).toHaveBeenCalledWith('get_commit_graph', { path: '/repo', limit: null });
+    expect(mockInvoke).toHaveBeenCalledWith('get_commit_graph', {
+      path: '/repo',
+      limit: null,
+      scope: null,
+    });
   });
 
   it('searchCommits passes the query', async () => {

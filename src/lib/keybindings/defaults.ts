@@ -85,6 +85,24 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+s',
   },
   {
+    id: 'revert-commit',
+    label: 'Undo Commit (adds a commit that reverses it)',
+    category: 'History',
+    defaultChord: 'Mod+Shift+r',
+  },
+  {
+    id: 'copy-to-branch',
+    label: 'Copy Commit to Branch…',
+    category: 'History',
+    defaultChord: 'Mod+Shift+k',
+  },
+  {
+    id: 'copy-sha',
+    label: 'Copy Commit SHA',
+    category: 'History',
+    defaultChord: 'Mod+Alt+c',
+  },
+  {
     id: 'pick-commit-account',
     label: 'Commit As…',
     category: 'Changes',
