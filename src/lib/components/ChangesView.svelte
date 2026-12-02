@@ -331,8 +331,17 @@
   $effect(() => {
     if (repo.selection) untrack(() => (commitCursor = null));
   });
-  /** With no files at all, the first commit is the list's way in by Tab. */
-  const commitTabStop = $derived(!changed.length && !staged.length ? 0 : -1);
+  // One way into the page by keyboard (←/→, Tab): the selected file, else the
+  // commit cursor, else the first row of the first open list. Two rows that
+  // both took focus would send ← / → to the wrong one first.
+  const firstListSide = $derived<Side | null>(
+    changed.length && changedOpen ? 'changed' : staged.length && stagedOpen ? 'staged' : null,
+  );
+  function fileTabStop(side: Side, e: StatusEntry, i: number): boolean {
+    if (repo.selection) return isSelected(side, e);
+    return commitCursor === null && side === firstListSide && i === 0;
+  }
+  const commitTabStop = $derived(!repo.selection && !firstListSide ? 0 : -1);
 
   function enterCommits(i: number) {
     repo.clearSelection();
@@ -615,7 +624,6 @@
 
 {#snippet fileList(side: Side, label: string)}
   {@const list = entries(side)}
-  {@const sel = selectedIndex(side)}
   <ScrollRows noun="file">
     <ul
       class="rows"
@@ -634,7 +642,7 @@
             role="option"
             aria-selected={isSelected(side, e)}
             data-nav-index={i}
-            tabindex={(sel < 0 ? i === 0 : sel === i) ? 0 : -1}
+            tabindex={fileTabStop(side, e, i) ? 0 : -1}
             title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
             onclick={() => choose(side, e)}
           >

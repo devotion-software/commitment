@@ -192,9 +192,15 @@
     color: var(--color-text-primary);
     font-weight: var(--font-weight-semibold);
   }
-  /* Keyboard focus: an inset accent edge, like the app's list selection. */
-  .item:focus-visible {
+  /* The keyboard cursor: an inset accent edge and a tint, like the app's
+     list selection. Keyed off keyboard use (not :focus-visible, which WebKit
+     drops once a click has focused the list, hiding the cursor as ↑/↓ move
+     it). */
+  .item:focus-visible,
+  :global(:root[data-input='keyboard']) .item:focus {
     outline: none;
+    background: var(--color-divider);
+    color: var(--color-text-primary);
     box-shadow: inset 2px 0 0 var(--color-accent);
   }
 

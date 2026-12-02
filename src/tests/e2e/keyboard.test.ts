@@ -224,6 +224,15 @@ describe('changes view keys', () => {
     expect(repo.selection).toEqual({ file: 'a.ts', staged: true });
   });
 
+  it('the page has one way in: only the selected file is a tab stop', async () => {
+    const { repo } = setup();
+    repo.selection = { file: 'b.ts', staged: true };
+    await tick();
+    const stops = document.querySelectorAll('[data-nav-index][tabindex="0"]');
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toHaveAccessibleName(/b\.ts/);
+  });
+
   it('Backspace asks before discarding the selected file', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });

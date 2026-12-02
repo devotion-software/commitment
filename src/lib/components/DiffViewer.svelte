@@ -1133,7 +1133,8 @@
   }
   /* Only for keyboard focus: clicking a line focuses its row (so arrows and
      Space keep working) but shouldn't paint a highlight. */
-  .diff-viewer .line-row:focus-visible .line {
+  .diff-viewer .line-row:focus-visible .line,
+  :global(:root[data-input='keyboard']) .diff-viewer .line-row:focus .line {
     box-shadow: inset 2px 0 0 var(--color-accent);
     background-image: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle));
   }
