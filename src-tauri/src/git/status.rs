@@ -1,47 +1,11 @@
 //! Working-tree / index status computation.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
-use git2::{Diff, DiffFindOptions, DiffOptions, Patch, Repository, Status, StatusOptions};
+use git2::{Delta, Diff, DiffFindOptions, DiffOptions, Patch, Repository};
 
 use super::dto::{FileStatus, RepoStatus, StatusEntry};
 use crate::error::CommitmentError;
-
-/// Map libgit2 index (HEAD → index) status bits to our `FileStatus`.
-fn index_status(s: Status) -> Option<FileStatus> {
-    if s.contains(Status::INDEX_NEW) {
-        Some(FileStatus::New)
-    } else if s.contains(Status::INDEX_MODIFIED) {
-        Some(FileStatus::Modified)
-    } else if s.contains(Status::INDEX_DELETED) {
-        Some(FileStatus::Deleted)
-    } else if s.contains(Status::INDEX_RENAMED) {
-        Some(FileStatus::Renamed)
-    } else if s.contains(Status::INDEX_TYPECHANGE) {
-        Some(FileStatus::Typechange)
-    } else {
-        None
-    }
-}
-
-/// Map libgit2 working-tree (index → workdir) status bits to our `FileStatus`.
-fn worktree_status(s: Status) -> Option<FileStatus> {
-    if s.contains(Status::CONFLICTED) {
-        Some(FileStatus::Conflicted)
-    } else if s.contains(Status::WT_NEW) {
-        Some(FileStatus::New)
-    } else if s.contains(Status::WT_MODIFIED) {
-        Some(FileStatus::Modified)
-    } else if s.contains(Status::WT_DELETED) {
-        Some(FileStatus::Deleted)
-    } else if s.contains(Status::WT_RENAMED) {
-        Some(FileStatus::Renamed)
-    } else if s.contains(Status::WT_TYPECHANGE) {
-        Some(FileStatus::Typechange)
-    } else {
-        None
-    }
-}
 
 /// Above this many changed files the +/− counts are skipped (they'd mean
 /// diffing every file on every refresh); the files still list.
@@ -49,117 +13,126 @@ const STAT_FILE_LIMIT: usize = 1000;
 /// Files bigger than this count as binary for the +/− counts.
 const STAT_MAX_FILE_BYTES: i64 = 512 * 1024;
 
-/// Lines added and deleted per path (keyed by new path, else old path) in a
-/// diff — `git diff --numstat`. Binary files count as zero.
-fn line_stats(diff: &mut Diff) -> Result<HashMap<String, (usize, usize)>, CommitmentError> {
-    if diff.deltas().len() > STAT_FILE_LIMIT {
-        return Ok(HashMap::new());
+fn delta_status(d: Delta) -> Option<FileStatus> {
+    match d {
+        Delta::Added | Delta::Untracked | Delta::Copied => Some(FileStatus::New),
+        Delta::Modified => Some(FileStatus::Modified),
+        Delta::Deleted => Some(FileStatus::Deleted),
+        Delta::Renamed => Some(FileStatus::Renamed),
+        Delta::Typechange => Some(FileStatus::Typechange),
+        Delta::Conflicted => Some(FileStatus::Conflicted),
+        Delta::Unmodified | Delta::Ignored | Delta::Unreadable => None,
     }
+}
+
+/// The entries of one side's diff (HEAD → index, or index → working tree),
+/// with their +/− counts, skipping `skip` paths (conflicts, listed apart).
+fn entries_of(
+    diff: &mut Diff,
+    staged: bool,
+    skip: &HashSet<String>,
+) -> Result<Vec<StatusEntry>, CommitmentError> {
     let mut find = DiffFindOptions::new();
-    find.renames(true);
+    find.renames(true).for_untracked(true);
     diff.find_similar(Some(&mut find))?;
-    let mut stats = HashMap::new();
+    let with_stats = diff.deltas().len() <= STAT_FILE_LIMIT;
+    let mut out = Vec::new();
     for idx in 0..diff.deltas().len() {
         let Some(delta) = diff.get_delta(idx) else {
             continue;
         };
-        let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
+        let Some(status) = delta_status(delta.status()) else {
             continue;
         };
-        let path = path.to_string_lossy().into_owned();
-        let counts = match Patch::from_diff(diff, idx)? {
-            Some(patch) => {
-                let (_, additions, deletions) = patch.line_stats()?;
-                (additions, deletions)
-            }
-            None => (0, 0),
+        let new_path = delta
+            .new_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let old_path = delta
+            .old_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let Some(path) = new_path.clone().or(old_path.clone()) else {
+            continue;
         };
-        stats.insert(path, counts);
+        if skip.contains(&path) {
+            continue;
+        }
+        let (additions, deletions) = if with_stats {
+            match Patch::from_diff(diff, idx)? {
+                Some(patch) => {
+                    let (_, a, d) = patch.line_stats()?;
+                    (a, d)
+                }
+                None => (0, 0),
+            }
+        } else {
+            (0, 0)
+        };
+        out.push(StatusEntry {
+            orig_path: old_path.filter(|op| op != &path),
+            path,
+            status,
+            staged,
+            unstaged: !staged,
+            additions,
+            deletions,
+        });
     }
-    Ok(stats)
+    Ok(out)
 }
 
-/// Per-path line counts for the staged (HEAD → index) and unstaged
-/// (index → workdir, untracked files included) sides.
-type SideStats = HashMap<String, (usize, usize)>;
-fn status_line_stats(repo: &Repository) -> Result<(SideStats, SideStats), CommitmentError> {
+/// Compute the full status snapshot for `repo`: staged (HEAD → index) and
+/// unstaged (index → working tree, untracked files included) changes, with
+/// +/− counts. One pass over each side — the two diffs give both the file
+/// list and the counts.
+pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
     let head_tree = match repo.head() {
         Ok(head) => Some(head.peel_to_tree()?),
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => None,
         Err(e) => return Err(e.into()),
     };
     let index = repo.index()?;
+
+    // Conflicted paths: listed once, under unstaged (they're resolved in the
+    // working tree), with no counts (there's no single index entry to diff).
+    let mut conflicted: Vec<String> = Vec::new();
+    if index.has_conflicts() {
+        for c in index.conflicts()? {
+            let c = c?;
+            if let Some(e) = c.our.or(c.their).or(c.ancestor) {
+                conflicted.push(String::from_utf8_lossy(&e.path).into_owned());
+            }
+        }
+    }
+    let skip: HashSet<String> = conflicted.iter().cloned().collect();
+
     let mut opts = DiffOptions::new();
-    opts.context_lines(0).max_size(STAT_MAX_FILE_BYTES);
-    let mut staged = repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
+    opts.context_lines(0)
+        .include_typechange(true)
+        .max_size(STAT_MAX_FILE_BYTES);
+    let mut staged_diff =
+        repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
+    let mut staged = entries_of(&mut staged_diff, true, &skip)?;
 
     let mut opts = DiffOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
+        .include_typechange(true)
         .context_lines(0)
         .max_size(STAT_MAX_FILE_BYTES);
-    let mut unstaged = repo.diff_index_to_workdir(Some(&index), Some(&mut opts))?;
-
-    Ok((line_stats(&mut staged)?, line_stats(&mut unstaged)?))
-}
-
-/// Compute the full status snapshot for `repo`.
-pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
-    let mut opts = StatusOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .renames_head_to_index(true)
-        .renames_index_to_workdir(true)
-        .include_ignored(false);
-
-    let statuses = repo.statuses(Some(&mut opts))?;
-
-    let mut staged = Vec::new();
-    let mut unstaged = Vec::new();
-    // Conflicted files have no single index entry to diff; their counts stay 0.
-    let (staged_lines, unstaged_lines) = status_line_stats(repo).unwrap_or_default();
-
-    for entry in statuses.iter() {
-        let s = entry.status();
-        let path = entry.path().unwrap_or_default().to_string();
-
-        if let Some(status) = index_status(s) {
-            let orig_path = entry
-                .head_to_index()
-                .and_then(|d| d.old_file().path())
-                .map(|p| p.to_string_lossy().into_owned())
-                .filter(|op| op != &path);
-            let (additions, deletions) = staged_lines.get(&path).copied().unwrap_or((0, 0));
-            staged.push(StatusEntry {
-                path: path.clone(),
-                orig_path,
-                status,
-                staged: true,
-                unstaged: false,
-                additions,
-                deletions,
-            });
-        }
-
-        if let Some(status) = worktree_status(s) {
-            let orig_path = entry
-                .index_to_workdir()
-                .and_then(|d| d.old_file().path())
-                .map(|p| p.to_string_lossy().into_owned())
-                .filter(|op| op != &path);
-            let (additions, deletions) = unstaged_lines.get(&path).copied().unwrap_or((0, 0));
-            unstaged.push(StatusEntry {
-                path,
-                orig_path,
-                status,
-                staged: false,
-                unstaged: true,
-                additions,
-                deletions,
-            });
-        }
-    }
+    let mut unstaged_diff = repo.diff_index_to_workdir(Some(&index), Some(&mut opts))?;
+    let mut unstaged = entries_of(&mut unstaged_diff, false, &skip)?;
+    unstaged.extend(conflicted.into_iter().map(|path| StatusEntry {
+        path,
+        orig_path: None,
+        status: FileStatus::Conflicted,
+        staged: false,
+        unstaged: true,
+        additions: 0,
+        deletions: 0,
+    }));
 
     staged.sort_by(|a, b| a.path.cmp(&b.path));
     unstaged.sort_by(|a, b| a.path.cmp(&b.path));
@@ -240,6 +213,35 @@ pub(crate) fn upstream_divergence(
 mod tests {
     use super::*;
     use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    #[test]
+    fn counts_lines_on_both_sides_including_new_files() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        let w = repo.workdir().unwrap().to_path_buf();
+        write_file(&w, "a.txt", "one\ntwo\n");
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+        write_file(&w, "a.txt", "zero\none\ntwo\n");
+        write_file(&w, "new.txt", "x\ny\nz\n");
+
+        let status = get_status(&repo).unwrap();
+        let staged = &status.staged[0];
+        assert_eq!(
+            (staged.path.as_str(), staged.additions, staged.deletions),
+            ("a.txt", 1, 0)
+        );
+        let a = status.unstaged.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!((a.additions, a.deletions), (1, 0));
+        let n = status
+            .unstaged
+            .iter()
+            .find(|e| e.path == "new.txt")
+            .unwrap();
+        assert_eq!((n.status, n.additions), (FileStatus::New, 3));
+    }
 
     #[test]
     fn empty_repo_has_unborn_branch_and_no_changes() {

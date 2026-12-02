@@ -362,6 +362,23 @@ mod tests {
     }
 
     #[test]
+    fn status_lists_a_conflicted_file_once_as_unstaged() {
+        let (_tmp, repo) = conflicted_repo();
+        let status = crate::git::status::get_status(&repo).unwrap();
+        assert!(status.staged.iter().all(|e| e.path != "f.txt"));
+        let conflicted: Vec<_> = status
+            .unstaged
+            .iter()
+            .filter(|e| e.path == "f.txt")
+            .collect();
+        assert_eq!(conflicted.len(), 1);
+        assert_eq!(
+            conflicted[0].status,
+            crate::git::dto::FileStatus::Conflicted
+        );
+    }
+
+    #[test]
     fn operation_state_reports_merge_and_conflicts() {
         let (_tmp, repo) = conflicted_repo();
         let state = operation_state(&repo).unwrap();
