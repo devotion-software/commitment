@@ -1,0 +1,153 @@
+/**
+ * The Stashes view (SPEC §6): rows that say whether a stash restores cleanly,
+ * chips, and a details panel with the fit sentence and plain-word actions.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import type { RepoStatus, StashInfo } from '$lib/types';
+
+vi.mock('$lib/commands/advanced', async (orig) => ({
+  ...(await orig<typeof import('$lib/commands/advanced')>()),
+  stashFileDiff: vi.fn().mockResolvedValue(null),
+}));
+
+import StashesView from '$lib/components/StashesView.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
+import { __resetPanelsStore } from '$lib/stores/panels.svelte';
+
+const NOW = Math.floor(Date.now() / 1000);
+
+function stash(over: Partial<StashInfo> & { oid: string; index: number }): StashInfo {
+  return {
+    summary: 'Try the new header',
+    branch: 'feature/checkout',
+    timestamp: NOW - 3600,
+    baseOid: 'abcdef1234567',
+    baseSummary: 'Add address step',
+    branchCommitsSince: 0,
+    hasStaged: false,
+    hasUnstaged: true,
+    newFiles: 0,
+    files: [
+      { path: 'src/Header.tsx', status: 'modified', additions: 4, deletions: 1, conflicts: false },
+    ],
+    conflicts: [],
+    ...over,
+  };
+}
+
+function setup() {
+  const repo = new RepoStore('/repo');
+  repo.status = {
+    branch: 'feature/checkout',
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    detached: false,
+    staged: [],
+    unstaged: [
+      {
+        path: 'x.ts',
+        origPath: null,
+        status: 'modified',
+        staged: false,
+        unstaged: true,
+        additions: 1,
+        deletions: 0,
+      },
+    ],
+  } as RepoStatus;
+  repo.stashInfo = [
+    stash({ oid: 'aaa', index: 0, newFiles: 1, hasStaged: true }),
+    stash({
+      oid: 'bbb',
+      index: 1,
+      summary: 'Apple Pay spike',
+      branch: 'spike/apple-pay',
+      timestamp: NOW - 86_400 * 40,
+      branchCommitsSince: 3,
+      files: [
+        {
+          path: 'src/ProductPage.tsx',
+          status: 'modified',
+          additions: 9,
+          deletions: 2,
+          conflicts: true,
+        },
+      ],
+      conflicts: ['src/ProductPage.tsx'],
+    }),
+  ];
+  render(StashesView, { props: { repo } });
+  return repo;
+}
+
+const rows = () => within(screen.getByRole('listbox', { name: 'Stashes' })).getAllByRole('option');
+
+describe('StashesView', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    __resetPanelsStore();
+  });
+
+  it('rows say where a stash was made and whether it restores cleanly', () => {
+    setup();
+    const [first, second] = rows();
+    expect(first).toHaveTextContent('Try the new header');
+    expect(first).toHaveTextContent('Restores cleanly');
+    expect(first).toHaveTextContent('Includes a new file');
+    expect(second).toHaveTextContent('spike/apple-pay');
+    expect(second).toHaveTextContent('May conflict in 1 file');
+    expect(second).toHaveTextContent('Older than 30 days');
+  });
+
+  it('chips filter to this branch and to old stashes', async () => {
+    setup();
+    expect(screen.getByRole('radio', { name: 'All · 2' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('radio', { name: 'This branch · 1' }));
+    expect(rows()).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('radio', { name: 'Older than 30 days · 1' }));
+    expect(rows()[0]).toHaveTextContent('Apple Pay spike');
+  });
+
+  it('details: the fit sentence, facts, and restore actions', async () => {
+    const repo = setup();
+    const apply = vi.spyOn(repo, 'stashApply').mockResolvedValue();
+    const pop = vi.spyOn(repo, 'stashPop').mockResolvedValue();
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(panel).toHaveTextContent('✓ Restores cleanly onto your current branch.');
+    expect(panel).toHaveTextContent('Staged + unstaged edits, 1 new file');
+    await fireEvent.click(within(panel).getByRole('button', { name: /Restore, keep stash/ }));
+    expect(apply).toHaveBeenCalledWith(0);
+    await fireEvent.click(within(panel).getByRole('button', { name: /Restore and delete stash/ }));
+    expect(pop).toHaveBeenCalledWith(0);
+  });
+
+  it('a conflicting stash from another branch offers Switch to <branch> and restore', async () => {
+    const repo = setup();
+    const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();
+    await fireEvent.click(rows()[1]);
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(panel).toHaveTextContent(
+      'Made on another branch. Restoring it here would conflict in ProductPage.tsx. Switch to spike/apple-pay first',
+    );
+    expect(panel).toHaveTextContent('Branch has 3 new commits');
+    expect(within(panel).getByText('conflicts')).toBeInTheDocument();
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: /Switch to spike\/apple-pay and restore/ }),
+    );
+    expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
+  });
+
+  it('⌘⌫ asks before deleting', async () => {
+    const repo = setup();
+    const drop = vi.spyOn(repo, 'stashDrop').mockResolvedValue();
+    await fireEvent.keyDown(screen.getByRole('listbox', { name: 'Stashes' }), {
+      key: 'Backspace',
+      metaKey: true,
+    });
+    expect(drop).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(drop).toHaveBeenCalledWith(0);
+  });
+});

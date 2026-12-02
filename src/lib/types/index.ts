@@ -169,6 +169,37 @@ export interface CommitInfo {
   parents: string[];
 }
 
+/** A file in a stash. */
+export interface StashFile {
+  path: string;
+  status: FileStatus;
+  additions: number;
+  deletions: number;
+  /** Restoring onto HEAD would conflict in this file. */
+  conflicts: boolean;
+}
+
+/** Everything the Stashes view shows about a stash (SPEC §6). */
+export interface StashInfo {
+  index: number;
+  oid: string;
+  /** The user's message, without git's "WIP on <branch>:" prefix. */
+  summary: string;
+  /** The branch it was made on. */
+  branch: string | null;
+  timestamp: number;
+  baseOid: string;
+  baseSummary: string;
+  /** Commits the branch has gained since (null if the branch is gone). */
+  branchCommitsSince: number | null;
+  hasStaged: boolean;
+  hasUnstaged: boolean;
+  newFiles: number;
+  files: StashFile[];
+  /** Files where restoring onto HEAD would conflict (a dry run). */
+  conflicts: string[];
+}
+
 /** Where the current branch stands on its remote (the "On GitHub" card). */
 export interface RemoteOverview {
   /** The upstream's tip commit. */

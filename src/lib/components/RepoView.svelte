@@ -7,7 +7,7 @@
   import HistoryView from './HistoryView.svelte';
   import ConflictView from './ConflictView.svelte';
   import StatusBar from './StatusBar.svelte';
-  import Sidebar from './Sidebar.svelte';
+  import StashesView from './StashesView.svelte';
   import BranchesView from './BranchesView.svelte';
   import PrPanel from './PrPanel.svelte';
   import BisectBar from './BisectBar.svelte';
@@ -110,7 +110,7 @@
     {:else if repo.view === 'branches'}
       <div class="split"><BranchesView {repo} /></div>
     {:else if repo.view === 'stashes'}
-      <div class="split"><Sidebar {repo} section="stashes" /></div>
+      <div class="split"><StashesView {repo} /></div>
     {:else if repo.view === 'prs'}
       <div class="split" data-focus-region="pr">
         {#if repo.hasForge}

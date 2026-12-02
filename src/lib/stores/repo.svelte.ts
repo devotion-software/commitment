@@ -375,6 +375,7 @@ export class RepoStore {
       if (this.graph !== null) await this.loadGraph();
       await this.loadAdvanced();
       if (this.branchStats !== null) await this.loadBranchStats();
+      if (this.stashInfo !== null) await this.loadStashInfo();
     } catch (e) {
       this.error = errorMessage(e);
     } finally {
@@ -759,6 +760,34 @@ export class RepoStore {
     return this.mutate(async () => {
       await adv.stashSave(this.path, message, includeUntracked);
     });
+  }
+
+  /** The Stashes view's details for every stash (null until first shown;
+   *  kept fresh on every refresh after that). */
+  stashInfo = $state<import('$lib/types').StashInfo[] | null>(null);
+
+  async loadStashInfo(): Promise<void> {
+    try {
+      this.stashInfo = await adv.stashOverview(this.path);
+    } catch {
+      this.stashInfo ??= [];
+    }
+  }
+
+  /** Stash current changes, switch to the stash's branch, restore it. */
+  stashSwitchAndRestore(oid: string, branch: string): Promise<void> {
+    this.resetSections();
+    return this.mutate(() => adv.stashSwitchAndRestore(this.path, oid, branch));
+  }
+
+  /** Make a new branch from a stash, restoring it there. */
+  stashToBranch(oid: string, name: string): Promise<void> {
+    this.resetSections();
+    return this.mutate(() => adv.stashToBranch(this.path, oid, name));
+  }
+
+  stashRename(oid: string, message: string): Promise<void> {
+    return this.mutate(() => adv.stashRename(this.path, oid, message));
   }
 
   stashApply(index: number): Promise<void> {

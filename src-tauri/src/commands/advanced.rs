@@ -11,8 +11,8 @@ use crate::git::dto::{
 };
 use crate::git::rebase::{RebaseResult, RebaseTodo};
 use crate::git::{
-    cherrypick, commit_actions, conflict, lfs, rebase, signing, stash, submodule, worktree,
-    RepoRegistry,
+    cherrypick, commit_actions, conflict, lfs, rebase, signing, stash, stash_info, submodule,
+    worktree, RepoRegistry,
 };
 
 // ── Stash ─────────────────────────────────────────────────────────────────────
@@ -32,6 +32,61 @@ pub fn stash_save(
 #[tauri::command]
 pub fn stash_list(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<StashEntry>> {
     Ok(registry.with_repo_mut(&path, stash::stash_list)?)
+}
+
+/// Everything the Stashes view shows, with a dry-run conflict check.
+#[tauri::command]
+pub fn stash_overview(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Vec<stash_info::StashInfo>> {
+    Ok(registry.with_repo_mut(&path, stash_info::stash_overview)?)
+}
+
+/// One file's change in a stash.
+#[tauri::command]
+pub fn stash_file_diff(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    file: String,
+) -> AppResult<Option<crate::git::dto::FileDiff>> {
+    Ok(registry.with_repo(&path, |repo| stash_info::stash_file_diff(repo, &oid, &file))?)
+}
+
+/// Stash current changes, switch to `branch`, restore the stash.
+#[tauri::command]
+pub fn stash_switch_and_restore(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    branch: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| {
+        stash_info::stash_switch_and_restore(repo, &oid, &branch)
+    })?)
+}
+
+/// Make a new branch from a stash (`git stash branch`).
+#[tauri::command]
+pub fn stash_to_branch(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    name: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| stash_info::stash_to_branch(repo, &oid, &name))?)
+}
+
+/// Rename a stash.
+#[tauri::command]
+pub fn stash_rename(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    message: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| stash_info::stash_rename(repo, &oid, &message))?)
 }
 
 #[tauri::command]

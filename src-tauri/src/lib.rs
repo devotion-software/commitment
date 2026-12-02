@@ -122,6 +122,11 @@ pub fn run() {
             // Stash
             commands::advanced::stash_save,
             commands::advanced::stash_list,
+            commands::advanced::stash_overview,
+            commands::advanced::stash_file_diff,
+            commands::advanced::stash_switch_and_restore,
+            commands::advanced::stash_to_branch,
+            commands::advanced::stash_rename,
             commands::advanced::stash_apply,
             commands::advanced::stash_pop,
             commands::advanced::stash_drop,

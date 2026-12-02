@@ -163,7 +163,7 @@ describe('TitleBar', () => {
     __resetPanelsStore();
   });
 
-  function setup(view: 'changes' | 'stashes' = 'changes') {
+  function setup(view: 'changes' | 'prs' = 'changes') {
     const repo = new RepoStore('/repo');
     repo.status = status({ branch: 'feature/a-really-long-branch-name' });
     repo.view = view;
@@ -198,7 +198,7 @@ describe('TitleBar', () => {
   });
 
   it('has no details toggle on views without a details panel yet', () => {
-    setup('stashes');
+    setup('prs');
     expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
   });
 

@@ -16,6 +16,8 @@
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import WorktreesSection from './WorktreesSection.svelte';
+  import SubmodulesSection from './SubmodulesSection.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { newPullRequestUrl, plural, remoteLabel, thisComputer } from '$lib/util/wording';
   import { openExternal } from '$lib/util/os';
@@ -339,6 +341,9 @@
     }
   }
 
+  let addingWorktree = $state(false);
+  let addingSubmodule = $state(false);
+
   let confirmDelete = $state<string | null>(null);
   async function doDelete(name: string) {
     confirmDelete = null;
@@ -427,6 +432,19 @@
         {#if !ordered.length}
           <p class="empty">No branches match.</p>
         {/if}
+        <section class="card extras-card">
+          <div class="card-head extras-head">
+            <span class="card-title">Worktrees & submodules</span>
+            <span class="grow"></span>
+            <ActionButton onclick={() => (addingWorktree = true)}>Add worktree…</ActionButton>
+            <ActionButton onclick={() => (addingSubmodule = true)}>Add submodule…</ActionButton>
+          </div>
+          <WorktreesSection {repo} bind:adding={addingWorktree} />
+          <SubmodulesSection {repo} bind:adding={addingSubmodule} />
+          {#if !repo.worktrees.length && !repo.submodules.length && !addingWorktree && !addingSubmodule}
+            <p class="empty">None in this repository.</p>
+          {/if}
+        </section>
       {/if}
     </div>
   </div>
@@ -810,6 +828,11 @@
     padding: 9px 14px;
     background: var(--color-bg-secondary);
     border-bottom: 1px solid var(--color-border);
+  }
+  .extras-head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
   }
   .card-title {
     font-weight: var(--font-weight-semibold);

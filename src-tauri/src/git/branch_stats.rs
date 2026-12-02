@@ -414,7 +414,7 @@ fn stash_branches(repo: &Repository) -> HashMap<String, usize> {
     counts
 }
 
-fn stash_branch(message: &str) -> Option<&str> {
+pub(crate) fn stash_branch(message: &str) -> Option<&str> {
     let rest = message
         .strip_prefix("WIP on ")
         .or_else(|| message.strip_prefix("On "))?;

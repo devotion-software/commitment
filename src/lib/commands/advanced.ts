@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  StashInfo,
+  FileDiff,
   BisectState,
   CommitInfo,
   ConflictFile,
@@ -26,6 +28,31 @@ export function stashSave(
 
 export function stashList(path: string): Promise<StashEntry[]> {
   return invoke<StashEntry[]>('stash_list', { path });
+}
+
+/** Every stash with what it holds and a dry-run conflict check. */
+export function stashOverview(path: string): Promise<StashInfo[]> {
+  return invoke<StashInfo[]>('stash_overview', { path });
+}
+
+/** One file's change in a stash. */
+export function stashFileDiff(path: string, oid: string, file: string): Promise<FileDiff | null> {
+  return invoke<FileDiff | null>('stash_file_diff', { path, oid, file });
+}
+
+/** Stash current changes, switch to `branch`, restore the stash. */
+export function stashSwitchAndRestore(path: string, oid: string, branch: string): Promise<void> {
+  return invoke('stash_switch_and_restore', { path, oid, branch });
+}
+
+/** Make a new branch from a stash (`git stash branch`). */
+export function stashToBranch(path: string, oid: string, name: string): Promise<void> {
+  return invoke('stash_to_branch', { path, oid, name });
+}
+
+/** Rename a stash. */
+export function stashRename(path: string, oid: string, message: string): Promise<void> {
+  return invoke('stash_rename', { path, oid, message });
 }
 
 export function stashApply(path: string, index: number): Promise<void> {
