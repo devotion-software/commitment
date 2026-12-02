@@ -213,11 +213,7 @@
   }
 
   /** Uncommitted files in the working tree (only the current branch has them). */
-  const dirtyCount = $derived.by(() => {
-    const s = repo.status;
-    if (!s) return 0;
-    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
-  });
+  const dirtyCount = $derived(repo.changedFileCount);
 
   /** One plain sentence for where the branch stands (SPEC §5). */
   function sentence(b: BranchStats): string {

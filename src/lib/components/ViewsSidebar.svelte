@@ -53,11 +53,7 @@
   });
 
   /** Files with changes, staged or not (a partly staged file counts once). */
-  const changedCount = $derived.by(() => {
-    const s = repo.status;
-    if (!s) return null;
-    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
-  });
+  const changedCount = $derived(repo.status ? repo.changedFileCount : null);
 
   type Item = {
     id: ViewMode | 'settings';

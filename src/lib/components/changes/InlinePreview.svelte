@@ -10,7 +10,8 @@
   interface Props {
     /** The file's diff, or null while it loads. */
     diff: FileDiff | null;
-    onOpenFull: () => void;
+    /** "Open full diff" (its button shows only when given). */
+    onOpenFull?: () => void;
   }
 
   let { diff, onOpenFull }: Props = $props();
@@ -48,9 +49,11 @@
       {/each}
     </div>
   {/if}
-  <div class="foot">
-    <ActionButton chord="Shift+Enter" onclick={onOpenFull}>Open full diff</ActionButton>
-  </div>
+  {#if onOpenFull}
+    <div class="foot">
+      <ActionButton chord="Shift+Enter" onclick={onOpenFull}>Open full diff</ActionButton>
+    </div>
+  {/if}
 </div>
 
 <style>

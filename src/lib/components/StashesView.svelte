@@ -463,7 +463,7 @@
       </div>
       {#if s.files.length}
         <div class="preview">
-          <InlinePreview diff={preview} onOpenFull={() => {}} />
+          <InlinePreview diff={preview} />
         </div>
       {/if}
 

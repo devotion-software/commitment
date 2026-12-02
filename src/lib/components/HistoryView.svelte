@@ -96,11 +96,7 @@
   const rowRoom = $derived(cardWidth ? cardWidth - graphWidth - 40 : Infinity);
 
   // ── Uncommitted changes row ────────────────────────────────────────────────
-  const dirtyCount = $derived.by(() => {
-    const s = repo.status;
-    if (!s) return 0;
-    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
-  });
+  const dirtyCount = $derived(repo.changedFileCount);
   const headColumn = $derived(
     repo.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.column ?? 0,
   );
@@ -1314,12 +1310,6 @@
   .current {
     flex-shrink: 0;
     font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
-  }
-  .picker-empty {
-    margin: 0;
-    padding: var(--spacing-2);
-    font-size: var(--font-size-sm);
     color: var(--color-text-faint);
   }
 

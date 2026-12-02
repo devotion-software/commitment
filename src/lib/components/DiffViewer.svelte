@@ -822,6 +822,12 @@
     --gutter-one: calc(var(--mark-w) + var(--no-w) + var(--sign-w));
   }
 
+  /* Hunks off screen skip layout and paint until scrolled near (a big diff
+     otherwise lays out every row before showing anything). */
+  .hunk {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 400px;
+  }
   .hunk-bar {
     display: flex;
     align-items: stretch;
@@ -1054,9 +1060,10 @@
 
   /* A changed line that isn't going in the commit: faded, on the unstaged
      diff colours, so what will be committed reads at a glance. */
-  .line-row > td,
-  .line,
-  .split .line-row .gutter {
+  /* Only a staging diff changes its lines in place (staging fades them). */
+  .stageable .line-row > td,
+  .stageable .line,
+  .stageable .split .line-row .gutter {
     transition:
       opacity var(--duration-state) var(--ease-out),
       background-color var(--duration-state) var(--ease-out);

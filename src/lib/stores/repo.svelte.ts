@@ -51,7 +51,6 @@ export interface Selection {
   staged: boolean;
 }
 
-/** Center-panel mode. */
 /** The views in the sidebar (C H B S P). */
 export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs';
 
@@ -244,6 +243,13 @@ export class RepoStore {
     const prefs = usePreferences().current;
     this.view = prefs.defaultView;
     this.#loadAuthor();
+  }
+
+  /** Files with changes, staged or not (a partly staged file counts once). */
+  get changedFileCount(): number {
+    const s = this.status;
+    if (!s) return 0;
+    return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
   }
 
   get currentBranch(): string | null {

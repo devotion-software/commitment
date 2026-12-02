@@ -231,13 +231,13 @@ export function push(path: string, remote: string, force = false): Promise<void>
 
 // ── History / graph ─────────────────────────────────────────────────────────
 
-/** The commit graph: every branch, or with `scope: 'branch'` just HEAD and
- *  the base branch (History's "This branch + main"). */
 /** Commits from HEAD that changed one file, newest first. */
 export function fileHistory(path: string, file: string): Promise<string[]> {
   return invoke<string[]>('file_history', { path, file });
 }
 
+/** The commit graph: every branch, or with `scope: 'branch'` just HEAD and
+ *  the base branch (History's "This branch + main"). */
 export function getCommitGraph(
   path: string,
   limit?: number,
