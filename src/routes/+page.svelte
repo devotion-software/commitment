@@ -460,6 +460,10 @@
       else void remoteAction('push');
     },
     'merge-branch': () => branchAction('merge'),
+    'stash-to-branch': () => {
+      const repo = activeRepo();
+      if (repo && !showHome && repo.view === 'stashes') repo.stashBranchRequest++;
+    },
     'open-pull-request': () => branchAction('open-pr'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),

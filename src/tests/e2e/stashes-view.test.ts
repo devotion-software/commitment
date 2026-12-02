@@ -154,6 +154,16 @@ describe('StashesView', () => {
     expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
   });
 
+  it('⌘⇧N starts a new branch from the selected stash', async () => {
+    const repo = setup();
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(
+      within(panel).getByRole('button', { name: /Make a new branch from it/ }),
+    ).toHaveTextContent('⌘⇧N');
+    repo.stashBranchRequest++;
+    expect(await screen.findByRole('textbox', { name: 'New branch name' })).toBeInTheDocument();
+  });
+
   it('rows show the stash number, and F2 renames', async () => {
     setup();
     expect(rows()[0]).toHaveTextContent('0');

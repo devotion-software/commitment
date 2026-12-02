@@ -228,6 +228,17 @@
   let branching = $state(false);
   let branchName = $state('');
   let branchEl = $state<HTMLInputElement>();
+  // ⌘⇧N (from the keymap): make a branch from the selected stash.
+  let lastBranchRequest = untrack(() => repo.stashBranchRequest);
+  $effect(() => {
+    const n = repo.stashBranchRequest;
+    if (n === lastBranchRequest) return;
+    lastBranchRequest = n;
+    untrack(() => {
+      if (selected) void startBranch(selected);
+    });
+  });
+
   async function startBranch(s: StashInfo) {
     branchName = s.branch ? `${s.branch}-stash` : 'from-stash';
     branching = true;
@@ -470,7 +481,7 @@
           {@render action(
             'Make a new branch from it…',
             'Starts where the stash was made, so no conflicts',
-            null,
+            kb.chordFor('stash-to-branch'),
             false,
             () => startBranch(s),
           )}
@@ -503,7 +514,7 @@
           {@render action(
             'Make a new branch from it…',
             'Starts where the stash was made, so no conflicts',
-            null,
+            kb.chordFor('stash-to-branch'),
             false,
             () => startBranch(s),
           )}

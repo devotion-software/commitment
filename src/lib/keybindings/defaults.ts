@@ -97,6 +97,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+k',
   },
   {
+    id: 'stash-to-branch',
+    label: 'Make a Branch from Stash',
+    category: 'Stashes',
+    defaultChord: 'Mod+Shift+n',
+  },
+  {
     id: 'merge-branch',
     label: 'Merge Branch into Current',
     category: 'Branches',

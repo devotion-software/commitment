@@ -316,6 +316,8 @@ export class RepoStore {
   /** Branches' action requests (merge / push-or-publish / open PR), handled
    *  by the Branches view for its selected branch. */
   branchAction = $state<{ kind: 'merge' | 'push' | 'open-pr'; n: number } | null>(null);
+  /** Stashes' "make a branch from it" request (⌘⇧N), for the selected stash. */
+  stashBranchRequest = $state(0);
 
   /** History's filter chips (SPEC §4): this branch + main (default), every
    *  branch, or only my commits (across every branch). */
