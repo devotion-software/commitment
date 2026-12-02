@@ -2,6 +2,7 @@
  * The Branches view (SPEC §5): groups, plain-word columns, filters, and the
  * details panel's sentence and state-dependent actions.
  */
+import { tick } from 'svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import type { BranchStats, RepoStatus } from '$lib/types';
@@ -112,6 +113,24 @@ describe('BranchesView', () => {
     const names = screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent);
     expect(names[0]).toBe('feature/checkout');
     expect(names.at(-1)).toBe('feature/gift-cards');
+  });
+
+  it('shows the first 50 remote-only branches, the rest on request', async () => {
+    const repo = setup();
+    repo.branchStats = [
+      ...repo.branchStats!.filter((b) => !b.remoteOnly),
+      ...Array.from({ length: 60 }, (_, i) =>
+        stats({ name: `origin/team/b${i}`, remoteOnly: true, upstream: `origin/team/b${i}` }),
+      ),
+    ];
+    await tick();
+    const remote = () =>
+      screen
+        .getAllByRole('option')
+        .filter((o) => o.querySelector('.name')?.textContent?.startsWith('team/'));
+    expect(remote()).toHaveLength(50);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show 10 more branches' }));
+    expect(remote()).toHaveLength(60);
   });
 
   it('says where each branch stands in plain words', () => {

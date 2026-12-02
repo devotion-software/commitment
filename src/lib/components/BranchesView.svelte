@@ -100,7 +100,13 @@
       .filter((b) => !b.remoteOnly && passes(b))
       .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
   );
-  const remoteOnly = $derived(stats.filter((b) => b.remoteOnly && passes(b)));
+  const remoteOnlyAll = $derived(stats.filter((b) => b.remoteOnly && passes(b)));
+  /** Big organisations have thousands of remote branches: show the first
+   *  few until asked for the rest (or a filter narrows them). */
+  const REMOTE_CAP = 50;
+  let showAllRemote = $state(false);
+  const remoteOnly = $derived(showAllRemote ? remoteOnlyAll : remoteOnlyAll.slice(0, REMOTE_CAP));
+  const remoteHidden = $derived(remoteOnlyAll.length - remoteOnly.length);
   /** Both groups in order, for one keyboard list. */
   const ordered = $derived([...local, ...remoteOnly]);
 
@@ -439,6 +445,7 @@
             "your teammates' branches you haven't checked out",
             remoteOnly,
             local.length,
+            remoteHidden,
           )}
         {/if}
         {#if !ordered.length}
@@ -640,7 +647,13 @@
   />
 {/if}
 
-{#snippet group(title: string, note: string, rows: BranchStats[], offset: number)}
+{#snippet group(
+  title: string,
+  note: string,
+  rows: BranchStats[],
+  offset: number,
+  hidden: number = 0,
+)}
   <section class="card">
     <div class="card-head">
       <span class="card-title">{title}</span>
@@ -693,6 +706,11 @@
         </span>
       </button>
     {/each}
+    {#if hidden > 0}
+      <button class="show-more" onclick={() => (showAllRemote = true)}>
+        Show {plural(hidden, 'more branch', 'more branches')}
+      </button>
+    {/if}
   </section>
 {/snippet}
 
@@ -854,6 +872,18 @@
   }
   .card-note {
     color: var(--color-text-faint);
+  }
+  .show-more {
+    display: block;
+    width: 100%;
+    padding: 9px 14px;
+    border-top: 1px solid var(--color-divider);
+    color: var(--color-accent-text);
+    font-size: var(--font-size-sm);
+    text-align: left;
+  }
+  .show-more:hover {
+    background: var(--color-bg-row-hover);
   }
   /* A row at the card's rounded corner rounds with it, so the selection tint
      and its accent bar (an inset shadow, which follows the radius) curve
