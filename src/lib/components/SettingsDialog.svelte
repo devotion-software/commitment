@@ -14,19 +14,44 @@
   import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
+  import { useProjects } from '$lib/stores/projects.svelte';
+  import { getNotificationOptin, setNotificationOptin } from '$lib/commands/notifications';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { checkForUpdates } from '$lib/commands/updater';
 
-  type Section = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
+  type Section =
+    'general' | 'appearance' | 'keyboard' | 'git' | 'accounts' | 'diff' | 'notifications' | 'about';
 
   let {
     open = $bindable(false),
-    section = $bindable<Section>('general'),
+    section = $bindable<Section>('appearance'),
   }: { open?: boolean; section?: Section } = $props();
 
   const prefs = usePreferences();
+  const projects = useProjects();
+
+  // Notifications are chosen per repository.
+  let notifyOptins = $state<Record<string, boolean>>({});
+  async function loadNotify() {
+    for (const p of projects.projects) {
+      try {
+        notifyOptins[p.path] = await getNotificationOptin(p.path);
+      } catch {
+        notifyOptins[p.path] = false;
+      }
+    }
+  }
+  async function setNotify(path: string, enabled: boolean) {
+    notifyOptins[path] = enabled;
+    try {
+      await setNotificationOptin(path, enabled);
+    } catch (e) {
+      notifyOptins[path] = !enabled;
+      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
   const theme = useTheme();
   const kb = useKeybindings();
   const accounts = useAccounts();
@@ -35,8 +60,11 @@
   const SECTIONS: { id: Section; label: string }[] = [
     { id: 'appearance', label: 'Appearance' },
     { id: 'keyboard', label: 'Keyboard shortcuts' },
-    { id: 'general', label: 'General' },
+    { id: 'git', label: 'Git' },
     { id: 'accounts', label: 'Accounts' },
+    { id: 'diff', label: 'Diff & editor' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'general', label: 'General' },
     { id: 'about', label: 'About' },
   ];
 
@@ -71,6 +99,7 @@
     if (!kb.loaded) kb.load();
     if (section === 'accounts') accounts.load();
     if (section === 'appearance') theme.loadCustomThemes();
+    if (section === 'notifications') void loadNotify();
   });
 
   // Per-section "is at defaults?" — drives the reset link visibility.
@@ -163,7 +192,6 @@
                 <button class="reset-link" onclick={resetGeneral}>Reset page to defaults</button>
               {/if}
             </div>
-
             <div class="setting-group">
               <div class="setting-row">
                 <div class="setting-label">
@@ -176,21 +204,26 @@
                   onchange={(c) => prefs.set('restoreSession', c)}
                 />
               </div>
+            </div>
 
+            <h4 class="subsection-title">Updates</h4>
+            <div class="setting-group">
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="label-text">Confirm Before Discarding</span>
-                  <span class="label-hint">Ask before discarding a file's uncommitted changes</span>
+                  <span class="label-text">Check for Updates Automatically</span>
+                  <span class="label-hint">Check for a newer signed build at startup</span>
                 </div>
                 <Checkbox
-                  aria-label="Confirm Before Discarding"
-                  checked={prefs.current.confirmBeforeDiscard}
-                  onchange={(c) => prefs.set('confirmBeforeDiscard', c)}
+                  aria-label="Check for Updates Automatically"
+                  checked={prefs.current.autoUpdateCheck}
+                  onchange={(c) => prefs.set('autoUpdateCheck', c)}
                 />
               </div>
             </div>
-
-            <h4 class="subsection-title">Defaults</h4>
+          {:else if section === 'git'}
+            <div class="section-header">
+              <h3 class="section-title">Git</h3>
+            </div>
             <div class="setting-group">
               <div class="setting-row">
                 <div class="setting-label">
@@ -207,7 +240,40 @@
                   onchange={(v) => prefs.set('defaultView', v as 'changes' | 'history')}
                 />
               </div>
-
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Confirm Before Discarding</span>
+                  <span class="label-hint">Ask before discarding a file's uncommitted changes</span>
+                </div>
+                <Checkbox
+                  aria-label="Confirm Before Discarding"
+                  checked={prefs.current.confirmBeforeDiscard}
+                  onchange={(c) => prefs.set('confirmBeforeDiscard', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Show Commit Graph</span>
+                  <span class="label-hint"
+                    >Draw the branch graph beside the commits in history; off shows a plain list</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Show Commit Graph"
+                  checked={prefs.current.showCommitGraph}
+                  onchange={(c) => prefs.set('showCommitGraph', c)}
+                />
+              </div>
+            </div>
+            <p class="section-note">
+              Signing, Git LFS and remotes are set per repository: open a repository's settings from
+              its card on the Repositories page, or from the command palette.
+            </p>
+          {:else if section === 'diff'}
+            <div class="section-header">
+              <h3 class="section-title">Diff &amp; editor</h3>
+            </div>
+            <div class="setting-group">
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="label-text">Default Diff Layout</span>
@@ -223,34 +289,35 @@
                   onchange={(v) => prefs.set('defaultDiffView', v as 'unified' | 'split')}
                 />
               </div>
-
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="label-text">Show Commit Graph</span>
-                  <span class="label-hint"
-                    >Draw the branch graph beside the commits in history; off shows a plain list</span
-                  >
-                </div>
-                <Checkbox
-                  aria-label="Show Commit Graph"
-                  checked={prefs.current.showCommitGraph}
-                  onchange={(c) => prefs.set('showCommitGraph', c)}
-                />
-              </div>
             </div>
-            <h4 class="subsection-title">Updates</h4>
+            <p class="section-note">
+              “Open in editor” uses your system's default app for each file type. The code font and
+              ligatures are under Appearance.
+            </p>
+          {:else if section === 'notifications'}
+            <div class="section-header">
+              <h3 class="section-title">Notifications</h3>
+            </div>
+            <p class="section-note">
+              Get a notification for new pull requests, check results and comments, even when the
+              window is in the background.
+            </p>
             <div class="setting-group">
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="label-text">Check for Updates Automatically</span>
-                  <span class="label-hint">Check for a newer signed build at startup</span>
+              {#each projects.projects as p (p.path)}
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <span class="label-text">{p.name}</span>
+                    <span class="label-hint">{p.path}</span>
+                  </div>
+                  <Checkbox
+                    aria-label={`Notifications for ${p.name}`}
+                    checked={notifyOptins[p.path] ?? false}
+                    onchange={(c) => setNotify(p.path, c)}
+                  />
                 </div>
-                <Checkbox
-                  aria-label="Check for Updates Automatically"
-                  checked={prefs.current.autoUpdateCheck}
-                  onchange={(c) => prefs.set('autoUpdateCheck', c)}
-                />
-              </div>
+              {:else}
+                <p class="section-note">Add a repository to choose its notifications.</p>
+              {/each}
             </div>
           {:else if section === 'appearance'}
             <div class="section-header">

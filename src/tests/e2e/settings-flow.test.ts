@@ -26,13 +26,20 @@ describe('E2E: settings page', () => {
     mockInvoke.mockResolvedValue(null);
   });
 
-  it('opens on the General section and lists the nav', async () => {
+  it('opens on Appearance and lists every section in the nav', async () => {
     render(SettingsDialog, { props: { open: true } });
-    // Heading + a General setting are visible.
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
-    expect(screen.getByText('Restore Previous Session')).toBeInTheDocument();
-    // Every section is reachable from the nav.
-    for (const label of ['General', 'Appearance', 'Keyboard shortcuts', 'Accounts', 'About']) {
+    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
+    for (const label of [
+      'Appearance',
+      'Keyboard shortcuts',
+      'Git',
+      'Accounts',
+      'Diff & editor',
+      'Notifications',
+      'General',
+      'About',
+    ]) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
   });
@@ -44,8 +51,16 @@ describe('E2E: settings page', () => {
     expect(screen.getByText('Open Repository')).toBeInTheDocument();
   });
 
+  it('Git and Diff & editor hold their settings', async () => {
+    render(SettingsDialog, { props: { open: true, section: 'git' } });
+    expect(await screen.findByText('Confirm Before Discarding')).toBeInTheDocument();
+    expect(screen.getByText('Show Commit Graph')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Diff & editor' }));
+    expect(await screen.findByText('Default Diff Layout')).toBeInTheDocument();
+  });
+
   it('persists a preference toggle through the backend', async () => {
-    render(SettingsDialog, { props: { open: true } });
+    render(SettingsDialog, { props: { open: true, section: 'general' } });
     // Wait for prefs to load (defaults → restoreSession checked).
     const restoreCheckbox = (await screen.findByLabelText(
       'Restore Previous Session',

@@ -49,7 +49,8 @@
   const panels = usePanels();
   const toast = useToast();
 
-  type SettingsSection = 'general' | 'appearance' | 'keyboard' | 'accounts' | 'about';
+  type SettingsSection =
+    'general' | 'appearance' | 'keyboard' | 'git' | 'accounts' | 'diff' | 'notifications' | 'about';
 
   let paletteOpen = $state(false);
   let helpOpen = $state(false);
@@ -60,7 +61,7 @@
   let resolvePath = $state('');
   let resolveParent = $state<string | null>(null);
   let resolveBusy = $state(false);
-  let settingsSection = $state<SettingsSection>('general');
+  let settingsSection = $state<SettingsSection>('appearance');
   let restored = $state(false);
   /** When true, show the Repositories page even if a repository is open. */
   let showHome = $state(false);
@@ -70,7 +71,7 @@
   /** The workspace element — spans the views sidebar + the view for ←/→ nav. */
   let workspaceEl = $state<HTMLElement>();
 
-  function openSettings(section: SettingsSection = 'general') {
+  function openSettings(section: SettingsSection = 'appearance') {
     settingsSection = section;
     settingsOpen = true;
   }
@@ -212,7 +213,7 @@
       onToggleDetails: () => panels.toggleDetails(),
       projects: projects.projects,
       onOpenProject: openProject,
-      onOpenSettings: () => openSettings('general'),
+      onOpenSettings: () => openSettings('appearance'),
       onManageAccounts: () => openSettings('accounts'),
       onEditKeybindings: () => openSettings('keyboard'),
       onShowKeyHelp: () => (helpOpen = true),
@@ -330,7 +331,7 @@
         switch (e.payload) {
           // App menu.
           case 'settings':
-            openSettings('general');
+            openSettings('appearance');
             break;
           case 'manage-accounts':
             openSettings('accounts');
@@ -429,7 +430,7 @@
   const actions: Record<string, () => void> = {
     'command-palette': () => (paletteOpen = !paletteOpen),
     'open-repo': handleOpenRepo,
-    'open-settings': () => openSettings('general'),
+    'open-settings': () => openSettings('appearance'),
     'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
     'show-changes': () => void showView('changes'),
@@ -877,7 +878,7 @@
         <ViewsSidebar
           {repo}
           onView={(v) => void showView(v)}
-          onSettings={() => openSettings('general')}
+          onSettings={() => openSettings('appearance')}
           onShortcuts={() => (helpOpen = true)}
         />
         <div class="view-area">

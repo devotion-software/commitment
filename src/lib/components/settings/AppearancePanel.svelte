@@ -18,6 +18,7 @@
   import { themesOpen } from '$lib/commands/themes';
   import { isHexColour } from '$lib/appearance';
   import ThemeEditor from './ThemeEditor.svelte';
+  import { VARIABLE_GROUPS } from './theme-variables';
   import { onMount } from 'svelte';
 
   const prefs = usePreferences();
@@ -118,15 +119,30 @@
     { name: '--color-warning', label: 'Edited / warning' },
     { name: '--color-danger', label: 'Removed / danger' },
   ];
-  /** The current computed value of each main token, re-read when the look changes. */
+  /** Every other colour token, grouped as in the theme editor. */
+  const COLOUR_GROUPS = VARIABLE_GROUPS.filter((g) => g.vars.some((v) => v.startsWith('--color')))
+    .map((g) => ({
+      label: g.label,
+      vars: g.vars.filter((v) => !MAIN_TOKENS.some((t) => t.name === v)),
+    }))
+    .filter((g) => g.vars.length);
+  let showAll = $state(false);
+  /** The current computed value of each colour token, re-read when the look changes. */
   const tokenValues = $derived.by(() => {
     void theme.current;
     void prefs.current.accent;
     void prefs.current.customAccent;
-    if (typeof document === 'undefined') return {} as Record<string, string>;
+    if (typeof document === 'undefined') return {} as Record<string, string | null>;
     const cs = getComputedStyle(document.documentElement);
-    return Object.fromEntries(MAIN_TOKENS.map((t) => [t.name, toHex(cs.getPropertyValue(t.name))]));
+    const names = [...MAIN_TOKENS.map((t) => t.name), ...COLOUR_GROUPS.flatMap((g) => g.vars)];
+    return Object.fromEntries(names.map((n) => [n, colourHex(cs.getPropertyValue(n))]));
   });
+  /** A colour value as #rrggbb, or null when it isn't a plain colour. */
+  function colourHex(value: string): string | null {
+    const v = value.trim();
+    if (isHexColour(v) || /^rgba?\(/.test(v)) return toHex(v);
+    return null;
+  }
   function toHex(value: string): string {
     const v = value.trim();
     if (isHexColour(v))
@@ -136,27 +152,34 @@
     return `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
   }
 
+  /** A theme of your own based on the current built-in one, switched to. */
+  async function makeOwnCopy(): Promise<string> {
+    const base = theme.current === 'match-system' ? resolveMatchSystem() : theme.current;
+    const label = THEME_LABELS[base] ?? base;
+    let customName = `${label} (mine)`;
+    for (let n = 2; theme.all.includes(customName); n++) customName = `${label} (mine ${n})`;
+    await theme.create(customName, base === 'system' ? 'dark' : base);
+    theme.set(customName);
+    toast.addToast(`Saved as a new theme, “${customName}”.`, 'success', 3000);
+    return customName;
+  }
+
   /** Override one colour on top of a built-in theme: make a custom theme from
    *  it the first time, then save the colour there. */
   async function overrideToken(name: string, value: string) {
     try {
-      const base = theme.current === 'match-system' ? resolveMatchSystem() : theme.current;
-      const label = THEME_LABELS[base] ?? base;
-      let customName = `${label} (mine)`;
-      for (let n = 2; theme.all.includes(customName); n++) customName = `${label} (mine ${n})`;
-      await theme.create(customName, base === 'system' ? 'dark' : base);
-      theme.set(customName);
+      const customName = await makeOwnCopy();
       await theme.saveVariable(customName, name, value);
-      toast.addToast(`Saved as a new theme, “${customName}”.`, 'success', 3000);
     } catch (e) {
       toast.addToast(e instanceof Error ? e.message : String(e), 'error');
     }
   }
 
   // ── Buttons ────────────────────────────────────────────────────────────────
+  /** Open the theme's JSON file; a built-in theme is copied to one of your own first. */
   async function editThemeFile() {
     try {
-      await themesOpen(theme.current);
+      await themesOpen(isCustom ? theme.current : await makeOwnCopy());
     } catch (e) {
       toast.addToast(e instanceof Error ? e.message : String(e), 'error');
     }
@@ -182,7 +205,7 @@
         filters: [{ name: 'Theme', extensions: ['json'] }],
       });
       if (!path) return;
-      await theme.export(theme.current, path);
+      await theme.export(isCustom ? theme.current : await makeOwnCopy(), path);
       toast.addToast('Theme exported.', 'success');
     } catch (e) {
       toast.addToast(e instanceof Error ? e.message : String(e), 'error');
@@ -340,30 +363,39 @@
         <p class="hint">Change any colour to override it; that saves a theme of your own.</p>
         <div class="tokens">
           {#each MAIN_TOKENS as t (t.name)}
-            <label class="token">
-              <input
-                type="color"
-                aria-label={t.label}
-                value={tokenValues[t.name] ?? '#000000'}
-                onchange={(e) => overrideToken(t.name, e.currentTarget.value)}
-              />
-              <span class="token-label">{t.label}</span>
-              <span class="token-name mono">{t.name}</span>
-            </label>
+            {@render token(t.name, t.label)}
           {/each}
         </div>
+        <button class="link-btn" onclick={() => (showAll = !showAll)}
+          >{showAll ? 'Show the main colours only' : 'Show every colour'}</button
+        >
+        {#if showAll}
+          {#each COLOUR_GROUPS as g (g.label)}
+            <div class="token-group">{g.label}</div>
+            <div class="tokens">
+              {#each g.vars.filter((v) => tokenValues[v]) as v (v)}
+                {@render token(
+                  v,
+                  v
+                    .replace(/^--color-/, '')
+                    .replace(/^--/, '')
+                    .replaceAll('-', ' '),
+                )}
+              {/each}
+            </div>
+          {/each}
+        {/if}
       {/if}
     </section>
 
     <div class="buttons">
       <button
         class="btn"
-        disabled={!isCustom}
-        title={isCustom ? '' : 'Built-in themes have no file'}
+        title={isCustom ? '' : 'Makes a theme of your own from this one, then opens its file'}
         onclick={editThemeFile}>Edit theme file</button
       >
       <button class="btn" onclick={importTheme}>Import…</button>
-      <button class="btn" disabled={!isCustom} onclick={exportTheme}>Export…</button>
+      <button class="btn" onclick={exportTheme}>Export…</button>
       <span class="grow"></span>
       <button class="btn" disabled={atDefaults} onclick={resetAll}>Reset to defaults</button>
     </div>
@@ -404,6 +436,19 @@
     </div>
   </aside>
 </div>
+
+{#snippet token(name: string, label: string)}
+  <label class="token">
+    <input
+      type="color"
+      aria-label={label}
+      value={tokenValues[name] ?? '#000000'}
+      onchange={(e) => overrideToken(name, e.currentTarget.value)}
+    />
+    <span class="token-label">{label}</span>
+    <span class="token-name mono">{name}</span>
+  </label>
+{/snippet}
 
 {#snippet themeTile(name: string)}
   {@const sw = SWATCH[name] ?? SWATCH.graphite}
@@ -678,6 +723,28 @@
     white-space: nowrap;
     font-size: var(--font-size-xs);
     color: var(--color-text-faint);
+  }
+  .link-btn {
+    align-self: flex-start;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--color-accent-text, var(--color-accent));
+    font-size: var(--font-size-sm);
+  }
+  .link-btn:hover {
+    text-decoration: underline;
+  }
+  .token-group {
+    margin-top: 6px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .token-label {
+    text-transform: none;
   }
   .buttons {
     display: flex;
