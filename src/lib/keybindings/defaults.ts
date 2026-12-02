@@ -41,7 +41,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'toggle-projects',
-    label: 'Repositories',
+    label: 'Repos',
     category: 'View',
     defaultChord: 'Mod+Shift+e',
   },
@@ -117,13 +117,13 @@ export const COMMANDS: CommandDef[] = [
   {
     id: 'new-group',
     label: 'New Repository Group',
-    category: 'Repositories',
+    category: 'Repos',
     defaultChord: 'Mod+Shift+g',
   },
   {
     id: 'move-to-group',
     label: 'Move Repository to Group',
-    category: 'Repositories',
+    category: 'Repos',
     defaultChord: 'Mod+g',
   },
   {

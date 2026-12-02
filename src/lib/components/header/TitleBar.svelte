@@ -102,7 +102,7 @@
     {#if repo}
       <button
         class="btn ghost repo"
-        title={`${repo.path} — all repositories${keyHint('toggle-projects')}`}
+        title={`${repo.path} — all repos${keyHint('toggle-projects')}`}
         onclick={onRepositories}
       >
         <span class="crumb-text">{repoName}</span>
@@ -122,7 +122,7 @@
         <Kbd single chord={kb.chordFor('switch-branch')} />
       </button>
     {:else}
-      <span class="title" data-tauri-drag-region>Repositories</span>
+      <span class="title" data-tauri-drag-region>Repos</span>
     {/if}
   </div>
 

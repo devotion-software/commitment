@@ -37,8 +37,7 @@ vi.mock('$lib/commands/git', () => ({
   projectReadme: vi.fn().mockResolvedValue(null),
 }));
 
-const cards = () =>
-  within(screen.getByRole('region', { name: 'Repositories' })).getAllByRole('listitem');
+const cards = () => within(screen.getByRole('region', { name: 'Repos' })).getAllByRole('listitem');
 
 import ProjectsHome from '$lib/components/ProjectsHome.svelte';
 import { useProjects, __resetProjectsStore } from '$lib/stores/projects.svelte';
@@ -84,7 +83,7 @@ describe('Repositories page', () => {
     }
     expect(screen.getByText('Work')).toBeInTheDocument();
     expect(screen.getByText('Empty folder')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Repositories' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Repos' })).toBeInTheDocument();
   });
 
   it('sums up each group and shows status pills in plain words', async () => {
@@ -111,7 +110,7 @@ describe('Repositories page', () => {
   it('shows a detail card per project, navigable with the arrow keys', async () => {
     vi.useFakeTimers();
     const { onOpen, onActivate } = setup();
-    const list = screen.getByRole('region', { name: 'Repositories' });
+    const list = screen.getByRole('region', { name: 'Repos' });
     const shown = cards();
     expect(shown).toHaveLength(2);
     expect(shown[0]).toHaveAttribute('aria-current', 'true'); // the open project

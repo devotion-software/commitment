@@ -267,7 +267,7 @@
             </div>
             <p class="section-note">
               Signing, Git LFS and remotes are set per repository: open a repository's settings from
-              its card on the Repositories page, or from the command palette.
+              its card on the Repos page, or from the command palette.
             </p>
           {:else if section === 'diff'}
             <div class="section-header">

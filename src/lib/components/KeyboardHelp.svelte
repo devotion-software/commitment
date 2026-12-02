@@ -115,7 +115,7 @@
           label: 'Changes / History / Branches / Stashes / Pull requests',
         },
         { keys: [bound('toggle-details')], label: 'Show / hide details' },
-        { keys: [bound('toggle-projects')], label: 'Repositories (Esc goes back)' },
+        { keys: [bound('toggle-projects')], label: 'Repos (Esc goes back)' },
         { keys: ['?'], label: 'This help' },
       ],
     },

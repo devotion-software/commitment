@@ -19,7 +19,7 @@ export type PanelKey = 'changes' | 'diff' | 'history';
 export type FocusPanel = 'projects' | 'branches' | 'files' | 'diff' | 'history' | 'prs';
 
 export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
-  { id: 'projects', key: 'p', label: 'Repositories' },
+  { id: 'projects', key: 'p', label: 'Repos' },
   { id: 'branches', key: 'b', label: 'Branches' },
   { id: 'files', key: 'f', label: 'File changes' },
   { id: 'diff', key: 'd', label: 'Diff' },

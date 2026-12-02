@@ -361,8 +361,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some("cmd+k"),
     )?;
-    let toggle_projects =
-        MenuItem::with_id(app, "toggle-projects", "Repositories", true, None::<&str>)?;
+    let toggle_projects = MenuItem::with_id(app, "toggle-projects", "Repos", true, None::<&str>)?;
     let toggle_details = MenuItem::with_id(
         app,
         "toggle-details",

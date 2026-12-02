@@ -361,7 +361,7 @@
 
 <div class="repos" data-focus-region="rail">
   <header class="head">
-    <h1>Repositories</h1>
+    <h1>Repos</h1>
     <span class="count">{projects.projects.length}</span>
     <span class="grow"></span>
     {#if onBack && backName}
@@ -445,7 +445,7 @@
     class="sections"
     bind:this={sectionsEl}
     role="region"
-    aria-label="Repositories"
+    aria-label="Repos"
     tabindex="-1"
     onkeydown={onCardsKeydown}
   >
@@ -455,7 +455,7 @@
         class="section"
         class:drag-over={dragOverKey === section.key && dragGroupId === null}
         role="group"
-        aria-label={section.title || 'Repositories'}
+        aria-label={section.title || 'Repos'}
         ondragover={(e) => {
           if (groupBy !== 'groups') return;
           e.preventDefault();
@@ -525,7 +525,7 @@
         {/if}
 
         {#if open}
-          <div class="grid motion-reveal" role="list" aria-label={section.title || 'Repositories'}>
+          <div class="grid motion-reveal" role="list" aria-label={section.title || 'Repos'}>
             {#each section.projects as project (project.path)}
               <div
                 class="card-wrap"

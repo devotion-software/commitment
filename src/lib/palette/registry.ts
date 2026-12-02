@@ -108,8 +108,8 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
   if (ctx.onRepositories) {
     items.push({
       id: 'action:repositories',
-      title: 'Repositories',
-      subtitle: 'All your repositories',
+      title: 'Repos',
+      subtitle: 'All your repos',
       group: 'Actions',
       shortcut: chord('toggle-projects'),
       keywords: ['projects', 'repositories', 'repos', 'switch', 'open'],
@@ -302,7 +302,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         id: `repo:${p.path}`,
         title: `Open ${p.name}`,
         subtitle: p.path,
-        group: 'Repositories',
+        group: 'Repos',
         keywords: [p.name, 'switch', 'repository'],
         run: () => open(p.path),
       });

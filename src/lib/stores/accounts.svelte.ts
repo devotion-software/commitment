@@ -93,8 +93,8 @@ export class AccountsStore {
         cred.listSshKeys(),
         getSetting(OAUTH_CLIENT_IDS_KEY),
       ]);
-      this.accounts = accounts;
-      this.sshKeys = sshKeys;
+      this.accounts = accounts ?? [];
+      this.sshKeys = sshKeys ?? [];
       this.oauthClientIds = parseClientIds(rawIds);
     } catch (e) {
       this.error = errorMessage(e);

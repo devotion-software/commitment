@@ -108,7 +108,7 @@ describe('buildItems', () => {
       ],
       onOpenProject,
     });
-    const repoItems = items.filter((i) => i.group === 'Repositories');
+    const repoItems = items.filter((i) => i.group === 'Repos');
     expect(repoItems).toHaveLength(1);
     expect(repoItems[0].title).toBe('Open alpha');
     repoItems[0].run();

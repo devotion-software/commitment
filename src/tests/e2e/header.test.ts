@@ -206,7 +206,7 @@ describe('TitleBar', () => {
     render(TitleBar, {
       props: { repo: null, onRepositories: vi.fn(), onPalette: vi.fn() },
     });
-    expect(screen.getByText('Repositories')).toBeInTheDocument();
+    expect(screen.getByText('Repos')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Command palette' })).toBeInTheDocument();
   });
 });
