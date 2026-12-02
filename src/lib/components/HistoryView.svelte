@@ -965,8 +965,11 @@
     overflow: hidden;
     white-space: nowrap;
   }
+  /* The message takes the room the pills leave (basis 0), so pills keep
+     their full size; only when the message would drop below 8em do they
+     shrink. */
   .summary {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: min(8em, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1001,8 +1004,8 @@
   }
 
   /* Ref pills in plain words. */
-  /* A long branch name can't push the message out of view: pills shrink
-     (down to a stub) before the message does. */
+  /* A long branch name can't push the message out of view: in a tight row
+     the pills shrink (down to a stub) before the message does. */
   .pill {
     flex-shrink: 1;
     min-width: 2.5em;
