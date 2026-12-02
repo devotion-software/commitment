@@ -1,7 +1,7 @@
 <!--
   ViewsSidebar — the left column of a repository window (SPEC §2): the five
   views with their counts and keycaps, then Settings and All shortcuts at the
-  bottom. Compact shows just an icon per item (name, count and key in its
+  bottom. Every item has an icon; compact shows just the icon (name, count and key in its
   tooltip). ↑/↓ open each view as they reach it (the keyboard stays here);
   Enter or a click opens one and moves into it. Settings only opens on Enter
   or a click.
@@ -148,6 +148,7 @@
               {#if item.count}<span class="dot-count">{item.count}</span>{/if}
             </span>
           {:else}
+            <span class="icon" aria-hidden="true">{@render viewIcon(item.id)}</span>
             <span class="label">
               {item.label}
               {#if item.count != null && (item.count > 0 || item.id === 'changes')}
@@ -311,6 +312,12 @@
   .icon {
     position: relative;
     display: inline-flex;
+    flex-shrink: 0;
+  }
+  /* Full: icon · name and count · key. */
+  .views-nav:not(.compact) .label {
+    flex: 1;
+    min-width: 0;
   }
   .dot-count {
     position: absolute;

@@ -59,7 +59,7 @@ History, Branches, Stashes, Pull requests.
   shown; ⌘I in its tooltip) → toggles the screen's right panel.
 
 **Sidebar** (212px, `--color-bg-chrome`, 1px right border):
-- Views, each with a count and keycap: **Changes** (file count) C, **History**
+- Views, each with an icon, a count and a keycap: **Changes** (file count) C, **History**
   H, **Branches** (local count) B, **Stashes** (count) S, **Pull requests**
   (count needing your attention: yours + review requested) P. Repos is R.
   These single letters only fire when you're not typing and the focused list
