@@ -1,0 +1,53 @@
+/* Daylight — flat light (separate from the glassy 'light' theme). Shared rules live in flat.css; tokens marked NEW have fallbacks in variables.css. */
+
+:root[data-theme='daylight'] {
+  color-scheme: light;
+  --color-bg-opaque: #f6f7f9;
+  --color-bg-chrome: #eef0f3;
+  --color-bg-card: #ffffff;
+  --color-bg-primary: #ffffff;
+  --color-bg-secondary: #f7f8fa;
+  --color-bg-tertiary: #fafbfc;
+  --color-bg-input: #ffffff;
+  --color-bg-control: #ffffff;
+  --color-bg-overlay: #ffffff;
+  --color-bg-hover: #eef0f3;
+  --color-bg-row-hover: #f3f5f8;
+  --color-bg-active: #e3e7ee;
+  --color-border: #e1e4e9;
+  --color-border-card: #dadde3;
+  --color-border-strong: #d3d7de;
+  --color-border-kbd: #c9ced6;
+  --color-line: #b8bec8;
+  --color-divider: #eef0f3;
+
+  --color-text-primary: #16181c;
+  --color-text-secondary: #33373e;
+  --color-text-tertiary: #474c54;
+  --color-text-muted: #5e636b;
+  --color-text-faint: #6b7079;
+  --color-text-disabled: #9aa0a9;
+  --color-text-on-accent: #ffffff;
+
+  --color-success: #1a7f37;
+  --color-success-subtle: #e6f6ea;
+  --color-success-text: #1a7f37;
+  --color-danger: #cf222e;
+  --color-danger-subtle: #fce8ea;
+  --color-danger-text: #cf222e;
+  --color-warning: #9a6700;
+  --color-warning-subtle: #fff4d6;
+  --color-warning-text: #7a5200;
+  --color-warning-border: #e8c877;
+  --color-info: #7b2e9a;
+  --color-info-subtle: #f5eafb;
+
+  --color-diff-added-bg: #e6f6ea;
+  --color-diff-added-text: #0f5323;
+  --color-diff-added-bg-unstaged: #f4faf6;
+  --color-diff-removed-bg: #fce8ea;
+  --color-diff-removed-text: #82071e;
+  --color-diff-removed-bg-unstaged: #fdf5f6;
+  --color-diff-modified: #9a6700;
+  --color-diff-hunk-header-bg: #f1f3f6;
+}

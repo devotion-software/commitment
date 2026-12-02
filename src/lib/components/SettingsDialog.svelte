@@ -15,7 +15,15 @@
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
-  import { useTheme, THEME_BASES } from '$lib/stores/theme.svelte';
+  import {
+    useTheme,
+    THEME_BASES,
+    THEME_LABELS,
+    DEFAULT_THEME,
+    resolveMatchSystem,
+  } from '$lib/stores/theme.svelte';
+  import { isHexColour } from '$lib/appearance';
+  import type { AppPreferences } from '$lib/stores/preferences.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
@@ -48,7 +56,7 @@
   // Theme creation state.
   let creatingTheme = $state(false);
   let newThemeName = $state('');
-  let newThemeBase = $state<string>('dark');
+  let newThemeBase = $state<string>(DEFAULT_THEME);
   let themeError = $state<string | null>(null);
 
   const isCustomTheme = $derived(!theme.isBuiltin(theme.current));
@@ -75,7 +83,7 @@
   const themeOptions = $derived([
     {
       group: 'Built-in',
-      options: theme.builtins.map((name) => ({ value: name, label: name })),
+      options: theme.builtins.map((name) => ({ value: name, label: THEME_LABELS[name] ?? name })),
     },
     ...(theme.customThemes.length > 0
       ? [
@@ -86,6 +94,98 @@
         ]
       : []),
   ]);
+
+  /** Appearance preferences shown as dropdowns (the full Appearance page with
+   *  a live preview is SPEC §14 step 11). */
+  const APPEARANCE_KEYS = [
+    'accent',
+    'customAccent',
+    'uiFont',
+    'codeFont',
+    'ligatures',
+    'textSize',
+    'density',
+    'corners',
+  ] as const satisfies readonly (keyof AppPreferences)[];
+
+  const appearanceSelects: {
+    key: 'accent' | 'uiFont' | 'codeFont' | 'textSize' | 'density' | 'corners';
+    label: string;
+    hint: string;
+    options: { value: string; label: string }[];
+  }[] = [
+    {
+      key: 'accent',
+      label: 'Accent',
+      hint: 'Highlight colour on Graphite, Espresso and Daylight',
+      options: [
+        { value: 'blue', label: 'Blue' },
+        { value: 'violet', label: 'Violet' },
+        { value: 'green', label: 'Green' },
+        { value: 'orange', label: 'Orange' },
+        { value: 'pink', label: 'Pink' },
+        { value: 'teal', label: 'Teal' },
+        { value: 'custom', label: 'Custom…' },
+      ],
+    },
+    {
+      key: 'uiFont',
+      label: 'Interface Font',
+      hint: 'Uses the system font if this one is not installed',
+      options: [
+        { value: 'inter', label: 'Inter' },
+        { value: 'plex', label: 'IBM Plex Sans' },
+        { value: 'grotesk', label: 'Space Grotesk' },
+        { value: 'system', label: 'System' },
+      ],
+    },
+    {
+      key: 'codeFont',
+      label: 'Code Font',
+      hint: 'Diffs, commit SHAs and paths',
+      options: [
+        { value: 'jetbrains', label: 'JetBrains Mono' },
+        { value: 'plexmono', label: 'IBM Plex Mono' },
+        { value: 'fira', label: 'Fira Code' },
+        { value: 'system', label: 'System mono' },
+      ],
+    },
+    {
+      key: 'textSize',
+      label: 'Text Size',
+      hint: 'Scales all text',
+      options: [
+        { value: 'small', label: 'Small' },
+        { value: 'medium', label: 'Medium' },
+        { value: 'large', label: 'Large' },
+      ],
+    },
+    {
+      key: 'density',
+      label: 'Density',
+      hint: 'Spacing, row heights and button sizes',
+      options: [
+        { value: 'compact', label: 'Compact' },
+        { value: 'cozy', label: 'Cozy' },
+        { value: 'roomy', label: 'Roomy' },
+      ],
+    },
+    {
+      key: 'corners',
+      label: 'Corners',
+      hint: 'How rounded panels, buttons and rows are',
+      options: [
+        { value: 'sharp', label: 'Sharp' },
+        { value: 'soft', label: 'Soft' },
+        { value: 'round', label: 'Round' },
+      ],
+    },
+  ];
+
+  function setAppearance(key: (typeof appearanceSelects)[number]['key'], value: string) {
+    // Values come from the option lists above, which match the preference types.
+    prefs.set(key, value as never);
+  }
 
   // Per-section "is at defaults?" — drives the reset link visibility.
   const generalIsDefault = $derived(
@@ -101,7 +201,8 @@
       prefs.isDefault('showStatusBar') &&
       prefs.isDefault('showPanelToggles') &&
       prefs.isDefault('showCommitGraph') &&
-      theme.current === 'system',
+      APPEARANCE_KEYS.every((k) => prefs.isDefault(k)) &&
+      theme.current === DEFAULT_THEME,
   );
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
 
@@ -119,13 +220,14 @@
     await prefs.reset('showStatusBar');
     await prefs.reset('showPanelToggles');
     await prefs.reset('showCommitGraph');
-    theme.set('system');
+    for (const k of APPEARANCE_KEYS) await prefs.reset(k);
+    theme.set(DEFAULT_THEME);
   }
 
   const themeBaseOptions = $derived([
     {
       group: 'Built-in',
-      options: THEME_BASES.map((name) => ({ value: name, label: name })),
+      options: THEME_BASES.map((name) => ({ value: name, label: THEME_LABELS[name] ?? name })),
     },
     ...(theme.customThemes.length > 0
       ? [
@@ -144,8 +246,10 @@
     newThemeBase = theme.isBuiltin(current)
       ? current === 'system'
         ? 'dark'
-        : current
-      : (theme.activeCustom?.extends ?? 'dark');
+        : current === 'match-system'
+          ? resolveMatchSystem()
+          : current
+      : (theme.activeCustom?.extends ?? DEFAULT_THEME);
     themeError = null;
     creatingTheme = true;
   }
@@ -353,6 +457,48 @@
                   <button class="action-btn" onclick={startCreatingTheme}>New theme…</button>
                   <button class="action-btn" onclick={importTheme}>Import…</button>
                 </div>
+              </div>
+
+              {#each appearanceSelects as item (item.key)}
+                <div class="setting-row">
+                  <div class="setting-label">
+                    <span class="label-text">{item.label}</span>
+                    <span class="label-hint">{item.hint}</span>
+                  </div>
+                  <div class="control-row">
+                    {#if item.key === 'accent' && prefs.current.accent === 'custom'}
+                      <input
+                        class="accent-picker"
+                        type="color"
+                        aria-label="Custom accent colour"
+                        value={isHexColour(prefs.current.customAccent)
+                          ? prefs.current.customAccent
+                          : '#6ea8fe'}
+                        onchange={(e) => prefs.set('customAccent', e.currentTarget.value)}
+                      />
+                    {/if}
+                    <Select
+                      value={prefs.current[item.key]}
+                      options={item.options}
+                      aria-label={item.label}
+                      onchange={(v) => setAppearance(item.key, v)}
+                    />
+                  </div>
+                </div>
+              {/each}
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Code Ligatures</span>
+                  <span class="label-hint"
+                    >Join character pairs such as -> and != in the code font</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Code Ligatures"
+                  checked={prefs.current.ligatures}
+                  onchange={(c) => prefs.set('ligatures', c)}
+                />
               </div>
             </div>
 
@@ -731,6 +877,15 @@
     outline: none;
     flex: 1;
     min-width: 140px;
+  }
+  .accent-picker {
+    width: 28px;
+    height: 28px;
+    padding: 2px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-primary);
+    cursor: pointer;
   }
   .theme-input:focus {
     border-color: var(--color-accent);

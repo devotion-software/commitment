@@ -1,0 +1,141 @@
+/**
+ * Appearance attributes (SPEC §9), set on <html> from the preferences store by
+ * src/lib/appearance.ts:
+ *   data-accent     blue | violet | green | orange | pink | teal | custom
+ *   data-ui-font    inter | plex | grotesk | system
+ *   data-code-font  jetbrains | plexmono | fira | system
+ *   data-ligatures  on | off
+ *   data-text-size  small | medium | large
+ *   data-density    compact | cozy | roomy
+ *   data-corners    sharp | soft | round
+ *
+ * The accent only drives --color-accent on the flat themes; the classic
+ * light/dark/high-contrast themes keep their own accent. A custom accent sets
+ * --accent-dark / --accent-light inline.
+ */
+
+/* ── Accents: a dark-theme and a light-theme value each ───────────────────── */
+:root[data-accent='blue'] {
+  --accent-dark: #6ea8fe;
+  --accent-light: #2f6fdb;
+}
+:root[data-accent='violet'] {
+  --accent-dark: #b48cf2;
+  --accent-light: #7c4ddb;
+}
+:root[data-accent='green'] {
+  --accent-dark: #56d364;
+  --accent-light: #1a7f37;
+}
+:root[data-accent='orange'] {
+  --accent-dark: #f0a56b;
+  --accent-light: #c25e0a;
+}
+:root[data-accent='pink'] {
+  --accent-dark: #f28cc4;
+  --accent-light: #c2347f;
+}
+:root[data-accent='teal'] {
+  --accent-dark: #56c7d6;
+  --accent-light: #0e7c8a;
+}
+:root[data-theme='graphite'],
+:root[data-theme='espresso'] {
+  --color-accent: var(--accent-dark, #6ea8fe);
+}
+:root[data-theme='daylight'] {
+  --color-accent: var(--accent-light, #2f6fdb);
+}
+
+/* ── Fonts ────────────────────────────────────────────────────────────────── */
+:root[data-ui-font='inter'] {
+  --font-family-ui: Inter, system-ui, sans-serif;
+}
+:root[data-ui-font='plex'] {
+  --font-family-ui: 'IBM Plex Sans', system-ui, sans-serif;
+}
+:root[data-ui-font='grotesk'] {
+  --font-family-ui: 'Space Grotesk', system-ui, sans-serif;
+}
+:root[data-ui-font='system'] {
+  --font-family-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif;
+}
+:root[data-code-font='jetbrains'] {
+  --font-family-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+:root[data-code-font='plexmono'] {
+  --font-family-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+:root[data-code-font='fira'] {
+  --font-family-mono: 'Fira Code', ui-monospace, monospace;
+}
+:root[data-code-font='system'] {
+  --font-family-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+/* Ligatures switch (Settings → Appearance → Fonts) */
+:root[data-ligatures='off'] {
+  --font-ligatures: none;
+  /* Set on the root so it reaches every mono run (diffs, SHAs, paths), which
+     use --font-family-mono directly rather than <code>. The UI fonts have no
+     ligatures worth keeping, so turning them off everywhere is harmless. */
+  font-variant-ligatures: none;
+}
+
+/* ── Text size: scales the existing --font-size-* steps ───────────────────── */
+:root {
+  --text-scale: 1;
+} /* NEW */
+:root[data-text-size='small'] {
+  --text-scale: 0.92;
+}
+:root[data-text-size='large'] {
+  --text-scale: 1.12;
+}
+:root[data-text-size] {
+  --font-size-xs: calc(11px * var(--text-scale));
+  --font-size-sm: calc(12px * var(--text-scale));
+  --font-size-md: calc(13px * var(--text-scale));
+  --font-size-lg: calc(15px * var(--text-scale));
+}
+
+/* ── Density: scales the existing --spacing-* steps and row heights ───────── */
+:root {
+  --density: 1;
+} /* NEW */
+:root[data-density='compact'] {
+  --density: 0.75;
+}
+:root[data-density='roomy'] {
+  --density: 1.3;
+}
+:root[data-density] {
+  --spacing-1: calc(4px * var(--density));
+  --spacing-2: calc(8px * var(--density));
+  --spacing-3: calc(12px * var(--density));
+  --spacing-4: calc(16px * var(--density));
+  --spacing-5: calc(20px * var(--density));
+  --spacing-6: calc(24px * var(--density));
+  --spacing-8: calc(32px * var(--density));
+  --row-height: calc(34px * var(--density));
+  --titlebar-height: calc(52px * var(--density));
+  --control-height: calc(30px * var(--density)); /* NEW: buttons */
+  --control-height-sm: calc(26px * var(--density)); /* NEW: buttons in section headers */
+}
+
+/* ── Corners: scales the existing --radius-* steps ────────────────────────── */
+:root {
+  --corner-scale: 1;
+} /* NEW */
+:root[data-corners='sharp'] {
+  --corner-scale: 0.25;
+}
+:root[data-corners='round'] {
+  --corner-scale: 1.7;
+}
+:root[data-corners] {
+  --radius-xs: calc(2px * var(--corner-scale));
+  --radius-sm: calc(4px * var(--corner-scale));
+  --radius-md: calc(6px * var(--corner-scale));
+  --radius-lg: calc(10px * var(--corner-scale));
+  --radius-xl: calc(12px * var(--corner-scale));
+}

@@ -1,4 +1,5 @@
 import { getSetting, setSetting } from '$lib/commands/config';
+import type { Accent, CodeFont, Corners, Density, TextSize, UiFont } from '$lib/appearance';
 
 const SETTING_KEY = 'preferences';
 
@@ -28,6 +29,25 @@ export interface AppPreferences {
   showPanelToggles: boolean;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
+
+  // ── Appearance (SPEC §9) — applied as data-* attributes on <html> by
+  //    src/lib/appearance.ts; the theme itself lives in the theme store.
+  /** Accent colour on the flat themes (Graphite, Espresso, Daylight). */
+  accent: Accent;
+  /** Hex colour used when `accent` is `custom`. */
+  customAccent: string;
+  /** Interface font. */
+  uiFont: UiFont;
+  /** Code font (diffs, SHAs, paths). */
+  codeFont: CodeFont;
+  /** Ligatures in the code font. */
+  ligatures: boolean;
+  /** Scales every text size step. */
+  textSize: TextSize;
+  /** Scales spacing, row heights and control heights. */
+  density: Density;
+  /** Scales corner radii. */
+  corners: Corners;
 }
 
 /** The out-of-the-box preference values. */
@@ -42,6 +62,14 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   showStatusBar: true,
   showPanelToggles: true,
   showCommitGraph: true,
+  accent: 'blue',
+  customAccent: '#6ea8fe',
+  uiFont: 'inter',
+  codeFont: 'jetbrains',
+  ligatures: true,
+  textSize: 'medium',
+  density: 'cozy',
+  corners: 'soft',
 };
 
 /**

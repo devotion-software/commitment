@@ -9,7 +9,15 @@ export interface AppError {
 }
 
 /** Selectable UI theme. `system` follows the OS preference. */
-export type Theme = 'system' | 'light' | 'dark' | 'high-contrast';
+export type Theme =
+  | 'graphite'
+  | 'espresso'
+  | 'daylight'
+  | 'match-system'
+  | 'system'
+  | 'light'
+  | 'dark'
+  | 'high-contrast';
 
 /** A single open repository, rendered as a tab in the workspace. */
 export interface RepoTab {

@@ -8,8 +8,21 @@
     <!-- Apply theme before Svelte mounts to prevent a flash of unstyled content. -->
     <script>
       (function () {
-        const stored = localStorage.getItem('commitment_theme') || 'system';
-        document.documentElement.setAttribute('data-theme', stored);
+        const root = document.documentElement;
+        let theme = 'graphite';
+        try {
+          theme = localStorage.getItem('commitment_theme') || 'graphite';
+        } catch (e) {}
+        if (theme === 'match-system') {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'graphite' : 'daylight';
+        }
+        root.setAttribute('data-theme', theme);
+        // Appearance attributes mirrored by src/lib/appearance.ts.
+        try {
+          const a = JSON.parse(localStorage.getItem('commitment_appearance') || 'null');
+          if (a && a.attrs) for (const k in a.attrs) root.setAttribute(k, a.attrs[k]);
+          if (a && a.vars) for (const k in a.vars) root.style.setProperty(k, a.vars[k]);
+        } catch (e) {}
       })();
     </script>
     %sveltekit.head%

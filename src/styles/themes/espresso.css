@@ -1,0 +1,59 @@
+/* Espresso — warm dark. Shared rules live in flat.css; tokens marked NEW have fallbacks in variables.css. */
+
+:root[data-theme='espresso'] {
+  color-scheme: dark;
+  --accent-strength-text: 85%;
+  --accent-strength-bg: 26%;
+  --accent-strength-bg2: 22%;
+  --accent-strength-strong: 38%;
+  --accent-strength-border: 70%;
+
+  --color-bg-opaque: #161412;
+  --color-bg-chrome: #1b1916;
+  --color-bg-card: #1e1b18;
+  --color-bg-primary: #1e1b18;
+  --color-bg-secondary: #1a1815;
+  --color-bg-tertiary: #121110;
+  --color-bg-input: #211e1b;
+  --color-bg-control: #26231f;
+  --color-bg-overlay: #26231f;
+  --color-bg-hover: #2e2a25;
+  --color-bg-row-hover: #23201c;
+  --color-bg-active: #2c2824;
+  --color-border: #2b2723;
+  --color-border-card: #322d28;
+  --color-border-strong: #38332d;
+  --color-border-kbd: #433d36;
+  --color-line: #5c554c;
+  --color-divider: #26231f;
+
+  --color-text-primary: #ede6dd;
+  --color-text-secondary: #d2c9be;
+  --color-text-tertiary: #bdb3a7;
+  --color-text-muted: #a39889;
+  --color-text-faint: #908576;
+  --color-text-disabled: #665d53;
+  --color-text-on-accent: #14110e;
+
+  --color-success: #7fcf6e;
+  --color-success-subtle: #18231a;
+  --color-success-text: #a8dca0;
+  --color-danger: #ee7a66;
+  --color-danger-subtle: #2e1a17;
+  --color-danger-text: #f2a596;
+  --color-warning: #e6a85a;
+  --color-warning-subtle: #2e2414;
+  --color-warning-text: #f1c88e;
+  --color-warning-border: #5e4826;
+  --color-info: #e4bce8;
+  --color-info-subtle: #2a1d2a;
+
+  --color-diff-added-bg: #1c2616;
+  --color-diff-added-text: #d3efc8;
+  --color-diff-added-bg-unstaged: #171b13;
+  --color-diff-removed-bg: #2e1a17;
+  --color-diff-removed-text: #f5cdc4;
+  --color-diff-removed-bg-unstaged: #201614;
+  --color-diff-modified: #e6a85a;
+  --color-diff-hunk-header-bg: #221f1b;
+}

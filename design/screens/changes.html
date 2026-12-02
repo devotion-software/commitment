@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined · Changes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-deep)}
+a{color:var(--accent)}a:hover{color:var(--accent-hover)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 calc(5px*var(--sp));border:1px solid var(--kbd-border);border-bottom-width:2px;border-radius:calc(4px*var(--r));font:500 calc(11px*var(--fs))/1 var(--font-ui);color:var(--text-3);background:var(--control);box-sizing:border-box}
+.btn{display:inline-flex;align-items:center;gap:calc(8px*var(--sp));height:calc(30px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--control);color:var(--text);font:500 calc(13px*var(--fs)) var(--font-ui);cursor:pointer;text-decoration:none}
+.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.pri .k{background:var(--accent-press);border-color:var(--accent-press-border);color:var(--on-accent)}
+.card{border:1px solid var(--card-border);border-radius:calc(12px*var(--r));background:var(--surface);overflow:hidden}
+.faded{opacity:.5}.faded:hover,.faded:focus-within{opacity:.9}
+.chev{width:22px;height:22px;margin:-2px calc(6px*var(--sp)) 0 -6px;padding:0;border:0;border-radius:calc(5px*var(--r));background:transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}.chev:hover{background:var(--hover)}
+.sh{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:calc(8px*var(--sp));padding:calc(12px*var(--sp)) calc(18px*var(--sp));border-bottom:1px solid var(--border)}
+.seg{flex:1;min-width:0;text-align:left;border:1px solid var(--card-border);border-radius:calc(10px*var(--r));background:var(--surface);padding:calc(10px*var(--sp)) calc(14px*var(--sp));cursor:pointer;font-family:var(--font-ui);color:var(--text)}
+*{transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:.16s;transition-timing-function:cubic-bezier(.2,.8,.2,1)}
+.btn:hover,.chip:hover{background:var(--hover);border-color:var(--hover-border)}.pri:hover{background:var(--accent-hover);border-color:var(--accent-hover)}.btn:active,.chip:active{transform:scale(.97)}
+[style*="cursor:pointer"]:hover{background-color:var(--row-hover)}a.nv:hover{background:var(--divider);color:var(--text)}
+@keyframes dc-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dc-slide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes dc-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes dc-pop{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:none}}
+main,article{animation:dc-fade .26s cubic-bezier(.2,.8,.2,1) both}
+aside{animation:dc-slide .26s cubic-bezier(.2,.8,.2,1) both}
+.reveal{animation:dc-open .2s cubic-bezier(.2,.8,.2,1) both;transform-origin:top}
+[role=menu]{animation:dc-pop .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+.scrim{animation:dc-fade .2s ease both}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+:root,.t-graphite{--bg-deep:#0B0C0E;--bg:#111214;--chrome:#16171A;--surface:#16181C;--surface-2:#14161A;--surface-3:#16181D;--sunken:#0F1012;--control:#1F2125;--input:#1B1D21;--hover:#272A30;--hover-border:#3A3D44;--row-hover:#1A1D22;--nav-active:#25272C;--divider:#202227;--border:#24262B;--card-border:#2A2C31;--control-border:#2E3035;--kbd-border:#34373D;--line:#4A4D54;--text:#E8E9EC;--text-2:#C4C8CE;--text-3:#B4B8BF;--muted:#9BA0A8;--faint:#868B94;--dim:#6E737C;--gutter:#5C6068;--add:#56D364;--add-text:#C9F2D1;--add-bg:#12261A;--add-bg-dim:#0F1A13;--del:#F47067;--del-text:#F7C6C2;--del-strong:#F7A39C;--del-bg:#2C1517;--del-bg-dim:#1C1213;--del-border:#5E2A2E;--warn:#E3A048;--warn-text:#F0C27F;--warn-bg:#2A2113;--warn-bg-2:#191712;--warn-border:#5C4422;--ok-text:#9FDDAE;--ok-bg:#122017;--ok-border:#24452F;--pull-text:#E2B3F0;--pull-bg:#2A1C2E;--pull-border:#5A3A63;--accent:var(--accent-d);--on-accent:#0B1220;--mix:#000}
+.t-espresso{--accent:var(--accent-d);--on-accent:#14110E;--bg-deep:#0F0D0B;--bg:#161412;--chrome:#1B1916;--surface:#1E1B18;--surface-2:#1A1815;--surface-3:#221F1B;--sunken:#121110;--control:#26231F;--input:#211E1B;--hover:#2E2A25;--hover-border:#48423A;--row-hover:#23201C;--nav-active:#2C2824;--divider:#26231F;--border:#2B2723;--card-border:#322D28;--control-border:#38332D;--kbd-border:#433D36;--line:#5C554C;--text:#EDE6DD;--text-2:#D2C9BE;--text-3:#BDB3A7;--muted:#A39889;--faint:#908576;--dim:#776D61;--gutter:#665D53;--add:#7FCF6E;--add-text:#D3EFC8;--add-bg:#1C2616;--add-bg-dim:#171B13;--del:#EE7A66;--del-text:#F5CDC4;--del-strong:#F2A596;--del-bg:#2E1A17;--del-bg-dim:#201614;--del-border:#5C2F28;--warn:#E6A85A;--warn-text:#F1C88E;--warn-bg:#2E2414;--warn-bg-2:#1E1A12;--warn-border:#5E4826;--ok-text:#A8DCA0;--ok-bg:#18231A;--ok-border:#2C4A2C;--pull-text:#E4BCE8;--pull-bg:#2A1D2A;--pull-border:#573D57;--a-text:85%;--a-bg:26%;--a-bg2:22%;--a-bgs:38%;--a-border:70%}
+.t-light{--bg-deep:#E4E7EC;--bg:#F6F7F9;--chrome:#EEF0F3;--surface:#FFFFFF;--surface-2:#F7F8FA;--surface-3:#F1F3F6;--sunken:#FAFBFC;--control:#FFFFFF;--input:#FFFFFF;--hover:#EEF0F3;--hover-border:#C2C8D0;--row-hover:#F3F5F8;--nav-active:#E3E7EE;--divider:#EEF0F3;--border:#E1E4E9;--card-border:#DADDE3;--control-border:#D3D7DE;--kbd-border:#C9CED6;--line:#B8BEC8;--text:#16181C;--text-2:#33373E;--text-3:#474C54;--muted:#5E636B;--faint:#6B7079;--dim:#7A7F88;--gutter:#9AA0A9;--add:#1A7F37;--add-text:#0F5323;--add-bg:#E6F6EA;--add-bg-dim:#F4FAF6;--del:#CF222E;--del-text:#82071E;--del-strong:#CF222E;--del-bg:#FCE8EA;--del-bg-dim:#FDF5F6;--del-border:#F2B8BE;--warn:#9A6700;--warn-text:#7A5200;--warn-bg:#FFF4D6;--warn-bg-2:#FFFAEB;--warn-border:#E8C877;--ok-text:#1A7F37;--ok-bg:#E6F6EA;--ok-border:#A9DDB6;--pull-text:#7B2E9A;--pull-bg:#F5EAFB;--pull-border:#D9B8EA;--accent:var(--accent-l);--on-accent:#FFFFFF;--mix:#FFF}
+.a-blue{--accent-d:#6EA8FE;--accent-l:#2F6FDB}.a-violet{--accent-d:#B48CF2;--accent-l:#7C4DDB}.a-green{--accent-d:#56D364;--accent-l:#1A7F37}.a-orange{--accent-d:#F0A56B;--accent-l:#C25E0A}.a-pink{--accent-d:#F28CC4;--accent-l:#C2347F}.a-teal{--accent-d:#56C7D6;--accent-l:#0E7C8A}
+[class*="a-"]{--accent-text:color-mix(in srgb,var(--accent) var(--a-text,62%),var(--text));--accent-hover:color-mix(in srgb,var(--accent) 82%,#fff);--accent-press:color-mix(in srgb,var(--accent) 85%,#000);--accent-press-border:color-mix(in srgb,var(--accent) 70%,#000);--accent-bg:color-mix(in srgb,var(--accent) var(--a-bg,16%),var(--surface));--accent-bg-2:color-mix(in srgb,var(--accent) var(--a-bg2,11%),var(--surface));--accent-bg-strong:color-mix(in srgb,var(--accent) var(--a-bgs,28%),var(--surface));--accent-border:color-mix(in srgb,var(--accent) var(--a-border,48%),var(--surface));--on-accent-muted:color-mix(in srgb,var(--on-accent) 70%,var(--accent))}
+.f-inter{--font-ui:Inter,sans-serif}.f-plex{--font-ui:'IBM Plex Sans',sans-serif}.f-grotesk{--font-ui:'Space Grotesk',sans-serif}.f-system{--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Ubuntu,sans-serif}
+.m-jetbrains{--font-mono:'JetBrains Mono',monospace}.m-plexmono{--font-mono:'IBM Plex Mono',monospace}.m-fira{--font-mono:'Fira Code',monospace}.m-system{--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.fs-small{--fs:.92}.fs-medium{--fs:1}.fs-large{--fs:1.12}.d-compact{--sp:.75}.d-cozy{--sp:1}.d-roomy{--sp:1.3}.r-sharp{--r:.25}.r-soft{--r:1}.r-round{--r:1.7}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:100%;height:860px;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:calc(13px*var(--fs))/1.45 var(--font-ui);overflow:hidden">
+
+  <!-- Titlebar -->
+  <div style="height:calc(52px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--chrome)">
+    <div style="display:flex;gap:calc(8px*var(--sp));width:212px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <a class="btn" href="repositories.html" style="background:transparent;border-color:transparent;color:var(--muted)">acme-web <span class="k">⌘R</span></a>
+    <span style="color:var(--line)">/</span>
+    <button class="btn" style="background:transparent;border-color:transparent;font-weight:600">feature/checkout-flow <span class="k">⌘B</span></button>
+    <div style="flex:1;display:flex;justify-content:center">
+      <button class="btn" style="width:440px;height:calc(34px*var(--sp));justify-content:space-between;color:var(--faint);background:var(--input)"><span>Do something...</span><span class="k">⌘K</span></button>
+    </div>
+    <button class="btn" onClick="{{toggleDetail}}">{{detailLabel}} <span class="k">⌘I</span></button>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <!-- Sidebar (from A) -->
+    <nav style="width:212px;flex-shrink:0;border-right:1px solid var(--border);background:var(--chrome);padding:calc(12px*var(--sp)) calc(8px*var(--sp));display:flex;flex-direction:column;gap:calc(2px*var(--sp))" aria-label="Views">
+      <a href="changes.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;background:var(--nav-active);color:var(--text);font-weight:600"><span>Changes <span style="color:var(--faint);font-weight:400;font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘1</span></a>
+      <a href="history.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>History</span><span class="k">⌘2</span></a>
+      <a href="branches.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Branches <span style="color:var(--faint);font-size:calc(12px*var(--fs))">6</span></span><span class="k">⌘3</span></a>
+      <a href="stashes.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Stashes <span style="color:var(--faint);font-size:calc(12px*var(--fs))">3</span></span><span class="k">⌘4</span></a>
+      <a href="pull-requests.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Pull requests <span style="color:var(--faint);font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘5</span></a>
+      <div style="flex:1"></div>
+      <a href="settings-appearance.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Settings</span><span class="k">⌘,</span></a>
+      <div style="padding:calc(10px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted);display:flex;justify-content:space-between"><span>All shortcuts</span><span class="k">?</span></div>
+    </nav>
+
+    <!-- Main column (from B) -->
+    <main style="flex:1;min-width:0;overflow:auto;display:flex;justify-content:center;padding:calc(24px*var(--sp))">
+      <div style="width:100%;max-width:860px;display:flex;flex-direction:column;gap:calc(4px*var(--sp))">
+
+        <!-- Changed -->
+        <section class="{{sec.changed.cls}}">
+          <div class="sh" style="{{sec.changed.head}}"><span style="font-weight:600;color:var(--warn-text)"><button class="chev" onClick="{{sec.changed.toggle}}" aria-label="Show or hide Changed"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="{{sec.changed.chev}}"><path d="M2 3.5l3 3 3-3" stroke="var(--muted)" stroke-width="1.5" fill="none"/></svg></button><span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:calc(20px*var(--sp));padding:0 calc(6px*var(--sp));margin-right:calc(8px*var(--sp));border-radius:calc(10px*var(--r));font-size:calc(12px*var(--fs));font-weight:700;background:var(--warn-bg);color:var(--warn-text)">{{changedCount}}</span>Changed <span style="color:var(--faint);font-weight:400">· edited, not staged yet</span></span><span style="display:flex;align-items:center;gap:calc(10px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted)"><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Stage <span class="k">Space</span></button><button class="btn" onClick="{{stageAll}}" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Stage all <span class="k">⌘A</span></button><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" title="Put all uncommitted changes aside for later">Stash all for later <span class="k">⌘S</span></button></span></div>
+          <sc-if value="{{sec.changed.open}}" hint-placeholder-val="{{true}}"><div class="reveal">
+          <sc-if value="{{sec.changed.empty}}" hint-placeholder-val="{{false}}"><div style="padding:calc(12px*var(--sp)) calc(18px*var(--sp));font-size:calc(12.5px*var(--fs));color:var(--faint)">Nothing left to stage. Every change is in Staged.</div></sc-if>
+          <sc-for list="{{changed}}" as="f" hint-placeholder-count="2">
+            <div style="{{f.style}}" onClick="{{f.pick}}">
+              <span style="{{f.badge}}">{{f.label}}</span>
+              <span style="flex:1">{{f.name}} <span style="color:var(--faint)">{{f.dir}}</span></span>
+              <sc-if value="{{f.partial}}" hint-placeholder-val="{{false}}"><span title="{{f.partialText}}" style="display:inline-flex;align-items:center;gap:calc(5px*var(--sp));font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--accent-bg-2);color:var(--accent-text);border:1px solid var(--accent-border)"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" stroke="var(--accent-text)" stroke-width="1.3" fill="none"/><path d="M5 1a4 4 0 0 1 0 8z" fill="var(--accent-text)"/></svg>Partly staged · {{f.partialText}}</span></sc-if>
+              <span style="font-size:calc(12px*var(--fs))"><span style="color:var(--add)">{{f.add}}</span> <span style="color:var(--del)">{{f.del}}</span></span>
+            </div>
+            <sc-if value="{{f.open}}" hint-placeholder-val="{{false}}">
+              <div class="reveal" style="background:var(--sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:calc(6px*var(--sp)) 0;font:calc(12px*var(--fs))/1.65 var(--font-mono)">
+                <sc-for list="{{short}}" as="l" hint-placeholder-count="5"><div style="{{l.style}}"><span style="width:14px">{{l.m}}</span><span style="white-space:pre">{{l.t}}</span></div></sc-for>
+                <div style="display:flex;gap:calc(8px*var(--sp));padding:calc(8px*var(--sp)) calc(18px*var(--sp)) calc(4px*var(--sp))"><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" onClick="{{openDetail}}">Open full diff <span class="k">⇧⏎</span></button></div>
+              </div>
+            </sc-if>
+          </sc-for>
+          </div></sc-if>
+        </section>
+
+        <div style="display:flex;justify-content:center;height:calc(24px*var(--sp));align-items:center" aria-hidden="true"><svg width="14" height="20" viewBox="0 0 14 20"><path d="M7 1v16M2 12l5 5 5-5" stroke="var(--line)" stroke-width="1.6" fill="none"/></svg></div>
+
+        <!-- Staged + composer -->
+        <section class="{{sec.staged.cls}}" style="overflow:visible">
+          <div class="sh" style="{{sec.staged.head}}"><span style="font-weight:600;color:var(--accent-text)"><button class="chev" onClick="{{sec.staged.toggle}}" aria-label="Show or hide Staged"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="{{sec.staged.chev}}"><path d="M2 3.5l3 3 3-3" stroke="var(--muted)" stroke-width="1.5" fill="none"/></svg></button><span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:calc(20px*var(--sp));padding:0 calc(6px*var(--sp));margin-right:calc(8px*var(--sp));border-radius:calc(10px*var(--r));font-size:calc(12px*var(--fs));font-weight:700;background:var(--accent-bg-2);color:var(--accent-text)">{{stagedCount}}</span>Staged <span style="color:var(--faint);font-weight:400">· going in the next commit</span></span><span style="display:flex;align-items:center;gap:calc(10px*var(--sp))"><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Unstage <span class="k">Space</span></button><button class="btn" onClick="{{unstageAll}}" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Unstage all <span class="k">⌘⇧A</span></button></span></div>
+          <sc-if value="{{sec.staged.open}}" hint-placeholder-val="{{true}}"><div class="reveal">
+          <sc-if value="{{sec.staged.empty}}" hint-placeholder-val="{{false}}"><div style="padding:calc(12px*var(--sp)) calc(18px*var(--sp));font-size:calc(12.5px*var(--fs));color:var(--faint)">Nothing staged yet. Pick files in Changed and press Space, or Stage all.</div></sc-if>
+          <sc-for list="{{staged}}" as="f" hint-placeholder-count="2">
+            <div style="{{f.style}}" onClick="{{f.pick}}">
+              <span style="{{f.badge}}">{{f.label}}</span>
+              <span style="flex:1">{{f.name}} <span style="color:var(--faint)">{{f.dir}}</span></span>
+              <sc-if value="{{f.partial}}" hint-placeholder-val="{{false}}"><span title="{{f.partialText}}" style="display:inline-flex;align-items:center;gap:calc(5px*var(--sp));font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--accent-bg-2);color:var(--accent-text);border:1px solid var(--accent-border)"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" stroke="var(--accent-text)" stroke-width="1.3" fill="none"/><path d="M5 1a4 4 0 0 1 0 8z" fill="var(--accent-text)"/></svg>Partly staged · {{f.partialText}}</span></sc-if>
+              <span style="font-size:calc(12px*var(--fs))"><span style="color:var(--add)">{{f.add}}</span> <span style="color:var(--del)">{{f.del}}</span></span>
+            </div>
+            <sc-if value="{{f.open}}" hint-placeholder-val="{{false}}">
+              <div class="reveal" style="background:var(--sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:calc(6px*var(--sp)) 0;font:calc(12px*var(--fs))/1.65 var(--font-mono)">
+                <sc-for list="{{short}}" as="l" hint-placeholder-count="5"><div style="{{l.style}}"><span style="width:14px">{{l.m}}</span><span style="white-space:pre">{{l.t}}</span></div></sc-for>
+                <div style="display:flex;gap:calc(8px*var(--sp));padding:calc(8px*var(--sp)) calc(18px*var(--sp)) calc(4px*var(--sp))"><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" onClick="{{openDetail}}">Open full diff <span class="k">⇧⏎</span></button></div>
+              </div>
+            </sc-if>
+          </sc-for>
+          <!-- Commit as: account picker -->
+          <div style="position:relative;display:flex;align-items:center;gap:calc(10px*var(--sp));flex-wrap:wrap;padding:calc(10px*var(--sp)) calc(18px*var(--sp)) 0;border-top:1px solid var(--border);background:var(--surface-2)">
+            <span style="font-size:calc(12px*var(--fs));color:var(--muted)">Commit as</span>
+            <button class="btn" onClick="{{toggleAcct}}" aria-haspopup="menu" style="height:calc(28px*var(--sp));font-size:calc(12.5px*var(--fs))"><span style="{{acct.avatar}}">{{acct.ini}}</span><span>{{acct.name}}</span><span style="color:var(--faint)">{{acct.email}}</span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" stroke="var(--faint)" stroke-width="1.5" fill="none"/></svg><span class="k">⌘U</span></button>
+            <span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--nav-active);color:var(--text-2)">{{acct.tag}}</span>
+            <span style="flex:1"></span>
+            <span style="{{acct.signStyle}}">{{acct.sign}}</span>
+            <sc-if value="{{acctOpen}}" hint-placeholder-val="{{false}}">
+              <div role="menu" style="position:absolute;left:calc(84px*var(--sp));top:calc(100% + 6px);z-index:20;width:400px;padding:calc(6px*var(--sp));border-radius:calc(10px*var(--r));background:var(--control);border:1px solid var(--kbd-border);box-shadow:0 14px 36px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:calc(2px*var(--sp));transform-origin:top left">
+                <div style="padding:calc(6px*var(--sp)) calc(8px*var(--sp)) calc(4px*var(--sp));font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)">Commit as…</div>
+                <sc-for list="{{accounts}}" as="a" hint-placeholder-count="3">
+                  <button role="menuitemradio" onClick="{{a.pick}}" style="{{a.style}}">
+                    <span style="{{a.avatar}}">{{a.ini}}</span>
+                    <span style="flex:1;min-width:0;display:flex;flex-direction:column;text-align:left;line-height:1.3"><span>{{a.name}} <span style="color:var(--faint)">{{a.email}}</span></span><span style="font-size:calc(11.5px*var(--fs));color:var(--muted)">{{a.tag}} · {{a.signShort}}</span></span>
+                    <span style="width:16px;color:var(--accent);font-weight:700">{{a.check}}</span>
+                    <span class="k">{{a.key}}</span>
+                  </button>
+                </sc-for>
+                <div style="height:1px;background:var(--border);margin:calc(4px*var(--sp)) 0"></div>
+                <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));padding:calc(6px*var(--sp)) calc(8px*var(--sp));font-size:calc(12.5px*var(--fs));color:var(--text-2)"><span style="width:14px;height:14px;border-radius:calc(4px*var(--r));background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700" aria-hidden="true">✓</span>Remember for acme-web</div>
+                <a href="settings-appearance.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(6px*var(--sp)) calc(8px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;font-size:calc(12.5px*var(--fs));color:var(--text-2)">Manage accounts… <span class="k">⌘,</span></a>
+              </div>
+            </sc-if>
+          </div>
+          <sc-if value="{{acctWarn}}" hint-placeholder-val="{{false}}">
+            <div class="reveal" style="padding:calc(8px*var(--sp)) calc(18px*var(--sp)) 0;background:var(--surface-2)"><div style="padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn-text);font-size:calc(12px*var(--fs))">{{acctWarnText}}</div></div>
+          </sc-if>
+          <div style="display:flex;flex-direction:column;gap:calc(8px*var(--sp));padding:calc(10px*var(--sp)) calc(18px*var(--sp)) calc(12px*var(--sp));background:var(--surface-2);border-radius:0 0 calc(12px*var(--r)) calc(12px*var(--r))">
+            <div style="position:relative;display:flex">
+              <input id="msg" aria-label="Commit summary" placeholder="Summary (required)" value="Add address step to checkout" style="flex:1;min-width:0;height:calc(34px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--accent-border);background:var(--sunken);color:var(--text);padding:0 calc(64px*var(--sp)) 0 calc(10px*var(--sp));font:500 calc(13px*var(--fs)) var(--font-ui)">
+              <span title="Keep the summary under 72 characters so it reads well everywhere" style="position:absolute;right:calc(10px*var(--sp));top:50%;transform:translateY(-50%);font-size:calc(11.5px*var(--fs));color:var(--faint)">28 / 72</span>
+            </div>
+            <sc-if value="{{descOpen}}" hint-placeholder-val="{{true}}">
+              <textarea class="reveal" aria-label="Commit description" placeholder="Description: why is this change needed? (optional)" value="Collect street, city and postcode in a single step so customers see the whole address at once.&#10;&#10;Uses the shared address schema, so validation matches the API.&#10;&#10;Closes #412" style="min-height:calc(96px*var(--sp));resize:vertical;border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--sunken);color:var(--text-2);padding:calc(8px*var(--sp)) calc(10px*var(--sp));font:calc(13px*var(--fs))/1.5 var(--font-ui)"></textarea>
+            </sc-if>
+            <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));flex-wrap:wrap">
+              <button class="btn" onClick="{{toggleDesc}}" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs))">{{descLabel}} <span class="k">⌘⇧D</span></button>
+              <button class="btn" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs))">Add co-author…</button>
+              <span style="flex:1;min-width:8px"></span>
+              <span style="font-size:calc(11.5px*var(--fs));color:var(--faint)"><span class="k">⏎</span> in summary jumps to description</span>
+              <button class="btn pri" style="height:calc(32px*var(--sp))">Commit <span class="k">⌘↵</span></button>
+            </div>
+          </div>
+          </div></sc-if>
+        </section>
+
+        <div style="display:flex;justify-content:center;height:calc(24px*var(--sp));align-items:center" aria-hidden="true"><svg width="14" height="20" viewBox="0 0 14 20"><path d="M7 1v16M2 12l5 5 5-5" stroke="var(--line)" stroke-width="1.6" fill="none"/></svg></div>
+
+        <!-- Committed, not pushed -->
+        <section class="{{sec.committed.cls}}">
+          <div class="sh" style="{{sec.committed.head}}"><span style="font-weight:600"><button class="chev" onClick="{{sec.committed.toggle}}" aria-label="Show or hide Committed"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="{{sec.committed.chev}}"><path d="M2 3.5l3 3 3-3" stroke="var(--muted)" stroke-width="1.5" fill="none"/></svg></button><span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:calc(20px*var(--sp));padding:0 calc(6px*var(--sp));margin-right:calc(8px*var(--sp));border-radius:calc(10px*var(--r));font-size:calc(12px*var(--fs));font-weight:700;background:var(--nav-active);color:var(--text)">{{commitCount}}</span>Committed <span style="color:var(--faint);font-weight:400">· not on GitHub yet</span></span><sc-if value="{{hasCommits}}" hint-placeholder-val="{{true}}"><button class="btn" onClick="{{push}}" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">↑ Push 2 commits <span class="k">⌘P</span></button></sc-if></div>
+          <sc-if value="{{sec.committed.open}}" hint-placeholder-val="{{true}}"><div class="reveal">
+          <sc-if value="{{sec.committed.empty}}" hint-placeholder-val="{{false}}"><div style="padding:calc(12px*var(--sp)) calc(18px*var(--sp));font-size:calc(12.5px*var(--fs));color:var(--faint)">Every commit is on GitHub.</div></sc-if>
+          <sc-if value="{{hasCommits}}" hint-placeholder-val="{{true}}">
+          <div style="display:flex;align-items:center;gap:calc(12px*var(--sp));padding:calc(9px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--divider);cursor:pointer">
+            <span style="flex:1">Validate postcode format</span>
+            <span style="font:calc(12px*var(--fs)) var(--font-mono);color:var(--muted)">a41c9e2</span>
+            <span style="width:48px;text-align:right;font-size:calc(12px*var(--fs));color:var(--muted)">10:42</span>
+            <span style="width:72px;text-align:right;font-size:calc(12px*var(--fs))"><span style="color:var(--add)">+49</span> <span style="color:var(--del)">−2</span></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:calc(12px*var(--sp));padding:calc(9px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--divider);cursor:pointer">
+            <span style="flex:1">Add address step to checkout</span>
+            <span style="font:calc(12px*var(--fs)) var(--font-mono);color:var(--muted)">7be03f1</span>
+            <span style="width:48px;text-align:right;font-size:calc(12px*var(--fs));color:var(--muted)">09:15</span>
+            <span style="width:72px;text-align:right;font-size:calc(12px*var(--fs))"><span style="color:var(--add)">+36</span> <span style="color:var(--del)">−44</span></span>
+          </div>
+          </sc-if>
+          </div></sc-if>
+        </section>
+
+        <div style="display:flex;justify-content:center;height:calc(24px*var(--sp));align-items:center" aria-hidden="true"><svg width="14" height="20" viewBox="0 0 14 20"><path d="M7 1v16M2 12l5 5 5-5" stroke="var(--line)" stroke-width="1.6" fill="none"/></svg></div>
+
+        <!-- On GitHub -->
+        <section class="{{sec.github.cls}}">
+          <div class="sh" style="{{sec.github.head}}"><span style="font-weight:600;color:var(--ok-text)"><button class="chev" onClick="{{sec.github.toggle}}" aria-label="Show or hide On GitHub"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="{{sec.github.chev}}"><path d="M2 3.5l3 3 3-3" stroke="var(--muted)" stroke-width="1.5" fill="none"/></svg></button>On GitHub <span style="color:var(--faint);font-weight:400">· {{ghStatus}}</span></span><button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" title="Check GitHub for new commits">↻ Fetch <span class="k">⌘⇧F</span></button></div>
+          <sc-if value="{{sec.github.open}}" hint-placeholder-val="{{false}}"><div class="reveal" style="display:flex;flex-direction:column">
+            <div style="display:flex;justify-content:space-between;padding:calc(9px*var(--sp)) calc(18px*var(--sp));font-size:calc(12.5px*var(--fs))"><span style="color:var(--muted)">Branch on GitHub</span><span class="mono" style="font-size:calc(12px*var(--fs))">origin/feature/checkout-flow</span></div>
+            <div style="display:flex;justify-content:space-between;padding:calc(9px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--divider);font-size:calc(12.5px*var(--fs))"><span style="color:var(--muted)">Latest commit there</span><span>{{ghLatest}}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:calc(9px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--divider);font-size:calc(12.5px*var(--fs))"><span style="color:var(--muted)">Compared with main</span><span>Up to date · 0 new commits on main</span></div>
+            <div style="display:flex;justify-content:space-between;padding:calc(9px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--divider);font-size:calc(12.5px*var(--fs))"><span style="color:var(--muted)">Last checked</span><span>2 minutes ago</span></div>
+          </div></sc-if>
+        </section>
+      </div>
+    </main>
+
+    <!-- Detail panel: full diff with line + hunk staging -->
+    <sc-if value="{{detail}}" hint-placeholder-val="{{false}}">
+      <aside style="width:620px;flex-shrink:0;border-left:1px solid var(--border);background:var(--sunken);display:flex;flex-direction:column" aria-label="Full diff">
+        <div style="height:calc(46px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--surface)">
+          <span style="font:calc(12.5px*var(--fs)) var(--font-mono)">{{selDir}}/<b>{{selName}}</b></span>
+          <span style="font-size:calc(12px*var(--fs));color:var(--accent-text)">{{stagedSummary}}</span>
+          <div style="flex:1"></div>
+          <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Split <span class="k">⌘\</span></button>
+          <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" onClick="{{closeDetail}}">Close <span class="k">Esc</span></button>
+        </div>
+        <div style="flex:1;min-height:0;overflow:auto;padding:calc(10px*var(--sp)) 0;font:calc(12.5px*var(--fs))/1.7 var(--font-mono)">
+          <sc-for list="{{hunks}}" as="h" hint-placeholder-count="2">
+            <div style="display:flex;align-items:center;gap:calc(10px*var(--sp));padding:calc(6px*var(--sp)) calc(12px*var(--sp));margin-top:{{h.gap}};background:var(--surface-3);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">
+              <button onClick="{{h.toggle}}" aria-label="{{h.btnLabel}}" style="{{h.boxStyle}}">{{h.boxMark}}</button>
+              <span style="flex:1;min-width:0;color:var(--faint);font-size:calc(12px*var(--fs));overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{h.head}}</span>
+              <span style="font:calc(12px*var(--fs)) var(--font-ui);color:var(--muted)">{{h.count}}</span>
+              <button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))" onClick="{{h.toggle}}">{{h.btnLabel}} <span class="k">{{h.key}}</span></button>
+            </div>
+            <sc-for list="{{h.lines}}" as="l" hint-placeholder-count="8">
+              <div style="{{l.style}}">
+                <span style="width:34px;display:flex;justify-content:center;flex-shrink:0">
+                  <sc-if value="{{l.change}}" hint-placeholder-val="{{false}}"><button onClick="{{l.toggle}}" aria-label="{{l.aria}}" style="{{l.boxStyle}}">{{l.boxMark}}</button></sc-if>
+                </span>
+                <span style="width:30px;color:var(--gutter);text-align:right;flex-shrink:0">{{l.o}}</span>
+                <span style="width:30px;color:var(--gutter);text-align:right;flex-shrink:0;margin-right:calc(6px*var(--sp))">{{l.n}}</span>
+                <span style="width:14px;flex-shrink:0">{{l.m}}</span>
+                <span style="white-space:pre">{{l.t}}</span>
+              </div>
+            </sc-for>
+          </sc-for>
+        </div>
+        <div style="display:flex;gap:calc(16px*var(--sp));flex-wrap:wrap;padding:calc(9px*var(--sp)) calc(14px*var(--sp));border-top:1px solid var(--border);background:var(--surface);font-size:calc(12px*var(--fs));color:var(--muted)">
+          <span><span class="k">↑</span> <span class="k">↓</span> Move line</span>
+          <span><span class="k">Space</span> Stage / unstage line</span>
+          <span><span class="k">⇧</span>-click Range</span>
+          <span><span class="k">S</span> / <span class="k">U</span> Stage / unstage hunk</span>
+        </div>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;graphite&quot;,&quot;espresso&quot;,&quot;light&quot;],&quot;default&quot;:&quot;graphite&quot;,&quot;section&quot;:&quot;Colour&quot;},&quot;accent&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;blue&quot;,&quot;violet&quot;,&quot;green&quot;,&quot;orange&quot;,&quot;pink&quot;,&quot;teal&quot;],&quot;default&quot;:&quot;blue&quot;,&quot;section&quot;:&quot;Colour&quot;},&quot;uiFont&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;inter&quot;,&quot;plex&quot;,&quot;grotesk&quot;,&quot;system&quot;],&quot;default&quot;:&quot;inter&quot;,&quot;section&quot;:&quot;Type&quot;},&quot;codeFont&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;jetbrains&quot;,&quot;plexmono&quot;,&quot;fira&quot;,&quot;system&quot;],&quot;default&quot;:&quot;jetbrains&quot;,&quot;section&quot;:&quot;Type&quot;},&quot;textSize&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;small&quot;,&quot;medium&quot;,&quot;large&quot;],&quot;default&quot;:&quot;medium&quot;,&quot;section&quot;:&quot;Type&quot;},&quot;density&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;compact&quot;,&quot;cozy&quot;,&quot;roomy&quot;],&quot;default&quot;:&quot;cozy&quot;,&quot;section&quot;:&quot;Layout&quot;},&quot;corners&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;sharp&quot;,&quot;soft&quot;,&quot;round&quot;],&quot;default&quot;:&quot;soft&quot;,&quot;section&quot;:&quot;Layout&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:860}}">
+class Component extends DCLogic {
+  renderVals() {
+    const v = this._vals(), p = this.props;
+    v.themeClass = ['t-' + (p.theme ?? 'graphite'), 'a-' + (p.accent ?? 'blue'), 'f-' + (p.uiFont ?? 'inter'), 'm-' + (p.codeFont ?? 'jetbrains'), 'fs-' + (p.textSize ?? 'medium'), 'd-' + (p.density ?? 'cozy'), 'r-' + (p.corners ?? 'soft')].join(' ');
+    return v;
+  }
+  constructor(p) { super(p); this.state = { sel: 0, detail: true, off: { 'h2-2': 1, 'h2-3': 1, 'h2-4': 1 }, acct: 0, acctOpen: false, descOpen: true, sec: {}, place: { 1: 's', 2: 'c', 3: 'c' }, pushed: false }; }
+  _vals() {
+    const { sel, detail, off } = this.state;
+    const lab = { M: ['Edited', 'var(--warn)'], A: ['New', 'var(--add)'], D: ['Deleted', 'var(--del)'] };
+    const all = [['M','AddressStep.tsx','src/checkout','+14','−3'],['A','address.schema.ts','src/checkout','+22',''],['M','Button.tsx','src/ui','+2','−2'],['D','legacy-form.css','src/styles','','−41']];
+    const mk = (i, where) => { const f = all[i]; const part = i === 0 && on > 0 && on < tot; return {
+      partial: part, partialText: where === 'c' ? (tot - on) + ' lines not staged' : on + ' of ' + tot + ' lines',
+      label: lab[f[0]][0], name: f[1], dir: f[2], add: f[3], del: f[4],
+      open: sel === i && !detail && (where === 's' || !(i === 0 && on > 0)),
+      pick: () => this.setState({ sel: sel === i && !detail ? -1 : i }),
+      badge: 'width:58px;font-size:calc(11px*var(--fs));font-weight:600;color:' + lab[f[0]][1],
+      style: 'display:flex;align-items:center;gap:calc(12px*var(--sp));padding:calc(9px*var(--sp)) calc(18px*var(--sp));cursor:pointer;border-top:1px solid var(--divider);' + (sel === i ? 'background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--accent);' : '')
+    }; };
+    const L = (n, m, t) => ({ n, m, t, style: 'display:flex;gap:calc(6px*var(--sp));padding:0 calc(16px*var(--sp));' + (m === '+' ? 'background:var(--add-bg);color:var(--add-text);' : m === '−' ? 'background:var(--del-bg);color:var(--del-text);' : 'color:var(--text-2);') });
+    const full = [L('12',' ','export function AddressStep() {'),L('13',' ','  const form = useCheckoutForm();'),L('14','−','  const [addr, setAddr] = useState("");'),L('15','−','  return <input value={addr} />;'),L('14','+','  const { values, errors, update } = form;'),L('15','+',''),L('16','+','  return ('),L('17','+','    <Fieldset legend="Shipping address">'),L('18','+','      <Field label="Street" name="street"'),L('19','+','        value={values.street} onChange={update} />'),L('20','+','      <Field label="Postcode" name="postcode"'),L('21','+','        error={errors.postcode} />'),L('22','+','    </Fieldset>'),L('23','+','  );'),L('24',' ','}')];
+    const short = [full[1], full[2], full[4], full[6], full[7]];
+    const s = all[sel >= 0 ? sel : 0];
+    const H = [
+      ['h1', '@@ -12,7 +12,18 @@ export function AddressStep()', [['12','12',' ','export function AddressStep() {'],['13','13',' ','  const form = useCheckoutForm();'],['14','','−','  const [addr, setAddr] = useState("");'],['15','','−','  return <input value={addr} />;'],['','14','+','  const { values, errors, update } = form;'],['','15','+',''],['','16','+','  return ('],['','17','+','    <Fieldset legend="Shipping address">'],['','18','+','      <Field label="Street" name="street"'],['','19','+','        value={values.street} onChange={update} />'],['','20','+','      <Field label="Postcode" name="postcode"'],['','21','+','        error={errors.postcode} />'],['','22','+','    </Fieldset>'],['','23','+','  );'],['16','24',' ','}']]],
+      ['h2', '@@ -40,6 +48,9 @@ function submitAddress(values)', [['40','48',' ','function submitAddress(values) {'],['41','49',' ','  const clean = normalise(values);'],['','50','+','  if (!isValidPostcode(clean.postcode)) {'],['','51','+','    console.log("bad postcode", clean);'],['','52','+','    return { ok: false };'],['','53','+','  }'],['42','','−','  // TODO: validate'],['43','54',' ','  return api.saveAddress(clean);'],['44','55',' ','}']]]
+    ];
+    let tot = 0, on = 0;
+    const box = (st, size) => 'width:' + size + 'px;height:' + size + 'px;border-radius:calc(4px*var(--r));display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;font:700 calc(11px*var(--fs))/1 var(--font-ui);' + (st === 'all' ? 'background:var(--accent);border:1px solid var(--accent);color:var(--on-accent);' : st === 'some' ? 'background:var(--accent-bg-strong);border:1px solid var(--accent);color:var(--accent-text);' : 'background:transparent;border:1.5px solid var(--line);color:transparent;');
+    const hunks = H.map(([id, head, rows], hi) => {
+      const keys = []; let hOn = 0;
+      const lines = rows.map((r, li) => {
+        const key = id + '-' + li, change = r[2] !== ' ', inc = change && !off[key];
+        if (change) { keys.push(key); tot++; if (inc) { on++; hOn++; } }
+        const bg = r[2] === '+' ? (inc ? 'var(--add-bg)' : 'var(--add-bg-dim)') : r[2] === '−' ? (inc ? 'var(--del-bg)' : 'var(--del-bg-dim)') : 'transparent';
+        const fg = r[2] === '+' ? 'var(--add-text)' : r[2] === '−' ? 'var(--del-text)' : 'var(--text-2)';
+        return { o: r[0], n: r[1], m: r[2], t: r[3], change,
+          aria: inc ? 'Unstage this line' : 'Stage this line', boxMark: inc ? '✓' : '', boxStyle: box(inc ? 'all' : 'none', 14),
+          toggle: () => this.setState({ off: { ...off, [key]: !off[key] } }),
+          style: 'display:flex;align-items:center;padding-right:calc(16px*var(--sp));background:' + bg + ';color:' + fg + ';' + (change && !inc ? 'opacity:.5;' : '') };
+      });
+      const st = hOn === keys.length ? 'all' : hOn === 0 ? 'none' : 'some';
+      return { head, lines, gap: hi ? '14px' : '0',
+        count: hOn + ' of ' + keys.length + ' lines staged',
+        boxStyle: box(st, 16), boxMark: st === 'all' ? '✓' : st === 'some' ? '–' : '',
+        btnLabel: st === 'all' ? 'Unstage hunk' : 'Stage hunk', key: st === 'all' ? 'U' : 'S',
+        toggle: () => { const n = { ...off }; keys.forEach(k => { if (st === 'all') n[k] = 1; else delete n[k]; }); this.setState({ off: n }); } };
+    });
+    const place = this.state.place;
+    const stagedList = [on > 0 && mk(0, 's'), ...[1, 2, 3].filter(i => place[i] === 's').map(i => mk(i, 's'))].filter(Boolean);
+    const changedList = [on < tot && mk(0, 'c'), ...[1, 2, 3].filter(i => place[i] === 'c').map(i => mk(i, 'c'))].filter(Boolean);
+    const allKeys = H.flatMap(([id, , rows]) => rows.map((r, li) => r[2] !== ' ' ? id + '-' + li : null).filter(Boolean));
+    const pushed = this.state.pushed, secState = this.state.sec;
+    const mkSec = (id, count, hasAction) => { const o = secState[id]; const open = o == null ? hasAction : o; return {
+      open, empty: count === 0, cls: hasAction ? 'card' : 'card faded',
+      head: open ? '' : 'border-bottom-color:transparent',
+      chev: 'transform:rotate(' + (open ? '0' : '-90') + 'deg)',
+      toggle: () => this.setState({ sec: { ...secState, [id]: !open } }) }; };
+    const sec = {
+      changed: mkSec('changed', changedList.length, changedList.length > 0),
+      staged: mkSec('staged', stagedList.length, stagedList.length > 0),
+      committed: mkSec('committed', pushed ? 0 : 2, !pushed),
+      github: mkSec('github', 0, false)
+    };
+    return {
+      staged: stagedList, changed: changedList, stagedCount: String(stagedList.length), changedCount: String(changedList.length), short, full, detail, hunks,
+      stagedSummary: on + ' of ' + tot + ' changed lines staged',
+      descOpen: this.state.descOpen,
+      sec, hasCommits: !pushed, commitCount: pushed ? '0' : '2',
+      ghStatus: pushed ? 'up to date, nothing to pull' : 'nothing new to pull',
+      ghLatest: pushed ? 'Validate postcode format · just now' : 'Merge main into feature/checkout-flow · yesterday',
+      stageAll: () => this.setState({ off: {}, place: { 1: 's', 2: 's', 3: 's' }, sec: {} }),
+      unstageAll: () => { const o = {}; allKeys.forEach(k => o[k] = 1); this.setState({ off: o, place: { 1: 'c', 2: 'c', 3: 'c' }, sec: {} }); },
+      push: () => this.setState({ pushed: true, sec: {} }),
+      descLabel: this.state.descOpen ? 'Hide description' : '+ Add description',
+      toggleDesc: () => this.setState({ descOpen: !this.state.descOpen }),
+      ...(() => {
+        const { acct, acctOpen } = this.state;
+        const A = [
+          ['PS', 'Priya Shah', 'priya@acme.com', 'Work · GitHub acme', 'Signed with SSH key', true, 'var(--accent)'],
+          ['PS', 'Priya Shah', 'priya.dev@gmail.com', 'Personal · GitHub priyas', 'Signed with GPG key', true, 'var(--warn)'],
+          ['PS', 'P. Shah', 'pshah@lab.ac.uk', 'Research · GitLab lab', 'Not signed', false, 'var(--add)']
+        ];
+        const av = (c, s) => 'flex-shrink:0;width:' + s + 'px;height:' + s + 'px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:var(--on-accent);background:' + c;
+        const a = A[acct];
+        return {
+          acctOpen, acctWarn: acct !== 0,
+          acctWarnText: '⚠ This repo’s remote is github.com/acme. Commits from ' + a[2] + ' won’t be linked to your Acme profile.',
+          toggleAcct: () => this.setState({ acctOpen: !acctOpen }),
+          acct: { ini: a[0], name: a[1], email: a[2], tag: a[3], sign: (a[5] ? '✓ ' : '') + a[4], avatar: av(a[6], 18),
+            signStyle: 'font-size:calc(12px*var(--fs));color:' + (a[5] ? 'var(--ok-text)' : 'var(--faint)') },
+          accounts: A.map((x, i) => ({ ini: x[0], name: x[1], email: x[2], tag: x[3], signShort: x[4], key: String(i + 1), check: i === acct ? '✓' : '', avatar: av(x[6], 24),
+            pick: () => this.setState({ acct: i, acctOpen: false }),
+            style: 'display:flex;align-items:center;gap:calc(10px*var(--sp));width:100%;padding:calc(7px*var(--sp)) calc(8px*var(--sp));border:0;border-radius:calc(6px*var(--r));cursor:pointer;font:calc(13px*var(--fs)) var(--font-ui);color:var(--text);background:' + (i === acct ? 'var(--accent-bg)' : 'transparent') }))
+        };
+      })(),
+      selName: s[1], selDir: s[2],
+      detailLabel: detail ? 'Hide details' : 'Show details',
+      openDetail: () => this.setState({ detail: true }),
+      closeDetail: () => this.setState({ detail: false }),
+      toggleDetail: () => this.setState({ detail: !detail })
+    };
+  }
+}
+</script>
+</body>
+</html>

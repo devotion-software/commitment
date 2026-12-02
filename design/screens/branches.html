@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined · Branches</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-deep)}
+a{color:var(--accent)}a:hover{color:var(--accent-hover)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 calc(5px*var(--sp));border:1px solid var(--kbd-border);border-bottom-width:2px;border-radius:calc(4px*var(--r));font:500 calc(11px*var(--fs))/1 var(--font-ui);color:var(--text-3);background:var(--control);box-sizing:border-box}
+.btn{display:inline-flex;align-items:center;gap:calc(8px*var(--sp));height:calc(30px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--control);color:var(--text);font:500 calc(13px*var(--fs)) var(--font-ui);cursor:pointer;text-decoration:none}
+.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.pri .k{background:var(--accent-press);border-color:var(--accent-press-border);color:var(--on-accent)}
+.nv{display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)}
+.chip{height:calc(28px*var(--sp));padding:0 calc(12px*var(--sp));border-radius:calc(14px*var(--r));border:1px solid var(--control-border);background:var(--input);color:var(--text-3);font:500 calc(12px*var(--fs)) var(--font-ui);cursor:pointer}
+.lbl{font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.mono{font-family:var(--font-mono)}
+.kv{display:flex;justify-content:space-between;gap:calc(12px*var(--sp));padding:calc(7px*var(--sp)) 0;border-bottom:1px solid var(--divider);font-size:calc(12.5px*var(--fs))}
+.kv>span:first-child{color:var(--muted)}
+.kv>span:last-child{text-align:right}
+*{transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:.16s;transition-timing-function:cubic-bezier(.2,.8,.2,1)}
+.btn:hover,.chip:hover{background:var(--hover);border-color:var(--hover-border)}.pri:hover{background:var(--accent-hover);border-color:var(--accent-hover)}.btn:active,.chip:active{transform:scale(.97)}
+[style*="cursor:pointer"]:hover{background-color:var(--row-hover)}a.nv:hover{background:var(--divider);color:var(--text)}
+@keyframes dc-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dc-slide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes dc-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes dc-pop{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:none}}
+main,article{animation:dc-fade .26s cubic-bezier(.2,.8,.2,1) both}
+aside{animation:dc-slide .26s cubic-bezier(.2,.8,.2,1) both}
+.reveal{animation:dc-open .2s cubic-bezier(.2,.8,.2,1) both;transform-origin:top}
+[role=menu]{animation:dc-pop .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+.scrim{animation:dc-fade .2s ease both}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+:root,.t-graphite{--bg-deep:#0B0C0E;--bg:#111214;--chrome:#16171A;--surface:#16181C;--surface-2:#14161A;--surface-3:#16181D;--sunken:#0F1012;--control:#1F2125;--input:#1B1D21;--hover:#272A30;--hover-border:#3A3D44;--row-hover:#1A1D22;--nav-active:#25272C;--divider:#202227;--border:#24262B;--card-border:#2A2C31;--control-border:#2E3035;--kbd-border:#34373D;--line:#4A4D54;--text:#E8E9EC;--text-2:#C4C8CE;--text-3:#B4B8BF;--muted:#9BA0A8;--faint:#868B94;--dim:#6E737C;--gutter:#5C6068;--add:#56D364;--add-text:#C9F2D1;--add-bg:#12261A;--add-bg-dim:#0F1A13;--del:#F47067;--del-text:#F7C6C2;--del-strong:#F7A39C;--del-bg:#2C1517;--del-bg-dim:#1C1213;--del-border:#5E2A2E;--warn:#E3A048;--warn-text:#F0C27F;--warn-bg:#2A2113;--warn-bg-2:#191712;--warn-border:#5C4422;--ok-text:#9FDDAE;--ok-bg:#122017;--ok-border:#24452F;--pull-text:#E2B3F0;--pull-bg:#2A1C2E;--pull-border:#5A3A63;--accent:var(--accent-d);--on-accent:#0B1220;--mix:#000}
+.t-espresso{--accent:var(--accent-d);--on-accent:#14110E;--bg-deep:#0F0D0B;--bg:#161412;--chrome:#1B1916;--surface:#1E1B18;--surface-2:#1A1815;--surface-3:#221F1B;--sunken:#121110;--control:#26231F;--input:#211E1B;--hover:#2E2A25;--hover-border:#48423A;--row-hover:#23201C;--nav-active:#2C2824;--divider:#26231F;--border:#2B2723;--card-border:#322D28;--control-border:#38332D;--kbd-border:#433D36;--line:#5C554C;--text:#EDE6DD;--text-2:#D2C9BE;--text-3:#BDB3A7;--muted:#A39889;--faint:#908576;--dim:#776D61;--gutter:#665D53;--add:#7FCF6E;--add-text:#D3EFC8;--add-bg:#1C2616;--add-bg-dim:#171B13;--del:#EE7A66;--del-text:#F5CDC4;--del-strong:#F2A596;--del-bg:#2E1A17;--del-bg-dim:#201614;--del-border:#5C2F28;--warn:#E6A85A;--warn-text:#F1C88E;--warn-bg:#2E2414;--warn-bg-2:#1E1A12;--warn-border:#5E4826;--ok-text:#A8DCA0;--ok-bg:#18231A;--ok-border:#2C4A2C;--pull-text:#E4BCE8;--pull-bg:#2A1D2A;--pull-border:#573D57;--a-text:85%;--a-bg:26%;--a-bg2:22%;--a-bgs:38%;--a-border:70%}
+.t-light{--bg-deep:#E4E7EC;--bg:#F6F7F9;--chrome:#EEF0F3;--surface:#FFFFFF;--surface-2:#F7F8FA;--surface-3:#F1F3F6;--sunken:#FAFBFC;--control:#FFFFFF;--input:#FFFFFF;--hover:#EEF0F3;--hover-border:#C2C8D0;--row-hover:#F3F5F8;--nav-active:#E3E7EE;--divider:#EEF0F3;--border:#E1E4E9;--card-border:#DADDE3;--control-border:#D3D7DE;--kbd-border:#C9CED6;--line:#B8BEC8;--text:#16181C;--text-2:#33373E;--text-3:#474C54;--muted:#5E636B;--faint:#6B7079;--dim:#7A7F88;--gutter:#9AA0A9;--add:#1A7F37;--add-text:#0F5323;--add-bg:#E6F6EA;--add-bg-dim:#F4FAF6;--del:#CF222E;--del-text:#82071E;--del-strong:#CF222E;--del-bg:#FCE8EA;--del-bg-dim:#FDF5F6;--del-border:#F2B8BE;--warn:#9A6700;--warn-text:#7A5200;--warn-bg:#FFF4D6;--warn-bg-2:#FFFAEB;--warn-border:#E8C877;--ok-text:#1A7F37;--ok-bg:#E6F6EA;--ok-border:#A9DDB6;--pull-text:#7B2E9A;--pull-bg:#F5EAFB;--pull-border:#D9B8EA;--accent:var(--accent-l);--on-accent:#FFFFFF;--mix:#FFF}
+.a-blue{--accent-d:#6EA8FE;--accent-l:#2F6FDB}.a-violet{--accent-d:#B48CF2;--accent-l:#7C4DDB}.a-green{--accent-d:#56D364;--accent-l:#1A7F37}.a-orange{--accent-d:#F0A56B;--accent-l:#C25E0A}.a-pink{--accent-d:#F28CC4;--accent-l:#C2347F}.a-teal{--accent-d:#56C7D6;--accent-l:#0E7C8A}
+[class*="a-"]{--accent-text:color-mix(in srgb,var(--accent) var(--a-text,62%),var(--text));--accent-hover:color-mix(in srgb,var(--accent) 82%,#fff);--accent-press:color-mix(in srgb,var(--accent) 85%,#000);--accent-press-border:color-mix(in srgb,var(--accent) 70%,#000);--accent-bg:color-mix(in srgb,var(--accent) var(--a-bg,16%),var(--surface));--accent-bg-2:color-mix(in srgb,var(--accent) var(--a-bg2,11%),var(--surface));--accent-bg-strong:color-mix(in srgb,var(--accent) var(--a-bgs,28%),var(--surface));--accent-border:color-mix(in srgb,var(--accent) var(--a-border,48%),var(--surface));--on-accent-muted:color-mix(in srgb,var(--on-accent) 70%,var(--accent))}
+.f-inter{--font-ui:Inter,sans-serif}.f-plex{--font-ui:'IBM Plex Sans',sans-serif}.f-grotesk{--font-ui:'Space Grotesk',sans-serif}.f-system{--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Ubuntu,sans-serif}
+.m-jetbrains{--font-mono:'JetBrains Mono',monospace}.m-plexmono{--font-mono:'IBM Plex Mono',monospace}.m-fira{--font-mono:'Fira Code',monospace}.m-system{--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.fs-small{--fs:.92}.fs-medium{--fs:1}.fs-large{--fs:1.12}.d-compact{--sp:.75}.d-cozy{--sp:1}.d-roomy{--sp:1.3}.r-sharp{--r:.25}.r-soft{--r:1}.r-round{--r:1.7}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:100%;height:860px;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:calc(13px*var(--fs))/1.45 var(--font-ui);overflow:hidden">
+
+  <!-- Titlebar -->
+  <div style="height:calc(52px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--chrome)">
+    <div style="display:flex;gap:calc(8px*var(--sp));width:212px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <a class="btn" href="repositories.html" style="background:transparent;border-color:transparent;color:var(--muted)">acme-web <span class="k">⌘R</span></a>
+    <span style="color:var(--line)">/</span>
+    <button class="btn" style="background:transparent;border-color:transparent;font-weight:600">feature/checkout-flow <span class="k">⌘B</span></button>
+    <div style="flex:1;display:flex;justify-content:center">
+      <button class="btn" style="width:440px;height:calc(34px*var(--sp));justify-content:space-between;color:var(--faint);background:var(--input)"><span>Do something...</span><span class="k">⌘K</span></button>
+    </div>
+    <button class="btn" onClick="{{toggleDetail}}">{{detailLabel}} <span class="k">⌘I</span></button>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <nav style="width:212px;flex-shrink:0;border-right:1px solid var(--border);background:var(--chrome);padding:calc(12px*var(--sp)) calc(8px*var(--sp));display:flex;flex-direction:column;gap:calc(2px*var(--sp))" aria-label="Views">
+      <a class="nv" href="changes.html"><span>Changes <span style="color:var(--faint);font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘1</span></a>
+      <a class="nv" href="history.html"><span>History</span><span class="k">⌘2</span></a>
+      <a class="nv" href="branches.html" style="background:var(--nav-active);color:var(--text);font-weight:600"><span>Branches <span style="color:var(--faint);font-weight:400;font-size:calc(12px*var(--fs))">6</span></span><span class="k">⌘3</span></a>
+      <a class="nv" href="stashes.html"><span>Stashes <span style="color:var(--faint);font-size:calc(12px*var(--fs))">3</span></span><span class="k">⌘4</span></a>
+      <a class="nv" href="pull-requests.html"><span>Pull requests <span style="color:var(--faint);font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘5</span></a>
+      <div style="flex:1"></div>
+      <a href="settings-appearance.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Settings</span><span class="k">⌘,</span></a>
+      <div style="padding:calc(10px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted);display:flex;justify-content:space-between"><span>All shortcuts</span><span class="k">?</span></div>
+    </nav>
+
+    <!-- Branch list -->
+    <main style="flex:1;min-width:0;display:flex;flex-direction:column;padding:calc(20px*var(--sp)) calc(24px*var(--sp)) 0;gap:calc(12px*var(--sp))">
+      <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));height:calc(32px*var(--sp));width:240px;border-radius:calc(8px*var(--r));border:1px solid var(--control-border);background:var(--sunken);padding:0 calc(10px*var(--sp))">
+          <label for="bq" style="position:absolute;left:-9999px">Filter branches</label>
+          <input id="bq" placeholder="Filter branches" style="flex:1;min-width:0;border:0;background:transparent;color:var(--text);font:calc(13px*var(--fs)) var(--font-ui);outline:none"><span class="k">F</span>
+        </div>
+        <button class="chip" style="background:var(--accent-bg);border-color:var(--accent-border);color:var(--text)">All</button>
+        <button class="chip">Mine</button>
+        <button class="chip">Not on GitHub</button>
+        <button class="chip">Merged · safe to delete</button>
+        <button class="chip">Stale &gt; 30 days</button>
+        <div style="flex:1"></div>
+        <button class="btn">New branch <span class="k">⌘⇧B</span></button>
+      </div>
+
+      <div style="display:flex;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase">
+        <span style="flex:1">Branch · last commit</span><span style="width:64px">By</span><span style="width:120px">vs GitHub</span><span style="width:108px">vs main</span><span style="width:58px;text-align:right">Extras</span>
+      </div>
+
+      <div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:calc(14px*var(--sp));padding-bottom:calc(20px*var(--sp))">
+        <sc-for list="{{sections}}" as="sec" hint-placeholder-count="3">
+          <section style="border:1px solid var(--card-border);border-radius:calc(12px*var(--r));background:var(--surface);overflow:hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:calc(9px*var(--sp)) calc(14px*var(--sp));background:var(--surface-2);border-bottom:1px solid var(--border)">
+              <span style="font-weight:600">{{sec.title}} <span style="color:var(--faint);font-weight:400">· {{sec.note}}</span></span>
+            </div>
+            <sc-for list="{{sec.rows}}" as="b" hint-placeholder-count="3">
+              <div style="{{b.style}}" onClick="{{b.pick}}">
+                <div style="flex:1;min-width:0">
+                  <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));overflow:hidden;white-space:nowrap">
+                    <span class="mono" style="{{b.nameStyle}}">{{b.name}}</span>
+                    <sc-for list="{{b.tags}}" as="t" hint-placeholder-count="0"><span style="{{t.style}}">{{t.label}}</span></sc-for>
+                  </div>
+                  <div style="font-size:calc(12px*var(--fs));color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{b.when}} · {{b.msg}} <span style="color:var(--dim)">· created {{b.created}}</span></div>
+                </div>
+                <div style="width:64px;display:flex">
+                  <sc-for list="{{b.people}}" as="p" hint-placeholder-count="2"><span style="{{p.style}}" title="{{p.name}}">{{p.ini}}</span></sc-for>
+                </div>
+                <span style="{{b.remoteStyle}}">{{b.remote}}</span>
+                <span style="width:108px;font-size:calc(12px*var(--fs));color:var(--text-3)">{{b.vsMain}}</span>
+                <span style="width:58px;display:flex;justify-content:flex-end;gap:calc(4px*var(--sp))">
+                  <sc-if value="{{b.dirty}}" hint-placeholder-val="{{false}}"><span title="Uncommitted changes" style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(6px*var(--sp));border-radius:calc(8px*var(--r));background:var(--warn-bg);color:var(--warn-text)">✎{{b.dirtyN}}</span></sc-if>
+                  <sc-if value="{{b.stash}}" hint-placeholder-val="{{false}}"><span title="Stashes made on this branch" style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(6px*var(--sp));border-radius:calc(8px*var(--r));background:var(--nav-active);color:var(--text-2)">≡{{b.stashN}}</span></sc-if>
+                </span>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </div>
+    </main>
+
+    <!-- Details -->
+    <sc-if value="{{detail}}" hint-placeholder-val="{{true}}">
+      <aside style="width:380px;flex-shrink:0;border-left:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;overflow:auto" aria-label="Branch details">
+        <div style="padding:calc(20px*var(--sp)) calc(20px*var(--sp)) calc(14px*var(--sp));display:flex;flex-direction:column;gap:calc(8px*var(--sp));border-bottom:1px solid var(--border)">
+          <div class="mono" style="font-size:calc(15px*var(--fs));font-weight:600;word-break:break-all">{{cur.name}}</div>
+          <div style="font-size:calc(12.5px*var(--fs));color:var(--text-3)">{{cur.sentence}}</div>
+        </div>
+        <div style="padding:calc(6px*var(--sp)) calc(20px*var(--sp)) 0">
+          <div class="kv"><span>Last commit</span><span>{{cur.when}} · {{cur.lastBy}}</span></div>
+          <div class="kv"><span>Commits by</span><span>{{cur.authors}}</span></div>
+          <div class="kv"><span>Created</span><span>{{cur.createdFull}}</span></div>
+          <div class="kv"><span>On GitHub</span><span class="mono" style="font-size:calc(12px*var(--fs))">{{cur.remoteName}}</span></div>
+          <div class="kv"><span>vs GitHub</span><span>{{cur.remoteLong}}</span></div>
+          <div class="kv"><span>vs main</span><span>{{cur.vsMain}}</span></div>
+          <div class="kv"><span>Uncommitted changes</span><span>{{cur.dirtyLong}}</span></div>
+          <div class="kv" style="border-bottom:0"><span>Stashes</span><span>{{cur.stashLong}}</span></div>
+        </div>
+        <div style="flex:1"></div>
+        <div style="padding:calc(14px*var(--sp)) calc(20px*var(--sp)) calc(18px*var(--sp));border-top:1px solid var(--border);display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+          <div class="lbl" style="margin-bottom:calc(4px*var(--sp))">Actions</div>
+          <sc-for list="{{cur.actions}}" as="a" hint-placeholder-count="5">
+            <button class="{{a.cls}}" style="justify-content:space-between;width:100%;height:auto;min-height:calc(38px*var(--sp));text-align:left"><span style="display:flex;flex-direction:column;line-height:1.25;padding:calc(4px*var(--sp)) 0"><span>{{a.label}}</span><span style="{{a.hintStyle}}">{{a.hint}}</span></span><span class="k">{{a.key}}</span></button>
+          </sc-for>
+        </div>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["graphite","espresso","light"],"default":"graphite","section":"Colour"},"accent":{"editor":"enum","options":["blue","violet","green","orange","pink","teal"],"default":"blue","section":"Colour"},"uiFont":{"editor":"enum","options":["inter","plex","grotesk","system"],"default":"inter","section":"Type"},"codeFont":{"editor":"enum","options":["jetbrains","plexmono","fira","system"],"default":"jetbrains","section":"Type"},"textSize":{"editor":"enum","options":["small","medium","large"],"default":"medium","section":"Type"},"density":{"editor":"enum","options":["compact","cozy","roomy"],"default":"cozy","section":"Layout"},"corners":{"editor":"enum","options":["sharp","soft","round"],"default":"soft","section":"Layout"},"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const v = this._vals(), p = this.props;
+    v.themeClass = ['t-' + (p.theme ?? 'graphite'), 'a-' + (p.accent ?? 'blue'), 'f-' + (p.uiFont ?? 'inter'), 'm-' + (p.codeFont ?? 'jetbrains'), 'fs-' + (p.textSize ?? 'medium'), 'd-' + (p.density ?? 'cozy'), 'r-' + (p.corners ?? 'soft')].join(' ');
+    return v;
+  }
+  constructor(p) { super(p); this.state = { sel: 'spike/apple-pay', detail: true }; }
+  _vals() {
+    const { sel, detail } = this.state;
+    const pal = { PS:'var(--accent)', TE:'var(--warn)', ML:'#56C7D6', SO:'#B48CF2', DB:'var(--muted)', RK:'#7FD18A' };
+    const names = { PS:'Priya Shah', TE:'Tom Ellis', ML:'Mei Lin', SO:'Sam Ortiz', DB:'Dependabot', RK:'Ravi Kumar' };
+    const tag = (label, kind) => ({ label, style: 'flex-shrink:0;font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(7px*var(--sp));border-radius:calc(9px*var(--r));' + ({ cur:'background:var(--accent);color:var(--on-accent);', merged:'background:var(--ok-bg);color:var(--ok-text);', stale:'background:var(--nav-active);color:var(--text-3);', gone:'background:var(--del-bg);color:var(--del-text);' }[kind]) });
+    // name, section, when, msg, created, createdFull, people, remoteName, remoteKind, ahead, behind, mainAhead, mainBehind, dirty, stashes, tags, lastBy
+    const B = [
+      ['feature/checkout-flow','current','12 min ago','Validate postcode format','4 days ago','Sun 29 Nov 2026, from main',['PS'],'origin/feature/checkout-flow','ok',2,0,5,0,4,1,[tag('Current','cur')],'Priya Shah'],
+      ['main','local','2 hours ago','Fix rounding on cart totals','2 years ago','14 Oct 2024 (first commit)',['TE','ML','SO','PS'],'origin/main','ok',0,0,null,null,0,0,[],'Tom Ellis'],
+      ['feature/order-emails','local','5 days ago','Send shipping confirmation email','2 weeks ago','18 Nov 2026, from main',['SO','PS'],'origin/feature/order-emails','ok',0,3,12,8,0,0,[],'Sam Ortiz'],
+      ['fix/cart-rounding','local','yesterday','Round totals half-up','3 days ago','30 Nov 2026, from main',['TE'],'origin/fix/cart-rounding','ok',0,0,0,0,0,0,[tag('Merged','merged')],'Tom Ellis'],
+      ['spike/apple-pay','local','3 weeks ago','Try Apple Pay sheet on product page','1 month ago','28 Oct 2026, from main',['PS'],null,'none',7,0,7,42,0,2,[tag('Stale','stale')],'Priya Shah'],
+      ['chore/upgrade-react-19','local','2 months ago','Bump React to 19.0','2 months ago','2 Oct 2026, from main',['DB'],'origin/chore/upgrade-react-19','gone',0,0,1,96,0,0,[tag('Remote deleted','gone'),tag('Stale','stale')],'Dependabot'],
+      ['feature/gift-cards','remote','2 days ago','Gift card balance lookup','1 week ago','25 Nov 2026, from main',['ML'],'origin/feature/gift-cards','remoteonly',0,9,9,1,0,0,[],'Mei Lin'],
+      ['release/2.4','remote','1 week ago','Prepare 2.4 changelog','1 week ago','24 Nov 2026, from main',['TE','RK'],'origin/release/2.4','remoteonly',0,4,4,6,0,0,[],'Tom Ellis']
+    ];
+    const remoteShort = b => b[8] === 'none' ? 'Only on this Mac' : b[8] === 'gone' ? 'Deleted on GitHub' : b[8] === 'remoteonly' ? '↓ Not on this Mac' : (b[9] || b[10]) ? [b[9] ? '↑' + b[9] + ' to push' : '', b[10] ? '↓' + b[10] + ' to pull' : ''].filter(Boolean).join(' ') : '✓ Up to date';
+    const remoteColor = b => b[8] === 'none' ? 'var(--warn-text)' : b[8] === 'gone' ? 'var(--del-strong)' : b[8] === 'remoteonly' ? 'var(--text-3)' : b[9] ? 'var(--accent-text)' : b[10] ? 'var(--pull-text)' : 'var(--ok-text)';
+    const vsMain = b => b[11] === null ? 'This is main' : (!b[11] && !b[12]) ? 'Same as main' : b[11] + ' ahead · ' + b[12] + ' behind';
+    const mk = b => ({
+      name: b[0], when: b[2], msg: b[3], created: b[4], tags: b[15],
+      people: b[6].slice(0, 3).map((p, j) => ({ name: names[p], ini: p, style: 'width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:calc(9px*var(--fs));font-weight:700;color:var(--on-accent);border:2px solid var(--surface);' + (j ? 'margin-left:calc(-6px*var(--sp));' : '') + 'background:' + pal[p] })),
+      remote: remoteShort(b), remoteStyle: 'width:120px;font-size:calc(12px*var(--fs));color:' + remoteColor(b),
+      vsMain: vsMain(b), dirty: b[13] > 0, dirtyN: String(b[13]), stash: b[14] > 0, stashN: String(b[14]),
+      nameStyle: 'font-size:calc(13px*var(--fs));' + (b[1] === 'current' ? 'font-weight:600;color:var(--text)' : b[1] === 'remote' ? 'color:var(--text-3)' : 'color:var(--text)'),
+      pick: () => this.setState({ sel: b[0], detail: true }),
+      style: 'display:flex;align-items:center;gap:calc(12px*var(--sp));padding:calc(9px*var(--sp)) calc(14px*var(--sp));cursor:pointer;border-top:1px solid var(--divider);' + (sel === b[0] ? 'background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--accent);' : '')
+    });
+    const sections = [
+      ['local','Local branches','on this Mac'],
+      ['remote','Only on GitHub','your teammates’ branches you haven’t checked out']
+    ].map(([id, title, note]) => ({ title, note, rows: B.filter(b => b[1] === id || (id === 'local' && b[1] === 'current')).map(mk) }));
+    const c = B.find(b => b[0] === sel) || B[0];
+    const isCur = c[1] === 'current';
+    const sentence = {
+      current: 'You are working on this branch. It has 2 commits that aren’t on GitHub yet.',
+      none: 'This branch only exists on this Mac. If you delete it or lose this computer, its 7 commits are gone.',
+      gone: 'GitHub deleted this branch, usually after its pull request was merged. You can probably delete it here too.',
+      remoteonly: 'A teammate’s branch. Check it out to get a local copy you can work on.'
+    }[isCur ? 'current' : c[8]] || (c[15].some(t => t.label === 'Merged') ? 'Everything on this branch is already in main. It’s safe to delete.' : 'A local branch that is also on GitHub.');
+    const acts = [];
+    if (!isCur) acts.push(['Switch to this branch', c[8] === 'remoteonly' ? 'Creates a local copy and checks it out' : 'Your 4 uncommitted files come with you, or stash them first', '⏎', 'btn pri']);
+    if (c[8] === 'none') acts.push(['Publish to GitHub', 'Push it so it’s backed up and shareable', '⌘P', 'btn']);
+    if (!isCur && c[11]) acts.push(['Merge into feature/checkout-flow…', 'Brings its ' + c[11] + ' commits into your current branch', '⌘M', 'btn']);
+    if (isCur && c[10] === 0) acts.push(['Push ' + c[9] + ' commits', 'Send them to GitHub', '⌘P', 'btn pri']);
+    if (isCur) acts.push(['Open pull request', 'Ask to merge into main on GitHub', '⌘⇧O', 'btn']);
+    acts.push(['Rename…', '', 'F2', 'btn']);
+    if (!isCur) acts.push(['Delete branch…', c[14] ? 'Its ' + c[14] + ' stashes are kept' : 'You’ll be asked to confirm', '⌘⌫', 'btn']);
+    const cur = {
+      name: c[0], sentence, when: c[2], lastBy: c[16], createdFull: c[5],
+      authors: c[6].map(p => names[p]).join(', '),
+      remoteName: c[7] || 'Not published', remoteLong: c[8] === 'none' ? 'Only on this Mac' : c[8] === 'gone' ? 'Deleted on GitHub' : c[8] === 'remoteonly' ? 'Not checked out here' : remoteShort(c),
+      vsMain: vsMain(c),
+      dirtyLong: isCur ? c[13] + ' files (they belong to your folder, not a branch)' : '— only the checked-out branch has these',
+      stashLong: c[14] ? c[14] + (c[14] > 1 ? ' stashes' : ' stash') + ' made on this branch' : 'None',
+      actions: acts.map(a => ({ label: a[0], hint: a[1], key: a[2], cls: a[3], hintStyle: 'font-size:calc(11px*var(--fs));font-weight:400;color:' + (a[3] === 'btn pri' ? 'var(--on-accent-muted)' : 'var(--faint)') }))
+    };
+    return { sections, cur, detail, detailLabel: detail ? 'Hide details' : 'Show details', toggleDetail: () => this.setState({ detail: !detail }) };
+  }
+}
+</script>
+</body>
+</html>

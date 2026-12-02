@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined · Settings › Appearance</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-deep)}
+a{color:var(--accent)}a:hover{color:var(--accent-hover)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 calc(5px*var(--sp));border:1px solid var(--kbd-border);border-bottom-width:2px;border-radius:calc(4px*var(--r));font:500 calc(11px*var(--fs))/1 var(--font-ui);color:var(--text-3);background:var(--control);box-sizing:border-box}
+.btn{display:inline-flex;align-items:center;gap:calc(8px*var(--sp));height:calc(30px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--control);color:var(--text);font:500 calc(13px*var(--fs)) var(--font-ui);cursor:pointer;text-decoration:none}
+.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.nv{display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)}
+.lbl{font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.card{border:1px solid var(--card-border);border-radius:calc(12px*var(--r));background:var(--surface);padding:calc(18px*var(--sp)) calc(20px*var(--sp));display:flex;flex-direction:column;gap:calc(12px*var(--sp))}
+.row{display:flex;align-items:center;justify-content:space-between;gap:calc(16px*var(--sp));flex-wrap:wrap}
+.seg{display:flex;padding:calc(3px*var(--sp));border-radius:calc(8px*var(--r));background:var(--input);border:1px solid var(--control-border);gap:calc(2px*var(--sp))}
+*{transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:.16s;transition-timing-function:cubic-bezier(.2,.8,.2,1)}
+.btn:hover{background:var(--hover);border-color:var(--hover-border)}
+@keyframes dc-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+main{animation:dc-fade .26s cubic-bezier(.2,.8,.2,1) both}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+:root,.t-graphite{--bg-deep:#0B0C0E;--bg:#111214;--chrome:#16171A;--surface:#16181C;--surface-2:#14161A;--surface-3:#16181D;--sunken:#0F1012;--control:#1F2125;--input:#1B1D21;--hover:#272A30;--hover-border:#3A3D44;--row-hover:#1A1D22;--nav-active:#25272C;--divider:#202227;--border:#24262B;--card-border:#2A2C31;--control-border:#2E3035;--kbd-border:#34373D;--line:#4A4D54;--text:#E8E9EC;--text-2:#C4C8CE;--text-3:#B4B8BF;--muted:#9BA0A8;--faint:#868B94;--dim:#6E737C;--gutter:#5C6068;--add:#56D364;--add-text:#C9F2D1;--add-bg:#12261A;--add-bg-dim:#0F1A13;--del:#F47067;--del-text:#F7C6C2;--del-strong:#F7A39C;--del-bg:#2C1517;--del-bg-dim:#1C1213;--del-border:#5E2A2E;--warn:#E3A048;--warn-text:#F0C27F;--warn-bg:#2A2113;--warn-bg-2:#191712;--warn-border:#5C4422;--ok-text:#9FDDAE;--ok-bg:#122017;--ok-border:#24452F;--pull-text:#E2B3F0;--pull-bg:#2A1C2E;--pull-border:#5A3A63;--accent:var(--accent-d);--on-accent:#0B1220;--mix:#000}
+.t-espresso{--accent:var(--accent-d);--on-accent:#14110E;--bg-deep:#0F0D0B;--bg:#161412;--chrome:#1B1916;--surface:#1E1B18;--surface-2:#1A1815;--surface-3:#221F1B;--sunken:#121110;--control:#26231F;--input:#211E1B;--hover:#2E2A25;--hover-border:#48423A;--row-hover:#23201C;--nav-active:#2C2824;--divider:#26231F;--border:#2B2723;--card-border:#322D28;--control-border:#38332D;--kbd-border:#433D36;--line:#5C554C;--text:#EDE6DD;--text-2:#D2C9BE;--text-3:#BDB3A7;--muted:#A39889;--faint:#908576;--dim:#776D61;--gutter:#665D53;--add:#7FCF6E;--add-text:#D3EFC8;--add-bg:#1C2616;--add-bg-dim:#171B13;--del:#EE7A66;--del-text:#F5CDC4;--del-strong:#F2A596;--del-bg:#2E1A17;--del-bg-dim:#201614;--del-border:#5C2F28;--warn:#E6A85A;--warn-text:#F1C88E;--warn-bg:#2E2414;--warn-bg-2:#1E1A12;--warn-border:#5E4826;--ok-text:#A8DCA0;--ok-bg:#18231A;--ok-border:#2C4A2C;--pull-text:#E4BCE8;--pull-bg:#2A1D2A;--pull-border:#573D57;--a-text:85%;--a-bg:26%;--a-bg2:22%;--a-bgs:38%;--a-border:70%}
+.t-light{--bg-deep:#E4E7EC;--bg:#F6F7F9;--chrome:#EEF0F3;--surface:#FFFFFF;--surface-2:#F7F8FA;--surface-3:#F1F3F6;--sunken:#FAFBFC;--control:#FFFFFF;--input:#FFFFFF;--hover:#EEF0F3;--hover-border:#C2C8D0;--row-hover:#F3F5F8;--nav-active:#E3E7EE;--divider:#EEF0F3;--border:#E1E4E9;--card-border:#DADDE3;--control-border:#D3D7DE;--kbd-border:#C9CED6;--line:#B8BEC8;--text:#16181C;--text-2:#33373E;--text-3:#474C54;--muted:#5E636B;--faint:#6B7079;--dim:#7A7F88;--gutter:#9AA0A9;--add:#1A7F37;--add-text:#0F5323;--add-bg:#E6F6EA;--add-bg-dim:#F4FAF6;--del:#CF222E;--del-text:#82071E;--del-strong:#CF222E;--del-bg:#FCE8EA;--del-bg-dim:#FDF5F6;--del-border:#F2B8BE;--warn:#9A6700;--warn-text:#7A5200;--warn-bg:#FFF4D6;--warn-bg-2:#FFFAEB;--warn-border:#E8C877;--ok-text:#1A7F37;--ok-bg:#E6F6EA;--ok-border:#A9DDB6;--pull-text:#7B2E9A;--pull-bg:#F5EAFB;--pull-border:#D9B8EA;--accent:var(--accent-l);--on-accent:#FFFFFF;--mix:#FFF}
+.a-blue{--accent-d:#6EA8FE;--accent-l:#2F6FDB}.a-violet{--accent-d:#B48CF2;--accent-l:#7C4DDB}.a-green{--accent-d:#56D364;--accent-l:#1A7F37}.a-orange{--accent-d:#F0A56B;--accent-l:#C25E0A}.a-pink{--accent-d:#F28CC4;--accent-l:#C2347F}.a-teal{--accent-d:#56C7D6;--accent-l:#0E7C8A}
+[class*="a-"]{--accent-text:color-mix(in srgb,var(--accent) var(--a-text,62%),var(--text));--accent-hover:color-mix(in srgb,var(--accent) 82%,#fff);--accent-press:color-mix(in srgb,var(--accent) 85%,#000);--accent-press-border:color-mix(in srgb,var(--accent) 70%,#000);--accent-bg:color-mix(in srgb,var(--accent) var(--a-bg,16%),var(--surface));--accent-bg-2:color-mix(in srgb,var(--accent) var(--a-bg2,11%),var(--surface));--accent-bg-strong:color-mix(in srgb,var(--accent) var(--a-bgs,28%),var(--surface));--accent-border:color-mix(in srgb,var(--accent) var(--a-border,48%),var(--surface));--on-accent-muted:color-mix(in srgb,var(--on-accent) 70%,var(--accent))}
+.f-inter{--font-ui:Inter,sans-serif}.f-plex{--font-ui:'IBM Plex Sans',sans-serif}.f-grotesk{--font-ui:'Space Grotesk',sans-serif}.f-system{--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Ubuntu,sans-serif}
+.m-jetbrains{--font-mono:'JetBrains Mono',monospace}.m-plexmono{--font-mono:'IBM Plex Mono',monospace}.m-fira{--font-mono:'Fira Code',monospace}.m-system{--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.fs-small{--fs:.92}.fs-medium{--fs:1}.fs-large{--fs:1.12}.d-compact{--sp:.75}.d-cozy{--sp:1}.d-roomy{--sp:1.3}.r-sharp{--r:.25}.r-soft{--r:1}.r-round{--r:1.7}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:100%;height:860px;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:calc(13px*var(--fs))/1.45 var(--font-ui);overflow:hidden">
+
+  <div style="height:calc(52px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--chrome)">
+    <div style="display:flex;gap:calc(8px*var(--sp));width:212px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <b style="font-size:calc(14px*var(--fs))">Settings</b>
+    <div style="flex:1"></div>
+    <a class="btn" href="changes.html" style="color:var(--muted)">Done <span class="k">Esc</span></a>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <nav style="width:212px;flex-shrink:0;border-right:1px solid var(--border);background:var(--chrome);padding:calc(12px*var(--sp)) calc(8px*var(--sp));display:flex;flex-direction:column;gap:calc(2px*var(--sp))" aria-label="Settings sections">
+      <a class="nv" href="#" style="background:var(--nav-active);color:var(--text);font-weight:600">Appearance</a>
+      <a class="nv" href="#">Keyboard shortcuts</a>
+      <a class="nv" href="#">Git</a>
+      <a class="nv" href="#">Accounts</a>
+      <a class="nv" href="#">Diff &amp; editor</a>
+      <a class="nv" href="#">Notifications</a>
+    </nav>
+
+    <main style="flex:1;min-width:0;overflow:auto;padding:calc(24px*var(--sp))">
+      <div style="display:flex;gap:calc(20px*var(--sp));align-items:flex-start;flex-wrap:wrap">
+        <div style="flex:999 1 520px;min-width:0;display:flex;flex-direction:column;gap:calc(14px*var(--sp))">
+
+          <section class="card">
+            <div class="row"><span style="font-weight:600">Theme</span><span style="font-size:calc(12px*var(--fs));color:var(--muted)">Changes apply instantly</span></div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(10px*var(--sp))">
+              <sc-for list="{{themes}}" as="t" hint-placeholder-count="4">
+                <button onClick="{{t.pick}}" style="{{t.style}}">
+                  <span style="{{t.preview}}"><span style="{{t.bar}}"></span><span style="{{t.panel}}"><span style="{{t.line}}"></span><span style="{{t.line2}}"></span></span></span>
+                  <span style="font-size:calc(12.5px*var(--fs));font-weight:500">{{t.label}}</span>
+                </button>
+              </sc-for>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="row"><span style="font-weight:600">Accent colour</span><span style="font-size:calc(12px*var(--fs));color:var(--muted)">Buttons, selection and links</span></div>
+            <div style="display:flex;gap:calc(10px*var(--sp));align-items:center;flex-wrap:wrap">
+              <sc-for list="{{accents}}" as="a" hint-placeholder-count="6">
+                <button onClick="{{a.pick}}" aria-label="{{a.label}}" title="{{a.label}}" style="{{a.style}}"></button>
+              </sc-for>
+              <button class="btn" style="height:calc(30px*var(--sp));font-size:calc(12px*var(--fs));margin-left:calc(6px*var(--sp))">Custom… <span class="mono" style="color:var(--faint)">#hex</span></button>
+            </div>
+          </section>
+
+          <section class="card">
+            <span style="font-weight:600">Fonts</span>
+            <div class="lbl">Interface</div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(8px*var(--sp))">
+              <sc-for list="{{uiFonts}}" as="f" hint-placeholder-count="4"><button onClick="{{f.pick}}" style="{{f.style}}"><span style="{{f.sample}}">Aa</span><span style="font-size:calc(11.5px*var(--fs));color:var(--muted)">{{f.label}}</span></button></sc-for>
+            </div>
+            <div class="lbl" style="margin-top:calc(4px*var(--sp))">Code &amp; diffs</div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(8px*var(--sp))">
+              <sc-for list="{{codeFonts}}" as="f" hint-placeholder-count="4"><button onClick="{{f.pick}}" style="{{f.style}}"><span style="{{f.sample}}">{} =&gt;</span><span style="font-size:calc(11.5px*var(--fs));color:var(--muted)">{{f.label}}</span></button></sc-for>
+            </div>
+            <div class="row" style="font-size:calc(12.5px*var(--fs));color:var(--text-3)"><span>Code ligatures (=&gt; ≠ ≥)</span><span style="width:34px;height:calc(20px*var(--sp));border-radius:calc(10px*var(--r));background:var(--accent);position:relative" aria-hidden="true"><span style="position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--on-accent)"></span></span></div>
+          </section>
+
+          <section class="card">
+            <sc-for list="{{scales}}" as="sc" hint-placeholder-count="3">
+              <div class="row">
+                <span style="display:flex;flex-direction:column"><span style="font-weight:600">{{sc.title}}</span><span style="font-size:calc(12px*var(--fs));color:var(--muted)">{{sc.note}}</span></span>
+                <div class="seg" role="group" aria-label="{{sc.title}}">
+                  <sc-for list="{{sc.opts}}" as="o" hint-placeholder-count="3"><button onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </section>
+
+          <section class="card">
+            <div class="row"><span style="font-weight:600">Every colour</span><span style="font-size:calc(12px*var(--fs));color:var(--muted)">Override any token on top of the theme</span></div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(4px*var(--sp)) calc(18px*var(--sp))">
+              <sc-for list="{{tokens}}" as="t" hint-placeholder-count="12">
+                <div style="display:flex;align-items:center;gap:calc(10px*var(--sp));padding:calc(5px*var(--sp)) 0;border-bottom:1px solid var(--divider)">
+                  <span style="{{t.swatch}}"></span>
+                  <span style="flex:1;font-size:calc(12.5px*var(--fs))">{{t.label}}</span>
+                  <span class="mono" style="font-size:calc(11.5px*var(--fs));color:var(--faint)">--{{t.name}}</span>
+                </div>
+              </sc-for>
+            </div>
+            <div style="display:flex;gap:calc(8px*var(--sp));flex-wrap:wrap;margin-top:calc(4px*var(--sp))">
+              <button class="btn" style="font-size:calc(12px*var(--fs))">Edit theme file <span class="mono" style="color:var(--faint)">theme.json</span></button>
+              <button class="btn" style="font-size:calc(12px*var(--fs))">Import…</button>
+              <button class="btn" style="font-size:calc(12px*var(--fs))">Export…</button>
+              <button class="btn" style="font-size:calc(12px*var(--fs));margin-left:auto" onClick="{{reset}}">Reset to defaults</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Live preview -->
+        <aside style="flex:1 1 320px;max-width:400px;position:sticky;top:0;display:flex;flex-direction:column;gap:calc(10px*var(--sp))">
+          <span class="lbl">Preview</span>
+          <div style="border:1px solid var(--card-border);border-radius:calc(12px*var(--r));background:var(--surface);overflow:hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:calc(10px*var(--sp)) calc(14px*var(--sp));border-bottom:1px solid var(--border)">
+              <span style="font-weight:600;color:var(--warn-text)"><span style="display:inline-flex;min-width:20px;height:calc(20px*var(--sp));align-items:center;justify-content:center;border-radius:calc(10px*var(--r));background:var(--warn-bg);color:var(--warn-text);font-size:calc(12px*var(--fs));margin-right:calc(8px*var(--sp))">2</span>Changed</span>
+              <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Stage <span class="k">Space</span></button>
+            </div>
+            <div style="display:flex;gap:calc(10px*var(--sp));padding:calc(8px*var(--sp)) calc(14px*var(--sp));background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--accent)"><span style="width:52px;font-size:calc(11px*var(--fs));font-weight:600;color:var(--warn)">Edited</span><span style="flex:1">Button.tsx</span><span style="font-size:calc(12px*var(--fs))"><span style="color:var(--add)">+2</span> <span style="color:var(--del)">−2</span></span></div>
+            <div style="display:flex;gap:calc(10px*var(--sp));padding:calc(8px*var(--sp)) calc(14px*var(--sp));border-top:1px solid var(--divider)"><span style="width:52px;font-size:calc(11px*var(--fs));font-weight:600;color:var(--del)">Deleted</span><span style="flex:1">legacy-form.css</span><span style="font-size:calc(12px*var(--fs));color:var(--del)">−41</span></div>
+            <div style="background:var(--sunken);border-top:1px solid var(--border);padding:calc(6px*var(--sp)) 0;font:calc(12px*var(--fs))/1.65 var(--font-mono)">
+              <div style="padding:0 calc(14px*var(--sp));color:var(--faint);background:var(--surface-3)">@@ -8,6 +8,7 @@</div>
+              <div style="padding:0 calc(14px*var(--sp));color:var(--text-2)">  return (</div>
+              <div style="padding:0 calc(14px*var(--sp));background:var(--del-bg);color:var(--del-text)">− &lt;button className={styles.btn}&gt;</div>
+              <div style="padding:0 calc(14px*var(--sp));background:var(--add-bg);color:var(--add-text)">+ &lt;button className={cx(styles.btn)}&gt;</div>
+            </div>
+            <div style="display:flex;gap:calc(8px*var(--sp));padding:calc(12px*var(--sp)) calc(14px*var(--sp));border-top:1px solid var(--border);background:var(--surface-2)">
+              <input aria-label="Commit message" value="Tidy button styles" style="flex:1;min-width:0;height:calc(30px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--accent-border);background:var(--sunken);color:var(--text);padding:0 calc(10px*var(--sp));font:calc(13px*var(--fs)) var(--font-ui)">
+              <button class="btn pri" style="height:calc(30px*var(--sp))">Commit</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:calc(6px*var(--sp));flex-wrap:wrap">
+            <span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--ok-bg);color:var(--ok-text)">Ready to merge</span>
+            <span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--del-bg);color:var(--del-text)">Changes requested</span>
+            <span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--accent-bg-2);color:var(--accent-text)">↑ 2 to push</span>
+            <span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:var(--pull-bg);color:var(--pull-text)">↓ 5 to pull</span>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["graphite","espresso","light"],"default":"graphite","section":"Colour"},"accent":{"editor":"enum","options":["blue","violet","green","orange","pink","teal"],"default":"blue","section":"Colour"},"uiFont":{"editor":"enum","options":["inter","plex","grotesk","system"],"default":"inter","section":"Type"},"codeFont":{"editor":"enum","options":["jetbrains","plexmono","fira","system"],"default":"jetbrains","section":"Type"},"textSize":{"editor":"enum","options":["small","medium","large"],"default":"medium","section":"Type"},"density":{"editor":"enum","options":["compact","cozy","roomy"],"default":"cozy","section":"Layout"},"corners":{"editor":"enum","options":["sharp","soft","round"],"default":"soft","section":"Layout"},"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const v = this._vals(), p = this.props;
+    v.themeClass = v.ownTheme || ['t-' + (p.theme ?? 'graphite'), 'a-' + (p.accent ?? 'blue'), 'f-' + (p.uiFont ?? 'inter'), 'm-' + (p.codeFont ?? 'jetbrains'), 'fs-' + (p.textSize ?? 'medium'), 'd-' + (p.density ?? 'cozy'), 'r-' + (p.corners ?? 'soft')].join(' ');
+    return v;
+  }
+  constructor(p) { super(p); this.state = { theme: p.theme ?? 'graphite', accent: p.accent ?? 'blue', uiFont: p.uiFont ?? 'inter', codeFont: p.codeFont ?? 'jetbrains', textSize: p.textSize ?? 'medium', density: p.density ?? 'cozy', corners: p.corners ?? 'soft' }; }
+  _vals() {
+    const st = this.state, set = (k, v) => () => this.setState({ [k]: v });
+    const sel = on => on ? 'border:2px solid var(--accent);background:var(--accent-bg);' : 'border:2px solid var(--card-border);background:var(--input);';
+    const TH = [['graphite','Graphite',['rgb(18,19,21)','rgb(24,25,29)','rgb(233,234,237)']],['espresso','Espresso',['rgb(22,20,18)','rgb(30,27,24)','rgb(237,230,221)']],['light','Light',['rgb(246,247,249)','rgb(255,255,255)','rgb(22,24,28)']],['system','Match system',['rgb(18,19,21)','rgb(255,255,255)','rgb(120,120,120)']]];
+    const themes = TH.map(([id, label, c]) => ({ label, pick: set('theme', id),
+      style: 'display:flex;flex-direction:column;gap:calc(8px*var(--sp));align-items:flex-start;padding:calc(8px*var(--sp));border-radius:calc(10px*var(--r));cursor:pointer;color:var(--text);font:calc(13px*var(--fs)) var(--font-ui);' + sel(st.theme === id),
+      preview: 'display:flex;width:100%;height:calc(54px*var(--sp));border-radius:calc(6px*var(--r));overflow:hidden;background:' + c[0] + (id === 'system' ? ';background:linear-gradient(135deg,' + c[0] + ' 50%,' + c[1] + ' 50%)' : ''),
+      bar: 'width:22%;background:' + c[1] + ';opacity:.7', panel: 'flex:1;display:flex;flex-direction:column;gap:calc(6px*var(--sp));padding:calc(10px*var(--sp))',
+      line: 'height:5px;width:70%;border-radius:calc(3px*var(--r));background:' + c[2] + ';opacity:.8', line2: 'height:5px;width:45%;border-radius:calc(3px*var(--r));background:' + c[2] + ';opacity:.4' }));
+    const AC = [['blue','rgb(110,168,254)'],['violet','rgb(180,140,242)'],['green','rgb(86,211,100)'],['orange','rgb(240,165,107)'],['pink','rgb(242,140,196)'],['teal','rgb(86,199,214)']];
+    const accents = AC.map(([id, c]) => ({ label: id[0].toUpperCase() + id.slice(1), pick: set('accent', id),
+      style: 'width:32px;height:calc(32px*var(--sp));border-radius:50%;cursor:pointer;padding:0;background:' + c + ';border:3px solid ' + (st.accent === id ? 'var(--text)' : 'transparent') + ';box-shadow:0 0 0 2px var(--surface)' }));
+    const UF = [['inter','Inter',"Inter, sans-serif"],['plex','IBM Plex Sans',"'IBM Plex Sans',sans-serif"],['grotesk','Space Grotesk',"'Space Grotesk',sans-serif"],['system','System',"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"]];
+    const CF = [['jetbrains','JetBrains Mono',"'JetBrains Mono', monospace"],['plexmono','IBM Plex Mono',"'IBM Plex Mono',monospace"],['fira','Fira Code',"'Fira Code',monospace"],['system','System mono',"ui-monospace,Menlo,Consolas,monospace"]];
+    const fontBtn = (key) => ([id, label, fam]) => ({ label, pick: set(key, id),
+      style: 'display:flex;flex-direction:column;gap:calc(2px*var(--sp));align-items:flex-start;padding:calc(10px*var(--sp)) calc(12px*var(--sp));border-radius:calc(8px*var(--r));cursor:pointer;color:var(--text);' + sel(st[key] === id),
+      sample: 'font-family:' + fam + ';font-size:calc(20px*var(--fs));font-weight:500;line-height:1.2' });
+    const segBtn = (key, id, label) => ({ label, pick: set(key, id),
+      style: 'height:calc(28px*var(--sp));padding:0 calc(12px*var(--sp));border:0;border-radius:calc(6px*var(--r));cursor:pointer;font:500 calc(12.5px*var(--fs)) var(--font-ui);' + (st[key] === id ? 'background:var(--accent-bg-strong);color:var(--text)' : 'background:transparent;color:var(--muted)') });
+    const scales = [
+      ['Text size', 'Scales every label, list and diff', 'textSize', [['small','Small'],['medium','Medium'],['large','Large']]],
+      ['Density', 'Row height, padding and gaps', 'density', [['compact','Compact'],['cozy','Cozy'],['roomy','Roomy']]],
+      ['Corners', 'Buttons, cards and panels', 'corners', [['sharp','Sharp'],['soft','Soft'],['round','Round']]]
+    ].map(([title, note, key, opts]) => ({ title, note, opts: opts.map(o => segBtn(key, o[0], o[1])) }));
+    const tokens = [['Background','bg'],['Sidebar & title bar','chrome'],['Cards','surface'],['Borders','border'],['Text','text'],['Secondary text','muted'],['Accent','accent'],['Selection','accent-bg'],['Added lines','add'],['Removed lines','del'],['Warnings','warn'],['Success','ok-text']].map(([label, name]) => ({ label, name,
+      swatch: 'width:18px;height:18px;border-radius:calc(5px*var(--r));flex-shrink:0;border:1px solid var(--kbd-border);background:var(--' + name + ')' }));
+    return { themes, accents, uiFonts: UF.map(fontBtn('uiFont')), codeFonts: CF.map(fontBtn('codeFont')), scales, tokens,
+      ownTheme: ['t-' + (st.theme === 'system' ? 'graphite' : st.theme), 'a-' + st.accent, 'f-' + st.uiFont, 'm-' + st.codeFont, 'fs-' + st.textSize, 'd-' + st.density, 'r-' + st.corners].join(' '),
+      reset: () => this.setState({ theme: 'graphite', accent: 'blue', uiFont: 'inter', codeFont: 'jetbrains', textSize: 'medium', density: 'cozy', corners: 'soft' }) };
+  }
+}
+</script>
+</body>
+</html>

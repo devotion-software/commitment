@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined · Repositories</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-deep)}
+a{color:var(--accent)}a:hover{color:var(--accent-hover)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 calc(5px*var(--sp));border:1px solid var(--kbd-border);border-bottom-width:2px;border-radius:calc(4px*var(--r));font:500 calc(11px*var(--fs))/1 var(--font-ui);color:var(--text-3);background:var(--control);box-sizing:border-box}
+.btn{display:inline-flex;align-items:center;gap:calc(8px*var(--sp));height:calc(30px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--control);color:var(--text);font:500 calc(13px*var(--fs)) var(--font-ui);cursor:pointer;text-decoration:none}
+.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.pri .k{background:var(--accent-press);border-color:var(--accent-press-border);color:var(--on-accent)}
+.lbl{font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.chip{height:calc(28px*var(--sp));padding:0 calc(12px*var(--sp));border-radius:calc(14px*var(--r));border:1px solid var(--control-border);background:var(--input);color:var(--text-3);font:500 calc(12px*var(--fs)) var(--font-ui);cursor:pointer}
+.mono{font-family:var(--font-mono)}
+*{transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:.16s;transition-timing-function:cubic-bezier(.2,.8,.2,1)}
+.btn:hover,.chip:hover{background:var(--hover);border-color:var(--hover-border)}.pri:hover{background:var(--accent-hover);border-color:var(--accent-hover)}.btn:active,.chip:active{transform:scale(.97)}
+[style*="cursor:pointer"]:hover{background-color:var(--row-hover)}a.nv:hover{background:var(--divider);color:var(--text)}
+@keyframes dc-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dc-slide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes dc-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes dc-pop{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:none}}
+main,article{animation:dc-fade .26s cubic-bezier(.2,.8,.2,1) both}
+aside{animation:dc-slide .26s cubic-bezier(.2,.8,.2,1) both}
+.reveal{animation:dc-open .2s cubic-bezier(.2,.8,.2,1) both;transform-origin:top}
+[role=menu]{animation:dc-pop .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+.scrim{animation:dc-fade .2s ease both}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+:root,.t-graphite{--bg-deep:#0B0C0E;--bg:#111214;--chrome:#16171A;--surface:#16181C;--surface-2:#14161A;--surface-3:#16181D;--sunken:#0F1012;--control:#1F2125;--input:#1B1D21;--hover:#272A30;--hover-border:#3A3D44;--row-hover:#1A1D22;--nav-active:#25272C;--divider:#202227;--border:#24262B;--card-border:#2A2C31;--control-border:#2E3035;--kbd-border:#34373D;--line:#4A4D54;--text:#E8E9EC;--text-2:#C4C8CE;--text-3:#B4B8BF;--muted:#9BA0A8;--faint:#868B94;--dim:#6E737C;--gutter:#5C6068;--add:#56D364;--add-text:#C9F2D1;--add-bg:#12261A;--add-bg-dim:#0F1A13;--del:#F47067;--del-text:#F7C6C2;--del-strong:#F7A39C;--del-bg:#2C1517;--del-bg-dim:#1C1213;--del-border:#5E2A2E;--warn:#E3A048;--warn-text:#F0C27F;--warn-bg:#2A2113;--warn-bg-2:#191712;--warn-border:#5C4422;--ok-text:#9FDDAE;--ok-bg:#122017;--ok-border:#24452F;--pull-text:#E2B3F0;--pull-bg:#2A1C2E;--pull-border:#5A3A63;--accent:var(--accent-d);--on-accent:#0B1220;--mix:#000}
+.t-espresso{--accent:var(--accent-d);--on-accent:#14110E;--bg-deep:#0F0D0B;--bg:#161412;--chrome:#1B1916;--surface:#1E1B18;--surface-2:#1A1815;--surface-3:#221F1B;--sunken:#121110;--control:#26231F;--input:#211E1B;--hover:#2E2A25;--hover-border:#48423A;--row-hover:#23201C;--nav-active:#2C2824;--divider:#26231F;--border:#2B2723;--card-border:#322D28;--control-border:#38332D;--kbd-border:#433D36;--line:#5C554C;--text:#EDE6DD;--text-2:#D2C9BE;--text-3:#BDB3A7;--muted:#A39889;--faint:#908576;--dim:#776D61;--gutter:#665D53;--add:#7FCF6E;--add-text:#D3EFC8;--add-bg:#1C2616;--add-bg-dim:#171B13;--del:#EE7A66;--del-text:#F5CDC4;--del-strong:#F2A596;--del-bg:#2E1A17;--del-bg-dim:#201614;--del-border:#5C2F28;--warn:#E6A85A;--warn-text:#F1C88E;--warn-bg:#2E2414;--warn-bg-2:#1E1A12;--warn-border:#5E4826;--ok-text:#A8DCA0;--ok-bg:#18231A;--ok-border:#2C4A2C;--pull-text:#E4BCE8;--pull-bg:#2A1D2A;--pull-border:#573D57;--a-text:85%;--a-bg:26%;--a-bg2:22%;--a-bgs:38%;--a-border:70%}
+.t-light{--bg-deep:#E4E7EC;--bg:#F6F7F9;--chrome:#EEF0F3;--surface:#FFFFFF;--surface-2:#F7F8FA;--surface-3:#F1F3F6;--sunken:#FAFBFC;--control:#FFFFFF;--input:#FFFFFF;--hover:#EEF0F3;--hover-border:#C2C8D0;--row-hover:#F3F5F8;--nav-active:#E3E7EE;--divider:#EEF0F3;--border:#E1E4E9;--card-border:#DADDE3;--control-border:#D3D7DE;--kbd-border:#C9CED6;--line:#B8BEC8;--text:#16181C;--text-2:#33373E;--text-3:#474C54;--muted:#5E636B;--faint:#6B7079;--dim:#7A7F88;--gutter:#9AA0A9;--add:#1A7F37;--add-text:#0F5323;--add-bg:#E6F6EA;--add-bg-dim:#F4FAF6;--del:#CF222E;--del-text:#82071E;--del-strong:#CF222E;--del-bg:#FCE8EA;--del-bg-dim:#FDF5F6;--del-border:#F2B8BE;--warn:#9A6700;--warn-text:#7A5200;--warn-bg:#FFF4D6;--warn-bg-2:#FFFAEB;--warn-border:#E8C877;--ok-text:#1A7F37;--ok-bg:#E6F6EA;--ok-border:#A9DDB6;--pull-text:#7B2E9A;--pull-bg:#F5EAFB;--pull-border:#D9B8EA;--accent:var(--accent-l);--on-accent:#FFFFFF;--mix:#FFF}
+.a-blue{--accent-d:#6EA8FE;--accent-l:#2F6FDB}.a-violet{--accent-d:#B48CF2;--accent-l:#7C4DDB}.a-green{--accent-d:#56D364;--accent-l:#1A7F37}.a-orange{--accent-d:#F0A56B;--accent-l:#C25E0A}.a-pink{--accent-d:#F28CC4;--accent-l:#C2347F}.a-teal{--accent-d:#56C7D6;--accent-l:#0E7C8A}
+[class*="a-"]{--accent-text:color-mix(in srgb,var(--accent) var(--a-text,62%),var(--text));--accent-hover:color-mix(in srgb,var(--accent) 82%,#fff);--accent-press:color-mix(in srgb,var(--accent) 85%,#000);--accent-press-border:color-mix(in srgb,var(--accent) 70%,#000);--accent-bg:color-mix(in srgb,var(--accent) var(--a-bg,16%),var(--surface));--accent-bg-2:color-mix(in srgb,var(--accent) var(--a-bg2,11%),var(--surface));--accent-bg-strong:color-mix(in srgb,var(--accent) var(--a-bgs,28%),var(--surface));--accent-border:color-mix(in srgb,var(--accent) var(--a-border,48%),var(--surface));--on-accent-muted:color-mix(in srgb,var(--on-accent) 70%,var(--accent))}
+.f-inter{--font-ui:Inter,sans-serif}.f-plex{--font-ui:'IBM Plex Sans',sans-serif}.f-grotesk{--font-ui:'Space Grotesk',sans-serif}.f-system{--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Ubuntu,sans-serif}
+.m-jetbrains{--font-mono:'JetBrains Mono',monospace}.m-plexmono{--font-mono:'IBM Plex Mono',monospace}.m-fira{--font-mono:'Fira Code',monospace}.m-system{--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.fs-small{--fs:.92}.fs-medium{--fs:1}.fs-large{--fs:1.12}.d-compact{--sp:.75}.d-cozy{--sp:1}.d-roomy{--sp:1.3}.r-sharp{--r:.25}.r-soft{--r:1}.r-round{--r:1.7}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:100%;min-height:1240px;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:calc(13px*var(--fs))/1.45 var(--font-ui);position:relative">
+
+  <!-- Titlebar -->
+  <div style="height:calc(52px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--chrome);flex-wrap:wrap">
+    <div style="display:flex;gap:calc(8px*var(--sp));width:212px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <b style="font-size:calc(14px*var(--fs))">Repositories</b>
+    <div style="flex:1"></div>
+    <a class="btn" href="changes.html" style="color:var(--muted)">Back to acme-web <span class="k">Esc</span></a>
+  </div>
+
+  <!-- Toolbar -->
+  <div style="display:flex;align-items:center;gap:calc(10px*var(--sp));padding:calc(18px*var(--sp)) calc(24px*var(--sp)) calc(6px*var(--sp));flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));height:calc(36px*var(--sp));width:300px;max-width:100%;border-radius:calc(8px*var(--r));border:1px solid var(--accent-border);background:var(--sunken);padding:0 calc(10px*var(--sp))">
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" stroke="var(--faint)" stroke-width="1.5" fill="none"/><path d="M11 11l3 3" stroke="var(--faint)" stroke-width="1.5"/></svg>
+      <label for="q" style="position:absolute;left:-9999px">Filter repositories</label>
+      <input id="q" placeholder="Type to filter repositories" style="flex:1;min-width:0;border:0;background:transparent;color:var(--text);font:calc(13px*var(--fs)) var(--font-ui);outline:none">
+    </div>
+    <div style="display:flex;align-items:center;gap:calc(6px*var(--sp));margin-left:calc(6px*var(--sp))">
+      <span style="font-size:calc(12px*var(--fs));color:var(--muted)">Group by</span>
+      <div style="display:flex;padding:calc(2px*var(--sp));border-radius:calc(8px*var(--r));background:var(--input);border:1px solid var(--control-border)" role="group" aria-label="Group by">
+        <sc-for list="{{modes}}" as="m" hint-placeholder-count="3"><button style="{{m.style}}" onClick="{{m.pick}}">{{m.label}}</button></sc-for>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:calc(6px*var(--sp));margin-left:calc(6px*var(--sp))">
+      <button class="chip" style="display:flex;align-items:center;gap:calc(6px*var(--sp))"><span style="color:var(--faint)">Sort:</span> Recently opened <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" stroke="var(--faint)" stroke-width="1.5" fill="none"/></svg></button>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn">New group <span class="k">⌘⇧G</span></button>
+    <button class="btn">Clone… <span class="k">⌘⇧N</span></button>
+    <button class="btn">Add local folder… <span class="k">⌘O</span></button>
+  </div>
+
+  <!-- Groups -->
+  <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp));padding:calc(10px*var(--sp)) calc(24px*var(--sp)) calc(24px*var(--sp))">
+  <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+  <section style="display:flex;flex-direction:column">
+  <sc-if value="{{g.showHeader}}" hint-placeholder-val="{{true}}">
+    <div style="display:flex;align-items:center;gap:calc(10px*var(--sp));padding:calc(10px*var(--sp)) 0;flex-wrap:wrap">
+      <button onClick="{{g.toggle}}" aria-label="Show or hide group" style="width:26px;height:26px;border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--input);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="{{g.chev}}"><path d="M2 3.5l3 3 3-3" stroke="var(--text-3)" stroke-width="1.5" fill="none"/></svg></button>
+      <span style="{{g.nameStyle}}">{{g.name}}</span>
+      <span style="font-size:calc(12px*var(--fs));color:var(--faint)">{{g.count}}</span>
+      <span style="font-size:calc(12px*var(--fs));color:var(--muted)">{{g.summary}}</span>
+      <div style="flex:1;height:1px;background:var(--border);min-width:40px"></div>
+      <div style="position:relative">
+        <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" aria-label="Group actions" onClick="{{g.toggleMenu}}">···</button>
+        <sc-if value="{{g.menuOpen}}" hint-placeholder-val="{{false}}">
+          <div role="menu" style="position:absolute;right:0;top:32px;z-index:5;width:230px;padding:calc(6px*var(--sp));border-radius:calc(10px*var(--r));background:var(--control);border:1px solid var(--kbd-border);box-shadow:0 12px 32px rgba(0,0,0,.45);display:flex;flex-direction:column">
+            <sc-for list="{{g.menu}}" as="it" hint-placeholder-count="4">
+              <button role="menuitem" style="{{it.style}}" onClick="{{g.toggleMenu}}"><span>{{it.label}}</span><span class="k">{{it.key}}</span></button>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{g.open}}" hint-placeholder-val="{{true}}">
+  <div class="reveal" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:calc(16px*var(--sp));padding:calc(4px*var(--sp)) 0 calc(14px*var(--sp))">
+    <sc-for list="{{g.repos}}" as="r" hint-placeholder-count="3">
+      <article style="{{r.cardStyle}}">
+        <!-- Header -->
+        <div style="display:flex;align-items:flex-start;gap:calc(10px*var(--sp))">
+          <span class="k" style="margin-top:calc(3px*var(--sp))">{{r.num}}</span>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));flex-wrap:wrap">
+              <span style="font-size:calc(16px*var(--fs));font-weight:600">{{r.name}}</span>
+              <sc-if value="{{r.current}}" hint-placeholder-val="{{false}}"><span style="font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(7px*var(--sp));border-radius:calc(9px*var(--r));background:var(--accent-bg-2);color:var(--accent-text)">Open now</span></sc-if>
+            </div>
+            <div class="mono" style="font-size:calc(12px*var(--fs));color:var(--muted);margin-top:calc(2px*var(--sp));overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.path}}</div>
+          </div>
+          <span class="mono" style="font-size:calc(12px*var(--fs));color:var(--text-2);padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(6px*var(--r));background:var(--control);border:1px solid var(--control-border);white-space:nowrap">{{r.branch}}</span>
+        </div>
+
+        <!-- Status -->
+        <div style="display:flex;gap:calc(6px*var(--sp));flex-wrap:wrap">
+          <sc-for list="{{r.status}}" as="s" hint-placeholder-count="2"><span style="{{s.style}}">{{s.label}}</span></sc-for>
+        </div>
+
+        <!-- Lines of code -->
+        <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+          <div style="display:flex;justify-content:space-between"><span class="lbl">Code</span><span style="font-size:calc(12px*var(--fs));color:var(--text-3)"><b style="color:var(--text)">{{r.total}}</b> lines · {{r.files}} files</span></div>
+          <div style="display:flex;height:6px;border-radius:calc(3px*var(--r));overflow:hidden;gap:calc(2px*var(--sp));background:var(--divider)">
+            <sc-for list="{{r.langs}}" as="l" hint-placeholder-count="3"><span style="{{l.bar}}"></span></sc-for>
+          </div>
+          <div style="display:flex;gap:calc(12px*var(--sp));flex-wrap:wrap;font-size:calc(12px*var(--fs));color:var(--text-3)">
+            <sc-for list="{{r.langs}}" as="l" hint-placeholder-count="3"><span style="display:flex;align-items:center;gap:calc(5px*var(--sp))"><span style="{{l.dot}}"></span>{{l.name}} <span style="color:var(--faint)">{{l.lines}}</span></span></sc-for>
+          </div>
+        </div>
+
+        <!-- Remotes -->
+        <div style="display:flex;flex-direction:column;gap:calc(4px*var(--sp))">
+          <span class="lbl">Remotes</span>
+          <sc-for list="{{r.remotes}}" as="m" hint-placeholder-count="1">
+            <div style="display:flex;gap:calc(8px*var(--sp));font-size:calc(12px*var(--fs))"><span style="width:62px;color:var(--muted)">{{m.name}}</span><span class="mono" style="color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{m.url}}</span></div>
+          </sc-for>
+        </div>
+
+        <!-- Committers -->
+        <div style="display:flex;align-items:center;gap:calc(10px*var(--sp))">
+          <div style="display:flex">
+            <sc-for list="{{r.people}}" as="p" hint-placeholder-count="4"><span style="{{p.style}}" title="{{p.name}}">{{p.ini}}</span></sc-for>
+          </div>
+          <span style="font-size:calc(12px*var(--fs));color:var(--muted)">{{r.committers}} committers · last commit {{r.last}}</span>
+        </div>
+
+        <!-- Actions -->
+        <div style="display:flex;gap:calc(8px*var(--sp));margin-top:auto;padding-top:calc(12px*var(--sp));border-top:1px solid var(--border);flex-wrap:wrap">
+          <a class="{{r.openClass}}" href="changes.html" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs))">Open <span class="k">⏎</span></a>
+          <button class="btn" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs))" onClick="{{r.showReadme}}">README <span class="k">⌘.</span></button>
+          <button class="btn" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs))">Show in Finder <span class="k">⌘⇧R</span></button>
+          <button class="btn" style="height:calc(28px*var(--sp));font-size:calc(12px*var(--fs));margin-left:auto" aria-label="More actions">···</button>
+        </div>
+      </article>
+    </sc-for>
+  </div>
+  </sc-if>
+  </section>
+  </sc-for>
+  </div>
+
+  <footer style="height:calc(32px*var(--sp));display:flex;align-items:center;gap:calc(18px*var(--sp));padding:0 calc(24px*var(--sp));border-top:1px solid var(--border);background:var(--chrome);font-size:calc(12px*var(--fs));color:var(--muted);margin-top:auto;flex-wrap:wrap">
+    <span><span class="k">←</span> <span class="k">→</span> <span class="k">↑</span> <span class="k">↓</span> Move</span>
+    <span><span class="k">1</span>–<span class="k">9</span> Jump to repo</span>
+    <span><span class="k">⏎</span> Open</span>
+    <span><span class="k">⌘.</span> README</span>
+    <span><span class="k">⌘G</span> Move to group (or drag a card)</span>
+    <span><span class="k">⌥↑</span> <span class="k">⌥↓</span> Jump between groups</span>
+    <span>Line counts by tokei · refreshed when a repo changes</span>
+  </footer>
+
+  <!-- README drawer -->
+  <sc-if value="{{readmeOpen}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" style="position:absolute;inset:52px 0 0 0;background:rgba(8,9,11,.6);display:flex;justify-content:flex-end">
+      <aside style="width:560px;max-width:100%;height:100%;background:var(--surface);border-left:1px solid var(--card-border);display:flex;flex-direction:column" aria-label="README">
+        <div style="height:calc(50px*var(--sp));display:flex;align-items:center;gap:calc(10px*var(--sp));padding:0 calc(18px*var(--sp));border-bottom:1px solid var(--border)">
+          <span class="mono" style="font-size:calc(12.5px*var(--fs));color:var(--muted)">{{rd.name}} /</span><b class="mono" style="font-size:calc(12.5px*var(--fs))">README.md</b>
+          <div style="flex:1"></div>
+          <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))">Open in editor <span class="k">⌘E</span></button>
+          <button class="btn" style="height:calc(26px*var(--sp));font-size:calc(12px*var(--fs))" onClick="{{closeReadme}}">Close <span class="k">Esc</span></button>
+        </div>
+        <div style="flex:1;overflow:auto;padding:calc(26px*var(--sp)) calc(30px*var(--sp));display:flex;flex-direction:column;gap:calc(14px*var(--sp));line-height:1.6;color:var(--text-2)">
+          <div style="font-size:calc(24px*var(--fs));font-weight:700;color:var(--text)">{{rd.name}}</div>
+          <div>{{rd.blurb}}</div>
+          <div style="font-size:calc(16px*var(--fs));font-weight:600;color:var(--text);margin-top:calc(6px*var(--sp))">Getting started</div>
+          <div class="mono" style="background:var(--sunken);border:1px solid var(--border);border-radius:calc(8px*var(--r));padding:calc(12px*var(--sp)) calc(14px*var(--sp));font-size:calc(12.5px*var(--fs));white-space:pre;color:var(--text-2)">{{rd.setup}}</div>
+          <div style="font-size:calc(16px*var(--fs));font-weight:600;color:var(--text);margin-top:calc(6px*var(--sp))">Contributing</div>
+          <div>Branch from <span class="mono">main</span>, open a pull request, and ask a maintainer for review.</div>
+        </div>
+      </aside>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["graphite","espresso","light"],"default":"graphite","section":"Colour"},"accent":{"editor":"enum","options":["blue","violet","green","orange","pink","teal"],"default":"blue","section":"Colour"},"uiFont":{"editor":"enum","options":["inter","plex","grotesk","system"],"default":"inter","section":"Type"},"codeFont":{"editor":"enum","options":["jetbrains","plexmono","fira","system"],"default":"jetbrains","section":"Type"},"textSize":{"editor":"enum","options":["small","medium","large"],"default":"medium","section":"Type"},"density":{"editor":"enum","options":["compact","cozy","roomy"],"default":"cozy","section":"Layout"},"corners":{"editor":"enum","options":["sharp","soft","round"],"default":"soft","section":"Layout"},"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const v = this._vals(), p = this.props;
+    v.themeClass = ['t-' + (p.theme ?? 'graphite'), 'a-' + (p.accent ?? 'blue'), 'f-' + (p.uiFont ?? 'inter'), 'm-' + (p.codeFont ?? 'jetbrains'), 'fs-' + (p.textSize ?? 'medium'), 'd-' + (p.density ?? 'cozy'), 'r-' + (p.corners ?? 'soft')].join(' ');
+    return v;
+  }
+  constructor(p) { super(p); this.state = { readme: -1, mode: 'groups', closed: { Research: true }, menu: null }; }
+  _vals() {
+    const C = { TypeScript:'var(--accent)', CSS:'#B48CF2', Markdown:'var(--muted)', Go:'#56C7D6', SQL:'var(--warn)', Rust:'#F0A56B', JSON:'#C9B458', Shell:'#7FD18A', Lua:'#8C9EFF', Python:'var(--warn-text)', YAML:'#D98BB5' };
+    const chip = (label, kind) => ({ label, style: 'font-size:calc(12px*var(--fs));font-weight:500;padding:calc(3px*var(--sp)) calc(9px*var(--sp));border-radius:calc(12px*var(--r));' + ({ dirty:'background:var(--warn-bg);color:var(--warn-text);border:1px solid var(--warn-border);', push:'background:var(--accent-bg-2);color:var(--accent-text);border:1px solid var(--accent-border);', pull:'background:var(--pull-bg);color:var(--pull-text);border:1px solid var(--pull-border);', ok:'background:var(--ok-bg);color:var(--ok-text);border:1px solid var(--ok-border);', warn:'background:var(--del-bg);color:var(--del-text);border:1px solid var(--del-border);' }[kind]) });
+    const pal = ['var(--accent)','var(--warn)','#56C7D6','#B48CF2','#7FD18A','var(--del)'];
+    const R = [
+      { name:'acme-web', current:true, path:'~/Code/acme/acme-web', branch:'feature/checkout-flow', status:[chip('4 uncommitted files','dirty'), chip('↑ 2 to push','push'), chip('Nothing to pull','ok')], langs:[['TypeScript',48200],['CSS',6100],['Markdown',2000]], files:'412', remotes:[['origin','github.com/acme/acme-web']], people:['Priya Shah','Tom Ellis','Mei Lin','Sam Ortiz'], committers:7, last:'12 min ago by Priya', blurb:'The customer-facing web store: product pages, cart and checkout.', setup:'pnpm install\npnpm dev' },
+      { name:'acme-api', path:'~/Code/acme/acme-api', branch:'main', status:[chip('Clean','ok'), chip('↓ 5 to pull','pull')], langs:[['Go',31400],['SQL',4200],['YAML',1100]], files:'268', remotes:[['origin','github.com/acme/acme-api'],['upstream','github.com/acme-oss/api-core']], people:['Tom Ellis','Ravi Kumar','Ana Silva'], committers:5, last:'yesterday by Ravi', blurb:'REST and webhook API behind the store, with Postgres migrations.', setup:'make deps\nmake run' },
+      { name:'git-desk', path:'~/Code/personal/git-desk', branch:'main', status:[chip('12 uncommitted files','dirty'), chip('Branch not on GitHub yet','warn')], langs:[['Rust',9800],['TypeScript',7400],['CSS',1200]], files:'96', remotes:[['origin','github.com/you/git-desk']], people:['You'], committers:1, last:'3 min ago by you', blurb:'A keyboard-first desktop git client for macOS, Windows and Linux.', setup:'cargo tauri dev' },
+      { name:'design-tokens', path:'~/Code/acme/design-tokens', branch:'main', status:[chip('Clean · up to date','ok')], langs:[['JSON',3100],['TypeScript',1400]], files:'38', remotes:[['origin','github.com/acme/design-tokens']], people:['Mei Lin','Sam Ortiz'], committers:2, last:'2 weeks ago by Mei', blurb:'Colour, type and spacing tokens shared by every Acme app.', setup:'npm install\nnpm run build' },
+      { name:'ml-notebooks', path:'~/Code/research/ml-notebooks', branch:'exp/tokenizer', status:[chip('↑ 3 to push','push'), chip('↓ 2 to pull','pull'), chip('Both sides changed','warn')], langs:[['Python',14600],['Markdown',3300],['YAML',400]], files:'141', remotes:[['origin','gitlab.com/lab/ml-notebooks']], people:['You','Jon Park','Lea Novak'], committers:3, last:'4 hours ago by you', blurb:'Experiments and notes on tokenizer training.', setup:'uv sync\nuv run jupyter lab' },
+      { name:'dotfiles', path:'~/dotfiles', branch:'main', status:[chip('1 uncommitted file','dirty'), chip('↑ 1 to push','push')], langs:[['Shell',1900],['Lua',1200],['Markdown',300]], files:'54', remotes:[['origin','github.com/you/dotfiles']], people:['You'], committers:1, last:'last month by you', blurb:'Shell, editor and terminal setup.', setup:'./install.sh' }
+    ];
+    const fmt = n => n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
+    const repos = R.map((r, i) => {
+      const tot = r.langs.reduce((a, l) => a + l[1], 0);
+      return { ...r, num: String(i + 1), total: fmt(tot), current: !!r.current,
+        remotes: r.remotes.map(m => ({ name: m[0], url: m[1] })),
+        langs: r.langs.map(l => ({ name: l[0], lines: fmt(l[1]), bar: 'flex:' + l[1] + ' 1 0;background:' + C[l[0]], dot: 'width:8px;height:8px;border-radius:calc(2px*var(--r));background:' + C[l[0]] })),
+        people: r.people.map((n, j) => ({ name: n, ini: n === 'You' ? 'Y' : n.split(' ').map(w => w[0]).join(''), style: 'width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:calc(10px*var(--fs));font-weight:700;color:var(--on-accent);border:2px solid var(--surface);' + (j ? 'margin-left:calc(-6px*var(--sp));' : '') + 'background:' + pal[(i + j) % pal.length] })),
+        openClass: r.current ? 'btn pri' : 'btn',
+        showReadme: () => this.setState({ readme: i }),
+        cardStyle: 'display:flex;flex-direction:column;gap:calc(14px*var(--sp));padding:calc(18px*var(--sp));border-radius:calc(12px*var(--r));background:var(--surface);border:1px solid ' + (i === 0 ? 'var(--accent-border);box-shadow:0 0 0 1px var(--accent-border)' : 'var(--card-border)')
+      };
+    });
+    const { mode, closed, menu } = this.state;
+    const custom = [['Acme — work', ['acme-web','acme-api','design-tokens']], ['Personal', ['git-desk','dotfiles']], ['Research', ['ml-notebooks']]];
+    const byName = {}; repos.forEach(r => byName[r.name] = r);
+    let defs;
+    if (mode === 'groups') defs = custom.map(c => [c[0], c[1].map(n => byName[n])]);
+    else if (mode === 'folder') { const m = {}; repos.forEach(r => { const d = r.path.split('/').slice(0, -1).join('/') || '~'; (m[d] = m[d] || []).push(r); }); defs = Object.keys(m).map(k => [k + '/', m[k]]); }
+    else defs = [['All', repos]];
+    let n = 0;
+    const groups = defs.map(([name, rs]) => {
+      rs.forEach(r => { r.num = n < 9 ? String(++n) : ''; });
+      const isClosed = mode !== 'none' && !!closed[name];
+      const dirty = rs.filter(r => r.status.some(s => /uncommitted/.test(s.label))).length;
+      const push = rs.filter(r => r.status.some(s => /to push/.test(s.label))).length;
+      const pull = rs.filter(r => r.status.some(s => /to pull/.test(s.label))).length;
+      const bits = [dirty && dirty + ' with uncommitted files', push && push + ' to push', pull && pull + ' to pull'].filter(Boolean);
+      return { name, repos: rs, open: !isClosed, showHeader: mode !== 'none', custom: mode === 'groups',
+        count: rs.length + (rs.length === 1 ? ' repo' : ' repos'),
+        summary: bits.length ? '· ' + bits.join(' · ') : '· all clean',
+        nameStyle: 'font-weight:600;font-size:calc(14px*var(--fs));' + (mode === 'folder' ? "font-family:var(--font-mono);font-size:calc(13px*var(--fs))" : ''),
+        chev: 'transform:rotate(' + (isClosed ? '-90' : '0') + 'deg)',
+        toggle: () => this.setState({ closed: { ...closed, [name]: !closed[name] } }),
+        menuOpen: menu === name,
+        toggleMenu: () => this.setState({ menu: menu === name ? null : name }),
+        menu: (mode === 'groups'
+          ? [['Rename group…','F2'],['Add repos…','⌘G'],[isClosed ? 'Show repos' : 'Hide repos','⌥⏎'],['Move group up','⌥⌘↑'],['Move group down','⌥⌘↓'],['Delete group…','⌘⌫']]
+          : [['Show in Finder','⌘⇧R'],[isClosed ? 'Show repos' : 'Hide repos','⌥⏎']]
+        ).map(([label, key]) => ({ label, key, style: 'display:flex;justify-content:space-between;align-items:center;height:calc(30px*var(--sp));padding:0 calc(8px*var(--sp));border:0;border-radius:calc(6px*var(--r));background:transparent;cursor:pointer;text-align:left;font:calc(13px*var(--fs)) var(--font-ui);color:' + (/Delete/.test(label) ? 'var(--del-strong)' : 'var(--text)') + (label === 'Rename group…' ? ';background:var(--accent-bg-strong)' : '') })) };
+    });
+    const modes = [['groups','My groups'],['folder','Folder'],['none','None']].map(([id, label]) => ({ label, pick: () => this.setState({ mode: id }),
+      style: 'height:calc(24px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:0;cursor:pointer;font:500 calc(12px*var(--fs)) var(--font-ui);' + (mode === id ? 'background:var(--accent-bg-strong);color:var(--text)' : 'background:transparent;color:var(--muted)') }));
+    const ro = this.state.readme;
+    return { groups, modes, readmeOpen: ro >= 0, rd: R[ro >= 0 ? ro : 0], closeReadme: () => this.setState({ readme: -1 }) };
+  }
+}
+</script>
+</body>
+</html>

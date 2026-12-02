@@ -12,21 +12,64 @@ import type { ThemeData } from '$lib/types';
 import { ALL_THEME_VARS } from '$lib/components/settings/theme-variables';
 
 const STORAGE_KEY = 'commitment_theme';
-/** Built-in themes that always exist and back `data-theme` CSS rules. */
-export const BUILTIN_THEMES = ['system', 'light', 'dark', 'high-contrast'] as const;
-/** Bases a new custom theme can extend (system excluded — a frozen theme wants a
- *  concrete light/dark starting point, not one that flips with the OS). */
-export const THEME_BASES = ['light', 'dark', 'high-contrast'] as const;
+/** Built-in themes that always exist. All but `match-system` back a
+ *  `data-theme` CSS rule; `match-system` resolves to Graphite or Daylight from
+ *  the OS appearance. `system` is the classic glassy light/dark pair. */
+export const BUILTIN_THEMES = [
+  'graphite',
+  'espresso',
+  'daylight',
+  'match-system',
+  'system',
+  'light',
+  'dark',
+  'high-contrast',
+] as const;
+/** Bases a new custom theme can extend (the OS-following themes excluded — a
+ *  frozen theme wants a concrete starting point, not one that flips with the OS). */
+export const THEME_BASES = [
+  'graphite',
+  'espresso',
+  'daylight',
+  'light',
+  'dark',
+  'high-contrast',
+] as const;
+/** The theme used when none has been chosen. */
+export const DEFAULT_THEME = 'graphite';
+
+/** Display names for the built-in themes. */
+export const THEME_LABELS: Record<string, string> = {
+  graphite: 'Graphite',
+  espresso: 'Espresso',
+  daylight: 'Daylight',
+  'match-system': 'Match system',
+  system: 'Classic (match system)',
+  light: 'Classic light',
+  dark: 'Classic dark',
+  'high-contrast': 'High contrast',
+};
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+/** The concrete `data-theme` for `match-system`: Graphite or Daylight. */
+export function resolveMatchSystem(): 'graphite' | 'daylight' {
+  const dark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(DARK_QUERY).matches;
+  return dark ? 'graphite' : 'daylight';
+}
 
 // Re-export the theme types so existing importers of this module keep working.
 export type { ThemeData, ThemeMeta } from '$lib/types';
 
-/** Read the persisted theme name, defaulting to `system`. */
+/** Read the persisted theme name, defaulting to Graphite. */
 export function loadTheme(): string {
   try {
-    return localStorage.getItem(STORAGE_KEY) ?? 'system';
+    return localStorage.getItem(STORAGE_KEY) ?? DEFAULT_THEME;
   } catch {
-    return 'system';
+    return DEFAULT_THEME;
   }
 }
 
@@ -48,6 +91,9 @@ export class ThemeStore {
   /** CSS variables we have written inline on the root, so we can remove exactly
    *  those (and no unrelated inline styles) when switching themes. */
   #appliedVars = new Set<string>();
+  /** Listens for OS light/dark changes while a theme resolves to match-system. */
+  #schemeQuery: MediaQueryList | null = null;
+  #onSchemeChange = () => this.apply();
 
   /** Every selectable theme name (built-ins + custom). */
   get all(): string[] {
@@ -69,10 +115,10 @@ export class ThemeStore {
     const seen = new Set<string>();
     let cur = name;
     while (!this.isBuiltin(cur)) {
-      if (seen.has(cur)) return 'system';
+      if (seen.has(cur)) return DEFAULT_THEME;
       seen.add(cur);
       const t = this.customThemes.find((x) => x.name === cur);
-      if (!t) return 'system';
+      if (!t) return DEFAULT_THEME;
       cur = t.extends;
     }
     return cur;
@@ -92,7 +138,11 @@ export class ThemeStore {
 
     const custom = this.activeCustom;
     const base = custom ? this.#resolveBuiltinBase(custom.name) : this.current;
-    document.documentElement.setAttribute('data-theme', base);
+    this.#watchScheme(base === 'match-system');
+    document.documentElement.setAttribute(
+      'data-theme',
+      base === 'match-system' ? resolveMatchSystem() : base,
+    );
 
     if (custom) {
       const style = document.documentElement.style;
@@ -101,6 +151,18 @@ export class ThemeStore {
         style.setProperty(k, v);
         this.#appliedVars.add(k);
       }
+    }
+  }
+
+  /** Follow OS light/dark changes only while match-system is in effect. */
+  #watchScheme(on: boolean): void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (on && !this.#schemeQuery) {
+      this.#schemeQuery = window.matchMedia(DARK_QUERY);
+      this.#schemeQuery.addEventListener('change', this.#onSchemeChange);
+    } else if (!on && this.#schemeQuery) {
+      this.#schemeQuery.removeEventListener('change', this.#onSchemeChange);
+      this.#schemeQuery = null;
     }
   }
 
@@ -221,7 +283,7 @@ export class ThemeStore {
   async remove(name: string): Promise<void> {
     await themesDelete(name);
     this.customThemes = this.customThemes.filter((t) => t.name !== name);
-    if (this.current === name) this.set('system');
+    if (this.current === name) this.set(DEFAULT_THEME);
   }
 
   async duplicate(source: string, newName: string): Promise<ThemeData> {

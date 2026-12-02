@@ -1,0 +1,53 @@
+/* Graphite — neutral dark, the default theme. Shared rules live in flat.css; tokens marked NEW have fallbacks in variables.css. */
+
+:root[data-theme='graphite'] {
+  color-scheme: dark;
+  --color-bg-opaque: #111214; /* window background */
+  --color-bg-chrome: #16171a; /* NEW: title bar + sidebar */
+  --color-bg-card: #16181c; /* NEW: section cards, panels */
+  --color-bg-primary: #16181c;
+  --color-bg-secondary: #14161a; /* card footers, composer */
+  --color-bg-tertiary: #0f1012; /* sunken: diff + code background, inputs */
+  --color-bg-input: #1b1d21; /* NEW: search bar, chips */
+  --color-bg-control: #1f2125; /* NEW: buttons, menus */
+  --color-bg-overlay: #1f2125;
+  --color-bg-hover: #272a30;
+  --color-bg-row-hover: #1a1d22; /* NEW */
+  --color-bg-active: #25272c; /* sidebar current view */
+  --color-border: #24262b;
+  --color-border-card: #2a2c31; /* NEW */
+  --color-border-strong: #2e3035; /* control borders */
+  --color-border-kbd: #34373d; /* NEW: keycap chips */
+  --color-line: #4a4d54; /* NEW: arrows, empty checkboxes */
+  --color-divider: #202227; /* NEW: row separators */
+
+  --color-text-primary: #e8e9ec;
+  --color-text-secondary: #c4c8ce;
+  --color-text-tertiary: #b4b8bf; /* NEW */
+  --color-text-muted: #9ba0a8;
+  --color-text-faint: #868b94; /* NEW */
+  --color-text-disabled: #5c6068; /* also line-number gutters */
+  --color-text-on-accent: #0b1220;
+
+  --color-success: #56d364;
+  --color-success-subtle: #122017;
+  --color-success-text: #9fddae; /* NEW */
+  --color-danger: #f47067;
+  --color-danger-subtle: #2c1517;
+  --color-danger-text: #f7a39c; /* NEW */
+  --color-warning: #e3a048;
+  --color-warning-subtle: #2a2113;
+  --color-warning-text: #f0c27f; /* NEW */
+  --color-warning-border: #5c4422; /* NEW */
+  --color-info: #e2b3f0; /* NEW: "to pull" */
+  --color-info-subtle: #2a1c2e; /* NEW */
+
+  --color-diff-added-bg: #12261a;
+  --color-diff-added-text: #c9f2d1;
+  --color-diff-added-bg-unstaged: #0f1a13; /* NEW: line excluded from commit */
+  --color-diff-removed-bg: #2c1517;
+  --color-diff-removed-text: #f7c6c2;
+  --color-diff-removed-bg-unstaged: #1c1213; /* NEW */
+  --color-diff-modified: #e3a048;
+  --color-diff-hunk-header-bg: #16181d;
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { ThemeStore, loadTheme, useTheme, __resetThemeStore } from './theme.svelte';
+import { ThemeStore, BUILTIN_THEMES, loadTheme, useTheme, __resetThemeStore } from './theme.svelte';
 
 const mockInvoke = vi.mocked(invoke);
 
@@ -12,9 +12,9 @@ describe('ThemeStore', () => {
     mockInvoke.mockReset();
   });
 
-  it('defaults to system when nothing is stored', () => {
-    expect(loadTheme()).toBe('system');
-    expect(new ThemeStore().current).toBe('system');
+  it('defaults to graphite when nothing is stored', () => {
+    expect(loadTheme()).toBe('graphite');
+    expect(new ThemeStore().current).toBe('graphite');
   });
 
   it('loads a persisted theme name', () => {
@@ -32,15 +32,41 @@ describe('ThemeStore', () => {
 
   it('cycles through the built-in themes and wraps', () => {
     const store = new ThemeStore();
-    expect(store.current).toBe('system');
-    store.cycle();
-    expect(store.current).toBe('light');
-    store.cycle();
-    expect(store.current).toBe('dark');
-    store.cycle();
-    expect(store.current).toBe('high-contrast');
-    store.cycle();
-    expect(store.current).toBe('system');
+    expect(store.current).toBe('graphite');
+    for (const name of [...BUILTIN_THEMES.slice(1), BUILTIN_THEMES[0]]) {
+      store.cycle();
+      expect(store.current).toBe(name);
+    }
+  });
+
+  it('match-system resolves to graphite or daylight and follows the OS', () => {
+    let dark = true;
+    const listeners: (() => void)[] = [];
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return dark;
+      },
+      media: query,
+      addEventListener: (_: string, cb: () => void) => listeners.push(cb),
+      removeEventListener: (_: string, cb: () => void) => {
+        listeners.splice(listeners.indexOf(cb), 1);
+      },
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const store = new ThemeStore();
+      store.set('match-system');
+      expect(document.documentElement.getAttribute('data-theme')).toBe('graphite');
+      dark = false;
+      listeners.forEach((cb) => cb());
+      expect(document.documentElement.getAttribute('data-theme')).toBe('daylight');
+      // Leaving match-system stops listening.
+      store.set('espresso');
+      expect(listeners).toHaveLength(0);
+      expect(document.documentElement.getAttribute('data-theme')).toBe('espresso');
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('a custom theme cycles back into the built-ins', () => {
@@ -48,7 +74,7 @@ describe('ThemeStore', () => {
     store.set('ocean');
     store.cycle();
     // Not found in the built-in list → cycle restarts at the first built-in.
-    expect(store.current).toBe('system');
+    expect(store.current).toBe('graphite');
   });
 
   it('loadCustomThemes merges custom names into `all`', async () => {

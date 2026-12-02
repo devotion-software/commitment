@@ -1,0 +1,56 @@
+/* Shared by the flat redesign themes (Graphite, Espresso, Daylight) — SPEC §9.
+   No glass, no gradient backdrop, no gaps between panels: panels are divided by
+   1px borders. The accent family is mixed from --color-accent so every accent
+   (data-accent, see appearance.css) works on every theme. A theme may push the
+   tints harder with --accent-strength-* (Espresso does). */
+
+:root[data-theme='graphite'],
+:root[data-theme='espresso'],
+:root[data-theme='daylight'] {
+  --glass-blur: none;
+  --modal-backdrop-blur: 0px;
+  --panel-spacing: 0px;
+  --panel-radius: 0px;
+  --panel-opacity: 1;
+  --app-background: var(--color-bg-opaque);
+
+  /* Accent family: one base colour per accent, everything else is mixed so it
+     works on any theme. --accent-strength-* let a theme push the tints harder
+     where its surfaces would wash them out (Espresso does). */
+  --color-accent-text: color-mix(
+    in srgb,
+    var(--color-accent) var(--accent-strength-text, 62%),
+    var(--color-text-primary)
+  ); /* NEW */
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 82%, #fff);
+  --color-accent-press: color-mix(in srgb, var(--color-accent) 85%, #000); /* NEW */
+  --color-accent-subtle: color-mix(
+    in srgb,
+    var(--color-accent) var(--accent-strength-bg, 16%),
+    var(--color-bg-card)
+  );
+  --color-accent-faint: color-mix(
+    in srgb,
+    var(--color-accent) var(--accent-strength-bg2, 11%),
+    var(--color-bg-card)
+  ); /* NEW: badges */
+  --color-accent-strong: color-mix(
+    in srgb,
+    var(--color-accent) var(--accent-strength-strong, 28%),
+    var(--color-bg-card)
+  ); /* NEW: segmented-control selection, partial checkbox */
+  --color-accent-border: color-mix(
+    in srgb,
+    var(--color-accent) var(--accent-strength-border, 48%),
+    var(--color-bg-card)
+  ); /* NEW */
+
+  --list-row-selected: var(--color-accent-subtle);
+  --list-row-selected-bar: var(--color-accent);
+
+  --color-diff-hunk-header-text: var(--color-text-faint);
+  --color-diff-context-text: var(--color-text-secondary);
+  --color-commit-graph-node: var(--color-accent);
+  --color-ref-branch-bg: var(--color-accent-faint);
+  --color-ref-branch-text: var(--color-accent-text);
+}

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined · Pull requests</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0;background:var(--bg-deep)}
+a{color:var(--accent)}a:hover{color:var(--accent-hover)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 calc(5px*var(--sp));border:1px solid var(--kbd-border);border-bottom-width:2px;border-radius:calc(4px*var(--r));font:500 calc(11px*var(--fs))/1 var(--font-ui);color:var(--text-3);background:var(--control);box-sizing:border-box}
+.btn{display:inline-flex;align-items:center;gap:calc(8px*var(--sp));height:calc(30px*var(--sp));padding:0 calc(10px*var(--sp));border-radius:calc(6px*var(--r));border:1px solid var(--control-border);background:var(--control);color:var(--text);font:500 calc(13px*var(--fs)) var(--font-ui);cursor:pointer;text-decoration:none}
+.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.pri .k{background:var(--accent-press);border-color:var(--accent-press-border);color:var(--on-accent)}
+.nv{display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)}
+.chip{height:calc(28px*var(--sp));padding:0 calc(12px*var(--sp));border-radius:calc(14px*var(--r));border:1px solid var(--control-border);background:var(--input);color:var(--text-3);font:500 calc(12px*var(--fs)) var(--font-ui);cursor:pointer}
+.lbl{font-size:calc(11px*var(--fs));font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.mono{font-family:var(--font-mono)}
+.box{border:1px solid var(--border);border-radius:calc(10px*var(--r));background:var(--surface)}
+*{transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:.16s;transition-timing-function:cubic-bezier(.2,.8,.2,1)}
+.btn:hover,.chip:hover{background:var(--hover);border-color:var(--hover-border)}.pri:hover{background:var(--accent-hover);border-color:var(--accent-hover)}.btn:active,.chip:active{transform:scale(.97)}
+[style*="cursor:pointer"]:hover{background-color:var(--row-hover)}a.nv:hover{background:var(--divider);color:var(--text)}
+@keyframes dc-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dc-slide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes dc-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes dc-pop{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:none}}
+main,article{animation:dc-fade .26s cubic-bezier(.2,.8,.2,1) both}
+aside{animation:dc-slide .26s cubic-bezier(.2,.8,.2,1) both}
+.reveal{animation:dc-open .2s cubic-bezier(.2,.8,.2,1) both;transform-origin:top}
+[role=menu]{animation:dc-pop .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+.scrim{animation:dc-fade .2s ease both}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+:root,.t-graphite{--bg-deep:#0B0C0E;--bg:#111214;--chrome:#16171A;--surface:#16181C;--surface-2:#14161A;--surface-3:#16181D;--sunken:#0F1012;--control:#1F2125;--input:#1B1D21;--hover:#272A30;--hover-border:#3A3D44;--row-hover:#1A1D22;--nav-active:#25272C;--divider:#202227;--border:#24262B;--card-border:#2A2C31;--control-border:#2E3035;--kbd-border:#34373D;--line:#4A4D54;--text:#E8E9EC;--text-2:#C4C8CE;--text-3:#B4B8BF;--muted:#9BA0A8;--faint:#868B94;--dim:#6E737C;--gutter:#5C6068;--add:#56D364;--add-text:#C9F2D1;--add-bg:#12261A;--add-bg-dim:#0F1A13;--del:#F47067;--del-text:#F7C6C2;--del-strong:#F7A39C;--del-bg:#2C1517;--del-bg-dim:#1C1213;--del-border:#5E2A2E;--warn:#E3A048;--warn-text:#F0C27F;--warn-bg:#2A2113;--warn-bg-2:#191712;--warn-border:#5C4422;--ok-text:#9FDDAE;--ok-bg:#122017;--ok-border:#24452F;--pull-text:#E2B3F0;--pull-bg:#2A1C2E;--pull-border:#5A3A63;--accent:var(--accent-d);--on-accent:#0B1220;--mix:#000}
+.t-espresso{--accent:var(--accent-d);--on-accent:#14110E;--bg-deep:#0F0D0B;--bg:#161412;--chrome:#1B1916;--surface:#1E1B18;--surface-2:#1A1815;--surface-3:#221F1B;--sunken:#121110;--control:#26231F;--input:#211E1B;--hover:#2E2A25;--hover-border:#48423A;--row-hover:#23201C;--nav-active:#2C2824;--divider:#26231F;--border:#2B2723;--card-border:#322D28;--control-border:#38332D;--kbd-border:#433D36;--line:#5C554C;--text:#EDE6DD;--text-2:#D2C9BE;--text-3:#BDB3A7;--muted:#A39889;--faint:#908576;--dim:#776D61;--gutter:#665D53;--add:#7FCF6E;--add-text:#D3EFC8;--add-bg:#1C2616;--add-bg-dim:#171B13;--del:#EE7A66;--del-text:#F5CDC4;--del-strong:#F2A596;--del-bg:#2E1A17;--del-bg-dim:#201614;--del-border:#5C2F28;--warn:#E6A85A;--warn-text:#F1C88E;--warn-bg:#2E2414;--warn-bg-2:#1E1A12;--warn-border:#5E4826;--ok-text:#A8DCA0;--ok-bg:#18231A;--ok-border:#2C4A2C;--pull-text:#E4BCE8;--pull-bg:#2A1D2A;--pull-border:#573D57;--a-text:85%;--a-bg:26%;--a-bg2:22%;--a-bgs:38%;--a-border:70%}
+.t-light{--bg-deep:#E4E7EC;--bg:#F6F7F9;--chrome:#EEF0F3;--surface:#FFFFFF;--surface-2:#F7F8FA;--surface-3:#F1F3F6;--sunken:#FAFBFC;--control:#FFFFFF;--input:#FFFFFF;--hover:#EEF0F3;--hover-border:#C2C8D0;--row-hover:#F3F5F8;--nav-active:#E3E7EE;--divider:#EEF0F3;--border:#E1E4E9;--card-border:#DADDE3;--control-border:#D3D7DE;--kbd-border:#C9CED6;--line:#B8BEC8;--text:#16181C;--text-2:#33373E;--text-3:#474C54;--muted:#5E636B;--faint:#6B7079;--dim:#7A7F88;--gutter:#9AA0A9;--add:#1A7F37;--add-text:#0F5323;--add-bg:#E6F6EA;--add-bg-dim:#F4FAF6;--del:#CF222E;--del-text:#82071E;--del-strong:#CF222E;--del-bg:#FCE8EA;--del-bg-dim:#FDF5F6;--del-border:#F2B8BE;--warn:#9A6700;--warn-text:#7A5200;--warn-bg:#FFF4D6;--warn-bg-2:#FFFAEB;--warn-border:#E8C877;--ok-text:#1A7F37;--ok-bg:#E6F6EA;--ok-border:#A9DDB6;--pull-text:#7B2E9A;--pull-bg:#F5EAFB;--pull-border:#D9B8EA;--accent:var(--accent-l);--on-accent:#FFFFFF;--mix:#FFF}
+.a-blue{--accent-d:#6EA8FE;--accent-l:#2F6FDB}.a-violet{--accent-d:#B48CF2;--accent-l:#7C4DDB}.a-green{--accent-d:#56D364;--accent-l:#1A7F37}.a-orange{--accent-d:#F0A56B;--accent-l:#C25E0A}.a-pink{--accent-d:#F28CC4;--accent-l:#C2347F}.a-teal{--accent-d:#56C7D6;--accent-l:#0E7C8A}
+[class*="a-"]{--accent-text:color-mix(in srgb,var(--accent) var(--a-text,62%),var(--text));--accent-hover:color-mix(in srgb,var(--accent) 82%,#fff);--accent-press:color-mix(in srgb,var(--accent) 85%,#000);--accent-press-border:color-mix(in srgb,var(--accent) 70%,#000);--accent-bg:color-mix(in srgb,var(--accent) var(--a-bg,16%),var(--surface));--accent-bg-2:color-mix(in srgb,var(--accent) var(--a-bg2,11%),var(--surface));--accent-bg-strong:color-mix(in srgb,var(--accent) var(--a-bgs,28%),var(--surface));--accent-border:color-mix(in srgb,var(--accent) var(--a-border,48%),var(--surface));--on-accent-muted:color-mix(in srgb,var(--on-accent) 70%,var(--accent))}
+.f-inter{--font-ui:Inter,sans-serif}.f-plex{--font-ui:'IBM Plex Sans',sans-serif}.f-grotesk{--font-ui:'Space Grotesk',sans-serif}.f-system{--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Ubuntu,sans-serif}
+.m-jetbrains{--font-mono:'JetBrains Mono',monospace}.m-plexmono{--font-mono:'IBM Plex Mono',monospace}.m-fira{--font-mono:'Fira Code',monospace}.m-system{--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.fs-small{--fs:.92}.fs-medium{--fs:1}.fs-large{--fs:1.12}.d-compact{--sp:.75}.d-cozy{--sp:1}.d-roomy{--sp:1.3}.r-sharp{--r:.25}.r-soft{--r:1}.r-round{--r:1.7}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="width:100%;height:860px;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:calc(13px*var(--fs))/1.45 var(--font-ui);overflow:hidden">
+
+  <!-- Titlebar -->
+  <div style="height:calc(52px*var(--sp));display:flex;align-items:center;gap:calc(12px*var(--sp));padding:0 calc(14px*var(--sp));border-bottom:1px solid var(--border);background:var(--chrome)">
+    <div style="display:flex;gap:calc(8px*var(--sp));width:212px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <a class="btn" href="repositories.html" style="background:transparent;border-color:transparent;color:var(--muted)">acme-web <span class="k">⌘R</span></a>
+    <span style="color:var(--line)">/</span>
+    <button class="btn" style="background:transparent;border-color:transparent;font-weight:600">feature/checkout-flow <span class="k">⌘B</span></button>
+    <div style="flex:1;display:flex;justify-content:center">
+      <button class="btn" style="width:440px;height:calc(34px*var(--sp));justify-content:space-between;color:var(--faint);background:var(--input)"><span>Do something...</span><span class="k">⌘K</span></button>
+    </div>
+    <button class="btn" onClick="{{toggleDetail}}">{{detailLabel}} <span class="k">⌘I</span></button>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex">
+    <nav style="width:212px;flex-shrink:0;border-right:1px solid var(--border);background:var(--chrome);padding:calc(12px*var(--sp)) calc(8px*var(--sp));display:flex;flex-direction:column;gap:calc(2px*var(--sp))" aria-label="Views">
+      <a class="nv" href="changes.html"><span>Changes <span style="color:var(--faint);font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘1</span></a>
+      <a class="nv" href="history.html"><span>History</span><span class="k">⌘2</span></a>
+      <a class="nv" href="branches.html"><span>Branches <span style="color:var(--faint);font-size:calc(12px*var(--fs))">6</span></span><span class="k">⌘3</span></a>
+      <a class="nv" href="stashes.html"><span>Stashes <span style="color:var(--faint);font-size:calc(12px*var(--fs))">3</span></span><span class="k">⌘4</span></a>
+      <a class="nv" href="pull-requests.html" style="background:var(--nav-active);color:var(--text);font-weight:600"><span>Pull requests <span style="color:var(--faint);font-weight:400;font-size:calc(12px*var(--fs))">4</span></span><span class="k">⌘5</span></a>
+      <div style="flex:1"></div>
+      <a href="settings-appearance.html" style="display:flex;justify-content:space-between;align-items:center;padding:calc(7px*var(--sp)) calc(10px*var(--sp));border-radius:calc(6px*var(--r));text-decoration:none;color:var(--text-3)"><span>Settings</span><span class="k">⌘,</span></a>
+      <div style="padding:calc(10px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted);display:flex;justify-content:space-between"><span>All shortcuts</span><span class="k">?</span></div>
+    </nav>
+
+    <!-- List -->
+    <main style="flex:1;min-width:0;display:flex;flex-direction:column;padding:calc(20px*var(--sp)) calc(24px*var(--sp)) 0;gap:calc(12px*var(--sp))">
+      <div style="display:flex;align-items:center;gap:calc(8px*var(--sp));flex-wrap:wrap">
+        <button class="chip" style="background:var(--accent-bg);border-color:var(--accent-border);color:var(--text)">Open · 6</button>
+        <button class="chip">Merged</button>
+        <button class="chip">Closed</button>
+        <div style="flex:1"></div>
+        <span style="font-size:calc(12px*var(--fs));color:var(--muted)">Synced with GitHub 1 min ago</span>
+        <button class="btn">New pull request <span class="k">⌘⇧O</span></button>
+      </div>
+      <div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:calc(14px*var(--sp));padding-bottom:calc(20px*var(--sp))">
+        <sc-for list="{{sections}}" as="sec" hint-placeholder-count="3">
+          <section style="border:1px solid var(--card-border);border-radius:calc(12px*var(--r));background:var(--surface);overflow:hidden">
+            <div style="padding:calc(9px*var(--sp)) calc(14px*var(--sp));background:var(--surface-2);border-bottom:1px solid var(--border);font-weight:600">{{sec.title}} <span style="color:var(--faint);font-weight:400">· {{sec.count}}</span></div>
+            <sc-for list="{{sec.rows}}" as="p" hint-placeholder-count="2">
+              <div style="{{p.style}}" onClick="{{p.pick}}">
+                <div style="display:flex;align-items:center;gap:calc(8px*var(--sp))">
+                  <span style="{{p.stateStyle}}">{{p.state}}</span>
+                  <span style="flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{p.title}}</span>
+                  <span style="font-size:calc(12px*var(--fs));color:var(--faint)">#{{p.num}}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:calc(12px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted);flex-wrap:wrap">
+                  <span style="{{p.avatar}}" title="{{p.author}}">{{p.ini}}</span>
+                  <span class="mono" style="font-size:calc(11.5px*var(--fs));color:var(--text-3)">{{p.branch}}</span>
+                  <span style="{{p.checksStyle}}">{{p.checks}}</span>
+                  <span style="display:flex;align-items:center;gap:calc(4px*var(--sp))"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h8v6H5l-3 2z" stroke="var(--faint)" stroke-width="1.2" fill="none"/></svg>{{p.comments}}</span>
+                  <span><span style="color:var(--add)">{{p.add}}</span> <span style="color:var(--del)">{{p.del}}</span></span>
+                  <span style="margin-left:auto">{{p.updated}}</span>
+                </div>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </div>
+    </main>
+
+    <!-- Details -->
+    <sc-if value="{{detail}}" hint-placeholder-val="{{true}}">
+      <aside style="width:470px;flex-shrink:0;border-left:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column" aria-label="Pull request details">
+        <div style="padding:calc(18px*var(--sp)) calc(20px*var(--sp)) calc(14px*var(--sp));border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:calc(8px*var(--sp))">
+          <div style="display:flex;align-items:center;gap:calc(8px*var(--sp))"><span style="{{cur.stateStyle}}">{{cur.state}}</span><span style="font-size:calc(12px*var(--fs));color:var(--faint)">#{{cur.num}} · opened {{cur.opened}} by {{cur.author}}</span></div>
+          <div style="font-size:calc(16px*var(--fs));font-weight:600;line-height:1.3">{{cur.title}}</div>
+          <div class="mono" style="font-size:calc(12px*var(--fs));color:var(--text-3)">{{cur.branch}} → main</div>
+          <div style="display:flex;gap:calc(12px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted);flex-wrap:wrap"><span>{{cur.commits}} commits</span><span>{{cur.files}} files</span><span><span style="color:var(--add)">{{cur.add}}</span> <span style="color:var(--del)">{{cur.del}}</span></span><sc-for list="{{cur.labels}}" as="l" hint-placeholder-count="2"><span style="padding:0 calc(7px*var(--sp));border-radius:calc(9px*var(--r));background:var(--nav-active);color:var(--text-2)">{{l}}</span></sc-for></div>
+        </div>
+
+        <div style="flex:1;min-height:0;overflow:auto;padding:calc(14px*var(--sp)) calc(20px*var(--sp));display:flex;flex-direction:column;gap:calc(16px*var(--sp))">
+          <!-- Merge readiness -->
+          <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+            <div style="font-size:calc(13px*var(--fs));font-weight:600;color:{{cur.verdictColor}}">{{cur.verdict}}</div>
+            <div class="box" style="padding:calc(4px*var(--sp)) calc(12px*var(--sp))">
+              <sc-for list="{{cur.ready}}" as="r" hint-placeholder-count="5">
+                <div style="display:flex;gap:calc(10px*var(--sp));align-items:center;padding:calc(6px*var(--sp)) 0;font-size:calc(12.5px*var(--fs))"><span style="{{r.iconStyle}}">{{r.icon}}</span><span style="flex:1">{{r.text}}</span></div>
+              </sc-for>
+            </div>
+          </div>
+
+          <!-- Checks -->
+          <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+            <div style="display:flex;justify-content:space-between;align-items:center"><span class="lbl">Checks · {{cur.checksSummary}}</span><button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))">Re-run failed <span class="k">⌘⇧R</span></button></div>
+            <div class="box" style="overflow:hidden">
+              <sc-for list="{{cur.pipes}}" as="c" hint-placeholder-count="4">
+                <div style="display:flex;align-items:center;gap:calc(10px*var(--sp));padding:calc(7px*var(--sp)) calc(12px*var(--sp));border-bottom:1px solid var(--divider);font-size:calc(12.5px*var(--fs))">
+                  <span style="{{c.iconStyle}}">{{c.icon}}</span>
+                  <span style="flex:1;min-width:0"><span>{{c.name}}</span><span style="display:block;font-size:calc(11.5px*var(--fs));color:{{c.noteColor}}">{{c.note}}</span></span>
+                  <span style="font-size:calc(12px*var(--fs));color:var(--faint)">{{c.time}}</span>
+                  <button class="btn" style="height:calc(22px*var(--sp));font-size:calc(11px*var(--fs));padding:0 calc(7px*var(--sp))">Logs</button>
+                </div>
+              </sc-for>
+              <div style="padding:calc(7px*var(--sp)) calc(12px*var(--sp));font-size:calc(12px*var(--fs));color:var(--muted)">{{cur.passedHidden}}</div>
+            </div>
+          </div>
+
+          <!-- Reviewers -->
+          <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+            <div style="display:flex;justify-content:space-between;align-items:center"><span class="lbl">Reviewers · {{cur.approvals}}</span><button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))">Request review…</button></div>
+            <div class="box" style="padding:calc(2px*var(--sp)) calc(12px*var(--sp))">
+              <sc-for list="{{cur.reviewers}}" as="r" hint-placeholder-count="3">
+                <div style="display:flex;align-items:flex-start;gap:calc(10px*var(--sp));padding:calc(8px*var(--sp)) 0">
+                  <span style="{{r.avatar}}">{{r.ini}}</span>
+                  <div style="flex:1;min-width:0"><div style="font-size:calc(12.5px*var(--fs))">{{r.name}} <span style="{{r.stateStyle}}">{{r.state}}</span></div><div style="font-size:calc(12px*var(--fs));color:var(--muted)">{{r.note}}</div></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+
+          <!-- Comments -->
+          <div style="display:flex;flex-direction:column;gap:calc(6px*var(--sp))">
+            <span class="lbl">Conversations · {{cur.threadSummary}}</span>
+            <sc-for list="{{cur.threads}}" as="t" hint-placeholder-count="2">
+              <div class="box" style="padding:calc(10px*var(--sp)) calc(12px*var(--sp));display:flex;flex-direction:column;gap:calc(4px*var(--sp))">
+                <div style="display:flex;gap:calc(8px*var(--sp));align-items:center;font-size:calc(12px*var(--fs))"><b>{{t.who}}</b><span class="mono" style="color:var(--accent-text);font-size:calc(11.5px*var(--fs))">{{t.where}}</span><span style="margin-left:auto;color:var(--faint)">{{t.when}}</span></div>
+                <div style="font-size:calc(12.5px*var(--fs));color:var(--text-2)">{{t.text}}</div>
+                <div style="display:flex;gap:calc(8px*var(--sp));margin-top:calc(4px*var(--sp))"><button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))">Reply <span class="k">R</span></button><button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))">Go to code</button><button class="btn" style="height:calc(24px*var(--sp));font-size:calc(11.5px*var(--fs))">Resolve</button><span style="margin-left:auto;font-size:calc(12px*var(--fs));color:var(--faint);align-self:center">{{t.replies}}</span></div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div style="padding:calc(12px*var(--sp)) calc(20px*var(--sp)) calc(16px*var(--sp));border-top:1px solid var(--border);display:flex;gap:calc(8px*var(--sp));flex-wrap:wrap">
+          <button class="{{cur.mergeCls}}" style="height:calc(34px*var(--sp))" title="{{cur.mergeTitle}}">{{cur.mergeLabel}} <span class="k">⌘⏎</span></button>
+          <button class="btn" style="height:calc(34px*var(--sp))">Check out <span class="k">⏎</span></button>
+          <button class="btn" style="height:calc(34px*var(--sp))">Open on GitHub <span class="k">⌘O</span></button>
+        </div>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["graphite","espresso","light"],"default":"graphite","section":"Colour"},"accent":{"editor":"enum","options":["blue","violet","green","orange","pink","teal"],"default":"blue","section":"Colour"},"uiFont":{"editor":"enum","options":["inter","plex","grotesk","system"],"default":"inter","section":"Type"},"codeFont":{"editor":"enum","options":["jetbrains","plexmono","fira","system"],"default":"jetbrains","section":"Type"},"textSize":{"editor":"enum","options":["small","medium","large"],"default":"medium","section":"Type"},"density":{"editor":"enum","options":["compact","cozy","roomy"],"default":"cozy","section":"Layout"},"corners":{"editor":"enum","options":["sharp","soft","round"],"default":"soft","section":"Layout"},"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const v = this._vals(), p = this.props;
+    v.themeClass = ['t-' + (p.theme ?? 'graphite'), 'a-' + (p.accent ?? 'blue'), 'f-' + (p.uiFont ?? 'inter'), 'm-' + (p.codeFont ?? 'jetbrains'), 'fs-' + (p.textSize ?? 'medium'), 'd-' + (p.density ?? 'cozy'), 'r-' + (p.corners ?? 'soft')].join(' ');
+    return v;
+  }
+  constructor(p) { super(p); this.state = { sel: 482, detail: true }; }
+  _vals() {
+    const { sel, detail } = this.state;
+    const pal = { PS:'var(--accent)', TE:'var(--warn)', ML:'#56C7D6', SO:'#B48CF2', DB:'var(--muted)', RK:'#7FD18A', DT:'var(--warn-text)' };
+    const nm = { PS:'Priya Shah (you)', TE:'Tom Ellis', ML:'Mei Lin', SO:'Sam Ortiz', DB:'Dependabot', RK:'Ravi Kumar', DT:'Design team' };
+    const av = (p, s) => 'flex-shrink:0;width:' + s + 'px;height:' + s + 'px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:' + (s > 22 ? 10 : 9) + 'px;font-weight:700;color:var(--on-accent);background:' + pal[p];
+    const ST = { changes:['Changes requested','var(--del-bg)','var(--del-text)'], ready:['Ready to merge','var(--ok-bg)','var(--ok-text)'], review:['Needs review','var(--accent-bg-2)','var(--accent-text)'], running:['Checks running','var(--nav-active)','var(--text-2)'], draft:['Draft','var(--nav-active)','var(--muted)'], failing:['Checks failing','var(--del-bg)','var(--del-text)'], conflict:['Has conflicts','var(--warn-bg)','var(--warn-text)'] };
+    const pill = k => 'flex-shrink:0;font-size:calc(11px*var(--fs));font-weight:600;padding:calc(1px*var(--sp)) calc(8px*var(--sp));border-radius:calc(9px*var(--r));background:' + ST[k][1] + ';color:' + ST[k][2];
+    const ic = { ok:['✓','var(--add)'], bad:['✕','var(--del)'], run:['◐','var(--warn)'], wait:['○','var(--faint)'] };
+    const icon = k => ({ icon: ic[k][0], iconStyle: 'width:16px;text-align:center;font-weight:700;color:' + ic[k][1] });
+    const P = [
+      { num:482, sec:'mine', st:'changes', title:'Add address step to checkout', a:'PS', branch:'feature/checkout-flow', checks:['bad','11 of 12 checks passed'], comments:'6', add:'+214', del:'−58', updated:'1h ago', opened:'2 days ago', commits:5, files:9, labels:['checkout','frontend'],
+        verdict:'Can’t merge yet: 2 things to fix', vc:'var(--del-text)',
+        ready:[['bad','Tom Ellis asked for changes'],['bad','E2E · Safari is failing'],['run','1 of 2 required approvals'],['ok','No conflicts with main'],['ok','Up to date with main']],
+        pipes:[['bad','E2E · Safari','checkout.spec.ts › postcode validation timed out','7m 12s'],['ok','Preview deploy','Preview ready · checkout-482.acme.dev','1m 30s']], hidden:'+ 10 more passed: build, lint, typecheck, unit tests (412), E2E · Chrome…', cs:'1 failing',
+        reviewers:[['TE','Changes requested','changes','3h ago · “Postcode regex rejects valid UK formats.”'],['ML','Approved','ready','5h ago'],['DT','Review requested','wait','Required · code owner for src/ui']], appr:'1 of 2 approvals',
+        threads:[['Tom Ellis','address.schema.ts:42','3h ago','This regex rejects valid UK postcodes like “SW1A 1AA”. Can we use the country-specific patterns from the API?','2 replies'],['Mei Lin','AddressStep.tsx:18','5h ago','Should the label say “Postcode / ZIP” so US customers aren’t confused?','No replies']], ts:'2 unresolved · 4 resolved' },
+      { num:479, sec:'mine', st:'ready', title:'Lazy-load checkout fonts', a:'PS', branch:'perf/checkout-fonts', checks:['ok','12 of 12 checks passed'], comments:'3', add:'+22', del:'−9', updated:'3h ago', opened:'yesterday', commits:2, files:3, labels:['performance'],
+        verdict:'Ready to merge', vc:'var(--ok-text)', ready:[['ok','2 of 2 required approvals'],['ok','All 12 checks passed'],['ok','No conflicts with main'],['ok','Up to date with main'],['ok','All conversations resolved']],
+        pipes:[], hidden:'All 12 checks passed', cs:'all passed', reviewers:[['TE','Approved','ready','2h ago'],['ML','Approved','ready','4h ago']], appr:'2 of 2 approvals', threads:[], ts:'all 3 resolved' },
+      { num:484, sec:'mine', st:'draft', title:'Apple Pay on product page', a:'PS', branch:'spike/apple-pay', checks:['wait','Checks don’t run on drafts'], comments:'0', add:'+97', del:'−4', updated:'3 weeks ago', opened:'3 weeks ago', commits:7, files:5, labels:['experiment'],
+        verdict:'Draft: mark it ready when you want reviews', vc:'var(--text-2)', ready:[['wait','Draft'],['bad','42 commits behind main'],['wait','No reviewers yet']], pipes:[], hidden:'Checks start when the draft is marked ready', cs:'not run', reviewers:[], appr:'none requested', threads:[], ts:'none' },
+      { num:481, sec:'review', st:'running', title:'Gift card balance lookup', a:'ML', branch:'feature/gift-cards', checks:['run','8 of 12 done · 4 running'], comments:'1', add:'+188', del:'−12', updated:'20 min ago', opened:'2 days ago', commits:9, files:11, labels:['payments'],
+        verdict:'Waiting for your review', vc:'var(--accent-text)', ready:[['wait','Your review is requested'],['run','4 checks still running'],['ok','No conflicts with main']],
+        pipes:[['run','E2E · Chrome','Running · 3 of 5 suites','4m'],['run','E2E · Safari','Queued','—']], hidden:'+ 8 passed, 2 more queued', cs:'4 running', reviewers:[['PS','Review requested','wait','You'],['TE','Review requested','wait','']], appr:'0 of 2 approvals',
+        threads:[['Mei Lin','GiftCardForm.tsx:31','20 min ago','Not sure about the error copy here, open to suggestions.','No replies']], ts:'1 unresolved' },
+      { num:477, sec:'review', st:'conflict', title:'Prepare 2.4 release', a:'TE', branch:'release/2.4', checks:['ok','12 of 12 checks passed'], comments:'2', add:'+41', del:'−6', updated:'1 day ago', opened:'1 week ago', commits:4, files:4, labels:['release'],
+        verdict:'Has conflicts with main', vc:'var(--warn-text)', ready:[['bad','Conflicts in CHANGELOG.md'],['ok','All checks passed'],['run','1 of 2 approvals · yours requested']],
+        pipes:[], hidden:'All 12 checks passed', cs:'all passed', reviewers:[['RK','Approved','ready','yesterday'],['PS','Review requested','wait','You']], appr:'1 of 2 approvals', threads:[], ts:'all 2 resolved' },
+      { num:470, sec:'other', st:'failing', title:'Bump React to 19.0', a:'DB', branch:'chore/upgrade-react-19', checks:['bad','3 checks failing'], comments:'0', add:'+12', del:'−12', updated:'2 months ago', opened:'2 months ago', commits:1, files:2, labels:['dependencies'],
+        verdict:'Can’t merge: 3 checks failing', vc:'var(--del-text)', ready:[['bad','3 checks failing'],['bad','96 commits behind main'],['wait','No reviewers']],
+        pipes:[['bad','Typecheck','14 errors in src/ui','1m 02s'],['bad','Unit tests','23 failed','2m 40s'],['bad','E2E · Chrome','Skipped after build errors','—']], hidden:'+ 9 passed', cs:'3 failing', reviewers:[], appr:'none requested', threads:[], ts:'none' }
+    ];
+    const rs = { changes:['var(--del-text)'], ready:['var(--ok-text)'], wait:['var(--muted)'] };
+    const sections = [['mine','Yours'],['review','Waiting for your review'],['other','Other open']].map(([id, title]) => {
+      const rows = P.filter(p => p.sec === id).map(p => ({
+        num: p.num, title: p.title, state: ST[p.st][0], stateStyle: pill(p.st), ini: p.a, author: nm[p.a], avatar: av(p.a, 20), branch: p.branch,
+        checks: ic[p.checks[0]][0] + ' ' + p.checks[1], checksStyle: 'color:' + ic[p.checks[0]][1],
+        comments: p.comments, add: p.add, del: p.del, updated: p.updated,
+        pick: () => this.setState({ sel: p.num, detail: true }),
+        style: 'display:flex;flex-direction:column;gap:calc(6px*var(--sp));padding:calc(10px*var(--sp)) calc(14px*var(--sp));cursor:pointer;border-top:1px solid var(--divider);' + (sel === p.num ? 'background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--accent);' : '')
+      }));
+      return { title, rows, count: rows.length };
+    });
+    const c = P.find(p => p.num === sel) || P[0];
+    const ready = c.st === 'ready';
+    const cur = {
+      num: c.num, title: c.title, state: ST[c.st][0], stateStyle: pill(c.st), opened: c.opened, author: nm[c.a], branch: c.branch,
+      commits: c.commits, files: c.files, add: c.add, del: c.del, labels: c.labels,
+      verdict: c.verdict, verdictColor: c.vc,
+      ready: c.ready.map(r => ({ ...icon(r[0]), text: r[1] })),
+      checksSummary: c.cs, passedHidden: c.hidden,
+      pipes: c.pipes.map(p => ({ ...icon(p[0]), name: p[1], note: p[2], time: p[3], noteColor: p[0] === 'bad' ? 'var(--del-strong)' : 'var(--muted)' })),
+      approvals: c.appr,
+      reviewers: c.reviewers.map(r => ({ ini: r[0], name: nm[r[0]], state: r[1], note: r[3], avatar: av(r[0], 26), stateStyle: 'font-size:calc(11.5px*var(--fs));font-weight:600;margin-left:calc(6px*var(--sp));color:' + rs[r[2]][0] })),
+      threadSummary: c.ts,
+      threads: c.threads.map(t => ({ who: t[0], where: t[1], when: t[2], text: t[3], replies: t[4] })),
+      mergeCls: ready ? 'btn pri' : 'btn', mergeLabel: ready ? 'Squash and merge' : 'Merge (blocked)',
+      mergeTitle: ready ? 'Squash all commits into one and merge into main' : c.verdict
+    };
+    return { sections, cur, detail, detailLabel: detail ? 'Hide details' : 'Show details', toggleDetail: () => this.setState({ detail: !detail }) };
+  }
+}
+</script>
+</body>
+</html>

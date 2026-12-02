@@ -81,4 +81,62 @@
   --list-row-selected: var(--color-accent-subtle);
   --list-row-selected-inactive: var(--color-bg-active);
   --list-row-selected-bar: var(--color-accent);
+
+  /* ── Redesign tokens (design/SPEC.md §11) ─────────────────────────────────
+     The flat themes (graphite/espresso/daylight) set these explicitly. These
+     fallbacks map each one onto an existing token so the classic light, dark
+     and high-contrast themes keep working wherever the redesign uses them. */
+  --color-bg-chrome: var(--color-bg-secondary); /* title bar + sidebar */
+  --color-bg-card: var(--color-bg-primary); /* section cards, panels */
+  --color-bg-input: var(--color-bg-tertiary); /* search bar, chips */
+  --color-bg-control: var(--color-bg-secondary); /* buttons, menus */
+  --color-bg-row-hover: var(--color-bg-hover);
+  --color-border-card: var(--color-border);
+  --color-border-kbd: var(--color-border-strong); /* keycap chips */
+  --color-line: var(--color-border-strong); /* arrows, empty checkboxes */
+  --color-divider: var(--color-border); /* row separators */
+
+  --color-text-tertiary: var(--color-text-secondary);
+  --color-text-faint: var(--color-text-muted);
+
+  --color-accent-text: var(--color-accent);
+  --color-accent-press: var(--color-accent-hover);
+  --color-accent-faint: var(--color-accent-subtle); /* badges */
+  --color-accent-strong: color-mix(in srgb, var(--color-accent) 28%, transparent);
+  --color-accent-border: color-mix(in srgb, var(--color-accent) 48%, transparent);
+
+  --color-success-text: var(--color-success);
+  --color-danger-text: var(--color-danger);
+  --color-warning-text: var(--color-warning);
+  --color-warning-border: color-mix(in srgb, var(--color-warning) 45%, transparent);
+  --color-info: #9333ea; /* "to pull" */
+  --color-info-subtle: rgba(147, 51, 234, 0.12);
+
+  /* Diff lines excluded from the commit (unstaged) in the line-staging panel. */
+  --color-diff-added-bg-unstaged: color-mix(in srgb, var(--color-diff-added-bg) 50%, transparent);
+  --color-diff-removed-bg-unstaged: color-mix(
+    in srgb,
+    var(--color-diff-removed-bg) 50%,
+    transparent
+  );
+
+  /* Control heights; scaled by data-density (themes/appearance.css). */
+  --control-height: 30px; /* buttons */
+  --control-height-sm: 26px; /* buttons in section headers */
+
+  /* ── Motion (SPEC §10): one curve, four durations ─────────────────────── */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-state: 160ms; /* colour, opacity, rotation, selection, hover */
+  --duration-reveal: 200ms; /* things unfolding: inline diff, group, scrim */
+  --duration-panel: 260ms; /* side panels, switching views */
+  --duration-menu: 140ms; /* menus and popovers */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-state: 0ms;
+    --duration-reveal: 0ms;
+    --duration-panel: 0ms;
+    --duration-menu: 0ms;
+  }
 }

@@ -1,0 +1,292 @@
+/**
+ * Redesign theme + appearance layer for Commitment.
+ *
+ * Written in the repo's existing token vocabulary (src/styles/core-tokens.css +
+ * src/styles/variables.css), so it can be dropped into src/styles/themes/ and
+ * selected with the existing data-theme mechanism. New tokens the redesign
+ * needs, which have no existing name yet, are marked NEW.
+ *
+ * Attributes on <html> (all set from the preferences store, see SPEC §9):
+ *   data-theme      graphite | espresso | daylight   (plus the existing light/dark/high-contrast/system)
+ *   data-accent     blue | violet | green | orange | pink | teal
+ *   data-ui-font    inter | plex | grotesk | system
+ *   data-code-font  jetbrains | plexmono | fira | system
+ *   data-text-size  small | medium | large
+ *   data-density    compact | cozy | roomy
+ *   data-corners    sharp | soft | round
+ *
+ * The redesign is FLAT: no glass, no gradient backdrop, no gaps between panels.
+ * Panels are divided by 1px borders.
+ */
+
+/* ── Shared by all three redesign themes ──────────────────────────────────── */
+:root[data-theme='graphite'],
+:root[data-theme='espresso'],
+:root[data-theme='daylight'] {
+  --glass-blur: none;
+  --modal-backdrop-blur: 0px;
+  --panel-spacing: 0px;
+  --panel-radius: 0px;
+  --panel-opacity: 1;
+  --app-background: var(--color-bg-opaque);
+
+  /* Accent family: one base colour per accent, everything else is mixed so it
+     works on any theme. --accent-strength-* let a theme push the tints harder
+     where its surfaces would wash them out (Espresso does). */
+  --color-accent-text: color-mix(in srgb, var(--color-accent) var(--accent-strength-text, 62%), var(--color-text-primary)); /* NEW */
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 82%, #fff);
+  --color-accent-press: color-mix(in srgb, var(--color-accent) 85%, #000); /* NEW */
+  --color-accent-subtle: color-mix(in srgb, var(--color-accent) var(--accent-strength-bg, 16%), var(--color-bg-card));
+  --color-accent-faint: color-mix(in srgb, var(--color-accent) var(--accent-strength-bg2, 11%), var(--color-bg-card)); /* NEW: badges */
+  --color-accent-strong: color-mix(in srgb, var(--color-accent) var(--accent-strength-strong, 28%), var(--color-bg-card)); /* NEW: segmented-control selection, partial checkbox */
+  --color-accent-border: color-mix(in srgb, var(--color-accent) var(--accent-strength-border, 48%), var(--color-bg-card)); /* NEW */
+
+  --list-row-selected: var(--color-accent-subtle);
+  --list-row-selected-bar: var(--color-accent);
+
+  --color-diff-hunk-header-text: var(--color-text-faint);
+  --color-diff-context-text: var(--color-text-secondary);
+  --color-commit-graph-node: var(--color-accent);
+  --color-ref-branch-bg: var(--color-accent-faint);
+  --color-ref-branch-text: var(--color-accent-text);
+}
+
+/* ── Graphite: neutral dark (the default) ─────────────────────────────────── */
+:root[data-theme='graphite'] {
+  color-scheme: dark;
+  --color-bg-opaque: #111214;          /* window background */
+  --color-bg-chrome: #16171a;          /* NEW: title bar + sidebar */
+  --color-bg-card: #16181c;            /* NEW: section cards, panels */
+  --color-bg-primary: #16181c;
+  --color-bg-secondary: #14161a;       /* card footers, composer */
+  --color-bg-tertiary: #0f1012;        /* sunken: diff + code background, inputs */
+  --color-bg-input: #1b1d21;           /* NEW: search bar, chips */
+  --color-bg-control: #1f2125;         /* NEW: buttons, menus */
+  --color-bg-overlay: #1f2125;
+  --color-bg-hover: #272a30;
+  --color-bg-row-hover: #1a1d22;       /* NEW */
+  --color-bg-active: #25272c;          /* sidebar current view */
+  --color-border: #24262b;
+  --color-border-card: #2a2c31;        /* NEW */
+  --color-border-strong: #2e3035;      /* control borders */
+  --color-border-kbd: #34373d;         /* NEW: keycap chips */
+  --color-line: #4a4d54;               /* NEW: arrows, empty checkboxes */
+  --color-divider: #202227;            /* NEW: row separators */
+
+  --color-text-primary: #e8e9ec;
+  --color-text-secondary: #c4c8ce;
+  --color-text-tertiary: #b4b8bf;      /* NEW */
+  --color-text-muted: #9ba0a8;
+  --color-text-faint: #868b94;         /* NEW */
+  --color-text-disabled: #5c6068;      /* also line-number gutters */
+  --color-text-on-accent: #0b1220;
+
+  --color-success: #56d364;
+  --color-success-subtle: #122017;
+  --color-success-text: #9fddae;       /* NEW */
+  --color-danger: #f47067;
+  --color-danger-subtle: #2c1517;
+  --color-danger-text: #f7a39c;        /* NEW */
+  --color-warning: #e3a048;
+  --color-warning-subtle: #2a2113;
+  --color-warning-text: #f0c27f;       /* NEW */
+  --color-warning-border: #5c4422;     /* NEW */
+  --color-info: #e2b3f0;               /* NEW: "to pull" */
+  --color-info-subtle: #2a1c2e;        /* NEW */
+
+  --color-diff-added-bg: #12261a;
+  --color-diff-added-text: #c9f2d1;
+  --color-diff-added-bg-unstaged: #0f1a13;   /* NEW: line excluded from commit */
+  --color-diff-removed-bg: #2c1517;
+  --color-diff-removed-text: #f7c6c2;
+  --color-diff-removed-bg-unstaged: #1c1213; /* NEW */
+  --color-diff-modified: #e3a048;
+  --color-diff-hunk-header-bg: #16181d;
+}
+
+/* ── Espresso: warm dark ──────────────────────────────────────────────────── */
+:root[data-theme='espresso'] {
+  color-scheme: dark;
+  --accent-strength-text: 85%;
+  --accent-strength-bg: 26%;
+  --accent-strength-bg2: 22%;
+  --accent-strength-strong: 38%;
+  --accent-strength-border: 70%;
+
+  --color-bg-opaque: #161412;
+  --color-bg-chrome: #1b1916;
+  --color-bg-card: #1e1b18;
+  --color-bg-primary: #1e1b18;
+  --color-bg-secondary: #1a1815;
+  --color-bg-tertiary: #121110;
+  --color-bg-input: #211e1b;
+  --color-bg-control: #26231f;
+  --color-bg-overlay: #26231f;
+  --color-bg-hover: #2e2a25;
+  --color-bg-row-hover: #23201c;
+  --color-bg-active: #2c2824;
+  --color-border: #2b2723;
+  --color-border-card: #322d28;
+  --color-border-strong: #38332d;
+  --color-border-kbd: #433d36;
+  --color-line: #5c554c;
+  --color-divider: #26231f;
+
+  --color-text-primary: #ede6dd;
+  --color-text-secondary: #d2c9be;
+  --color-text-tertiary: #bdb3a7;
+  --color-text-muted: #a39889;
+  --color-text-faint: #908576;
+  --color-text-disabled: #665d53;
+  --color-text-on-accent: #14110e;
+
+  --color-success: #7fcf6e;
+  --color-success-subtle: #18231a;
+  --color-success-text: #a8dca0;
+  --color-danger: #ee7a66;
+  --color-danger-subtle: #2e1a17;
+  --color-danger-text: #f2a596;
+  --color-warning: #e6a85a;
+  --color-warning-subtle: #2e2414;
+  --color-warning-text: #f1c88e;
+  --color-warning-border: #5e4826;
+  --color-info: #e4bce8;
+  --color-info-subtle: #2a1d2a;
+
+  --color-diff-added-bg: #1c2616;
+  --color-diff-added-text: #d3efc8;
+  --color-diff-added-bg-unstaged: #171b13;
+  --color-diff-removed-bg: #2e1a17;
+  --color-diff-removed-text: #f5cdc4;
+  --color-diff-removed-bg-unstaged: #201614;
+  --color-diff-modified: #e6a85a;
+  --color-diff-hunk-header-bg: #221f1b;
+}
+
+/* ── Daylight: flat light (separate from the existing glassy 'light') ─────── */
+:root[data-theme='daylight'] {
+  color-scheme: light;
+  --color-bg-opaque: #f6f7f9;
+  --color-bg-chrome: #eef0f3;
+  --color-bg-card: #ffffff;
+  --color-bg-primary: #ffffff;
+  --color-bg-secondary: #f7f8fa;
+  --color-bg-tertiary: #fafbfc;
+  --color-bg-input: #ffffff;
+  --color-bg-control: #ffffff;
+  --color-bg-overlay: #ffffff;
+  --color-bg-hover: #eef0f3;
+  --color-bg-row-hover: #f3f5f8;
+  --color-bg-active: #e3e7ee;
+  --color-border: #e1e4e9;
+  --color-border-card: #dadde3;
+  --color-border-strong: #d3d7de;
+  --color-border-kbd: #c9ced6;
+  --color-line: #b8bec8;
+  --color-divider: #eef0f3;
+
+  --color-text-primary: #16181c;
+  --color-text-secondary: #33373e;
+  --color-text-tertiary: #474c54;
+  --color-text-muted: #5e636b;
+  --color-text-faint: #6b7079;
+  --color-text-disabled: #9aa0a9;
+  --color-text-on-accent: #ffffff;
+
+  --color-success: #1a7f37;
+  --color-success-subtle: #e6f6ea;
+  --color-success-text: #1a7f37;
+  --color-danger: #cf222e;
+  --color-danger-subtle: #fce8ea;
+  --color-danger-text: #cf222e;
+  --color-warning: #9a6700;
+  --color-warning-subtle: #fff4d6;
+  --color-warning-text: #7a5200;
+  --color-warning-border: #e8c877;
+  --color-info: #7b2e9a;
+  --color-info-subtle: #f5eafb;
+
+  --color-diff-added-bg: #e6f6ea;
+  --color-diff-added-text: #0f5323;
+  --color-diff-added-bg-unstaged: #f4faf6;
+  --color-diff-removed-bg: #fce8ea;
+  --color-diff-removed-text: #82071e;
+  --color-diff-removed-bg-unstaged: #fdf5f6;
+  --color-diff-modified: #9a6700;
+  --color-diff-hunk-header-bg: #f1f3f6;
+}
+
+/* ── Accents: a dark-theme and a light-theme value each ───────────────────── */
+:root[data-accent='blue']   { --accent-dark: #6ea8fe; --accent-light: #2f6fdb; }
+:root[data-accent='violet'] { --accent-dark: #b48cf2; --accent-light: #7c4ddb; }
+:root[data-accent='green']  { --accent-dark: #56d364; --accent-light: #1a7f37; }
+:root[data-accent='orange'] { --accent-dark: #f0a56b; --accent-light: #c25e0a; }
+:root[data-accent='pink']   { --accent-dark: #f28cc4; --accent-light: #c2347f; }
+:root[data-accent='teal']   { --accent-dark: #56c7d6; --accent-light: #0e7c8a; }
+:root[data-theme='graphite'], :root[data-theme='espresso'] { --color-accent: var(--accent-dark, #6ea8fe); }
+:root[data-theme='daylight'] { --color-accent: var(--accent-light, #2f6fdb); }
+
+/* ── Fonts ────────────────────────────────────────────────────────────────── */
+:root[data-ui-font='inter']   { --font-family-ui: Inter, system-ui, sans-serif; }
+:root[data-ui-font='plex']    { --font-family-ui: 'IBM Plex Sans', system-ui, sans-serif; }
+:root[data-ui-font='grotesk'] { --font-family-ui: 'Space Grotesk', system-ui, sans-serif; }
+:root[data-ui-font='system']  { --font-family-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif; }
+:root[data-code-font='jetbrains'] { --font-family-mono: 'JetBrains Mono', ui-monospace, monospace; }
+:root[data-code-font='plexmono']  { --font-family-mono: 'IBM Plex Mono', ui-monospace, monospace; }
+:root[data-code-font='fira']      { --font-family-mono: 'Fira Code', ui-monospace, monospace; }
+:root[data-code-font='system']    { --font-family-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+/* Ligatures switch (Settings → Appearance → Fonts) */
+:root[data-ligatures='off'] { --font-ligatures: none; }   /* NEW: apply with font-variant-ligatures: var(--font-ligatures, normal) on code */
+
+/* ── Text size: scales the existing --font-size-* steps ───────────────────── */
+:root { --text-scale: 1; }                                  /* NEW */
+:root[data-text-size='small'] { --text-scale: 0.92; }
+:root[data-text-size='large'] { --text-scale: 1.12; }
+:root[data-text-size] {
+  --font-size-xs: calc(11px * var(--text-scale));
+  --font-size-sm: calc(12px * var(--text-scale));
+  --font-size-md: calc(13px * var(--text-scale));
+  --font-size-lg: calc(15px * var(--text-scale));
+}
+
+/* ── Density: scales the existing --spacing-* steps and row heights ───────── */
+:root { --density: 1; }                                     /* NEW */
+:root[data-density='compact'] { --density: 0.75; }
+:root[data-density='roomy']   { --density: 1.3; }
+:root[data-density] {
+  --spacing-1: calc(4px * var(--density));
+  --spacing-2: calc(8px * var(--density));
+  --spacing-3: calc(12px * var(--density));
+  --spacing-4: calc(16px * var(--density));
+  --spacing-5: calc(20px * var(--density));
+  --spacing-6: calc(24px * var(--density));
+  --spacing-8: calc(32px * var(--density));
+  --row-height: calc(34px * var(--density));
+  --titlebar-height: calc(52px * var(--density));
+  --control-height: calc(30px * var(--density));        /* NEW: buttons */
+  --control-height-sm: calc(26px * var(--density));     /* NEW: buttons in section headers */
+}
+
+/* ── Corners: scales the existing --radius-* steps ────────────────────────── */
+:root { --corner-scale: 1; }                                /* NEW */
+:root[data-corners='sharp'] { --corner-scale: 0.25; }
+:root[data-corners='round'] { --corner-scale: 1.7; }
+:root[data-corners] {
+  --radius-xs: calc(2px * var(--corner-scale));
+  --radius-sm: calc(4px * var(--corner-scale));
+  --radius-md: calc(6px * var(--corner-scale));
+  --radius-lg: calc(10px * var(--corner-scale));
+  --radius-xl: calc(12px * var(--corner-scale));
+}
+
+/* ── Motion (SPEC §10) ────────────────────────────────────────────────────── */
+:root {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);               /* NEW: one curve for everything */
+  --duration-state: 160ms;   /* NEW: colour, opacity, rotation, selection */
+  --duration-reveal: 200ms;  /* NEW: things unfolding (inline diff, group) */
+  --duration-panel: 260ms;   /* NEW: side panels, switching views */
+  --duration-menu: 140ms;    /* NEW: menus and popovers */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-state: 0ms; --duration-reveal: 0ms; --duration-panel: 0ms; --duration-menu: 0ms; }
+}
