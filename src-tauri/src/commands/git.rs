@@ -398,7 +398,9 @@ pub async fn fetch(
     remote: String,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry.with_repo(&path, |repo| remote::fetch(repo, &remote, creds))?)
+    Ok(registry
+        .detached(&path, move |repo| remote::fetch(repo, &remote, creds))
+        .await?)
 }
 
 #[tauri::command]
@@ -410,7 +412,9 @@ pub async fn pull(
     remote: String,
 ) -> AppResult<PullOutcome> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry.with_repo(&path, |repo| remote::pull(repo, &remote, creds))?)
+    Ok(registry
+        .detached(&path, move |repo| remote::pull(repo, &remote, creds))
+        .await?)
 }
 
 #[tauri::command]
@@ -424,7 +428,9 @@ pub async fn push(
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
     let force = force.unwrap_or(false);
-    Ok(registry.with_repo(&path, |repo| remote::push(repo, &remote, creds, force))?)
+    Ok(registry
+        .detached(&path, move |repo| remote::push(repo, &remote, creds, force))
+        .await?)
 }
 
 /// Push any local branch (the Branches view's "Publish to <forge>").
@@ -438,9 +444,11 @@ pub async fn push_branch(
     branch: String,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry.with_repo(&path, |repo| {
-        remote::push_branch(repo, &remote, &branch, creds, false)
-    })?)
+    Ok(registry
+        .detached(&path, move |repo| {
+            remote::push_branch(repo, &remote, &branch, creds, false)
+        })
+        .await?)
 }
 
 /// Switch to a remote branch via a local tracking copy; returns its name.

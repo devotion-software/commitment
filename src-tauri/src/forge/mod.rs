@@ -348,11 +348,19 @@ pub(crate) fn unsupported(what: &str) -> CommitmentError {
     CommitmentError::Refused(format!("{what} isn't available for this forge yet."))
 }
 
+/// The shared HTTP client: one connection pool for every forge request, so
+/// they reuse connections instead of a fresh TLS handshake each. (A
+/// `reqwest::Client` is a cheap handle to the pool.)
 pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let client = reqwest::Client::builder()
         .user_agent("commitment")
         .build()
-        .map_err(|e| CommitmentError::Network(e.to_string()))
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    Ok(CLIENT.get_or_init(|| client).clone())
 }
 
 #[cfg(test)]

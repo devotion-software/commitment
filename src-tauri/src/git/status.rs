@@ -43,9 +43,18 @@ fn worktree_status(s: Status) -> Option<FileStatus> {
     }
 }
 
+/// Above this many changed files the +/− counts are skipped (they'd mean
+/// diffing every file on every refresh); the files still list.
+const STAT_FILE_LIMIT: usize = 1000;
+/// Files bigger than this count as binary for the +/− counts.
+const STAT_MAX_FILE_BYTES: i64 = 512 * 1024;
+
 /// Lines added and deleted per path (keyed by new path, else old path) in a
 /// diff — `git diff --numstat`. Binary files count as zero.
 fn line_stats(diff: &mut Diff) -> Result<HashMap<String, (usize, usize)>, CommitmentError> {
+    if diff.deltas().len() > STAT_FILE_LIMIT {
+        return Ok(HashMap::new());
+    }
     let mut find = DiffFindOptions::new();
     find.renames(true);
     diff.find_similar(Some(&mut find))?;
@@ -81,14 +90,15 @@ fn status_line_stats(repo: &Repository) -> Result<(SideStats, SideStats), Commit
     };
     let index = repo.index()?;
     let mut opts = DiffOptions::new();
-    opts.context_lines(0);
+    opts.context_lines(0).max_size(STAT_MAX_FILE_BYTES);
     let mut staged = repo.diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?;
 
     let mut opts = DiffOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
-        .context_lines(0);
+        .context_lines(0)
+        .max_size(STAT_MAX_FILE_BYTES);
     let mut unstaged = repo.diff_index_to_workdir(Some(&index), Some(&mut opts))?;
 
     Ok((line_stats(&mut staged)?, line_stats(&mut unstaged)?))

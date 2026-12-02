@@ -178,6 +178,25 @@ impl RepoRegistry {
         f(&repo)
     }
 
+    /// Run `f` on a fresh handle to the repository at `path`, on a blocking
+    /// thread and without the registry's lock: for long network operations
+    /// (fetch, pull, push), so status and diffs aren't held up meanwhile.
+    /// (libgit2 handles are independent; its own lock files guard writes.)
+    pub async fn detached<T: Send + 'static>(
+        &self,
+        path: &str,
+        f: impl FnOnce(&Repository) -> Result<T, CommitmentError> + Send + 'static,
+    ) -> Result<T, CommitmentError> {
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || {
+            let repo =
+                Repository::open(&path).map_err(|_| CommitmentError::RepoNotFound(path.clone()))?;
+            f(&repo)
+        })
+        .await
+        .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?
+    }
+
     /// Run `f` with a locked mutable reference to the repository at `path`.
     /// Needed for operations that take `&mut Repository` (stash, rebase).
     pub fn with_repo_mut<T>(
