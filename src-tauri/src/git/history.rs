@@ -11,10 +11,10 @@ use super::memo::Memo;
 
 /// A commit's +/− line counts (fixed for a commit id), reused across refreshes.
 static COMMIT_STATS: Memo<Oid, (usize, usize)> = Memo::new(20_000);
-use super::diff::build_all_file_diffs;
+use super::diff::{build_file_diff, delta_status};
 use super::dto::{
-    BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
-    RemoteOverview, UnpushedCommit,
+    BranchComparison, CommitFile, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge,
+    RefKind, RefLabel, RemoteOverview, UnpushedCommit,
 };
 use crate::error::CommitmentError;
 
@@ -487,7 +487,11 @@ pub fn get_commit(repo: &Repository, oid_str: &str) -> Result<CommitInfo, Commit
 
 /// Diff a commit against its first parent (or the empty tree for a root commit),
 /// returning every changed file.
-pub fn get_commit_diff(repo: &Repository, oid_str: &str) -> Result<Vec<FileDiff>, CommitmentError> {
+/// Files bigger than this show as binary in History (no line diff).
+const COMMIT_DIFF_MAX_FILE_BYTES: i64 = 1024 * 1024;
+
+/// The diff a commit made against its first parent, with renames detected.
+fn commit_diff<'r>(repo: &'r Repository, oid_str: &str) -> Result<git2::Diff<'r>, CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
     let commit = repo.find_commit(oid)?;
     let tree = commit.tree()?;
@@ -496,12 +500,60 @@ pub fn get_commit_diff(repo: &Repository, oid_str: &str) -> Result<Vec<FileDiff>
         Err(_) => None,
     };
     let mut opts = git2::DiffOptions::new();
-    opts.context_lines(3);
+    opts.context_lines(3).max_size(COMMIT_DIFF_MAX_FILE_BYTES);
     let mut diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
     // Detect renames/copies so a moved file shows as a single Renamed entry
-    // (with its old path) rather than an add + delete pair.
-    diff.find_similar(None)?;
-    build_all_file_diffs(&diff)
+    // (with its old path) rather than an add + delete pair. Bounded, so a
+    // huge commit doesn't compare every add with every delete.
+    let mut find = git2::DiffFindOptions::new();
+    find.renames(true).rename_limit(1000);
+    diff.find_similar(Some(&mut find))?;
+    Ok(diff)
+}
+
+/// The files a commit changed, with their +/− counts (History's file list).
+pub fn get_commit_files(repo: &Repository, oid: &str) -> Result<Vec<CommitFile>, CommitmentError> {
+    let diff = commit_diff(repo, oid)?;
+    let mut out = Vec::with_capacity(diff.deltas().len());
+    for (idx, delta) in diff.deltas().enumerate() {
+        let new_path = delta
+            .new_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let old_path = delta
+            .old_file()
+            .path()
+            .map(|p| p.to_string_lossy().into_owned());
+        let (binary, additions, deletions) = match git2::Patch::from_diff(&diff, idx)? {
+            Some(patch) => {
+                let binary = patch.delta().flags().contains(git2::DiffFlags::BINARY);
+                let (_, add, del) = patch.line_stats()?;
+                (binary, add, del)
+            }
+            None => (true, 0, 0),
+        };
+        let path = new_path.clone().or(old_path.clone()).unwrap_or_default();
+        out.push(CommitFile {
+            old_path: old_path.filter(|op| Some(op.as_str()) != new_path.as_deref()),
+            path,
+            status: delta_status(delta.status()),
+            binary,
+            additions,
+            deletions,
+        });
+    }
+    Ok(out)
+}
+
+/// One file's diff in a commit (opened in History's file list).
+pub fn get_commit_file_diff(
+    repo: &Repository,
+    oid: &str,
+    file: &str,
+) -> Result<FileDiff, CommitmentError> {
+    let diff = commit_diff(repo, oid)?;
+    build_file_diff(&diff, file)?
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("{file} isn't in this commit")))
 }
 
 #[cfg(test)]
@@ -792,7 +844,7 @@ mod tests {
             .commit(Some("HEAD"), &sig, &sig, "rename it", &tree, &[&head])
             .unwrap();
 
-        let diffs = get_commit_diff(&repo, &oid.to_string()).unwrap();
+        let diffs = get_commit_files(&repo, &oid.to_string()).unwrap();
         // Rename detection collapses add+delete into a single Renamed entry.
         let renamed = diffs
             .iter()
@@ -808,9 +860,12 @@ mod tests {
         let (_tmp, path) = init_repo();
         let repo = Repository::open(&path).unwrap();
         let oid = commit_file(&repo, "a.txt", "hello\nworld\n", "root");
-        let diffs = get_commit_diff(&repo, &oid).unwrap();
-        assert_eq!(diffs.len(), 1);
-        assert_eq!(diffs[0].path, "a.txt");
+        let files = get_commit_files(&repo, &oid).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "a.txt");
+        assert_eq!((files[0].additions, files[0].deletions), (2, 0));
+        let diff = get_commit_file_diff(&repo, &oid, "a.txt").unwrap();
+        assert_eq!(diff.hunks[0].lines.len(), 2);
     }
 
     #[test]

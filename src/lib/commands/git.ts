@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  CommitFile,
   UnpushedCommit,
   RemoteOverview,
   Person,
@@ -254,8 +255,14 @@ export function getCommit(path: string, oid: string): Promise<CommitInfo> {
   return invoke<CommitInfo>('get_commit', { path, oid });
 }
 
-export function getCommitDiff(path: string, oid: string): Promise<FileDiff[]> {
-  return invoke<FileDiff[]>('get_commit_diff', { path, oid });
+/** The files a commit changed, with +/− counts (no lines). */
+export function getCommitFiles(path: string, oid: string): Promise<CommitFile[]> {
+  return invoke<CommitFile[]>('get_commit_files', { path, oid });
+}
+
+/** One file's diff in a commit. */
+export function getCommitFileDiff(path: string, oid: string, file: string): Promise<FileDiff> {
+  return invoke<FileDiff>('get_commit_file_diff', { path, oid, file });
 }
 
 export function searchCommits(path: string, query: string, limit?: number): Promise<CommitInfo[]> {

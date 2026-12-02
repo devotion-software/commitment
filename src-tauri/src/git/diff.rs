@@ -12,7 +12,7 @@ use git2::{Diff, DiffOptions, Patch, Repository};
 use super::dto::{DiffHunk, DiffLine, DiffLineKind, FileDiff, FileStatus};
 use crate::error::CommitmentError;
 
-fn delta_status(status: git2::Delta) -> FileStatus {
+pub(crate) fn delta_status(status: git2::Delta) -> FileStatus {
     match status {
         git2::Delta::Added | git2::Delta::Untracked => FileStatus::New,
         git2::Delta::Deleted => FileStatus::Deleted,
@@ -125,7 +125,7 @@ pub(crate) fn build_file_diff(
     Ok(None)
 }
 
-/// Build `FileDiff`s for every delta in `diff` (used for whole-commit diffs).
+/// Build `FileDiff`s for every delta in `diff` (stashes, staged snapshots).
 pub fn build_all_file_diffs(diff: &Diff) -> Result<Vec<FileDiff>, CommitmentError> {
     let count = diff.deltas().count();
     let mut out = Vec::with_capacity(count);

@@ -3,6 +3,7 @@ import type {
   BisectState,
   BranchComparison,
   BranchInfo,
+  CommitFile,
   CommitGraph,
   CommitInfo,
   ConflictFile,
@@ -60,7 +61,8 @@ export type ChangesSection = 'changed' | 'staged' | 'committed' | 'remote';
 /** The currently-inspected commit in the history view. */
 export interface CommitDetail {
   info: CommitInfo;
-  diffs: FileDiff[];
+  /** The files it changed (each one's diff loads when opened). */
+  files: CommitFile[];
   signature: import('$lib/types').SignatureStatus | null;
 }
 
@@ -393,23 +395,41 @@ export class RepoStore {
     }
   }
 
-  /** Select a commit in the history view and load its full diff. */
+  /** Diffs of the selected commit's files, by path, as they're opened. */
+  commitFileDiffs = $state.raw<Record<string, FileDiff | 'error'>>({});
+
+  /** Select a commit in the history view and load its file list. */
   async selectCommit(oid: string): Promise<void> {
     this.selectedCommit = oid;
     try {
-      const [info, diffs, signature] = await Promise.all([
+      const [info, files, signature] = await Promise.all([
         git.getCommit(this.path, oid),
-        git.getCommitDiff(this.path, oid),
+        git.getCommitFiles(this.path, oid),
         adv.getSignatureStatus(this.path, oid).catch(() => null),
       ]);
       // Arrowing on through History can overtake a slow commit.
       if (this.selectedCommit !== oid) return;
-      this.commitDetail = { info, diffs, signature };
+      this.commitFileDiffs = {};
+      this.commitDetail = { info, files, signature };
     } catch (e) {
       if (this.selectedCommit !== oid) return;
       this.error = errorMessage(e);
       this.commitDetail = null;
     }
+  }
+
+  /** Load one of the selected commit's files' diff (once). */
+  async loadCommitFileDiff(file: string): Promise<void> {
+    const oid = this.selectedCommit;
+    if (!oid || this.commitFileDiffs[file]) return;
+    let diff: FileDiff | 'error';
+    try {
+      diff = await git.getCommitFileDiff(this.path, oid, file);
+    } catch {
+      diff = 'error';
+    }
+    if (this.selectedCommit === oid)
+      this.commitFileDiffs = { ...this.commitFileDiffs, [file]: diff };
   }
 
   /** True once a refresh has been attempted (success or failure), so the view's

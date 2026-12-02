@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::error::AppResult;
 use crate::git::dto::{
-    BranchComparison, CommitGraph, CommitInfo, FileDiff, RemoteOverview, UnpushedCommit,
+    BranchComparison, CommitFile, CommitGraph, CommitInfo, FileDiff, RemoteOverview, UnpushedCommit,
 };
 use crate::git::{history, RepoRegistry};
 
@@ -51,13 +51,27 @@ pub fn get_commit(
     Ok(registry.with_repo(&path, |repo| history::get_commit(repo, &oid))?)
 }
 
+/// The files a commit changed, with +/− counts (no lines).
 #[tauri::command(async)]
-pub fn get_commit_diff(
+pub fn get_commit_files(
     registry: State<RepoRegistry>,
     path: String,
     oid: String,
-) -> AppResult<Vec<FileDiff>> {
-    Ok(registry.with_repo(&path, |repo| history::get_commit_diff(repo, &oid))?)
+) -> AppResult<Vec<CommitFile>> {
+    Ok(registry.with_repo(&path, |repo| history::get_commit_files(repo, &oid))?)
+}
+
+/// One file's diff in a commit.
+#[tauri::command(async)]
+pub fn get_commit_file_diff(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    file: String,
+) -> AppResult<FileDiff> {
+    Ok(registry.with_repo(&path, |repo| {
+        history::get_commit_file_diff(repo, &oid, &file)
+    })?)
 }
 
 #[tauri::command(async)]

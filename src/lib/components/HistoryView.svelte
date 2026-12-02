@@ -141,7 +141,7 @@
   async function pick(oid: string) {
     openFile = null;
     await repo.selectCommit(oid);
-    openFile = repo.commitDetail?.diffs[0]?.path ?? null;
+    openFile = repo.commitDetail?.files[0]?.path ?? null;
   }
 
   // Opening History with nothing chosen (or a commit no longer listed, e.g.
@@ -160,11 +160,22 @@
     const d = detail;
     if (!d) return;
     untrack(() => {
-      if (!openFile || !d.diffs.some((f) => f.path === openFile)) {
-        openFile = d.diffs[0]?.path ?? null;
+      if (!openFile || !d.files.some((f) => f.path === openFile)) {
+        openFile = d.files[0]?.path ?? null;
       }
     });
   });
+
+  // The open file's diff is fetched when it's opened (a commit can change
+  // thousands of files; their lines aren't loaded up front).
+  $effect(() => {
+    const f = openFile;
+    if (f && detail) untrack(() => void repo.loadCommitFileDiff(f));
+  });
+  const openDiff = (path: string) => {
+    const d = repo.commitFileDiffs[path];
+    return d && d !== 'error' ? d : null;
+  };
 
   function onListKeydown(e: KeyboardEvent) {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
@@ -218,19 +229,8 @@
       : { label: `On ${remote}`, kind: 'pushed' };
   });
 
-  function counts(d: FileDiff): { add: number; del: number } {
-    let add = 0;
-    let del = 0;
-    for (const h of d.hunks)
-      for (const l of h.lines) {
-        if (l.kind === 'addition') add += 1;
-        else if (l.kind === 'deletion') del += 1;
-      }
-    return { add, del };
-  }
-
   function stepFile(dir: 1 | -1) {
-    const files = detail?.diffs ?? [];
+    const files = detail?.files ?? [];
     if (!files.length) return;
     const i = files.findIndex((f) => f.path === openFile);
     const next = files[Math.min(files.length - 1, Math.max(0, i < 0 ? 0 : i + dir))];
@@ -254,7 +254,7 @@
       stepFile(e.key === ']' ? 1 : -1);
     } else if (plain && e.key === 'Enter' && e.shiftKey && openFile) {
       e.preventDefault();
-      fullDiff = detail?.diffs.find((f) => f.path === openFile) ?? null;
+      fullDiff = openDiff(openFile);
     } else if (
       plain &&
       e.key === 'Enter' &&
@@ -622,17 +622,16 @@
 
         <div class="detail-scroll">
           <div class="files-head">
-            <span class="label">{plural(detail.diffs.length, 'file')} changed</span>
+            <span class="label">{plural(detail.files.length, 'file')} changed</span>
             <span class="hint">
               <Kbd single chord="[" />
               <Kbd single chord="]" /> prev / next file
             </span>
           </div>
           <div class="files">
-            {#each detail.diffs as d (d.path)}
+            {#each detail.files as d (d.path)}
               {@const word = statusWord(d.status)}
               {@const parts = fileParts(d.path)}
-              {@const c = counts(d)}
               {@const open = openFile === d.path}
               <div class="file" class:open>
                 <button
@@ -657,18 +656,29 @@
                     {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
                   </span>
                   <span class="stat">
-                    {#if c.add}<span class="add">+{c.add}</span>{/if}
-                    {#if c.del}<span class="del">−{c.del}</span>{/if}
+                    {#if d.additions}<span class="add">+{d.additions}</span>{/if}
+                    {#if d.deletions}<span class="del">−{d.deletions}</span>{/if}
                   </span>
                 </button>
                 {#if open}
+                  {@const loaded = openDiff(d.path)}
                   <div class="file-diff" transition:reveal>
                     <div class="file-diff-body">
-                      <DiffViewer diff={d} showHeader={false} />
+                      {#if loaded}
+                        <DiffViewer diff={loaded} showHeader={false} />
+                      {:else}
+                        <p class="file-diff-wait">
+                          {repo.commitFileDiffs[d.path] === 'error'
+                            ? "Couldn't load this file's diff."
+                            : 'Loading…'}
+                        </p>
+                      {/if}
                     </div>
                     <div class="file-diff-foot">
-                      <ActionButton chord="Shift+Enter" onclick={() => (fullDiff = d)}
-                        >Open full diff</ActionButton
+                      <ActionButton
+                        chord="Shift+Enter"
+                        disabled={!loaded}
+                        onclick={() => (fullDiff = loaded)}>Open full diff</ActionButton
                       >
                       <ActionButton onclick={() => repo.showFileHistory(d.path)}
                         >File history</ActionButton
@@ -1210,6 +1220,12 @@
   .file-diff {
     border-top: 1px solid var(--color-border);
     background: var(--color-bg-tertiary);
+  }
+  .file-diff-wait {
+    margin: 0;
+    padding: var(--spacing-3);
+    color: var(--color-text-faint);
+    font-size: var(--font-size-sm);
   }
   .file-diff-body {
     max-height: 360px;

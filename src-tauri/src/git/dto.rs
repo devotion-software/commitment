@@ -333,6 +333,19 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
+/// A file a commit changed: its +/− counts, not its lines (History lists
+/// these, and fetches one file's diff when it's opened).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitFile {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: FileStatus,
+    pub binary: bool,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {

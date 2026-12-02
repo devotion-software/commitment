@@ -88,13 +88,40 @@ function setup(columns = 2, withDetail = false) {
         timestamp: 0,
         parents: [],
       },
-      diffs: [
-        { path: 'src/a.ts', status: 'modified', hunks: [] } as unknown as FileDiff,
-        { path: 'src/b.ts', status: 'new', hunks: [] } as unknown as FileDiff,
+      files: [
+        {
+          path: 'src/a.ts',
+          oldPath: null,
+          status: 'modified',
+          binary: false,
+          additions: 3,
+          deletions: 1,
+        },
+        {
+          path: 'src/b.ts',
+          oldPath: null,
+          status: 'new',
+          binary: false,
+          additions: 2,
+          deletions: 0,
+        },
       ],
       signature: null,
     } as unknown as RepoStore['commitDetail'];
   }
+  // Opened files' diffs load on demand: answer from the fixture.
+  vi.spyOn(repo, 'loadCommitFileDiff').mockImplementation(async (file: string) => {
+    repo.commitFileDiffs = {
+      ...repo.commitFileDiffs,
+      [file]: {
+        path: file,
+        oldPath: null,
+        status: 'modified',
+        binary: false,
+        hunks: [],
+      } as FileDiff,
+    };
+  });
   render(HistoryView, { props: { repo } });
   return repo;
 }
@@ -222,6 +249,10 @@ describe('HistoryView', () => {
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
     expect(within(panel).getByText('Committed · not on GitHub yet')).toBeInTheDocument();
     expect(within(panel).getByText('2 files changed')).toBeInTheDocument();
+    // Each file's +/− comes with the list; its lines load when it's opened.
+    expect(within(panel).getByText('+3')).toBeInTheDocument();
+    expect(repo.loadCommitFileDiff).toHaveBeenCalledWith('src/a.ts');
+    expect(repo.loadCommitFileDiff).not.toHaveBeenCalledWith('src/b.ts');
     const [first, second] = within(panel)
       .getAllByRole('button', { expanded: true })
       .concat(within(panel).getAllByRole('button', { expanded: false }));

@@ -266,6 +266,17 @@ export interface DiffHunk {
   lines: DiffLine[];
 }
 
+/** A file a commit changed: +/− counts, not lines (its diff loads when
+ *  opened). */
+export interface CommitFile {
+  path: string;
+  oldPath: string | null;
+  status: FileStatus;
+  binary: boolean;
+  additions: number;
+  deletions: number;
+}
+
 export interface FileDiff {
   path: string;
   oldPath: string | null;
