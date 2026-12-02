@@ -926,6 +926,17 @@
     margin: 0;
     padding: 0;
   }
+  /* A row at the card's rounded corner rounds with it, so the selection tint
+     and its accent bar (an inset shadow, which follows the radius) curve
+     with the corner instead of being cropped by it. */
+  .list-card > .commit-rows:first-child .rows > li:first-child {
+    border-top-left-radius: calc(var(--radius-xl) - 1px);
+    border-top-right-radius: calc(var(--radius-xl) - 1px);
+  }
+  .list-card > .commit-rows:last-child .rows > li:last-child {
+    border-bottom-left-radius: calc(var(--radius-xl) - 1px);
+    border-bottom-right-radius: calc(var(--radius-xl) - 1px);
+  }
   .commit-row {
     display: flex;
     align-items: center;

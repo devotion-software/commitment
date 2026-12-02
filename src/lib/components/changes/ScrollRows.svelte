@@ -83,6 +83,11 @@
     overflow: hidden;
     border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
   }
+  /* …and the last row rounds with it, so its selection tint and accent bar
+     (an inset shadow, which follows the radius) curve with the corner. */
+  .wrap:last-child :global(ul > li:last-child) {
+    border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  }
 
   /* Ten rows of `--row-height` plus their 1px dividers. */
   .scroller {

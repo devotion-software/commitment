@@ -865,6 +865,13 @@
   .card-note {
     color: var(--color-text-faint);
   }
+  /* A row at the card's rounded corner rounds with it, so the selection tint
+     and its accent bar (an inset shadow, which follows the radius) curve
+     with the corner instead of being cropped by it. */
+  .card > .row:last-child {
+    border-bottom-left-radius: calc(var(--radius-xl) - 1px);
+    border-bottom-right-radius: calc(var(--radius-xl) - 1px);
+  }
   .row {
     display: flex;
     align-items: center;
