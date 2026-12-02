@@ -1,7 +1,9 @@
 <!--
   ViewsSidebar — the left column of a repository window (SPEC §2): the five
   views with their counts and keycaps, then Settings and All shortcuts at the
-  bottom. ↑/↓ move between the items, Enter or a click opens one.
+  bottom. ↑/↓ open each view as they reach it (the keyboard stays here);
+  Enter or a click opens one and moves into it. Settings only opens on Enter
+  or a click.
 -->
 <script lang="ts">
   import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
@@ -13,8 +15,8 @@
 
   interface Props {
     repo: RepoStore;
-    /** Open a view (runs the same action as its shortcut). */
-    onView: (_view: ViewMode) => void;
+    /** Open a view; `focus` also moves the keyboard into its list. */
+    onView: (_view: ViewMode, _focus: boolean) => void;
     onSettings: () => void;
     onShortcuts: () => void;
   }
@@ -87,7 +89,7 @@
     const item = items[i];
     if (!item) return;
     if (item.id === 'settings') onSettings();
-    else onView(item.id);
+    else onView(item.id, true);
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -97,6 +99,8 @@
       select: (i) => {
         cursor = i;
         focusListItem(listEl, i);
+        const item = items[i];
+        if (item && item.id !== 'settings') onView(item.id, false);
       },
       activate,
     });

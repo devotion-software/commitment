@@ -65,6 +65,9 @@ History, Branches, Stashes, Pull requests.
   These single letters only fire when you're not typing and the focused list
   doesn't use the key itself.
 - Current view: `--color-bg-active` background, semibold.
+- ↑/↓ open each view as the cursor reaches it (the keyboard stays in the
+  sidebar); ⏎ or a click opens it and moves into its list. Settings opens
+  only on ⏎ or a click.
 - Bottom: **Settings** ⌘, and **All shortcuts ?** (existing `KeyboardHelp`).
 - Collapsible: ⌘B (`toggle-sidebar`) or the sidebar icon button at the left of
   the title bar hides / shows it; remembered between launches.

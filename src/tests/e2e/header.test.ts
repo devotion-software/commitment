@@ -246,20 +246,25 @@ describe('ViewsSidebar', () => {
   it('clicking a view opens it; Settings and All shortcuts have their own actions', async () => {
     const { onView, onSettings, onShortcuts } = setup();
     await fireEvent.click(screen.getByRole('button', { name: /Stashes/ }));
-    expect(onView).toHaveBeenCalledWith('stashes');
+    expect(onView).toHaveBeenCalledWith('stashes', true);
     await fireEvent.click(screen.getByRole('button', { name: /Settings/ }));
     expect(onSettings).toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: /All shortcuts/ }));
     expect(onShortcuts).toHaveBeenCalled();
   });
 
-  it('arrows move between views and Enter opens one', async () => {
-    const { onView } = setup();
+  it('arrows open each view as they reach it, keeping the keyboard here; Enter moves in', async () => {
+    const { onView, onSettings } = setup();
     const changes = screen.getByRole('button', { name: /Changes/ });
     changes.focus();
     await fireEvent.keyDown(changes, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /History/ }));
+    expect(onView).toHaveBeenLastCalledWith('history', false);
     await fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
-    expect(onView).toHaveBeenCalledWith('history');
+    expect(onView).toHaveBeenLastCalledWith('history', true);
+    // Arrowing onto Settings doesn't open it.
+    await fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Settings/ }));
+    expect(onSettings).not.toHaveBeenCalled();
   });
 });

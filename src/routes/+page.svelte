@@ -912,7 +912,7 @@
         {#if panels.sidebar}
           <ViewsSidebar
             {repo}
-            onView={(v) => void showView(v)}
+            onView={(v, focus) => void (focus ? showViewByKey(v) : showView(v))}
             onSettings={() => openSettings('appearance')}
             onShortcuts={() => (helpOpen = true)}
           />

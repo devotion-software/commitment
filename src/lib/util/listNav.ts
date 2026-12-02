@@ -145,8 +145,10 @@ export function cycleRegionFocus(
 
 /**
  * Whether a view that just appeared may take keyboard focus: not while the
- * user is typing.
+ * user is typing, nor while they're arrowing through the views sidebar (each
+ * step there opens a view; the keyboard stays in the sidebar).
  */
 export function mayGrabFocus(): boolean {
-  return !isTextEntry(document.activeElement);
+  const active = document.activeElement;
+  return !isTextEntry(active) && !active?.closest('[data-focus-region="views"]');
 }
