@@ -5,6 +5,7 @@
   position: relative for the handle to anchor to its edge.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { usePanels, PANEL_CONFIG, type PanelKey } from '$lib/stores/panels.svelte';
 
   interface Props {
@@ -23,16 +24,40 @@
   const { panel, edge, placement = 'inside', label }: Props = $props();
   const panels = usePanels();
 
+  let handle = $state<HTMLDivElement>();
+
+  /** The panel's width as drawn. CSS can cap it below the stored width (a
+   *  max-width that leaves the neighbouring pane room, e.g. after the window
+   *  shrinks), so drags start from — and stay in step with — this, not the
+   *  stored value; otherwise the handle sits dead until the drag makes up the
+   *  difference. */
+  function drawnWidth(): number | null {
+    const w = handle?.parentElement?.getBoundingClientRect().width;
+    return w ? Math.round(w) : null;
+  }
+
+  /** After a change has rendered, pull the stored width back to what CSS
+   *  actually allowed. */
+  function syncToDrawn() {
+    void tick().then(() => {
+      const w = drawnWidth();
+      if (w !== null && Math.abs(w - panels.widths[panel]) > 1) panels.set(panel, w);
+    });
+  }
+
   let dragging = $state(false);
   let startX = 0;
   let startWidth = 0;
+  /** The widest the panel was drawn during this drag, once CSS capped it. */
+  let capped = Infinity;
 
   function onPointerDown(e: PointerEvent) {
     e.preventDefault();
     dragging = true;
     panels.dragging = true;
     startX = e.clientX;
-    startWidth = panels.widths[panel];
+    startWidth = drawnWidth() ?? panels.widths[panel];
+    capped = Infinity;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
 
@@ -40,23 +65,34 @@
     if (!dragging) return;
     const delta = e.clientX - startX;
     const next = edge === 'right' ? startWidth + delta : startWidth - delta;
-    panels.set(panel, next);
+    // Never run past the width CSS will draw, so reversing the drag
+    // responds at once.
+    panels.set(panel, Math.min(next, capped));
+    void tick().then(() => {
+      const w = drawnWidth();
+      if (w !== null && w < panels.widths[panel] - 1) {
+        capped = w;
+        panels.set(panel, w);
+      }
+    });
   }
 
   function onPointerUp(e: PointerEvent) {
     if (!dragging) return;
     dragging = false;
     panels.dragging = false;
+    syncToDrawn();
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
   }
 
   function onKeyDown(e: KeyboardEvent) {
     const step = (e.shiftKey ? 24 : 8) * (edge === 'right' ? 1 : -1);
+    const from = drawnWidth() ?? panels.widths[panel];
     if (e.key === 'ArrowLeft') {
-      panels.set(panel, panels.widths[panel] - step);
+      panels.set(panel, from - step);
       e.preventDefault();
     } else if (e.key === 'ArrowRight') {
-      panels.set(panel, panels.widths[panel] + step);
+      panels.set(panel, from + step);
       e.preventDefault();
     }
   }
@@ -66,6 +102,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
+  bind:this={handle}
   class="resizer resizer--{edge} resizer--{placement}"
   class:dragging
   role="separator"
