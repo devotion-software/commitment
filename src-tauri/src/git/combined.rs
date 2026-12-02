@@ -60,7 +60,9 @@ fn staged_deleted_head_lines(
     file: &str,
 ) -> Result<HashSet<u32>, CommitmentError> {
     let mut opts = DiffOptions::new();
-    opts.pathspec(file).context_lines(0);
+    opts.pathspec(file)
+        .disable_pathspec_match(true)
+        .context_lines(0);
     let tree = head_tree(repo)?;
     let index = repo.index()?;
     let diff = repo.diff_tree_to_index(tree.as_ref(), Some(&index), Some(&mut opts))?;
@@ -78,6 +80,7 @@ fn unstaged_added_workdir_lines(
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
         .pathspec(file)
+        .disable_pathspec_match(true)
         .context_lines(0);
     let diff = repo.diff_index_to_workdir(None, Some(&mut opts))?;
     collect_linenos(&diff, file, DiffLineKind::Addition, false)
@@ -616,6 +619,26 @@ mod tests {
         pred: impl Fn(&super::super::dto::DiffLine) -> bool,
     ) -> usize {
         fd.hunks[hunk].lines.iter().position(pred).unwrap()
+    }
+
+    #[test]
+    fn a_file_name_with_glob_characters_diffs_only_that_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a1.txt", "one\n", "a1");
+        commit_file(&repo, "a[1].txt", "one\n", "a[1]");
+        write_file(repo.workdir().unwrap(), "a1.txt", "one\nother\n");
+        write_file(repo.workdir().unwrap(), "a[1].txt", "one\nmine\n");
+
+        let fd = diff_file_full(&repo, "a[1].txt").unwrap();
+        assert_eq!(fd.path, "a[1].txt");
+        let added: Vec<_> = fd.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .map(|l| l.content.trim_end().to_string())
+            .collect();
+        assert_eq!(added, vec!["mine"]);
     }
 
     #[test]

@@ -141,6 +141,7 @@ pub(crate) fn diff_options(rel_path: &str) -> DiffOptions {
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
         .pathspec(rel_path)
+        .disable_pathspec_match(true)
         .context_lines(3);
     opts
 }

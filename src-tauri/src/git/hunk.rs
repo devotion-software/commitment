@@ -50,6 +50,7 @@ fn file_diff<'a>(
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
         .pathspec(file)
+        .disable_pathspec_match(true)
         .context_lines(3);
     let diff = if staged {
         let head_tree = match repo.head() {

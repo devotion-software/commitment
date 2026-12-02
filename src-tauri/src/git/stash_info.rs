@@ -223,14 +223,16 @@ pub fn stash_file_diff(
     let stash = repo.find_commit(Oid::from_str(oid)?)?;
     let base = stash.parent(0)?.tree()?;
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(path).context_lines(3);
+    opts.pathspec(path)
+        .disable_pathspec_match(true)
+        .context_lines(3);
     let d = repo.diff_tree_to_tree(Some(&base), Some(&stash.tree()?), Some(&mut opts))?;
     if let Some(f) = build_all_file_diffs(&d)?.into_iter().next() {
         return Ok(Some(f));
     }
     if let Some(untracked) = untracked_tree(&stash) {
         let mut opts = git2::DiffOptions::new();
-        opts.pathspec(path);
+        opts.pathspec(path).disable_pathspec_match(true);
         let d = repo.diff_tree_to_tree(None, Some(&untracked), Some(&mut opts))?;
         return Ok(build_all_file_diffs(&d)?.into_iter().next());
     }

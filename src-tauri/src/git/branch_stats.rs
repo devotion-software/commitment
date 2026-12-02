@@ -8,7 +8,19 @@ use std::collections::HashMap;
 use git2::{BranchType, Oid, Repository, Sort, StatusOptions};
 use serde::Serialize;
 
+use super::memo::Memo;
 use crate::error::CommitmentError;
+
+// Results by commit id (fixed content), reused across refreshes.
+static AHEAD_BEHIND: Memo<(Oid, Oid), Option<(usize, usize)>> = Memo::new(20_000);
+static CONTENT_MERGED: Memo<(Oid, Oid), bool> = Memo::new(20_000);
+static PATCH_IDS: Memo<Oid, Option<Oid>> = Memo::new(100_000);
+static AUTHORS: Memo<(Oid, Option<Oid>), Vec<AuthorCount>> = Memo::new(5_000);
+
+/// `graph_ahead_behind`, memoised.
+fn ahead_behind(repo: &Repository, a: Oid, b: Oid) -> Option<(usize, usize)> {
+    AHEAD_BEHIND.get_or((a, b), || repo.graph_ahead_behind(a, b).ok())
+}
 
 /// Commits walked per branch when counting authors — keeps big histories fast.
 const AUTHOR_WALK_LIMIT: usize = 500;
@@ -106,7 +118,6 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             targets
         })
         .unwrap_or_default();
-    let mut patch_ids = PatchIdCache::default();
     let stashes = stash_branches(repo);
     let checkouts = checkouts(repo);
 
@@ -123,7 +134,7 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             Ok(up) => {
                 let up_name = up.name().ok().flatten().map(str::to_string);
                 let div = match (tip, up.get().target()) {
-                    (Some(a), Some(b)) => repo.graph_ahead_behind(a, b).ok(),
+                    (Some(a), Some(b)) => ahead_behind(repo, a, b),
                     _ => None,
                 };
                 (up_name, false, div.map(|d| d.0), div.map(|d| d.1))
@@ -139,9 +150,9 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
 
         let is_base = base.as_deref() == Some(name.as_str());
         let (base_ahead, base_behind) = match (tip, base_oid) {
-            (Some(a), Some(b)) if !is_base => match repo.graph_ahead_behind(a, b) {
-                Ok((x, y)) => (Some(x), Some(y)),
-                Err(_) => (None, None),
+            (Some(a), Some(b)) if !is_base => match ahead_behind(repo, a, b) {
+                Some((x, y)) => (Some(x), Some(y)),
+                None => (None, None),
             },
             _ => (None, None),
         };
@@ -151,7 +162,7 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
 
         let (merge_state, merged_into) = match tip {
             Some(t) if !is_base && !merge_targets.is_empty() => {
-                match merge_state(repo, t, &merge_targets, &mut patch_ids) {
+                match merge_state(repo, t, &merge_targets) {
                     Some((state, into)) => (Some(state), Some(into)),
                     None => (Some(MergeState::NotMerged), None),
                 }
@@ -212,12 +223,10 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             _ => (None, None),
         };
         let (merge_state, merged_into) = match tip {
-            Some(t) if !merge_targets.is_empty() => {
-                match merge_state(repo, t, &merge_targets, &mut patch_ids) {
-                    Some((state, into)) => (Some(state), Some(into)),
-                    None => (Some(MergeState::NotMerged), None),
-                }
-            }
+            Some(t) if !merge_targets.is_empty() => match merge_state(repo, t, &merge_targets) {
+                Some((state, into)) => (Some(state), Some(into)),
+                None => (Some(MergeState::NotMerged), None),
+            },
             _ => (None, None),
         };
         out.push(BranchStats {
@@ -275,6 +284,10 @@ pub(crate) fn base_branch(repo: &Repository) -> Option<String> {
 
 /// Authors of the commits reachable from `tip` but not from `hide`, by count.
 fn top_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
+    AUTHORS.get_or((tip, hide), || count_authors(repo, tip, hide))
+}
+
+fn count_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
     // Order doesn't matter for counting, and an unsorted walk is lazy (a
     // sorted one reads the whole history first — the base branch has no
     // `hide`).
@@ -311,7 +324,6 @@ fn merge_state(
     repo: &Repository,
     tip: Oid,
     targets: &[(String, Oid)],
-    cache: &mut PatchIdCache,
 ) -> Option<(MergeState, String)> {
     for (name, target) in targets {
         if tip == *target || repo.graph_descendant_of(*target, tip).unwrap_or(false) {
@@ -319,19 +331,17 @@ fn merge_state(
         }
     }
     for (name, target) in targets {
-        if content_merged(repo, tip, *target, cache).unwrap_or(false) {
+        let merged = CONTENT_MERGED.get_or((tip, *target), || {
+            content_merged(repo, tip, *target).unwrap_or(false)
+        });
+        if merged {
             return Some((MergeState::Squashed, name.clone()));
         }
     }
     None
 }
 
-fn content_merged(
-    repo: &Repository,
-    tip: Oid,
-    target: Oid,
-    cache: &mut PatchIdCache,
-) -> Result<bool, git2::Error> {
+fn content_merged(repo: &Repository, tip: Oid, target: Oid) -> Result<bool, git2::Error> {
     let fork = repo.merge_base(tip, target)?;
     let fork_tree = repo.find_commit(fork)?.tree()?;
     let tip_tree = repo.find_commit(tip)?.tree()?;
@@ -348,7 +358,7 @@ fn content_merged(
     //    catches merges the target has edited further since.
     let mut on_target = std::collections::HashSet::new();
     for oid in walk(repo, target, fork)? {
-        if let Some(id) = cache.commit(repo, oid) {
+        if let Some(id) = patch_id(repo, oid) {
             on_target.insert(id);
         }
     }
@@ -361,7 +371,7 @@ fn content_merged(
     }
     let mut any = false;
     for oid in walk(repo, tip, fork)? {
-        match cache.commit(repo, oid) {
+        match patch_id(repo, oid) {
             Some(id) if on_target.contains(&id) => any = true,
             // Merge commits carry no patch of their own; skip them.
             None => {}
@@ -380,25 +390,20 @@ fn walk(repo: &Repository, from: Oid, hide: Oid) -> Result<Vec<Oid>, git2::Error
     Ok(w.take(PATCH_WALK_LIMIT).flatten().collect())
 }
 
-/// Patch ids of single-parent commits, computed once per run.
-#[derive(Default)]
-struct PatchIdCache(HashMap<Oid, Option<Oid>>);
-
-impl PatchIdCache {
-    fn commit(&mut self, repo: &Repository, oid: Oid) -> Option<Oid> {
-        *self.0.entry(oid).or_insert_with(|| {
-            let commit = repo.find_commit(oid).ok()?;
-            if commit.parent_count() != 1 {
-                return None;
-            }
-            let parent = commit.parent(0).ok()?.tree().ok()?;
-            let tree = commit.tree().ok()?;
-            let diff = repo
-                .diff_tree_to_tree(Some(&parent), Some(&tree), None)
-                .ok()?;
-            diff.patchid(None).ok()
-        })
-    }
+/// A single-parent commit's patch id (memoised across runs).
+fn patch_id(repo: &Repository, oid: Oid) -> Option<Oid> {
+    PATCH_IDS.get_or(oid, || {
+        let commit = repo.find_commit(oid).ok()?;
+        if commit.parent_count() != 1 {
+            return None;
+        }
+        let parent = commit.parent(0).ok()?.tree().ok()?;
+        let tree = commit.tree().ok()?;
+        let diff = repo
+            .diff_tree_to_tree(Some(&parent), Some(&tree), None)
+            .ok()?;
+        diff.patchid(None).ok()
+    })
 }
 
 /// Stash counts per branch, parsed from the stash messages git writes:
@@ -498,7 +503,7 @@ mod tests {
 
     fn state_of(repo: &Repository, branch: Oid, base: Oid) -> MergeState {
         let targets = vec![("main".to_string(), base)];
-        merge_state(repo, branch, &targets, &mut PatchIdCache::default())
+        merge_state(repo, branch, &targets)
             .map(|s| s.0)
             .unwrap_or(MergeState::NotMerged)
     }

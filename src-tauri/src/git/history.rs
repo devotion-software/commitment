@@ -7,6 +7,10 @@ use git2::{Oid, Repository, Sort};
 
 use super::commit::commit_info;
 use super::datewalk::DateWalk;
+use super::memo::Memo;
+
+/// A commit's +/− line counts (fixed for a commit id), reused across refreshes.
+static COMMIT_STATS: Memo<Oid, (usize, usize)> = Memo::new(20_000);
 use super::diff::build_all_file_diffs;
 use super::dto::{
     BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
@@ -382,18 +386,24 @@ pub fn unpushed_commits(
     let mut out = Vec::new();
     for oid in oids {
         let commit = repo.find_commit(oid)?;
-        let tree = commit.tree()?;
-        let parent_tree = match commit.parent(0) {
-            Ok(parent) => Some(parent.tree()?),
-            Err(_) => None,
-        };
-        let stats = repo
-            .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None)?
-            .stats()?;
+        let (additions, deletions) = COMMIT_STATS.get_or(oid, || {
+            let stats = || -> Result<(usize, usize), git2::Error> {
+                let tree = commit.tree()?;
+                let parent_tree = match commit.parent(0) {
+                    Ok(parent) => Some(parent.tree()?),
+                    Err(_) => None,
+                };
+                let s = repo
+                    .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None)?
+                    .stats()?;
+                Ok((s.insertions(), s.deletions()))
+            };
+            stats().unwrap_or((0, 0))
+        });
         out.push(UnpushedCommit {
             info: commit_info(&commit),
-            additions: stats.insertions(),
-            deletions: stats.deletions(),
+            additions,
+            deletions,
         });
     }
     Ok(out)
