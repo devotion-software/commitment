@@ -9,7 +9,7 @@ use super::commit::commit_info;
 use super::diff::build_all_file_diffs;
 use super::dto::{
     BranchComparison, CommitGraph, CommitInfo, FileDiff, GraphCommit, GraphEdge, RefKind, RefLabel,
-    UnpushedCommit,
+    RemoteOverview, UnpushedCommit,
 };
 use crate::error::CommitmentError;
 
@@ -334,6 +334,75 @@ pub fn unpushed_commits(
     Ok(out)
 }
 
+/// Where the current branch stands on its remote: the upstream's latest
+/// commit, how HEAD compares with the base branch (its remote copy, e.g.
+/// `origin/main`, when there is one — that's where merges land), and when the
+/// repo last fetched.
+pub fn remote_overview(repo: &Repository) -> Result<RemoteOverview, CommitmentError> {
+    let last_fetched = std::fs::metadata(repo.path().join("FETCH_HEAD"))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+    let empty = RemoteOverview {
+        latest: None,
+        base: None,
+        on_base: false,
+        base_behind: None,
+        base_ahead: None,
+        last_fetched,
+    };
+    let head = match repo.head() {
+        Ok(h) => h,
+        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => return Ok(empty),
+        Err(e) => return Err(e.into()),
+    };
+    let head_oid = head.peel_to_commit()?.id();
+    let local = head
+        .is_branch()
+        .then(|| head.shorthand().map(str::to_string))
+        .flatten()
+        .and_then(|name| repo.find_branch(&name, git2::BranchType::Local).ok());
+
+    let latest = local
+        .as_ref()
+        .and_then(|b| b.upstream().ok())
+        .and_then(|u| u.get().target())
+        .and_then(|oid| repo.find_commit(oid).ok())
+        .map(|c| commit_info(&c));
+
+    let base = super::branch_stats::base_branch(repo);
+    let current = local
+        .as_ref()
+        .and_then(|b| b.name().ok().flatten().map(str::to_string));
+    let on_base = base.is_some() && base == current;
+    let base_oid = base
+        .as_deref()
+        .and_then(|b| repo.find_branch(b, git2::BranchType::Local).ok())
+        .and_then(|b| {
+            b.upstream()
+                .ok()
+                .and_then(|u| u.get().target())
+                .or_else(|| b.get().target())
+        });
+    let (base_ahead, base_behind) = match base_oid {
+        Some(b) if !on_base => match repo.graph_ahead_behind(head_oid, b) {
+            Ok((ahead, behind)) => (Some(ahead), Some(behind)),
+            Err(_) => (None, None),
+        },
+        _ => (None, None),
+    };
+
+    Ok(RemoteOverview {
+        latest,
+        base,
+        on_base,
+        base_behind,
+        base_ahead,
+        last_fetched,
+    })
+}
+
 /// Full metadata for a single commit.
 pub fn get_commit(repo: &Repository, oid_str: &str) -> Result<CommitInfo, CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
@@ -366,6 +435,44 @@ mod tests {
     use crate::git::branch::{checkout_branch, create_branch};
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn remote_overview_compares_with_main_and_reads_the_upstream_tip() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        // On the base branch itself.
+        assert!(remote_overview(&repo).unwrap().on_base || main != "main");
+
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "b.txt", "x\n", "on feature");
+        // main moves on by one commit.
+        checkout_branch(&repo, &main).unwrap();
+        commit_file(&repo, "c.txt", "y\n", "on main");
+        checkout_branch(&repo, "feature").unwrap();
+        // Give feature an upstream at `first`.
+        repo.remote("origin", "https://example.com/acme/web.git")
+            .unwrap();
+        repo.reference(
+            "refs/remotes/origin/feature",
+            Oid::from_str(&first).unwrap(),
+            true,
+            "test",
+        )
+        .unwrap();
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str("branch.feature.remote", "origin").unwrap();
+        cfg.set_str("branch.feature.merge", "refs/heads/feature")
+            .unwrap();
+
+        let o = remote_overview(&repo).unwrap();
+        assert!(!o.on_base);
+        assert_eq!(o.base.as_deref(), Some(main.as_str()));
+        assert_eq!((o.base_ahead, o.base_behind), (Some(1), Some(1)));
+        assert_eq!(o.latest.unwrap().summary, "first");
+    }
 
     #[test]
     fn unpushed_commits_without_a_remote_lists_every_commit_with_counts() {

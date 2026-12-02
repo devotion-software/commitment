@@ -240,6 +240,25 @@ pub struct OperationState {
     pub conflicted: Vec<String>,
 }
 
+/// Where the current branch stands on its remote, for the Changes view's
+/// "On GitHub" card.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteOverview {
+    /// The upstream's tip commit ("Latest commit there").
+    pub latest: Option<CommitInfo>,
+    /// The base branch HEAD is compared with (`main`), if any.
+    pub base: Option<String>,
+    /// HEAD is the base branch itself.
+    pub on_base: bool,
+    /// Commits on the base (its remote copy when there is one) not on HEAD.
+    pub base_behind: Option<usize>,
+    /// Commits on HEAD not on the base.
+    pub base_ahead: Option<usize>,
+    /// When the repo last fetched (unix seconds), from FETCH_HEAD.
+    pub last_fetched: Option<i64>,
+}
+
 /// A name and email: the repo's git-config identity, or a contributor.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

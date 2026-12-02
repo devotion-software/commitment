@@ -99,6 +99,7 @@
         { keys: [bound('push')], label: 'Push' },
         { keys: [bound('force-push')], label: 'Force push' },
         { keys: [bound('pull')], label: 'Fetch and pull' },
+        { keys: [bound('fetch')], label: 'Fetch: check for new commits' },
         { keys: ['c'], label: 'Write in the commit box' },
         { keys: [bound('switch-branch')], label: 'Switch or create a branch' },
         { keys: ['/'], label: 'Filter the current list' },

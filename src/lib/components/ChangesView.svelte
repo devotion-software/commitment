@@ -12,7 +12,6 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
-  import Kbd from '$lib/components/ui/Kbd.svelte';
   import SectionCard from '$lib/components/changes/SectionCard.svelte';
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
@@ -23,7 +22,7 @@
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
-  import { fullTime, shortTime } from '$lib/util/time';
+  import { fullTime, relTime, shortTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
   let {
@@ -461,21 +460,60 @@
       description={remoteStatus}
       tone="success"
       hasAction={behind > 0}
+      keepActions={repo.remotes.length > 0}
     >
+      {#snippet actions()}
+        {#if behind > 0}
+          <ActionButton
+            chord={kb.chordFor('pull')}
+            disabled={repo.busy}
+            title="Bring {status?.upstream}'s new commits into {status?.branch}"
+            onclick={() => repo.pull(repo.syncRemote)}>↓ Pull {behind}</ActionButton
+          >
+        {:else}
+          <ActionButton
+            chord={kb.chordFor('fetch')}
+            disabled={repo.busy}
+            title="Check {remote} for new commits"
+            onclick={() => repo.fetch(repo.syncRemote)}>↻ Fetch</ActionButton
+          >
+        {/if}
+      {/snippet}
+      {@const ov = repo.remoteOverview}
       <dl class="facts">
         <div class="fact">
           <dt>Branch on {remote}</dt>
           <dd class="mono">{status?.upstream ?? 'Not published yet'}</dd>
         </div>
-        {#if behind > 0}
+        {#if ov?.latest}
           <div class="fact">
-            <dt>To pull</dt>
-            <dd>
-              {plural(behind, 'commit')}
-              <Kbd single chord={kb.chordFor('pull')} />
+            <dt>Latest commit there</dt>
+            <dd title={fullTime(ov.latest.timestamp)}>
+              <span class="ellipsis">{ov.latest.summary}</span>
+              <span class="faint">· {relTime(ov.latest.timestamp)}</span>
             </dd>
           </div>
         {/if}
+        {#if ov?.base}
+          <div class="fact">
+            <dt>Compared with {ov.base}</dt>
+            <dd>
+              {#if ov.onBase}
+                This is {ov.base}
+              {:else if ov.baseBehind === 0}
+                Up to date · 0 new commits on {ov.base}
+              {:else if ov.baseBehind}
+                <span class="behind">{ov.baseBehind} behind {ov.base}</span>
+              {/if}
+            </dd>
+          </div>
+        {/if}
+        <div class="fact">
+          <dt>Last checked</dt>
+          <dd title={ov?.lastFetched ? fullTime(ov.lastFetched) : undefined}>
+            {ov?.lastFetched ? relTime(ov.lastFetched) : 'Never'}
+          </dd>
+        </div>
       </dl>
     </SectionCard>
   </div>
@@ -787,6 +825,18 @@
     gap: var(--spacing-3);
     padding: 9px 18px;
     font-size: var(--font-size-sm);
+  }
+  .ellipsis {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .faint {
+    flex-shrink: 0;
+    color: var(--color-text-faint);
+  }
+  .behind {
+    color: var(--color-warning-text);
   }
   .fact + .fact {
     border-top: 1px solid var(--color-divider);

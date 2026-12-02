@@ -347,6 +347,7 @@ export class RepoStore {
       this.stashes = stashes;
       await this.loadUnpushed();
       await this.loadIdentity();
+      await this.loadRemoteOverview();
       await this.loadPinnedBranches();
       // If the selected file no longer has changes, reload/clear its diff.
       if (this.selection) await this.reloadDiff();
@@ -365,6 +366,18 @@ export class RepoStore {
   /** Commits on this branch not on its remote yet (the Changes view's
    *  Committed card). */
   unpushed = $state<import('$lib/types').UnpushedCommit[]>([]);
+
+  /** Where the branch stands on its remote (the "On GitHub" card). */
+  remoteOverview = $state<import('$lib/types').RemoteOverview | null>(null);
+
+  /** Load the remote overview (best-effort: a failure shows none). */
+  async loadRemoteOverview(): Promise<void> {
+    try {
+      this.remoteOverview = await git.remoteOverview(this.path);
+    } catch {
+      this.remoteOverview = null;
+    }
+  }
 
   /** Load the git-config identity (best-effort: a failure shows none). */
   async loadIdentity(): Promise<void> {

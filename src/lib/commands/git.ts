@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   UnpushedCommit,
+  RemoteOverview,
   Person,
   Contributor,
   BranchComparison,
@@ -248,6 +249,11 @@ export function gitIdentity(path: string): Promise<Person | null> {
 /** Recent authors on HEAD, most commits first (for co-author trailers). */
 export function contributors(path: string): Promise<Contributor[]> {
   return invoke<Contributor[]>('contributors', { path });
+}
+
+/** Where the current branch stands on its remote. */
+export function remoteOverview(path: string): Promise<RemoteOverview> {
+  return invoke<RemoteOverview>('remote_overview', { path });
 }
 
 /** Commits on HEAD not on its remote yet (newest first, at most `limit`). */

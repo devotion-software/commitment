@@ -167,6 +167,22 @@ export interface CommitInfo {
   parents: string[];
 }
 
+/** Where the current branch stands on its remote (the "On GitHub" card). */
+export interface RemoteOverview {
+  /** The upstream's tip commit. */
+  latest: CommitInfo | null;
+  /** The base branch HEAD is compared with (`main`), if any. */
+  base: string | null;
+  /** HEAD is the base branch itself. */
+  onBase: boolean;
+  /** Commits on the base (its remote copy when there is one) not on HEAD. */
+  baseBehind: number | null;
+  /** Commits on HEAD not on the base. */
+  baseAhead: number | null;
+  /** When the repo last fetched (unix seconds). */
+  lastFetched: number | null;
+}
+
 /** A name and email: the repo's git-config identity, or a contributor. */
 export interface Person {
   name: string;

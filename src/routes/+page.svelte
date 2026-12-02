@@ -455,6 +455,10 @@
     push: () => void remoteAction('push'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
+    fetch: () => {
+      const repo = activeRepo();
+      if (repo && repo.remotes.length) void repo.fetch(repo.syncRemote);
+    },
     'pick-commit-account': () => {
       const repo = activeRepo();
       if (!repo || repo.inConflict) return;

@@ -22,6 +22,9 @@
     tone?: 'warning' | 'accent' | 'success' | 'neutral';
     /** There is something to do here: open and full strength by default. */
     hasAction: boolean;
+    /** Show the buttons even with nothing to act on (e.g. Fetch, which is
+     *  how you find out whether there's anything to pull). */
+    keepActions?: boolean;
     actions?: Snippet;
     children: Snippet;
   }
@@ -34,6 +37,7 @@
     count = null,
     tone = 'neutral',
     hasAction,
+    keepActions = false,
     actions,
     children,
   }: Props = $props();
@@ -69,7 +73,7 @@
       <span class="desc">· {description}</span>
     </span>
     <!-- Nothing to do here: no buttons either (their commands still work). -->
-    {#if actions && hasAction}
+    {#if actions && (hasAction || keepActions)}
       <span class="actions">{@render actions()}</span>
     {/if}
   </header>

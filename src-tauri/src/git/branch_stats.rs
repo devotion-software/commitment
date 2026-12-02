@@ -190,7 +190,7 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
 
 /// The branch others are measured against: the remote's default branch when
 /// known (`origin/HEAD`), else a local `main` / `master` / `develop` / `trunk`.
-fn base_branch(repo: &Repository) -> Option<String> {
+pub(crate) fn base_branch(repo: &Repository) -> Option<String> {
     let exists = |n: &str| repo.find_branch(n, BranchType::Local).is_ok();
     if let Ok(r) = repo.find_reference("refs/remotes/origin/HEAD") {
         if let Some(target) = r.symbolic_target() {

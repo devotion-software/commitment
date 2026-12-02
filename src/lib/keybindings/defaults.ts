@@ -73,6 +73,12 @@ export const COMMANDS: CommandDef[] = [
   },
   { id: 'pull', label: 'Fetch and Pull', category: 'Repository', defaultChord: 'Mod+ArrowDown' },
   {
+    id: 'fetch',
+    label: 'Fetch (check for new commits)',
+    category: 'Repository',
+    defaultChord: 'Mod+Alt+ArrowDown',
+  },
+  {
     id: 'stage-all',
     label: 'Stage All / Unstage All',
     category: 'Changes',
