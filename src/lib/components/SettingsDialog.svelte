@@ -333,6 +333,32 @@
                 >
               {/if}
             </div>
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Show Shortcuts on Buttons</span>
+                  <span class="label-hint">Each button's key, drawn on the button</span>
+                </div>
+                <Checkbox
+                  aria-label="Show Shortcuts on Buttons"
+                  checked={prefs.current.buttonKeys}
+                  onchange={(c) => prefs.set('buttonKeys', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Keyboard Only</span>
+                  <span class="label-hint"
+                    >Hide buttons that have a shortcut; their keys still work (press ? for the list)</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Keyboard Only"
+                  checked={prefs.current.keyboardOnly}
+                  onchange={(c) => prefs.set('keyboardOnly', c)}
+                />
+              </div>
+            </div>
             <p class="section-note">
               Click any shortcut, then press the key combination you want. Press Escape to cancel.
             </p>

@@ -38,6 +38,12 @@ export interface AppPreferences {
   corners: Corners;
   /** Turn off animations, whatever the system setting (SPEC §10). */
   reduceMotion: boolean;
+
+  // ── Keyboard
+  /** Show each button's keyboard shortcut on it. */
+  buttonKeys: boolean;
+  /** Keyboard only: hide buttons whose action has a shortcut. */
+  keyboardOnly: boolean;
 }
 
 /** The out-of-the-box preference values. */
@@ -57,6 +63,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   density: 'cozy',
   corners: 'soft',
   reduceMotion: false,
+  buttonKeys: true,
+  keyboardOnly: false,
 };
 
 /**

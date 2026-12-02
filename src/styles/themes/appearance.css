@@ -138,3 +138,17 @@
   --radius-lg: calc(10px * var(--corner-scale));
   --radius-xl: calc(12px * var(--corner-scale));
 }
+
+/* ── Keyboard preferences (Settings › Keyboard Shortcuts) ──────────────────── */
+/* Hide the keycaps on buttons; places that are about the keys themselves
+   (the shortcuts list, the palette, key hints) mark [data-show-keys]. */
+:root[data-button-keys='off'] button .kbd {
+  display: none;
+}
+:root[data-button-keys='off'] [data-show-keys] .kbd {
+  display: inline-flex;
+}
+/* Keyboard only: buttons whose action has a key go; the key still works. */
+:root[data-buttons='keyboard-only'] .action-btn.has-key {
+  display: none;
+}

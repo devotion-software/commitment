@@ -84,6 +84,7 @@
   <Modal label="Command palette" onbackdropclick={() => (open = false)}>
     <div
       class="palette"
+      data-show-keys
       role="dialog"
       tabindex="-1"
       aria-label="Command palette"

@@ -31,9 +31,17 @@ describe('appearance', () => {
         'data-density': 'cozy',
         'data-corners': 'soft',
         'data-motion': 'full',
+        'data-button-keys': 'on',
+        'data-buttons': 'shown',
       },
       vars: {},
     });
+  });
+
+  it('the keyboard settings hide button keycaps or the keyed buttons themselves', () => {
+    const attrs = appearanceState({ ...base, buttonKeys: false, keyboardOnly: true }).attrs;
+    expect(attrs['data-button-keys']).toBe('off');
+    expect(attrs['data-buttons']).toBe('keyboard-only');
   });
 
   it('Reduce motion sets data-motion so every duration drops to zero', () => {

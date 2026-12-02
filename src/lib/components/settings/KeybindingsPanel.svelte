@@ -50,7 +50,7 @@
 
 {#if conflictMsg}<div class="conflict" role="alert">{conflictMsg}</div>{/if}
 
-<div class="kb-list">
+<div class="kb-list" data-show-keys>
   {#each categories as category (category)}
     <div class="category">{category}</div>
     {#each kb.commands.filter((c) => c.category === category) as cmd (cmd.id)}

@@ -32,6 +32,10 @@ export interface AppearancePrefs {
   density: Density;
   corners: Corners;
   reduceMotion?: boolean;
+  /** Show each button's keycap (off: the buttons stay, their keys don't). */
+  buttonKeys?: boolean;
+  /** Keyboard only: hide the buttons that have a key; their keys still work. */
+  keyboardOnly?: boolean;
 }
 
 export const APPEARANCE_STORAGE_KEY = 'commitment_appearance';
@@ -66,6 +70,8 @@ export function appearanceState(p: AppearancePrefs): AppearanceState {
       'data-density': p.density,
       'data-corners': p.corners,
       'data-motion': p.reduceMotion ? 'reduced' : 'full',
+      'data-button-keys': p.buttonKeys === false ? 'off' : 'on',
+      'data-buttons': p.keyboardOnly ? 'keyboard-only' : 'shown',
     },
     vars: custom ? { '--accent-dark': hex, '--accent-light': hex } : {},
   };

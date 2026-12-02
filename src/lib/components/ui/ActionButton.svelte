@@ -33,6 +33,7 @@
 
 <button
   class="action-btn {size} {variant}"
+  class:has-key={!!chord}
   {disabled}
   {title}
   aria-label={ariaLabel}

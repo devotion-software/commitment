@@ -503,6 +503,11 @@ resolution:
 Scope single-letter keys (S, U, R, F, H) to the focused list/panel so they
 never fire while typing.
 
+Settings › Keyboard Shortcuts has two switches: **Show Shortcuts on Buttons**
+(off hides button keycaps; the palette and the shortcut list keep theirs) and
+**Keyboard Only** (hides every button whose action has a key; the keys still
+work).
+
 ---
 
 ## 14. Suggested build order
