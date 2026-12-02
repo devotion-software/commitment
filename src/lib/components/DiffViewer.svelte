@@ -1066,11 +1066,17 @@
 
   /* A changed line that isn't going in the commit: faded, on the unstaged
      diff colours, so what will be committed reads at a glance. */
+  .line-row > td,
+  .line,
+  .split .line-row .gutter {
+    transition:
+      opacity var(--duration-state) var(--ease-out),
+      background-color var(--duration-state) var(--ease-out);
+  }
   .line-row.unstaged > td,
   .line.unstaged,
   .split .line-row .gutter:has(+ .line.unstaged) {
     opacity: 0.5;
-    transition: opacity var(--duration-state) var(--ease-out);
   }
   .line-row.unstaged:hover > td {
     opacity: 0.8;

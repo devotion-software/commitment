@@ -274,7 +274,7 @@
     transform: translateY(-50%) rotate(0deg);
     color: var(--color-text-muted);
     transition:
-      transform var(--transition-md),
+      transform var(--duration-state) var(--ease-out),
       color var(--transition-fast);
     pointer-events: auto;
     cursor: pointer;
@@ -301,13 +301,13 @@
     max-height: 260px;
     padding: 3px;
     font-size: var(--font-size-md);
-    animation: combo-in var(--transition-md) both;
+    animation: combo-in var(--duration-menu) var(--ease-out) both;
     transform-origin: top center;
     outline: none;
   }
 
   .combo-dropdown--up {
-    animation: combo-in-up var(--transition-md) both;
+    animation: combo-in-up var(--duration-menu) var(--ease-out) both;
     transform-origin: bottom center;
   }
 

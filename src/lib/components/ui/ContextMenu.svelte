@@ -29,6 +29,9 @@
   let left = $state(0);
   let top = $state(0);
   let maxHeight = $state<number | null>(null);
+  /** Grow from the corner nearest the pointer (flips when the menu is pushed
+   *  left of or above it). */
+  let origin = $state('top left');
 
   $effect(() => {
     if (!open) return;
@@ -37,6 +40,7 @@
     left = cx;
     top = cy;
     maxHeight = null;
+    origin = 'top left';
 
     const raf = requestAnimationFrame(() => {
       if (!menuEl) return;
@@ -51,6 +55,7 @@
         top = Math.max(margin, Math.min(cy, window.innerHeight - height - margin));
         maxHeight = null;
       }
+      origin = `${top < cy - 1 ? 'bottom' : 'top'} ${left < cx - 1 ? 'right' : 'left'}`;
       menuEl.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
     });
 
@@ -101,6 +106,7 @@
     tabindex="-1"
     style:top="{top}px"
     style:left="{left}px"
+    style:transform-origin={origin}
     style:min-width="{minWidth}px"
     style:z-index={zIndex}
     style:max-height={maxHeight !== null ? `${maxHeight}px` : null}

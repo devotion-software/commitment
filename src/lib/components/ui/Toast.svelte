@@ -83,7 +83,7 @@
     box-shadow: var(--shadow-overlay);
     background: var(--color-bg-overlay);
     pointer-events: auto;
-    animation: toast-in 150ms ease forwards;
+    animation: toast-in var(--duration-reveal) var(--ease-out) forwards;
   }
 
   @keyframes toast-in {

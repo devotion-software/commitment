@@ -439,10 +439,12 @@
     <div class="empty"><p>No repositories match “{query.trim()}”.</p></div>
   {/if}
 
+  <!-- Handles the arrow keys for the cards inside it. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="sections"
     bind:this={sectionsEl}
-    role="listbox"
+    role="region"
     aria-label="Repositories"
     tabindex="-1"
     onkeydown={onCardsKeydown}
@@ -523,7 +525,7 @@
         {/if}
 
         {#if open}
-          <div class="grid motion-reveal">
+          <div class="grid motion-reveal" role="list" aria-label={section.title || 'Repositories'}>
             {#each section.projects as project (project.path)}
               <div
                 class="card-wrap"

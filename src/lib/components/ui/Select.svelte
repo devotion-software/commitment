@@ -448,7 +448,7 @@
     transform: translateY(-50%) rotate(0deg);
     color: var(--color-text-muted);
     transition:
-      transform var(--transition-md),
+      transform var(--duration-state) var(--ease-out),
       color var(--transition-fast);
     pointer-events: none;
     flex-shrink: 0;
@@ -484,13 +484,13 @@
     overflow-y: auto;
     max-height: 260px;
     padding: 3px;
-    animation: dropdown-in var(--transition-md) both;
+    animation: dropdown-in var(--duration-menu) var(--ease-out) both;
     transform-origin: top center;
     outline: none;
   }
 
   .select-dropdown--up {
-    animation: dropdown-in-up var(--transition-md) both;
+    animation: dropdown-in-up var(--duration-menu) var(--ease-out) both;
     transform-origin: bottom center;
   }
 

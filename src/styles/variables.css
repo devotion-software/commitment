@@ -134,6 +134,12 @@
   --duration-reveal: 200ms; /* things unfolding: inline diff, group, scrim */
   --duration-panel: 260ms; /* side panels, switching views */
   --duration-menu: 140ms; /* menus and popovers */
+
+  /* The older shared transition tokens follow the same timing (SPEC §10:
+     hover and state changes are 160ms on one curve). Overridden here rather
+     than in core-tokens.css, which stays in sync with Rowmance. */
+  --transition-fast: var(--duration-state) var(--ease-out);
+  --transition-md: var(--duration-reveal) var(--ease-out);
 }
 
 /* Reduced motion: the system setting, or Settings › Appearance › Reduce motion. */

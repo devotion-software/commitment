@@ -38,7 +38,7 @@ vi.mock('$lib/commands/git', () => ({
 }));
 
 const cards = () =>
-  within(screen.getByRole('listbox', { name: 'Repositories' })).getAllByRole('option');
+  within(screen.getByRole('region', { name: 'Repositories' })).getAllByRole('listitem');
 
 import ProjectsHome from '$lib/components/ProjectsHome.svelte';
 import { useProjects, __resetProjectsStore } from '$lib/stores/projects.svelte';
@@ -111,10 +111,10 @@ describe('Repositories page', () => {
   it('shows a detail card per project, navigable with the arrow keys', async () => {
     vi.useFakeTimers();
     const { onOpen, onActivate } = setup();
-    const list = screen.getByRole('listbox', { name: 'Repositories' });
+    const list = screen.getByRole('region', { name: 'Repositories' });
     const shown = cards();
     expect(shown).toHaveLength(2);
-    expect(shown[0]).toHaveAttribute('aria-selected', 'true'); // the open project
+    expect(shown[0]).toHaveAttribute('aria-current', 'true'); // the open project
     await fireEvent.keyDown(list, { key: 'ArrowRight' });
     vi.advanceTimersByTime(200);
     expect(onOpen).toHaveBeenCalledWith('/b');

@@ -82,12 +82,16 @@
   }
 </script>
 
+<!-- A list item, not an option: it holds its own buttons (Open, README, …),
+     which listbox options may not. It takes the roving focus so arrows move
+     between cards; clicking anywhere on it is a mouse shortcut for Open. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 <div
   class="card"
   class:active
   data-nav-pill
-  role="option"
-  aria-selected={selected}
+  role="listitem"
+  aria-current={selected ? 'true' : undefined}
   aria-label={project.name}
   data-nav-index={navIndex}
   tabindex={selected ? 0 : -1}
@@ -220,7 +224,8 @@
   .card:hover {
     border-color: var(--color-border-strong);
   }
-  .card[aria-selected='true'] {
+  .card[aria-current='true'] {
+    background: var(--color-accent-faint, var(--color-bg-card));
     border-color: var(--color-accent-border);
     box-shadow: 0 0 0 1px var(--color-accent-border);
   }
