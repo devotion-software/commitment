@@ -94,25 +94,26 @@
       confirmDrop = s;
       return;
     }
-    const n = Number(e.key);
-    if (
-      !e.metaKey &&
-      !e.ctrlKey &&
-      Number.isInteger(n) &&
-      n >= 1 &&
-      n <= Math.min(9, shown.length)
-    ) {
+    if (s && e.key === 'F2') {
       e.preventDefault();
-      selectAt(n - 1);
+      void startRename(s);
       return;
     }
     handleListKeydown(e, {
       count: shown.length,
       index: selectedIndex,
       select: selectAt,
-      activate: (i) => void restore(shown[i], false),
+      activate: (i) => {
+        const t = shown[i];
+        if (canSwitch(t) && t.conflicts.length) void switchAndRestore(t);
+        else void restore(t, false);
+      },
     });
   }
+
+  /** Its branch still exists and isn't the one checked out. */
+  const canSwitch = (s: StashInfo) =>
+    !!s.branch && s.branch !== current && s.branchCommitsSince !== null;
 
   // ── Words ──────────────────────────────────────────────────────────────────
   type Tag = { label: string; tone: 'success' | 'danger' | 'muted' | 'warning' };
@@ -333,7 +334,7 @@
                   ondblclick={() => restore(s, false)}
                 >
                   <span class="line1">
-                    {#if i < 9}<Kbd single chord={String(i + 1)} />{/if}
+                    <span class="index" title="stash@{'{'}{s.index}{'}'}">{s.index}</span>
                     <span class="msg">{s.summary}</span>
                     <span class="when" title={fullTime(s.timestamp)}>{relTime(s.timestamp)}</span>
                   </span>
@@ -392,7 +393,7 @@
       <dl class="facts">
         <div class="kv">
           <dt>Made</dt>
-          <dd>{fullTime(s.timestamp)}</dd>
+          <dd>{fullTime(s.timestamp)} · {relTime(s.timestamp)}</dd>
         </div>
         <div class="kv">
           <dt>On branch</dt>
@@ -455,33 +456,59 @@
             }}
           />
         {/if}
-        {@render action(
-          'Restore and delete stash',
-          s.conflicts.length
-            ? 'Conflicts are left for you to resolve; the stash is kept until then'
-            : 'Brings the changes back and removes the stash',
-          'Mod+Enter',
-          !s.conflicts.length,
-          () => restore(s, true),
-        )}
-        {@render action('Restore, keep stash', '', 'Enter', false, () => restore(s, false))}
-        {#if s.branch && s.branch !== current && s.branchCommitsSince !== null}
+        {#if s.conflicts.length && canSwitch(s)}
+          <!-- It would conflict here: offer the ways that restore cleanly. -->
           {@render action(
             `Switch to ${s.branch} and restore`,
-            changedCount ? `Your ${plural(changedCount, 'changed file')} are stashed first` : '',
-            null,
-            !!s.conflicts.length,
+            changedCount
+              ? `Your ${plural(changedCount, 'changed file')} are stashed first`
+              : 'Puts the changes back where they were made',
+            'Enter',
+            true,
             () => switchAndRestore(s),
           )}
+          {@render action(
+            'Make a new branch from it…',
+            'Starts where the stash was made, so no conflicts',
+            null,
+            false,
+            () => startBranch(s),
+          )}
+        {:else}
+          {@render action(
+            'Restore and delete stash',
+            s.conflicts.length
+              ? 'Conflicts are left for you to resolve; the stash is kept until then'
+              : 'Put the changes back in your folder, then remove the stash',
+            'Mod+Enter',
+            !s.conflicts.length,
+            () => restore(s, true),
+          )}
+          {@render action(
+            'Restore, keep stash',
+            'Put the changes back and keep the stash for later',
+            'Enter',
+            false,
+            () => restore(s, false),
+          )}
+          {#if canSwitch(s)}
+            {@render action(
+              `Switch to ${s.branch} and restore`,
+              changedCount ? `Your ${plural(changedCount, 'changed file')} are stashed first` : '',
+              null,
+              false,
+              () => switchAndRestore(s),
+            )}
+          {/if}
+          {@render action(
+            'Make a new branch from it…',
+            'Starts where the stash was made, so no conflicts',
+            null,
+            false,
+            () => startBranch(s),
+          )}
         {/if}
-        {@render action(
-          'Make a new branch from it…',
-          'Starts where the stash was made, so it restores cleanly',
-          null,
-          false,
-          () => startBranch(s),
-        )}
-        {@render action('Rename…', '', null, false, () => startRename(s))}
+        {@render action('Rename…', '', 'F2', false, () => startRename(s))}
         {@render action(
           'Delete stash…',
           "You'll be asked to confirm",
@@ -608,6 +635,20 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+  .index {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-control);
+    color: var(--color-text-muted);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
   }
   .msg {
     flex: 1;

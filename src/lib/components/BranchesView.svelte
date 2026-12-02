@@ -307,6 +307,27 @@
     }
   }
 
+  // Requests from the keymap / palette (⌘⇧M merge, ⌘↑ push or publish,
+  // ⌘⇧O open pull request), for the selected branch.
+  let lastAction = 0;
+  $effect(() => {
+    const a = repo.branchAction;
+    if (!a || a.n === lastAction) return;
+    lastAction = a.n;
+    untrack(() => {
+      const b = selected;
+      if (a.kind === 'merge') {
+        if (b && !b.isHead && currentName && !isMerged(b)) confirmMerge = b.name;
+      } else if (a.kind === 'push') {
+        if (b && !b.isHead && localOnly(b) && repo.remotes.length) void publish(b);
+        else void push();
+      } else {
+        const target = b?.upstream && b.base && !isBase(b) ? b : ordered.find((x) => x.isHead);
+        if (target) openPullRequest(target);
+      }
+    });
+  });
+
   function openPullRequest(b: BranchStats) {
     const remote =
       repo.remotes.find((r) => r.name === b.upstream?.split('/')[0]) ??
@@ -488,16 +509,14 @@
           <dt>Commits by</dt>
           <dd>{b.authors.map((a) => a.name).join(', ') || '—'}</dd>
         </div>
-        {#if !b.remoteOnly}
-          <div class="kv">
-            <dt>Created</dt>
-            <dd title="About when it was made on {thisComputer()} (from the branch's history here)">
-              {b.createdTime ? fullDate(b.createdTime) : '—'}{b.base && !isBase(b) && b.createdTime
-                ? `, from ${b.base}`
-                : ''}
-            </dd>
-          </div>
-        {/if}
+        <div class="kv">
+          <dt>Created</dt>
+          <dd title="About when it was made on {thisComputer()} (from the branch's history here)">
+            {b.createdTime ? fullDate(b.createdTime) : '—'}{b.base && !isBase(b) && b.createdTime
+              ? `, from ${b.base}`
+              : ''}
+          </dd>
+        </div>
         <div class="kv">
           <dt>On {forge}</dt>
           <dd class="mono">{b.upstream ?? 'Not published'}</dd>
@@ -516,7 +535,7 @@
             <dd>
               {b.isHead
                 ? dirtyCount
-                  ? plural(dirtyCount, 'file')
+                  ? `${plural(dirtyCount, 'file')} (they belong to your folder, not a branch)`
                   : 'None'
                 : '— only the checked-out branch has these'}
             </dd>
@@ -547,7 +566,7 @@
           {@render action(
             `Publish to ${forge}`,
             "Push it so it's backed up and shareable",
-            null,
+            kb.chordFor('push'),
             false,
             () => publish(b),
           )}
@@ -555,13 +574,13 @@
         {#if !b.isHead && currentName && !isMerged(b)}
           {@render action(
             `Merge into ${currentName}…`,
-            b.baseAhead ? `Brings its commits into ${currentName}` : '',
-            null,
+            b.baseAhead ? `Brings its ${plural(b.baseAhead, 'commit')} into ${currentName}` : '',
+            kb.chordFor('merge-branch'),
             false,
             () => (confirmMerge = b.name),
           )}
         {/if}
-        {#if b.isHead && (b.ahead || localOnly(b)) && repo.remotes.length}
+        {#if b.isHead && !b.behind && (b.ahead || localOnly(b)) && repo.remotes.length}
           {@render action(
             b.ahead ? `Push ${plural(b.ahead, 'commit')}` : `Publish to ${forge}`,
             `Send them to ${forge}`,
@@ -574,7 +593,7 @@
           {@render action(
             'Open pull request',
             `Ask to merge into ${b.base} on ${forge}`,
-            null,
+            kb.chordFor('open-pull-request'),
             false,
             () => openPullRequest(b),
           )}

@@ -70,14 +70,20 @@
     ),
   );
 
-  const commits = $derived<GraphCommit[]>(
-    repo.historyFilter === 'mine'
-      ? (repo.graph?.commits ?? []).filter((c) => myEmails.has(c.authorEmail.toLowerCase()))
-      : (repo.graph?.commits ?? []),
-  );
+  const commits = $derived.by<GraphCommit[]>(() => {
+    let list = repo.graph?.commits ?? [];
+    if (repo.historyFilter === 'mine')
+      list = list.filter((c) => myEmails.has(c.authorEmail.toLowerCase()));
+    const fh = repo.fileHistory;
+    if (fh) list = list.filter((c) => fh.oids.has(c.oid));
+    return list;
+  });
   /** Lanes only make sense over the whole graph, not a filtered list. */
   const showGraph = $derived(
-    prefs.current.showCommitGraph && repo.historyFilter !== 'mine' && !!repo.graph,
+    prefs.current.showCommitGraph &&
+      repo.historyFilter !== 'mine' &&
+      !repo.fileHistory &&
+      !!repo.graph,
   );
   const graphWidth = $derived(
     showGraph && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
@@ -353,6 +359,17 @@
           >
         {/each}
       </div>
+      {#if repo.fileHistory}
+        {@const fp = fileParts(repo.fileHistory.path)}
+        <span class="file-chip" title={repo.fileHistory.path}>
+          File history: <b>{fp.name}</b>
+          <button
+            class="file-chip-x"
+            aria-label="Show all commits again"
+            onclick={() => repo.clearFileHistory()}>×</button
+          >
+        </span>
+      {/if}
       {#if repo.graphLoading}
         <span class="loading"><Spinner size={12} /> Loading…</span>
       {/if}
@@ -365,7 +382,7 @@
     </div>
 
     <section class="list-card" aria-label="History">
-      {#if dirtyCount > 0 && repo.historyFilter !== 'mine'}
+      {#if dirtyCount > 0 && repo.historyFilter !== 'mine' && !repo.fileHistory}
         <button
           class="wip-row"
           style:height="{ROW_HEIGHT}px"
@@ -386,7 +403,11 @@
 
       {#if commits.length === 0 && !repo.graphLoading}
         <div class="placeholder">
-          {repo.historyFilter === 'mine' ? 'None of these commits are yours.' : 'No commits yet.'}
+          {repo.fileHistory
+            ? 'No loaded commits changed this file.'
+            : repo.historyFilter === 'mine'
+              ? 'None of these commits are yours.'
+              : 'No commits yet.'}
         </div>
       {:else}
         <div class="commit-rows">
@@ -523,6 +544,9 @@
                     <div class="file-diff-foot">
                       <ActionButton chord="Shift+Enter" onclick={() => (fullDiff = d)}
                         >Open full diff</ActionButton
+                      >
+                      <ActionButton onclick={() => repo.showFileHistory(d.path)}
+                        >File history</ActionButton
                       >
                     </div>
                   </div>
@@ -1175,5 +1199,28 @@
       opacity: 1;
       transform: none;
     }
+  }
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-height-sm);
+    padding: 0 4px 0 10px;
+    border: 1px solid var(--color-accent-border);
+    border-radius: 999px;
+    background: var(--color-accent-subtle);
+    font-size: var(--font-size-sm);
+  }
+  .file-chip-x {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: var(--color-text-muted);
+  }
+  .file-chip-x:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
 </style>

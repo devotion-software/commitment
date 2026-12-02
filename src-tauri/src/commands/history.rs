@@ -30,6 +30,18 @@ pub fn get_commit_graph(
     })?)
 }
 
+/// Commits that changed one file (History › File history).
+#[tauri::command]
+pub fn file_history(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+) -> AppResult<Vec<String>> {
+    Ok(registry.with_repo(&path, |repo| {
+        history::file_history(repo, &file, 500, 20_000)
+    })?)
+}
+
 #[tauri::command]
 pub fn get_commit(
     registry: State<RepoRegistry>,

@@ -97,6 +97,18 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+k',
   },
   {
+    id: 'merge-branch',
+    label: 'Merge Branch into Current',
+    category: 'Branches',
+    defaultChord: 'Mod+Shift+m',
+  },
+  {
+    id: 'open-pull-request',
+    label: 'Open Pull Request for Branch',
+    category: 'Branches',
+    defaultChord: 'Mod+Shift+o',
+  },
+  {
     id: 'new-group',
     label: 'New Repository Group',
     category: 'Repositories',
@@ -122,7 +134,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'stash',
-    label: 'Stash All',
+    label: 'Stash for later',
     category: 'Changes',
     defaultChord: 'Mod+Alt+s',
   },

@@ -509,6 +509,34 @@
   onkeydown={onDiffKeydown}
   onfocusin={onDiffFocusin}
 >
+  <!-- The panel's header stays put whatever the panel shows (path, Split, Close). -->
+  {#if onClose}
+    {@const parts = diff ? fileParts(diff.path) : null}
+    <div class="panel-head">
+      {#if diff && parts}
+        <span
+          class="panel-path mono"
+          title={diff.oldPath ? `${diff.oldPath} → ${diff.path}` : diff.path}
+        >
+          {#if parts.dir}<span class="dir">{parts.dir}/</span>{/if}<b>{parts.name}</b>
+        </span>
+      {/if}
+      {#if diff && actions && stagedSummary.total}
+        <span class="panel-count">
+          {stagedSummary.staged} of {stagedSummary.total} changed lines staged
+        </span>
+      {/if}
+      <span class="panel-spacer"></span>
+      {#if onToggleView}
+        <ActionButton chord={kb.chordFor('toggle-diff-layout')} onclick={onToggleView}
+          >{view === 'split' ? 'Unified' : 'Split'}</ActionButton
+        >
+      {/if}
+      <ActionButton chord="Escape" title="Close the diff panel" onclick={onClose}
+        >Close</ActionButton
+      >
+    </div>
+  {/if}
   {#if !diff}
     <div class="placeholder">Select a file to view its diff.</div>
   {:else if diff.binary}
@@ -516,35 +544,11 @@
   {:else if diff.hunks.length === 0}
     <div class="placeholder">No changes to display.</div>
   {:else}
-    {#if onClose}
-      {@const parts = fileParts(diff.path)}
-      <div class="panel-head">
-        <span
-          class="panel-path mono"
-          title={diff.oldPath ? `${diff.oldPath} → ${diff.path}` : diff.path}
-        >
-          {#if parts.dir}<span class="dir">{parts.dir}/</span>{/if}<b>{parts.name}</b>
-        </span>
-        {#if actions && stagedSummary.total}
-          <span class="panel-count">
-            {stagedSummary.staged} of {stagedSummary.total} changed lines staged
-          </span>
-        {/if}
-        <span class="panel-spacer"></span>
-        {#if onToggleView}
-          <ActionButton chord={kb.chordFor('toggle-diff-layout')} onclick={onToggleView}
-            >{view === 'split' ? 'Unified' : 'Split'}</ActionButton
-          >
-        {/if}
-        <ActionButton chord="Escape" title="Close the diff panel" onclick={onClose}
-          >Close</ActionButton
-        >
-      </div>
-    {:else if diff.oldPath && diff.oldPath !== diff.path}
+    {#if !onClose && diff.oldPath && diff.oldPath !== diff.path}
       <div class="diff-header">
         <span class="mono">{diff.oldPath} → {diff.path}</span>
       </div>
-    {:else if showHeader}
+    {:else if !onClose && showHeader}
       <div class="diff-header">
         <span class="mono">{diff.path}</span>
       </div>

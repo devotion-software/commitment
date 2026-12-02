@@ -57,6 +57,40 @@ fn collect_refs(repo: &Repository) -> Result<HashMap<Oid, Vec<RefLabel>>, Commit
     Ok(map)
 }
 
+/// Commits reachable from HEAD that changed `file` (added, edited or
+/// deleted it), newest first: up to `limit` of them, looking back at most
+/// `scan` commits.
+pub fn file_history(
+    repo: &Repository,
+    file: &str,
+    limit: usize,
+    scan: usize,
+) -> Result<Vec<String>, CommitmentError> {
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TIME)?;
+    if walk.push_head().is_err() {
+        return Ok(Vec::new());
+    }
+    let path = std::path::Path::new(file);
+    let entry_id = |tree: &git2::Tree| tree.get_path(path).ok().map(|e| e.id());
+    let mut out = Vec::new();
+    for oid in walk.take(scan) {
+        let commit = repo.find_commit(oid?)?;
+        let here = entry_id(&commit.tree()?);
+        let before = match commit.parent(0) {
+            Ok(p) => entry_id(&p.tree()?),
+            Err(_) => None,
+        };
+        if here != before {
+            out.push(commit.id().to_string());
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Compute the commit graph with lane/column assignment across all local and
 /// remote branches, newest first, capped at `limit` commits.
 pub fn get_commit_graph(repo: &Repository, limit: usize) -> Result<CommitGraph, CommitmentError> {
@@ -481,6 +515,17 @@ mod tests {
     use crate::git::branch::{checkout_branch, create_branch};
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn file_history_lists_only_commits_that_touched_the_file() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let a1 = commit_file(&repo, "a.txt", "one\n", "add a");
+        commit_file(&repo, "b.txt", "x\n", "add b");
+        let a2 = commit_file(&repo, "a.txt", "two\n", "edit a");
+        let got = file_history(&repo, "a.txt", 10, 100).unwrap();
+        assert_eq!(got, vec![a2.to_string(), a1.to_string()]);
+    }
 
     #[test]
     fn branch_graph_leaves_out_other_branches() {

@@ -454,7 +454,13 @@
     },
     commit: () => openCommit('staged'),
     'commit-all': () => openCommit('all'),
-    push: () => void remoteAction('push'),
+    push: () => {
+      // On Branches, ⌘↑ publishes the selected local-only branch (or pushes).
+      if (activeRepo()?.view === 'branches' && !showHome) branchAction('push');
+      else void remoteAction('push');
+    },
+    'merge-branch': () => branchAction('merge'),
+    'open-pull-request': () => branchAction('open-pr'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
     fetch: () => {
@@ -540,6 +546,16 @@
 
   /** Hand a commit action to the History view (it acts on the selected
    *  commit); only while History is showing. */
+  function branchAction(kind: 'merge' | 'push' | 'open-pr') {
+    const repo = activeRepo();
+    if (!repo || showHome) return;
+    if (repo.view !== 'branches') {
+      if (kind === 'push') void remoteAction('push');
+      return;
+    }
+    repo.branchAction = { kind, n: (repo.branchAction?.n ?? 0) + 1 };
+  }
+
   function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha') {
     const repo = activeRepo();
     if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;

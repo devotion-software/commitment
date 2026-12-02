@@ -198,6 +198,21 @@ describe('HistoryView', () => {
     }
   });
 
+  it('File history narrows the list to the commits that changed the file', async () => {
+    const repo = setup(1, true);
+    const show = vi.spyOn(repo, 'showFileHistory').mockImplementation(async (file: string) => {
+      repo.fileHistory = { path: file, oids: new Set(['bbbbbbb2']) };
+    });
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: 'File history' }));
+    expect(show).toHaveBeenCalledWith('src/a.ts');
+    expect(await screen.findByText('a.ts', { selector: 'b' })).toBeInTheDocument();
+    expect(screen.queryByText('Commit aaaaaaa1', { selector: '.summary, .msg, span' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show all commits again' }));
+    expect(repo.fileHistory).toBeNull();
+  });
+
   it('Undo commit reverts; Copy to branch… picks a branch to copy onto', async () => {
     const repo = setup(1, true);
     repo.branches = [

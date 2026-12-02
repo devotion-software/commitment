@@ -313,10 +313,32 @@ export class RepoStore {
   historyAction = $state<{ kind: 'revert' | 'copy-to-branch' | 'copy-sha'; n: number } | null>(
     null,
   );
+  /** Branches' action requests (merge / push-or-publish / open PR), handled
+   *  by the Branches view for its selected branch. */
+  branchAction = $state<{ kind: 'merge' | 'push' | 'open-pr'; n: number } | null>(null);
 
   /** History's filter chips (SPEC §4): this branch + main (default), every
    *  branch, or only my commits (across every branch). */
   historyFilter = $state<'branch' | 'all' | 'mine'>('branch');
+
+  /** History narrowed to the commits that changed one file. */
+  fileHistory = $state<{ path: string; oids: Set<string> } | null>(null);
+
+  async showFileHistory(file: string): Promise<void> {
+    try {
+      const oids = await git.fileHistory(this.path, file);
+      this.fileHistory = { path: file, oids: new Set(oids) };
+      // Commits on other branches can't have touched HEAD's file history, but
+      // the whole history makes sure older ones are loaded.
+      if (this.historyFilter !== 'all') await this.setHistoryFilter('all');
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
+  }
+
+  clearFileHistory(): void {
+    this.fileHistory = null;
+  }
 
   setHistoryFilter(filter: 'branch' | 'all' | 'mine'): Promise<void> {
     const reload = (filter === 'branch') !== (this.historyFilter === 'branch');

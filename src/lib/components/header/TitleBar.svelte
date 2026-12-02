@@ -37,8 +37,8 @@
     return k ? ` (${k})` : '';
   };
 
-  /** Views that have a details panel today (Branches, Stashes and Pull
-   *  requests get theirs in later steps of the redesign). */
+  /** Every view has a details panel (⌘I), except while resolving conflicts
+   *  and on Pull requests for a repository with no forge remote. */
   const hasDetails = $derived(!!repo && !repo.inConflict && (repo.view !== 'prs' || repo.hasForge));
 
   let branchBtn = $state<HTMLButtonElement>();

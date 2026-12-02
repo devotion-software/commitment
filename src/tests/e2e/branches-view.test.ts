@@ -178,4 +178,11 @@ describe('BranchesView', () => {
     expect(within(panel).queryByRole('button', { name: /Switch to this branch/ })).toBeNull();
     expect(within(panel).queryByRole('button', { name: /Delete branch/ })).toBeNull();
   });
+
+  it('⌘⇧M asks to merge the selected branch into the current one', async () => {
+    const repo = setup();
+    await fireEvent.click(row('spike/apple-pay'));
+    repo.branchAction = { kind: 'merge', n: 1 };
+    expect(await screen.findByText(/Merge spike\/apple-pay into/)).toBeInTheDocument();
+  });
 });

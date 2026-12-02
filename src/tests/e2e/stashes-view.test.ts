@@ -139,6 +139,29 @@ describe('StashesView', () => {
     expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
   });
 
+  it('a stash that would conflict here only offers the clean ways back', async () => {
+    const repo = setup();
+    const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();
+    await fireEvent.click(rows()[1]);
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(within(panel).queryByRole('button', { name: /Restore and delete stash/ })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /Restore, keep stash/ })).toBeNull();
+    expect(
+      within(panel).getByRole('button', { name: /Make a new branch from it/ }),
+    ).toBeInTheDocument();
+    // ⏎ switches and restores.
+    await fireEvent.keyDown(screen.getByRole('listbox', { name: 'Stashes' }), { key: 'Enter' });
+    expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
+  });
+
+  it('rows show the stash number, and F2 renames', async () => {
+    setup();
+    expect(rows()[0]).toHaveTextContent('0');
+    expect(rows()[1].querySelector('.index')?.textContent).toBe('1');
+    await fireEvent.keyDown(screen.getByRole('listbox', { name: 'Stashes' }), { key: 'F2' });
+    expect(await screen.findByRole('textbox', { name: 'Stash message' })).toBeInTheDocument();
+  });
+
   it('⌘⌫ asks before deleting', async () => {
     const repo = setup();
     const drop = vi.spyOn(repo, 'stashDrop').mockResolvedValue();

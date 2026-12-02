@@ -99,6 +99,7 @@ pub fn run() {
             commands::git::push,
             // History / graph
             commands::history::get_commit_graph,
+            commands::history::file_history,
             commands::history::get_commit,
             commands::history::get_commit_diff,
             commands::history::search_commits,
