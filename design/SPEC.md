@@ -141,32 +141,38 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
   interaction, don't rebuild the git side.
 
 ### 3.5 Commit composer (inside the Staged card, below the files)
-Top to bottom:
-1. **Commit as** row: label · account button (avatar initials, name, email,
-   chevron, ⌘U) · tag pill "Work · GitHub acme" · right-aligned signing status
-   ("✓ Signed with SSH key" success / "✓ Signed with GPG key" / "Not signed"
-   faint).
-   - The button opens a **menu**: heading "Commit as…", one row per linked
-     account (avatar, name + email, "Type · Host org · signing", ✓ on current,
-     keycap 1–9), divider, "✓ Remember for <repo>" toggle, "Manage accounts… ⌘,"
-     → Settings › Accounts.
-   - **Mismatch warning** (warning-subtle box, warning border) when the chosen
-     account's forge/org doesn't match the repo remote: "⚠ This repo's remote is
-     github.com/acme. Commits from priya.dev@gmail.com won't be linked to your
-     Acme profile."
-   - Uses existing M6 accounts + per-repo account selection.
-2. **Summary** input (34px, medium weight, accent border when focused) with a
-   live counter on the right "28 / 72"; tooltip explains the 72 limit. Over 72:
-   counter turns warning colour (not blocking).
-3. **Description** textarea (min 96px, resizable, multi-line). Toggled by
-   "+ Add description / Hide description". **⏎ in the summary moves focus to
-   the description**; ⌘⏎ commits from either field. Message = summary + blank
-   line + description.
-4. Footer row: description toggle · **Add co-author…** (inserts
-   `Co-authored-by:` trailers from known contributors) · hint "⏎ in summary jumps
-   to description" · **Commit** primary button (⌘⏎).
-- M7 secret-detection findings appear between the description and the footer,
-  as warning boxes with "Commit anyway" / "Unstage file".
+Built to fit a narrow column (the diff panel is often open). Two blocks:
+
+1. **Message field** — one bordered box that holds the whole message. At rest
+   it has a neutral `--color-border-strong` border (slightly stronger on
+   hover); **only while focused** (`:focus-within`) does it get the accent
+   border and soft 3px accent halo:
+   - **Summary** on the first line: 40px tall, 14px semibold, placeholder
+     "Summary (required)", live counter "28 / 72" on the right (warning colour
+     over 72, not blocking; tooltip explains the limit).
+   - **Description** below a hairline divider: borderless multi-line textarea
+     (min ~84px, resizable). A small chevron next to the counter hides it.
+   - When hidden, the box is just the summary line, with a small **down
+     arrow** next to the counter (same 24px icon button as the up arrow that
+     hides it; tooltip "Add a description (or press ⏎ in the summary)"). **⏎ in the summary opens/moves to the description**;
+     ⌘⏎ commits from either. Message = summary + blank line + description.
+2. **Footer row**, all 40px tall:
+   - **Account chip** (left): avatar · name · "Work" (account type) on line 1,
+     email (ellipsised) on line 2 · a lock icon (green when the commit will be
+     signed, grey when not) · chevron. Tooltip: "Commit as Priya Shah
+     <priya@acme.com> · Work · GitHub acme · Signed with SSH key (⌘U)". Opens
+     the account **menu upwards**: heading "Commit as…", one row per linked
+     account (avatar, name + email, "Type · Host org · signing", ✓ current,
+     keycap 1–9), divider, "✓ Remember for <repo>", "Manage accounts… ⌘,".
+   - **Add co-author** icon button (person-plus) → picker of known
+     contributors, inserts `Co-authored-by:` trailers.
+   - **Commit N files** primary button (right), ⌘⏎.
+- **Mismatch warning** between the message field and the footer when the
+  chosen account doesn't match the repo remote: "⚠ This repo's remote is
+  github.com/acme. Commits from priya.dev@gmail.com won't be linked to your
+  Acme profile." Uses existing M6 accounts + per-repo account selection.
+- M7 secret-detection findings appear in the same slot as warning boxes with
+  "Commit anyway" / "Unstage file".
 - Drafts persist per repo+branch (existing `commitDrafts`).
 
 ### 3.6 Committed section
@@ -477,7 +483,7 @@ resolution:
 | Commit (⌘↵) | ⌘C = Commit… | composer commits with ⌘⏎; recommend rebinding `commit` (focus composer) off ⌘C, which clashes with Copy |
 | Stage all ⌘A / Unstage all ⌘⇧A | ⌘⇧S toggles stage/unstage all; ⌘⇧A = accounts | use ⌘⇧S for both buttons (show it on whichever applies) |
 | Stash all (⌘S) | — | add `stash` ⌘⌥S (⌘S reserved for "save" conventions) — owner's call |
-| Toggle description (⌘⇧D) | ⌘⇧D = unified/split diff | no chord; ⏎ in summary moves to description |
+| Toggle description | ⌘⇧D = unified/split diff | no chord; ⏎ in summary opens the description |
 | Split diff (⌘\\) | ⌘⇧D | keep ⌘⇧D |
 | Commit-as account (⌘U) | — | add `pick-commit-account` ⌘U |
 | Check out commit (⌘O) | ⌘O = Open repository | context-only in History details: ⏎ |
