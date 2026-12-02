@@ -21,7 +21,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { plural } from '$lib/util/wording';
   import { shortRemote } from '$lib/util/projectFormat';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   interface Props {
     repo: RepoStore;
@@ -130,11 +130,13 @@
   };
   const accountName = (a: Account) => a.displayName || a.username;
   const accountKind = (a: Account) => PROVIDERS[a.provider] ?? a.host;
+  /** The account type the user gave it ("Work"), else the forge's name. */
+  const accountType = (a: Account) => a.label || accountKind(a);
 
   /** Who's shown on the chip: the chosen account, else git config. */
   const who = $derived(
     chosen
-      ? { name: accountName(chosen), email: chosen.email ?? '', kind: accountKind(chosen) }
+      ? { name: accountName(chosen), email: chosen.email ?? '', kind: accountType(chosen) }
       : {
           name: repo.identity?.name ?? 'No name set',
           email: repo.identity?.email ?? 'Set user.email in git config',
@@ -170,7 +172,8 @@
   const chipTitle = $derived.by(() => {
     const k = kb.chordFor('pick-commit-account');
     const keys = k ? ` (${k.replace('Mod+', '⌘').replace(/\+/g, '').toUpperCase()})` : '';
-    return `Commit as ${who.name} <${who.email}> · ${who.kind} · ${signingText}${keys}`;
+    const where = chosen ? ` · ${accountKind(chosen)} ${orgFor(chosen)}` : '';
+    return `Commit as ${who.name} <${who.email}> · ${who.kind}${where} · ${signingText}${keys}`;
   });
 
   // The menu: git config first, then each linked account; 1–9 pick.
@@ -186,7 +189,7 @@
       id: a.id,
       name: accountName(a),
       email: a.email ?? '',
-      detail: `${accountKind(a)} · ${a.host} · ${signingText}`,
+      detail: `${a.label ? `${a.label} · ` : ''}${accountKind(a)} ${orgFor(a)} · ${signingText}`,
     })),
   ]);
 
@@ -251,9 +254,33 @@
     );
   });
   const remoteShort = $derived(remote ? shortRemote(remote.url) : '');
-  const mismatch = $derived(
-    !!chosen && !!remoteShort && !remoteShort.toLowerCase().startsWith(chosen.host.toLowerCase()),
-  );
+  /** Where the repo lives: host and owner (the org or user in the URL). */
+  const repoHost = $derived(remoteShort.split('/')[0]?.toLowerCase() ?? '');
+  const repoOwner = $derived(remoteShort.split('/')[1] ?? '');
+  // Organisations decide whether commits link to the account's profile there.
+  $effect(() => {
+    const a = chosen;
+    if (a) untrack(() => void accounts.loadOrgs(a.id));
+  });
+  // …and for every account once the menu opens, for its "Host org" detail.
+  $effect(() => {
+    if (!repo.accountMenuOpen) return;
+    const list = authorAccounts;
+    untrack(() => list.forEach((x) => void accounts.loadOrgs(x.id)));
+  });
+  /** Is the account on the repo's host and the owner itself or a member of it?
+   *  When its organisations couldn't be listed, the host alone decides. */
+  function linkedHere(a: Account): boolean {
+    if (!repoHost || a.host.toLowerCase() !== repoHost) return false;
+    const owner = repoOwner.toLowerCase();
+    if (!owner || a.username.toLowerCase() === owner) return true;
+    const orgs = accounts.orgs[a.id];
+    return orgs == null ? true : orgs.includes(owner);
+  }
+  /** "acme" when the account belongs to the repo's owner, else its own login. */
+  const orgFor = (a: Account) => (linkedHere(a) && repoOwner ? repoOwner : a.username);
+  const mismatch = $derived(!!chosen && !!remoteShort && !linkedHere(chosen));
+  const ownerName = $derived(repoOwner ? repoOwner[0].toUpperCase() + repoOwner.slice(1) : '');
 
   // ── Co-authors ─────────────────────────────────────────────────────────────
   let coOpen = $state(false);
@@ -354,8 +381,12 @@
   <!-- Warnings: account mismatch, then secret-scan findings -->
   {#if mismatch && chosen}
     <div class="warn" role="note">
-      ⚠ This repo's remote is {remoteShort}. Commits from {chosen.email} won't be linked to your
-      {chosen.host} profile.
+      ⚠ This repo's remote is {repoHost}/{repoOwner}.
+      {#if chosen.host.toLowerCase() !== repoHost}
+        Commits from {chosen.email} won't be linked to an account on {repoHost}.
+      {:else}
+        Commits from {chosen.email} won't be linked to your {ownerName} profile.
+      {/if}
     </div>
   {/if}
   {#if sortedFindings.length > 0}

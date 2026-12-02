@@ -27,6 +27,15 @@ export function linkAccount(input: {
   return invoke<Account>('link_account', input);
 }
 
+export function setAccountLabel(id: string, label: string): Promise<void> {
+  return invoke('set_account_label', { id, label });
+}
+
+/** Organisations / groups / workspaces the account belongs to (lowercase). */
+export function accountOrgs(id: string): Promise<string[]> {
+  return invoke<string[]>('account_orgs', { id });
+}
+
 export function unlinkAccount(id: string): Promise<void> {
   return invoke('unlink_account', { id });
 }

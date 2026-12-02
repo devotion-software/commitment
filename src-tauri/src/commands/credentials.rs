@@ -51,12 +51,46 @@ pub async fn link_account(
         email,
         auth_type: AuthType::from_str(&auth_type),
         created_at: now_secs(),
+        label: None,
     };
     config.add_account(&account).await?;
     if !token.is_empty() {
         keychain.store(SecretKind::Token, &account.id, &token)?;
     }
     Ok(account)
+}
+
+/// Set what kind of account this is ("Work", "Personal"; empty clears it).
+#[tauri::command]
+pub async fn set_account_label(
+    config: State<'_, ConfigStore>,
+    id: String,
+    label: String,
+) -> AppResult<()> {
+    let label = label.trim();
+    config
+        .set_account_label(&id, (!label.is_empty()).then_some(label))
+        .await?;
+    Ok(())
+}
+
+/// The organisations / groups / workspaces the account belongs to (lowercase).
+#[tauri::command]
+pub async fn account_orgs(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    id: String,
+) -> AppResult<Vec<String>> {
+    let account = config
+        .list_accounts()
+        .await?
+        .into_iter()
+        .find(|a| a.id == id)
+        .ok_or_else(|| AppError::new("ACCOUNT_NOT_FOUND", "no such account"))?;
+    let token = keychain
+        .get(SecretKind::Token, &id)?
+        .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
+    Ok(identity::fetch_orgs(account.provider, &account.host, &token).await?)
 }
 
 /// Unlink an account: remove its metadata and every stored secret.

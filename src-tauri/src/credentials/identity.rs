@@ -40,6 +40,64 @@ pub fn identity_url(provider: Provider, host: &str) -> Result<String, Commitment
     }
 }
 
+/// Organisations (GitHub), groups (GitLab) or workspaces (Bitbucket) the
+/// token's user belongs to, lowercased. Private GitHub memberships only show
+/// with the `read:org` scope.
+pub async fn fetch_orgs(
+    provider: Provider,
+    host: &str,
+    token: &str,
+) -> Result<Vec<String>, CommitmentError> {
+    let (url, field) = match provider {
+        Provider::Github => (
+            if host == "github.com" {
+                "https://api.github.com/user/orgs?per_page=100".to_string()
+            } else {
+                format!("https://{host}/api/v3/user/orgs?per_page=100")
+            },
+            "login",
+        ),
+        Provider::Gitlab => (
+            format!("https://{host}/api/v4/groups?min_access_level=10&per_page=100"),
+            "full_path",
+        ),
+        Provider::Bitbucket => (
+            "https://api.bitbucket.org/2.0/workspaces?role=member&pagelen=100".to_string(),
+            "slug",
+        ),
+        Provider::Generic => return Ok(Vec::new()),
+    };
+    let resp = client()?
+        .get(&url)
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(CommitmentError::Network(format!(
+            "forge returned {} listing organisations",
+            resp.status()
+        )));
+    }
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    Ok(parse_orgs(&v, field))
+}
+
+/// Pull `field` from each entry of a list (or of `values`, for Bitbucket).
+pub fn parse_orgs(v: &serde_json::Value, field: &str) -> Vec<String> {
+    v.as_array()
+        .or_else(|| v.get("values").and_then(serde_json::Value::as_array))
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o.get(field).and_then(serde_json::Value::as_str))
+        .map(str::to_lowercase)
+        .collect()
+}
+
 /// Parse the forge's current-user JSON into an [`Identity`]. GitHub names the
 /// login field `login`; GitLab uses `username`. Both expose `name` and `email`,
 /// either of which may be null/empty (treated as absent).
@@ -112,6 +170,14 @@ pub async fn fetch_identity(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parse_orgs_reads_github_and_bitbucket_shapes() {
+        let gh = serde_json::json!([{"login": "Acme"}, {"login": "oss"}]);
+        assert_eq!(super::parse_orgs(&gh, "login"), vec!["acme", "oss"]);
+        let bb = serde_json::json!({"values": [{"slug": "team"}]});
+        assert_eq!(super::parse_orgs(&bb, "slug"), vec!["team"]);
+    }
+
     use super::*;
 
     #[test]

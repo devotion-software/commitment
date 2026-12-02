@@ -173,6 +173,8 @@ pub fn run() {
             commands::credentials::list_accounts,
             commands::credentials::link_account,
             commands::credentials::unlink_account,
+            commands::credentials::set_account_label,
+            commands::credentials::account_orgs,
             commands::credentials::resolve_account,
             commands::credentials::set_account_token,
             commands::credentials::has_account_token,

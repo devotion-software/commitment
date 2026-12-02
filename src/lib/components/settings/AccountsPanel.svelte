@@ -195,6 +195,15 @@
             <span class="acc-user">{a.username}</span>
             <span class="acc-host">{a.email ? `${a.email} · ${a.host}` : a.host}</span>
           </span>
+          <input
+            class="acc-type"
+            list="account-types"
+            placeholder="Type"
+            aria-label={`Type of account for ${a.username}`}
+            title="What kind of account this is, shown when you commit (e.g. Work)"
+            value={a.label ?? ''}
+            onchange={(e) => store.setLabel(a.id, e.currentTarget.value)}
+          />
           <span class="acc-auth">{a.authType}</span>
           <button class="mini danger" onclick={() => store.unlink(a.id)}>Unlink</button>
         </li>
@@ -202,6 +211,11 @@
         <li class="empty">No linked accounts</li>
       {/each}
     </ul>
+    <datalist id="account-types">
+      <option value="Work"></option>
+      <option value="Personal"></option>
+      <option value="Open source"></option>
+    </datalist>
 
     <!-- OAuth sign-in (device flow) -->
     <div class="oauth">
@@ -656,5 +670,15 @@
   }
   .mono {
     font-family: var(--font-family-mono);
+  }
+  .acc-type {
+    width: 96px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-xs);
   }
 </style>

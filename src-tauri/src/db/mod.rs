@@ -62,6 +62,7 @@ type AccountRow = (
     Option<String>,
     String,
     i64,
+    Option<String>,
 );
 
 /// Return the path to the local config database, creating its parent dir.
@@ -160,6 +161,9 @@ impl ConfigStore {
         // Email column — added idempotently so accounts linked before commit
         // identities existed migrate forward on next launch.
         self.add_column_if_missing("linked_accounts", "email", "TEXT")
+            .await?;
+        // Account type ("Work", "Personal"), set by the user.
+        self.add_column_if_missing("linked_accounts", "label", "TEXT")
             .await?;
         Ok(())
     }
@@ -300,7 +304,7 @@ impl ConfigStore {
 
     pub async fn list_accounts(&self) -> Result<Vec<Account>, CommitmentError> {
         let rows: Vec<AccountRow> = sqlx::query_as(
-            "SELECT id, provider, host, username, display_name, email, auth_type, created_at
+            "SELECT id, provider, host, username, display_name, email, auth_type, created_at, label
                  FROM linked_accounts ORDER BY created_at ASC",
         )
         .fetch_all(&self.pool)
@@ -309,7 +313,17 @@ impl ConfigStore {
         Ok(rows
             .into_iter()
             .map(
-                |(id, provider, host, username, display_name, email, auth_type, created_at)| {
+                |(
+                    id,
+                    provider,
+                    host,
+                    username,
+                    display_name,
+                    email,
+                    auth_type,
+                    created_at,
+                    label,
+                )| {
                     Account {
                         id,
                         provider: Provider::from_str(&provider),
@@ -319,10 +333,25 @@ impl ConfigStore {
                         email,
                         auth_type: AuthType::from_str(&auth_type),
                         created_at,
+                        label,
                     }
                 },
             )
             .collect())
+    }
+
+    pub async fn set_account_label(
+        &self,
+        id: &str,
+        label: Option<&str>,
+    ) -> Result<(), CommitmentError> {
+        sqlx::query("UPDATE linked_accounts SET label = ? WHERE id = ?")
+            .bind(label)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
     }
 
     pub async fn remove_account(&self, id: &str) -> Result<(), CommitmentError> {

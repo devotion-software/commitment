@@ -421,6 +421,8 @@ export interface Account {
   email: string | null;
   authType: AuthType;
   createdAt: number;
+  /** What kind of account it is, set by the user ("Work", "Personal"). */
+  label?: string | null;
 }
 
 export interface SshKeyInfo {

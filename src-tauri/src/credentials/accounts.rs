@@ -78,6 +78,9 @@ pub struct Account {
     pub email: Option<String>,
     pub auth_type: AuthType,
     pub created_at: i64,
+    /// What kind of account this is, set by the user ("Work", "Personal").
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 /// Extract the host from a git remote URL. Handles:
@@ -156,6 +159,7 @@ mod tests {
             email: None,
             auth_type: AuthType::Oauth,
             created_at: created,
+            label: None,
         }
     }
 

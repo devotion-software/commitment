@@ -9,6 +9,7 @@ import type { RepoStatus, Account } from '$lib/types';
 
 vi.mock('$lib/commands/credentials', () => ({
   listAccounts: vi.fn().mockResolvedValue([]),
+  accountOrgs: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('$lib/commands/git', async (orig) => ({
   ...(await orig<typeof import('$lib/commands/git')>()),
@@ -57,6 +58,7 @@ describe('CommitComposer', () => {
   beforeEach(() => {
     localStorage.clear();
     useAccounts().accounts = [];
+    useAccounts().orgs = {};
   });
 
   it('⏎ in the summary opens the description; ⌘⏎ commits summary + description', async () => {
@@ -129,8 +131,58 @@ describe('CommitComposer', () => {
     repo.setCommitAuthor('acc-lab');
     await tick();
     expect(screen.getByRole('note')).toHaveTextContent(
-      "This repo's remote is github.com/acme/web. Commits from pshah@lab.ac.uk won't be linked",
+      "This repo's remote is github.com/acme. Commits from pshah@lab.ac.uk won't be linked to an account on github.com",
     );
+  });
+
+  it("warns when a personal account isn't in the repo's organisation", async () => {
+    useAccounts().accounts = [
+      {
+        id: 'acc-me',
+        provider: 'github',
+        host: 'github.com',
+        username: 'priya-dev',
+        displayName: 'Priya',
+        email: 'priya.dev@gmail.com',
+        authType: 'oauth',
+        createdAt: 0,
+        label: 'Personal',
+      },
+    ];
+    const { repo } = setup();
+    repo.setCommitAuthor('acc-me');
+    await tick();
+    await tick();
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      "This repo's remote is github.com/acme. Commits from priya.dev@gmail.com won't be linked to your Acme profile.",
+    );
+    // The chip shows the account's type.
+    expect(screen.getByRole('button', { name: /Personal/ })).toBeInTheDocument();
+  });
+
+  it('a work account in the organisation shows no warning and its type and org', async () => {
+    const creds = await import('$lib/commands/credentials');
+    vi.mocked(creds.accountOrgs).mockResolvedValueOnce(['acme']);
+    useAccounts().accounts = [
+      {
+        id: 'acc-work2',
+        provider: 'github',
+        host: 'github.com',
+        username: 'priya',
+        displayName: 'Priya Shah',
+        email: 'priya@acme.com',
+        authType: 'oauth',
+        createdAt: 0,
+        label: 'Work',
+      },
+    ];
+    const { repo } = setup();
+    repo.setCommitAuthor('acc-work2');
+    await tick();
+    await tick();
+    expect(screen.queryByRole('note')).toBeNull();
+    const chip = screen.getByRole('button', { name: /Priya Shah/ });
+    expect(chip.getAttribute('title')).toContain('Work · GitHub acme');
   });
 
   it('Add co-author inserts a Co-authored-by trailer, skipping the author', async () => {

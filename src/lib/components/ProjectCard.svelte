@@ -85,7 +85,8 @@
 <!-- A list item, not an option: it holds its own buttons (Open, README, …),
      which listbox options may not. It takes the roving focus so arrows move
      between cards; clicking anywhere on it is a mouse shortcut for Open. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class="card"
   class:active

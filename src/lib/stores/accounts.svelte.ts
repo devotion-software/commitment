@@ -238,6 +238,33 @@ export class AccountsStore {
    *  dialog; cleared when null. */
   notice = $state<string | null>(null);
 
+  /** Each account's organisations, once fetched; null when they couldn't be. */
+  orgs = $state<Record<string, string[] | null>>({});
+
+  /** Fetch an account's organisations (once). */
+  async loadOrgs(id: string): Promise<void> {
+    if (id in this.orgs) return;
+    this.orgs[id] = null;
+    try {
+      this.orgs[id] = await cred.accountOrgs(id);
+    } catch {
+      this.orgs[id] = null;
+    }
+  }
+
+  /** Set what kind of account this is ("Work", "Personal"). */
+  async setLabel(id: string, label: string): Promise<void> {
+    this.error = null;
+    try {
+      await cred.setAccountLabel(id, label);
+      this.accounts = this.accounts.map((a) =>
+        a.id === id ? { ...a, label: label.trim() || null } : a,
+      );
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
+  }
+
   async unlink(id: string): Promise<void> {
     this.error = null;
     try {
