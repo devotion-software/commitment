@@ -130,10 +130,19 @@ describe('Repositories filter and settings', () => {
     localStorage.clear();
   });
 
-  it('each card has a repository settings button', () => {
+  it('each card has a ··· menu with repository settings and a refresh', async () => {
     setup();
-    expect(screen.getByRole('button', { name: 'Settings for alpha' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Settings for beta' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'More for alpha' }));
+    expect(await screen.findByText('Repository settings…')).toBeInTheDocument();
+    expect(screen.getByText('Refresh details and line counts')).toBeInTheDocument();
+  });
+
+  it("a group's menu offers to add other repositories to it", async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('button', { name: 'Options for Work' }));
+    expect(await screen.findByText('Add repos')).toBeInTheDocument();
+    expect(screen.getByText('Rename group…')).toBeInTheDocument();
+    expect(screen.getByText('Delete group…')).toBeInTheDocument();
   });
 
   it('the filter narrows the cards by name or path and hides groups with no match', async () => {

@@ -138,6 +138,8 @@ export interface ProjectInfo {
   committerCount: number;
   /** README file name at the top of the working tree. */
   readme: string | null;
+  /** HEAD commit id; line counts are cached per HEAD. */
+  headOid: string | null;
 }
 
 /** Lines of code in a project's tracked files, by language. */

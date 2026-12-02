@@ -21,7 +21,6 @@
     onOpen,
     onMenu,
     onReadme,
-    onSettings,
   }: {
     project: RecentRepo;
     /** The repository open behind the page. */
@@ -32,8 +31,6 @@
     onOpen: () => void;
     onMenu: (_e: MouseEvent) => void;
     onReadme: () => void;
-    /** Open this repository's settings. */
-    onSettings: () => void;
   } = $props();
 
   const store = useProjectInfo();
@@ -196,12 +193,6 @@
     </button>
     <button class="btn" onclick={(e) => (stop(e), revealPath(project.path))}>Show in Finder</button>
     <span class="grow"></span>
-    <button
-      class="btn icon"
-      title="Repository settings"
-      aria-label={`Settings for ${project.name}`}
-      onclick={(e) => (stop(e), onSettings())}>⚙</button
-    >
     <button
       class="btn icon"
       title="More"

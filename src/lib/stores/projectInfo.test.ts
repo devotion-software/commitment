@@ -53,4 +53,22 @@ describe('ProjectInfoStore', () => {
     resolve({ branch: 'x' } as ProjectInfo);
     await first;
   });
+
+  it('recounts lines when HEAD or the uncommitted files change', async () => {
+    mocked.projectLineCounts.mockResolvedValue(lines);
+    const info = (head: string, modified = 0) =>
+      ({ headOid: head, staged: 0, modified, untracked: 0 }) as ProjectInfo;
+    const store = new ProjectInfoStore();
+    mocked.projectInfo.mockResolvedValue(info('a1'));
+    await store.loadLines('/a');
+    await store.loadInfo('/a');
+    await store.loadInfo('/a');
+    expect(mocked.projectLineCounts).toHaveBeenCalledTimes(1);
+    mocked.projectInfo.mockResolvedValue(info('b2'));
+    await store.loadInfo('/a');
+    expect(mocked.projectLineCounts).toHaveBeenCalledTimes(2);
+    mocked.projectInfo.mockResolvedValue(info('b2', 3));
+    await store.loadInfo('/a');
+    expect(mocked.projectLineCounts).toHaveBeenCalledTimes(3);
+  });
 });

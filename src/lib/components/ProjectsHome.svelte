@@ -289,9 +289,17 @@
   // ── Drag a card into a group ───────────────────────────────────────────────
   let dragPath = $state<string | null>(null);
   let dragOverKey = $state<string | null>(null);
+  /** A group being dragged by its header to reorder the groups. */
+  let dragGroupId = $state<number | null>(null);
   async function onDrop(e: DragEvent, s: Section) {
     e.preventDefault();
     dragOverKey = null;
+    if (dragGroupId !== null) {
+      const dragged = dragGroupId;
+      dragGroupId = null;
+      if (s.group && s.group.id !== dragged) await projects.moveGroupBefore(dragged, s.group.id);
+      return;
+    }
     const path = e.dataTransfer?.getData('text/plain') || dragPath;
     dragPath = null;
     if (path && groupBy === 'groups') await projects.moveToGroup(path, s.group?.id ?? null);
@@ -443,7 +451,7 @@
       {@const open = isOpen(section)}
       <section
         class="section"
-        class:drag-over={dragOverKey === section.key}
+        class:drag-over={dragOverKey === section.key && dragGroupId === null}
         role="group"
         aria-label={section.title || 'Repositories'}
         ondragover={(e) => {
@@ -461,7 +469,17 @@
         {#if !flat(section)}
           <div
             class="group-head"
+            class:reorder-target={dragGroupId !== null &&
+              dragOverKey === section.key &&
+              !!section.group}
             role="presentation"
+            draggable={!!section.group && renamingId == null}
+            ondragstart={(e) => {
+              if (!section.group) return;
+              dragGroupId = section.group.id;
+              e.dataTransfer?.setData('application/x-group', String(dragGroupId));
+            }}
+            ondragend={() => (dragGroupId = null)}
             oncontextmenu={(e) => openGroupMenu(e, section)}
           >
             <button
@@ -529,7 +547,6 @@
                   onOpen={() => activate(project.path)}
                   onMenu={(e) => openCardMenu(e, project)}
                   onReadme={() => (readmeFor = project)}
-                  onSettings={() => openRepoSettings(project.path)}
                 />
               </div>
             {:else}
@@ -583,6 +600,13 @@
         openRepoSettings(p.path);
         cardMenu = null;
       }}>Repository settings…</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        void projectInfo.loadInfo(p.path);
+        void projectInfo.loadLines(p.path, true);
+        cardMenu = null;
+      }}>Refresh details and line counts</CtxItem
     >
     <CtxSep />
     <CtxItem
@@ -657,6 +681,19 @@
           groupMenu = null;
         }}>Show in Finder</CtxItem
       >
+    {/if}
+    {#if g}
+      {@const others = projects.projects.filter((x) => x.groupId !== g.id)}
+      <CtxSubmenuItem label="Add repos">
+        {#each others as x (x.path)}
+          <CtxItem
+            onclick={() => {
+              projects.moveToGroup(x.path, g.id);
+              groupMenu = null;
+            }}>{x.name}</CtxItem
+          >
+        {/each}
+      </CtxSubmenuItem>
     {/if}
     <CtxItem
       onclick={() => {
@@ -882,6 +919,12 @@
   .section.drag-over {
     outline: 2px dashed var(--color-accent-border);
     outline-offset: 4px;
+  }
+  .group-head.reorder-target {
+    box-shadow: 0 -2px 0 var(--color-accent);
+  }
+  .group-head[draggable='true'] {
+    cursor: grab;
   }
   .group-head {
     display: flex;

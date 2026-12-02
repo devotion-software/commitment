@@ -64,6 +64,8 @@ pub struct ProjectInfo {
     pub committer_count: usize,
     /// README file name at the top of the working tree, if there is one.
     pub readme: Option<String>,
+    /// HEAD commit id, so line counts can be cached per HEAD.
+    pub head_oid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -183,6 +185,7 @@ pub fn project_info(repo: &Repository) -> Result<ProjectInfo, CommitmentError> {
         committers,
         committer_count,
         readme: repo.workdir().and_then(find_readme),
+        head_oid: head_commit.as_ref().map(|c| c.id().to_string()),
     })
 }
 

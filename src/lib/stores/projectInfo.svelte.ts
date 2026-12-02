@@ -23,10 +23,23 @@ function errorText(e: unknown): string {
 export class ProjectInfoStore {
   info = $state<Record<string, Loadable<ProjectInfo>>>({});
   lines = $state<Record<string, Loadable<LineCounts>>>({});
+  /** What the line counts were taken at (HEAD + uncommitted file count). */
+  private linesKey: Record<string, string> = {};
 
-  /** Fetch the overview for `path` (again, if it's already loaded). */
+  /** Fetch the overview for `path` (again, if it's already loaded), then
+   *  recount lines if HEAD or the uncommitted files changed since the last
+   *  count (SPEC §8: cached by HEAD, refreshed when the repo changes). */
   async loadInfo(path: string): Promise<void> {
     await this.fetch(this.info, path, () => projectInfo(path));
+    const i = this.info[path]?.value;
+    if (!i) return;
+    const key = `${i.headOid ?? ''}:${i.staged}:${i.modified}:${i.untracked}`;
+    if (this.linesKey[path] !== undefined && this.linesKey[path] !== key) {
+      this.linesKey[path] = key;
+      await this.loadLines(path, true);
+    } else {
+      this.linesKey[path] = key;
+    }
   }
 
   /** Fetch line counts for `path`; skipped when already loaded unless `force`. */
@@ -35,11 +48,12 @@ export class ProjectInfoStore {
     await this.fetch(this.lines, path, () => projectLineCounts(path));
   }
 
-  /** Refresh the overview of every project, and count lines for new ones. */
+  /** Refresh the overview of every project; count lines for new ones and
+   *  recount any whose HEAD or working tree changed. */
   refreshAll(paths: string[]): void {
     for (const p of paths) {
-      void this.loadInfo(p);
       void this.loadLines(p);
+      void this.loadInfo(p);
     }
   }
 
