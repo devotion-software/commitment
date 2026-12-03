@@ -495,6 +495,7 @@
     'revert-commit': () => historyAction('revert'),
     'copy-to-branch': () => historyAction('copy-to-branch'),
     'copy-sha': () => historyAction('copy-sha'),
+    'file-history': () => historyAction('file-history'),
     'new-group': () => {
       if (showHome || !tabs.active) void projectsHome?.newGroup();
     },
@@ -579,7 +580,7 @@
     repo.branchAction = { kind, n: (repo.branchAction?.n ?? 0) + 1 };
   }
 
-  function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha') {
+  function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history') {
     const repo = activeRepo();
     if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;
     repo.historyAction = { kind, n: (repo.historyAction?.n ?? 0) + 1 };

@@ -195,6 +195,12 @@
       stepFile(e.key === ']' ? 1 : -1);
       return;
     }
+    // ⇧⏎ from the commit list: the open (or first) file's full diff.
+    if (plain && e.shiftKey && e.key === 'Enter') {
+      e.preventDefault();
+      openFullDiff(targetFile());
+      return;
+    }
     // ↓ off the last commit loads older ones and carries on into them.
     if (
       plain &&
@@ -257,17 +263,55 @@
 
   /** "Open full diff": the file in a large dialog. */
   let fullDiff = $state<FileDiff | null>(null);
+  /** Shift+Enter on a file whose diff is still loading: open it once loaded. */
+  let pendingFull = $state<string | null>(null);
+
+  /** The file a key acts on: the focused file row, else the open file, else
+   *  the commit's first file. */
+  function targetFile(): string | null {
+    const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(
+      '[data-file-row]',
+    );
+    return row?.dataset.fileRow ?? openFile ?? detail?.files[0]?.path ?? null;
+  }
+
+  /** Shift+Enter: the file's full diff in the large dialog, loading it first
+   *  (and opening it in the list) if need be. */
+  function openFullDiff(path: string | null) {
+    if (!path) return;
+    const d = openDiff(path);
+    if (d) {
+      fullDiff = d;
+      return;
+    }
+    openFile = path;
+    pendingFull = path;
+  }
+  $effect(() => {
+    const p = pendingFull;
+    if (!p) return;
+    const d = repo.commitFileDiffs[p];
+    if (d === 'error') pendingFull = null;
+    else if (d) {
+      pendingFull = null;
+      fullDiff = d;
+    }
+  });
 
   function onDetailKeydown(e: KeyboardEvent) {
-    // Keys inside the diff itself are the diff's own.
-    if ((e.target as Element).closest('.diff-viewer')) return;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    // ⇧⏎ works anywhere in the panel, the inline diff included.
+    if (plain && e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      openFullDiff(targetFile());
+      return;
+    }
+    // Other keys inside the diff itself are the diff's own.
+    if ((e.target as Element).closest('.diff-viewer')) return;
     if (plain && (e.key === '[' || e.key === ']')) {
       e.preventDefault();
       stepFile(e.key === ']' ? 1 : -1);
-    } else if (plain && e.key === 'Enter' && e.shiftKey && openFile) {
-      e.preventDefault();
-      fullDiff = openDiff(openFile);
     } else if (
       plain &&
       e.key === 'Enter' &&
@@ -355,7 +399,10 @@
       if (!panels.details) panels.setDetails(true);
       if (a.kind === 'revert') void undo();
       else if (a.kind === 'copy-sha') copySha();
-      else {
+      else if (a.kind === 'file-history') {
+        const path = targetFile();
+        if (path) void repo.showFileHistory(path);
+      } else {
         branchFilter = '';
         branchPicker = true;
       }
@@ -713,8 +760,9 @@
                         disabled={!loaded}
                         onclick={() => (fullDiff = loaded)}>Open full diff</ActionButton
                       >
-                      <ActionButton onclick={() => repo.showFileHistory(d.path)}
-                        >File history</ActionButton
+                      <ActionButton
+                        chord={kb.chordFor('file-history')}
+                        onclick={() => repo.showFileHistory(d.path)}>File history</ActionButton
                       >
                     </div>
                   </div>

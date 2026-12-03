@@ -284,12 +284,35 @@ describe('HistoryView', () => {
     });
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
-    await fireEvent.click(within(panel).getByRole('button', { name: 'File history' }));
+    await fireEvent.click(within(panel).getByRole('button', { name: /^File history/ }));
     expect(show).toHaveBeenCalledWith('src/a.ts');
     expect(await screen.findByText('a.ts', { selector: 'b' })).toBeInTheDocument();
     expect(screen.queryByText('Commit aaaaaaa1', { selector: '.summary, .msg, span' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Show all commits again' }));
     expect(repo.fileHistory).toBeNull();
+  });
+
+  it("⇧⏎ opens the focused file's full diff, even one not opened yet", async () => {
+    setup(1, true);
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    const row = within(panel)
+      .getAllByRole('button', { expanded: false })
+      .find((b) => b.textContent?.includes('b.ts'))!;
+    row.focus();
+    await fireEvent.keyDown(row, { key: 'Enter', shiftKey: true });
+    await tick();
+    await tick();
+    expect(await screen.findByRole('dialog', { name: 'Diff for src/b.ts' })).toBeInTheDocument();
+  });
+
+  it('the File history shortcut acts on the open file', async () => {
+    const repo = setup(1, true);
+    const show = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
+    await tick();
+    repo.historyAction = { kind: 'file-history', n: 1 };
+    await tick();
+    expect(show).toHaveBeenCalledWith('src/a.ts');
   });
 
   it('Undo commit reverts; Copy to branch… picks a branch to copy onto', async () => {

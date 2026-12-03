@@ -348,9 +348,10 @@ export class RepoStore {
 
   /** History's commit-action requests (from the keymap / palette), handled
    *  by the History view, which owns the toasts and the branch picker. */
-  historyAction = $state<{ kind: 'revert' | 'copy-to-branch' | 'copy-sha'; n: number } | null>(
-    null,
-  );
+  historyAction = $state<{
+    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history';
+    n: number;
+  } | null>(null);
   /** Branches' action requests (merge / push-or-publish / open PR), handled
    *  by the Branches view for its selected branch. */
   branchAction = $state<{ kind: 'merge' | 'push' | 'open-pr'; n: number } | null>(null);

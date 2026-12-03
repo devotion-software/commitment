@@ -140,6 +140,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+g',
   },
   {
+    id: 'file-history',
+    label: 'File History (the selected file in History)',
+    category: 'History',
+    defaultChord: 'Mod+Shift+h',
+  },
+  {
     id: 'copy-sha',
     label: 'Copy Commit SHA',
     category: 'History',
