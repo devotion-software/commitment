@@ -357,7 +357,7 @@ export class RepoStore {
   /** Branches' action requests (merge / push-or-publish / open PR), handled
    *  by the Branches view for its selected branch. */
   branchAction = $state<{
-    kind: 'merge' | 'push' | 'open-pr' | 'copy-name';
+    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up';
     n: number;
   } | null>(null);
   /** Stage all / unstage all from the keymap (⌘⇧S / ⌘⇧U), handled by the
@@ -948,6 +948,45 @@ export class RepoStore {
 
   deleteBranch(name: string): Promise<void> {
     return this.mutate(() => git.deleteBranch(this.path, name));
+  }
+
+  /**
+   * Delete several branches in one go, refreshing once. Each target is a
+   * local branch (`local`), its copy on a remote (`remote`, as
+   * `<remote>/<branch>`), or both. Carries on past a failure; resolves with
+   * the ones that failed and why.
+   */
+  async deleteBranches(
+    targets: { local?: string; remote?: string }[],
+  ): Promise<{ name: string; error: string }[]> {
+    const failed: { name: string; error: string }[] = [];
+    await this.mutate(async () => {
+      for (const t of targets) {
+        // The remote copy first: if that's refused, the local branch (and its
+        // commits) are still here to try again.
+        if (t.remote) {
+          const slash = t.remote.indexOf('/');
+          try {
+            await git.deleteRemoteBranch(
+              this.path,
+              t.remote.slice(0, slash),
+              t.remote.slice(slash + 1),
+            );
+          } catch (e) {
+            failed.push({ name: t.remote, error: errorMessage(e) });
+            continue;
+          }
+        }
+        if (t.local) {
+          try {
+            await git.deleteBranch(this.path, t.local);
+          } catch (e) {
+            failed.push({ name: t.local, error: errorMessage(e) });
+          }
+        }
+      }
+    });
+    return failed;
   }
 
   renameBranch(oldName: string, newName: string): Promise<void> {

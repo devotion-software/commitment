@@ -8,7 +8,8 @@
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
-  import ImageDiff, { imageMime } from './ImageDiff.svelte';
+  import ImageDiff from './ImageDiff.svelte';
+  import { imageMime } from '$lib/util/image';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
   import { fileParts } from '$lib/util/wording';

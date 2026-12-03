@@ -29,6 +29,8 @@ vi.mock('$lib/commands/git', () => ({
   fetch: vi.fn(),
   pull: vi.fn(),
   push: vi.fn(),
+  deleteBranch: vi.fn(),
+  deleteRemoteBranch: vi.fn(),
 }));
 
 vi.mock('$lib/commands/advanced', () => ({
@@ -162,6 +164,33 @@ describe('RepoStore', () => {
     mockedSecrets.scanStagedSecrets.mockResolvedValue([]);
     mockedForge.hasForge.mockResolvedValue(false);
     mockedNotify.getNotificationOptin.mockResolvedValue(false);
+  });
+
+  it('deleteBranches deletes the remote copy first, and keeps a branch whose remote copy was refused', async () => {
+    mocked.deleteRemoteBranch.mockImplementation(async (_p: string, _r: string, b: string) => {
+      if (b === 'locked') throw new Error('protected branch');
+    });
+    mocked.deleteBranch.mockImplementation(async (_p: string, b: string) => {
+      if (b === 'busy') throw new Error('checked out elsewhere');
+    });
+    const store = new RepoStore('/repo');
+    const failed = await store.deleteBranches([
+      { local: 'done', remote: 'origin/feature/done' },
+      { local: 'locked', remote: 'origin/locked' },
+      { local: 'busy' },
+      { remote: 'upstream/theirs' },
+    ]);
+    expect(mocked.deleteRemoteBranch.mock.calls).toEqual([
+      ['/repo', 'origin', 'feature/done'],
+      ['/repo', 'origin', 'locked'],
+      ['/repo', 'upstream', 'theirs'],
+    ]);
+    expect(mocked.deleteBranch.mock.calls).toEqual([
+      ['/repo', 'done'],
+      ['/repo', 'busy'],
+    ]);
+    expect(failed.map((f) => f.name)).toEqual(['origin/locked', 'busy']);
+    expect(mocked.getStatus).toHaveBeenCalledTimes(1);
   });
 
   it('refresh loads status, branches and remotes', async () => {

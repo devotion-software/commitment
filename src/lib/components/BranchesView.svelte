@@ -17,6 +17,7 @@
   import { useToast } from '$lib/stores/toast.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import DeleteBranchesDialog from './DeleteBranchesDialog.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import WorktreesSection from './WorktreesSection.svelte';
   import SubmodulesSection from './SubmodulesSection.svelte';
@@ -175,9 +176,14 @@
       startRename();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && selected && canDelete(selected)) {
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.key === 'Backspace' &&
+      selected &&
+      (canDelete(selected) || canDeleteRemote(selected))
+    ) {
       e.preventDefault();
-      confirmDelete = selected.name;
+      askDelete([selected]);
       return;
     }
     handleListKeydown(e, {
@@ -281,6 +287,24 @@
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const canDelete = (b: BranchStats) => !b.isHead && !b.remoteOnly;
+  /** A teammate's branch can be deleted on the remote (e.g. after its PR). */
+  const canDeleteRemote = (b: BranchStats) => b.remoteOnly && repo.remotes.length > 0;
+
+  /** Branches that are done with: merged into their base, or deleted on the
+   *  remote (usually after their pull request). Not the current branch, nor
+   *  one checked out in another worktree. */
+  const cleanable = $derived(
+    stats.filter(
+      (b) =>
+        !b.remoteOnly &&
+        !b.isHead &&
+        !isBase(b) &&
+        !b.checkedOutAt &&
+        (isMerged(b) || b.upstreamGone),
+    ),
+  );
+  const cleanupReason = (b: BranchStats) =>
+    isMerged(b) ? `Merged into ${b.mergedInto ?? b.base ?? 'main'}` : `Deleted on ${forge}`;
 
   async function switchTo(b: BranchStats) {
     try {
@@ -360,7 +384,18 @@
 
   // Requests from the keymap / palette (⌘⇧M merge, ⌘↑ push or publish,
   // ⌘⇧O open pull request), for the selected branch.
-  let lastAction = 0;
+  // Only requests made while this view shows (not one from an earlier visit).
+  let lastAction = untrack(() => repo.branchAction?.n ?? 0);
+  /** Clean up… asked for before the branches have loaded. */
+  let pendingCleanup = $state(false);
+  $effect(() => {
+    if (!pendingCleanup || repo.branchStats === null) return;
+    pendingCleanup = false;
+    untrack(() => {
+      if (cleanable.length) askDelete(cleanable, true);
+      else toast.addToast('Nothing to clean up: no merged or deleted branches.', 'info', 3000);
+    });
+  });
   $effect(() => {
     const a = repo.branchAction;
     if (!a || a.n === lastAction) return;
@@ -369,6 +404,8 @@
       const b = selected;
       if (a.kind === 'merge') {
         if (b && !b.isHead && currentName && !isMerged(b)) confirmMerge = b.name;
+      } else if (a.kind === 'clean-up') {
+        pendingCleanup = true;
       } else if (a.kind === 'copy-name') {
         const target = b ?? ordered.find((x) => x.isHead);
         if (target) copyName(target);
@@ -418,12 +455,38 @@
   let addingWorktree = $state(false);
   let addingSubmodule = $state(false);
 
-  let confirmDelete = $state<string | null>(null);
-  async function doDelete(name: string) {
-    confirmDelete = null;
+  /** The delete dialog: one branch, or the Clean up… list. */
+  let deleting = $state<{ branches: BranchStats[]; cleanup: boolean } | null>(null);
+  function askDelete(branches: BranchStats[], cleanup = false) {
+    if (branches.length) deleting = { branches, cleanup };
+  }
+
+  async function doDelete(targets: { local?: string; remote?: string }[]) {
+    deleting = null;
     try {
-      await repo.deleteBranch(name);
-      toast.addToast(`Deleted ${name}.`, 'success', 2500);
+      const failed = await repo.deleteBranches(targets);
+      const done = targets.length - failed.length;
+      if (failed.length) {
+        toast.addToast(
+          failed.map((f) => `Couldn't delete ${f.name}: ${f.error}`).join('\n'),
+          'error',
+          8000,
+        );
+      }
+      if (!done) return;
+      const t = targets[0];
+      const what =
+        targets.length > 1
+          ? plural(done, 'branch', 'branches')
+          : t.local
+            ? t.local
+            : (t.remote ?? '').slice((t.remote ?? '').indexOf('/') + 1);
+      const where = targets.every((x) => x.remote && !x.local)
+        ? ` on ${forge}`
+        : targets.some((x) => x.remote)
+          ? ` here and on ${forge}`
+          : '';
+      toast.addToast(`Deleted ${what}${where}.`, 'success', 3000);
     } catch {
       // Shown by the store.
     }
@@ -467,6 +530,14 @@
         {/each}
       </div>
       <span class="grow"></span>
+      {#if cleanable.length}
+        <ActionButton
+          size="md"
+          chord={kb.chordFor('clean-up-branches')}
+          title="Delete branches that are merged or were deleted on {forge} — you pick which"
+          onclick={() => askDelete(cleanable, true)}>Clean up {cleanable.length}…</ActionButton
+        >
+      {/if}
       <ActionButton
         size="md"
         chord={kb.chordFor('switch-branch')}
@@ -698,7 +769,16 @@
               : "You'll be asked to confirm",
             'Mod+Backspace',
             false,
-            () => (confirmDelete = b.name),
+            () => askDelete([b]),
+          )}
+        {/if}
+        {#if canDeleteRemote(b)}
+          {@render action(
+            `Delete on ${forge}…`,
+            'For everyone — e.g. once its pull request is merged',
+            'Mod+Backspace',
+            false,
+            () => askDelete([b]),
           )}
         {/if}
       </div>
@@ -717,19 +797,16 @@
   />
 {/if}
 
-{#if confirmDelete}
-  {@const name = confirmDelete}
-  <ConfirmDialog
-    title="Delete {name}?"
-    message="Deletes the branch on {thisComputer()}{stats.find((s) => s.name === name)?.stashes
-      ? '. Its stashes are kept.'
-      : '.'}{stats.find((s) => s.name === name)?.upstream
-      ? ` The copy on ${forge} isn't touched.`
-      : ' It isn’t on ' + forge + ', so its commits will only be reachable from the reflog.'}"
-    confirmText="Delete"
-    danger
-    onconfirm={() => doDelete(name)}
-    oncancel={() => (confirmDelete = null)}
+{#if deleting}
+  <DeleteBranchesDialog
+    branches={deleting.branches}
+    {forge}
+    title={deleting.cleanup
+      ? `Clean up ${plural(deleting.branches.length, 'branch', 'branches')}?`
+      : undefined}
+    reason={deleting.cleanup ? cleanupReason : undefined}
+    ondelete={doDelete}
+    oncancel={() => (deleting = null)}
   />
 {/if}
 

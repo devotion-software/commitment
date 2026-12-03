@@ -312,6 +312,11 @@ export function pushBranch(path: string, remote: string, branch: string): Promis
   return invoke('push_branch', { path, remote, branch });
 }
 
+/** Delete `branch` on `remote` (GitHub / GitLab) and its remote-tracking ref. */
+export function deleteRemoteBranch(path: string, remote: string, branch: string): Promise<void> {
+  return invoke('delete_remote_branch', { path, remote, branch });
+}
+
 /** Switch to a remote branch via a local tracking copy; returns its name. */
 export function checkoutRemoteBranch(path: string, branch: string): Promise<string> {
   return invoke<string>('checkout_remote_branch', { path, branch });

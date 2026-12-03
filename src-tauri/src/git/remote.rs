@@ -294,6 +294,45 @@ pub fn push_branch(
     Ok(())
 }
 
+/// Delete branch `branch_name` on `remote_name` (pushes `:refs/heads/<branch>`)
+/// and drop the local remote-tracking ref `<remote>/<branch>`. A branch that is
+/// already gone there counts as deleted. Local branches are left alone.
+pub fn delete_remote_branch(
+    repo: &Repository,
+    remote_name: &str,
+    branch_name: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
+    let refspec = format!(":refs/heads/{branch_name}");
+    let mut remote = repo.find_remote(remote_name)?;
+    let mut cb = callbacks(creds);
+    let rejected = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let sink = rejected.clone();
+    cb.push_update_reference(move |_refname, status| {
+        if let Some(msg) = status {
+            *sink.borrow_mut() = Some(msg.to_string());
+        }
+        Ok(())
+    });
+    let mut opts = PushOptions::new();
+    opts.remote_callbacks(cb);
+    remote.push(&[refspec.as_str()], Some(&mut opts))?;
+    drop(opts);
+    if let Some(msg) = rejected.borrow_mut().take() {
+        return Err(CommitmentError::InvalidPath(format!(
+            "{remote_name} refused to delete {branch_name}: {msg}"
+        )));
+    }
+    if let Ok(mut tracking) = repo.find_branch(
+        &format!("{remote_name}/{branch_name}"),
+        git2::BranchType::Remote,
+    ) {
+        // Best effort: the remote branch is gone either way.
+        let _ = tracking.delete();
+    }
+    Ok(())
+}
+
 /// Pull = fetch + integrate. Fast-forwards when possible; otherwise attempts a
 /// merge, leaving conflicts in the working tree for the M5 resolver.
 pub fn pull(
@@ -487,6 +526,40 @@ mod tests {
             pull_branch(&repo, "solo", None).unwrap(),
             BranchPullOutcome::NoUpstream
         );
+    }
+
+    #[test]
+    fn deletes_a_branch_on_the_remote() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("done", &tip, false).unwrap();
+
+        let bare_tmp = tempfile::tempdir().unwrap();
+        let bare = Repository::init_bare(bare_tmp.path()).unwrap();
+        add_remote(
+            &repo,
+            "origin",
+            &format!("file://{}", bare_tmp.path().to_str().unwrap()),
+        )
+        .unwrap();
+        push_branch(&repo, "origin", "done", None, false).unwrap();
+        fetch(&repo, "origin", None).unwrap();
+        assert!(bare.find_reference("refs/heads/done").is_ok());
+        assert!(repo
+            .find_branch("origin/done", git2::BranchType::Remote)
+            .is_ok());
+
+        delete_remote_branch(&repo, "origin", "done", None).unwrap();
+        assert!(bare.find_reference("refs/heads/done").is_err());
+        assert!(repo
+            .find_branch("origin/done", git2::BranchType::Remote)
+            .is_err());
+        // The local branch stays.
+        assert!(repo.find_branch("done", git2::BranchType::Local).is_ok());
+        // Already gone: still fine.
+        delete_remote_branch(&repo, "origin", "done", None).unwrap();
     }
 
     #[test]

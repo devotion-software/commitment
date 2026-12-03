@@ -7,7 +7,7 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { invoke } from '@tauri-apps/api/core';
 import type { FileDiff } from '$lib/types';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
-import { formatBytes, imageMime } from '$lib/components/ImageDiff.svelte';
+import { formatBytes, imageMime } from '$lib/util/image';
 
 function imageDiff(over: Partial<FileDiff> = {}): FileDiff {
   return {

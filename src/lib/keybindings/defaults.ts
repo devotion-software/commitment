@@ -134,6 +134,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+m',
   },
   {
+    id: 'clean-up-branches',
+    label: 'Clean Up Branches (delete merged / deleted-on-remote ones)',
+    category: 'Branches',
+    defaultChord: null,
+  },
+  {
     id: 'open-pull-request',
     label: 'Open Pull Request for Branch',
     category: 'Branches',

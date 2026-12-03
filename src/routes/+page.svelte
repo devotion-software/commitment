@@ -498,6 +498,15 @@
     },
     'open-pull-request': () => branchAction('open-pr'),
     'copy-branch-name': () => branchAction('copy-name'),
+    'clean-up-branches': async () => {
+      const repo = activeRepo();
+      if (!repo || showHome) return;
+      if (repo.view !== 'branches') {
+        void repo.setView('branches');
+        await tick(); // let Branches mount, so it takes the request
+      }
+      branchAction('clean-up');
+    },
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
     fetch: () => {
@@ -640,7 +649,7 @@
 
   /** Hand a commit action to the History view (it acts on the selected
    *  commit); only while History is showing. */
-  function branchAction(kind: 'merge' | 'push' | 'open-pr' | 'copy-name') {
+  function branchAction(kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up') {
     const repo = activeRepo();
     if (!repo || showHome) return;
     if (repo.view !== 'branches') {

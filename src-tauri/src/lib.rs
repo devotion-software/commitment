@@ -80,6 +80,7 @@ pub fn run() {
             // Commit
             commands::git::create_commit,
             commands::git::push_branch,
+            commands::git::delete_remote_branch,
             commands::git::checkout_remote_branch,
             commands::git::merge_branch,
             commands::git::git_identity,

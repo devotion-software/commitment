@@ -275,4 +275,45 @@ describe('BranchesView', () => {
     repo.branchAction = { kind: 'merge', n: 1 };
     expect(await screen.findByText(/Merge spike\/apple-pay into/)).toBeInTheDocument();
   });
+  it('Clean up… lists merged and deleted-on-GitHub branches, all ticked, and deletes the ticked ones', async () => {
+    const repo = setup();
+    const del = vi.spyOn(repo, 'deleteBranches').mockResolvedValue([]);
+    await fireEvent.click(screen.getByRole('button', { name: /Clean up 2/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clean up 2 branches?' });
+    const list = within(dialog).getByRole('list', { name: 'Branches to delete' });
+    expect(list).toHaveTextContent('fix/cart');
+    expect(list).toHaveTextContent('Merged into main');
+    expect(list).toHaveTextContent('chore/old');
+    expect(list).toHaveTextContent('Deleted on GitHub');
+    // Keep chore/old; delete fix/cart here and on GitHub.
+    await fireEvent.click(within(dialog).getByLabelText('Delete chore/old'));
+    await fireEvent.click(within(dialog).getByLabelText(/Also delete fix\/cart on GitHub/));
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1' }));
+    expect(del).toHaveBeenCalledWith([{ local: 'fix/cart', remote: 'origin/fix/cart' }]);
+  });
+
+  it('deleting one branch leaves GitHub alone unless asked', async () => {
+    const repo = setup();
+    const del = vi.spyOn(repo, 'deleteBranches').mockResolvedValue([]);
+    await fireEvent.click(row('fix/cart'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Delete branch/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete fix/cart?' });
+    expect(dialog).toHaveTextContent('Also delete it on GitHub');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(del).toHaveBeenCalledWith([{ local: 'fix/cart', remote: undefined }]);
+  });
+
+  it("a teammate's branch can be deleted on GitHub", async () => {
+    const repo = setup();
+    const del = vi.spyOn(repo, 'deleteBranches').mockResolvedValue([]);
+    await fireEvent.click(row('feature/gift-cards'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Delete on GitHub/ }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete feature/gift-cards on GitHub?',
+    });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete on GitHub' }));
+    expect(del).toHaveBeenCalledWith([{ remote: 'origin/feature/gift-cards' }]);
+  });
 });

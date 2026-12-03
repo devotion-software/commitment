@@ -522,6 +522,24 @@ pub async fn push_branch(
         .await?)
 }
 
+/// Delete a branch on a remote (GitHub / GitLab), and its remote-tracking ref.
+#[tauri::command]
+pub async fn delete_remote_branch(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+    branch: String,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry
+        .detached(&path, move |repo| {
+            remote::delete_remote_branch(repo, &remote, &branch, creds)
+        })
+        .await?)
+}
+
 /// Switch to a remote branch via a local tracking copy; returns its name.
 #[tauri::command(async)]
 pub fn checkout_remote_branch(
