@@ -21,7 +21,7 @@
     description: string;
     /** The count badge; omitted when null. */
     count?: number | null;
-    tone?: 'warning' | 'accent' | 'success' | 'neutral';
+    tone?: 'warning' | 'accent' | 'success' | 'neutral' | 'muted';
     /** There is something to do here: open and full strength by default. */
     hasAction: boolean;
     /** Show the buttons even with nothing to act on (e.g. Fetch, which is
@@ -191,6 +191,10 @@
   }
   .title.success {
     color: var(--color-success-text);
+  }
+  /* Nothing there to speak of (a branch that's only local). */
+  .title.muted {
+    color: var(--color-text-muted);
   }
   .desc {
     margin-left: 0.35em;

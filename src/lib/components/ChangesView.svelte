@@ -561,7 +561,7 @@
     repo.remotes.length === 0
       ? 'no remote yet'
       : unpublished
-        ? 'branch not there yet'
+        ? 'branch is local only'
         : behind > 0
           ? `↓ ${behind} to pull`
           : 'nothing new to pull',
@@ -756,7 +756,7 @@
       id="remote"
       title="On {remote}"
       description={remoteStatus}
-      tone="success"
+      tone={unpublished ? 'muted' : 'success'}
       hasAction={behind > 0}
       fade={!allEmpty}
       keepActions={repo.remotes.length > 0}
