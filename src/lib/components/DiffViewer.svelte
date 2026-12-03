@@ -946,6 +946,15 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 400px;
   }
+  /* Scroll sideways: that skipping also clips paint to the hunk's box, so a
+     hunk as wide as the panel cut long lines off at its edge and left nothing
+     to scroll to. Each hunk grows to its longest line instead (an off-screen
+     one keeps the width it last had, or the panel's). */
+  .no-wrap .hunk {
+    width: max-content;
+    min-width: 100%;
+    contain-intrinsic-size: auto none auto 400px;
+  }
   .hunk-bar {
     display: flex;
     align-items: stretch;
