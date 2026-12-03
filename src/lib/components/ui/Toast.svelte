@@ -12,6 +12,18 @@
   import CopyIcon from '$lib/components/icons/CopyIcon.svelte';
 
   const toastStore = useToast();
+
+  /** Toasts whose message was just copied: their copy button shows a tick. */
+  let copied = $state<Record<string, boolean>>({});
+  async function copyMessage(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return; // Nothing copied: the button stays as it is.
+    }
+    copied[id] = true;
+    setTimeout(() => delete copied[id], 1500);
+  }
 </script>
 
 <div class="toast-stack" aria-live="polite" aria-atomic="false">
@@ -48,11 +60,16 @@
       {#if toast.type === 'error'}
         <button
           class="toast-copy"
-          onclick={() => navigator.clipboard.writeText(toast.message)}
-          aria-label="Copy error message"
-          title="Copy"
+          class:copied={copied[toast.id]}
+          onclick={() => copyMessage(toast.id, toast.message)}
+          aria-label={copied[toast.id] ? 'Copied' : 'Copy error message'}
+          title={copied[toast.id] ? 'Copied' : 'Copy'}
         >
-          <CopyIcon width={11} height={11} />
+          {#if copied[toast.id]}
+            <CheckIcon width={11} height={11} strokeWidth={2.75} />
+          {:else}
+            <CopyIcon width={11} height={11} />
+          {/if}
         </button>
       {/if}
       <button
@@ -174,6 +191,11 @@
       color var(--transition-fast),
       background var(--transition-fast),
       opacity var(--transition-fast);
+  }
+
+  .toast-copy.copied {
+    color: var(--color-success);
+    opacity: 1;
   }
 
   .toast-copy:hover {
