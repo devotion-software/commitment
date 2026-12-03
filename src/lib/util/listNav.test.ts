@@ -19,6 +19,16 @@ function opts(over: Partial<ListNavOptions> = {}): ListNavOptions {
 }
 
 describe('handleListKeydown', () => {
+  it('leaves arrows with ⌘, Ctrl or ⌥ to the shortcut they belong to', () => {
+    for (const mod of ['metaKey', 'ctrlKey', 'altKey']) {
+      const select = vi.fn();
+      const e = new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, [mod]: true });
+      expect(handleListKeydown(e, { count: 3, index: 0, select })).toBe(false);
+      expect(select).not.toHaveBeenCalled();
+      expect(e.defaultPrevented).toBe(false);
+    }
+  });
+
   it('moves down and up, clamped to the ends', () => {
     const select = vi.fn();
     handleListKeydown(keyEvent('ArrowDown'), opts({ index: 0, select }));

@@ -26,6 +26,9 @@ export interface ListNavOptions {
 export function handleListKeydown(e: KeyboardEvent, opts: ListNavOptions): boolean {
   const { count, index } = opts;
   if (count === 0) return false;
+  // ⌘ / Ctrl / ⌥ with a key belongs to a shortcut (⌘⇧↓ fetches, say): the
+  // list mustn't also move.
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
 
   switch (e.key) {
     case ' ':
