@@ -130,6 +130,35 @@ describe('E2E: settings page', () => {
     expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull();
   });
 
+  it('the command palette opens above Settings; Esc closes just the palette, and a command closes Settings first', async () => {
+    const run = vi.fn();
+    const { default: CommandPalette } = await import('$lib/components/CommandPalette.svelte');
+    let settingsOpen = true;
+    const settings = render(SettingsDialog, { props: { open: true } });
+    const palette = render(CommandPalette, {
+      props: {
+        open: true,
+        items: () => [{ id: 'x', title: 'Do the thing', group: 'Test', run }],
+        onrun: () => {
+          settingsOpen = false;
+          void settings.rerender({ open: false });
+        },
+      },
+    });
+    const [dialog] = await screen.findAllByRole('dialog', { name: 'Command palette' });
+    const layer = dialog.closest('[style*="z-index"]') as HTMLElement;
+    expect(Number(layer.style.zIndex)).toBeGreaterThan(800);
+    // Esc: the palette closes, Settings stays.
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryAllByRole('dialog', { name: 'Command palette' })).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    // Running a command closes Settings, then runs it.
+    await palette.rerender({ open: true });
+    await fireEvent.click(await screen.findByText('Do the thing'));
+    expect(settingsOpen).toBe(false);
+    expect(run).toHaveBeenCalled();
+  });
+
   it('shows the app version on the About section', async () => {
     render(SettingsDialog, { props: { open: true } });
     await fireEvent.click(screen.getByRole('button', { name: 'About' }));

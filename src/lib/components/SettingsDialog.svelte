@@ -234,7 +234,12 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => open && e.key === 'Escape' && !capturingId && (close(), e.preventDefault())}
+  onkeydown={(e) =>
+    open &&
+    e.key === 'Escape' &&
+    !e.defaultPrevented &&
+    !capturingId &&
+    (close(), e.preventDefault())}
 />
 
 {#if open}

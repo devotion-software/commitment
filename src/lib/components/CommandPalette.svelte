@@ -8,11 +8,15 @@
     open = $bindable(false),
     items,
     dynamic,
+    onrun,
   }: {
     open: boolean;
     items: () => PaletteItem[];
     /** Optional async provider for query-dependent results (e.g. commits). */
     dynamic?: (_query: string) => Promise<PaletteItem[]>;
+    /** Called just before a command runs (e.g. to close the Settings page,
+     *  so the command acts on the app behind it). */
+    onrun?: () => void;
   } = $props();
 
   let query = $state('');
@@ -65,6 +69,7 @@
   async function runItem(item: PaletteItem | undefined) {
     if (!item) return;
     open = false;
+    onrun?.();
     await item.run();
   }
 
@@ -85,10 +90,20 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
+<!-- Esc closes just the palette, not the page under it (Settings checks
+     defaultPrevented): heard first, in the capture phase. -->
+<svelte:window
+  onkeydowncapture={(e) => {
+    if (open && e.key === 'Escape') {
+      e.preventDefault();
+      open = false;
+    }
+  }}
+/>
 
 {#if open}
-  <Modal label="Command palette" onbackdropclick={() => (open = false)}>
+  <!-- Above everything, the Settings page included (z-index 800). -->
+  <Modal label="Command palette" zindex={900} onbackdropclick={() => (open = false)}>
     <div
       class="palette"
       data-show-keys

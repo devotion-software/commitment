@@ -1087,7 +1087,12 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<CommandPalette bind:open={paletteOpen} items={paletteItems} dynamic={paletteDynamicSearch} />
+<CommandPalette
+  bind:open={paletteOpen}
+  items={paletteItems}
+  dynamic={paletteDynamicSearch}
+  onrun={() => (settingsOpen = false)}
+/>
 <CloneDialog bind:open={cloneOpen} onCloned={handleCloned} />
 <OpenRepoResolveDialog
   bind:open={resolveOpen}
