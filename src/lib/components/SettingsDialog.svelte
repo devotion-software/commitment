@@ -583,9 +583,12 @@
     min-height: 0;
   }
 
+  /* Unpainted like the rest of the page, so every theme's window background
+     (the Glassmorphism gradient included) runs under it; the border alone
+     sets it apart. */
   .settings-nav {
     width: 220px;
-    background: var(--color-bg-chrome, transparent);
+    background: transparent;
     flex-shrink: 0;
     border-right: 1px solid var(--color-border);
     padding: var(--spacing-3) 0;
