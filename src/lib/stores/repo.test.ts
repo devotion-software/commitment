@@ -221,6 +221,14 @@ describe('RepoStore', () => {
     await vi.waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(2));
   });
 
+  it('a refs change right after an action still refreshes everything', async () => {
+    const store = new RepoStore('/repo');
+    await store.stage('a.ts').catch(() => {});
+    mocked.listBranches.mockClear();
+    store.requestRefresh('all');
+    await vi.waitFor(() => expect(mocked.listBranches).toHaveBeenCalledTimes(1));
+  });
+
   it('pull requests with no linked account: a state to offer linking, not an error', async () => {
     mockedForge.listPullRequests.mockRejectedValue({
       code: 'NO_ACCOUNT',

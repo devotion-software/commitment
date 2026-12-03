@@ -554,9 +554,11 @@ export class RepoStore {
 
   // ── Background refreshes (the file watcher) ────────────────────────────────
   // One at a time: a change during a refresh or an action is remembered and
-  // refreshed once it ends (never dropped). An action refreshes everything
-  // itself, so the watcher's echo of the action's own writes only needs the
-  // cheap kind.
+  // refreshed once it ends (never dropped). A change to refs always refreshes
+  // everything, even right after an action of the app's own: telling the
+  // echo of its own writes from a commit or fetch made elsewhere in the same
+  // moment isn't possible, and a stale branch list costs more than a second
+  // refresh.
 
   /** Why this repo's files aren't watched (the app then checks them every
    *  few seconds itself), or null when they are. */
@@ -571,11 +573,9 @@ export class RepoStore {
   }
 
   private pendingRefresh: RefreshScope | null = null;
-  private settledAt = 0;
 
   /** A background change: refresh now, or once the current work ends. */
   requestRefresh(scope: RefreshScope): void {
-    if (scope === 'all' && Date.now() - this.settledAt < 1000) scope = 'files';
     if (this.loading || this.busy) {
       this.pendingRefresh = this.pendingRefresh === 'all' ? 'all' : scope;
       return;
@@ -767,7 +767,6 @@ export class RepoStore {
       throw e;
     } finally {
       this.busy = false;
-      this.settledAt = Date.now();
       this.runPendingRefresh();
     }
   }
