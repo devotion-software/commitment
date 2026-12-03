@@ -326,6 +326,43 @@
   }
 
   let diffEl = $state<HTMLElement>();
+  /** The panel's visible width: what a hunk's header spans while its lines
+   *  scroll sideways beneath it. */
+  let viewWidth = $state(0);
+
+  // Long lines › Scroll sideways, split view: each side's code scrolls on its
+  // own, inside its half (one shared scrollbar would carry the new side's code
+  // under the old side's line numbers). A trackpad swipe or ⇧-scroll over a
+  // side moves it; the gutters and hunk headers stay put.
+  const scrollMode = $derived(prefs.current.diffLongLines === 'scroll');
+  let sideScroll = $state({ old: 0, new: 0 });
+  $effect(() => {
+    void diff;
+    void view;
+    sideScroll = { old: 0, new: 0 };
+  });
+  function onDiffWheel(e: WheelEvent) {
+    if (!scrollMode || view !== 'split' || !diffEl) return;
+    const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    // A mostly-up/down swipe scrolls the diff as usual.
+    if (!dx || (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) * 2)) return;
+    const cell = (e.target as Element | null)?.closest?.('.line-row > td');
+    const row = cell?.parentElement;
+    let side: 'old' | 'new';
+    if (cell && row) side = Array.from(row.children).indexOf(cell) < 2 ? 'old' : 'new';
+    else {
+      const box = diffEl.getBoundingClientRect();
+      side = e.clientX < box.left + box.width / 2 ? 'old' : 'new';
+    }
+    // How far the side's longest (rendered) line runs past its half.
+    const nth = side === 'old' ? 2 : 4;
+    let max = 0;
+    for (const td of diffEl.querySelectorAll<HTMLElement>(`.line-row > td:nth-child(${nth})`))
+      max = Math.max(max, td.scrollWidth + sideScroll[side] - td.clientWidth);
+    const next = Math.min(Math.max(0, sideScroll[side] + dx), Math.max(0, max));
+    e.preventDefault();
+    if (next !== sideScroll[side]) sideScroll = { ...sideScroll, [side]: next };
+  }
   let cursorKey = $state<string | null>(null);
   /** Where a ⇧-arrow range started; null when there's no range. */
   let anchorKey = $state<string | null>(null);
@@ -554,15 +591,21 @@
 <div
   class="diff-viewer selectable"
   class:stageable={!!actions}
-  class:no-wrap={prefs.current.diffLongLines === 'scroll'}
+  class:no-wrap={scrollMode}
+  class:split-view={view === 'split'}
+  style:--sx-old="{sideScroll.old}px"
+  style:--sx-new="{sideScroll.new}px"
   style:--digits={numberDigits}
+  style:--view-w={viewWidth ? `${viewWidth}px` : '100%'}
   role="region"
   aria-label={diff ? `Diff for ${diff.path}` : 'Diff viewer'}
   tabindex="-1"
   data-focus-target
   bind:this={diffEl}
+  bind:clientWidth={viewWidth}
   onkeydown={onDiffKeydown}
   onfocusin={onDiffFocusin}
+  onwheel={onDiffWheel}
 >
   <!-- The panel's header stays put whatever the panel shows (path, Split, Close). -->
   {#if onClose}
@@ -950,7 +993,7 @@
      hunk as wide as the panel cut long lines off at its edge and left nothing
      to scroll to. Each hunk grows to its longest line instead (an off-screen
      one keeps the width it last had, or the panel's). */
-  .no-wrap .hunk {
+  .no-wrap:not(.split-view) .hunk {
     width: max-content;
     min-width: 100%;
     contain-intrinsic-size: auto none auto 400px;
@@ -1251,9 +1294,92 @@
     white-space: pre;
     word-break: normal;
   }
-  .no-wrap .diff-table {
+  .no-wrap:not(.split-view) .diff-table {
     width: max-content;
     min-width: 100%;
+  }
+  /* Split: each half keeps its width and its code scrolls inside it (by
+     --sx-old / --sx-new, set from the wheel), so both gutters stay put. */
+  .no-wrap .diff-table.split .line {
+    max-width: 0;
+    overflow: hidden;
+  }
+  .no-wrap .diff-table.split .line-row > .line:nth-child(2) {
+    text-indent: calc(-1 * var(--sx-old, 0px));
+  }
+  .no-wrap .diff-table.split .line-row > .line:nth-child(4) {
+    text-indent: calc(-1 * var(--sx-new, 0px));
+  }
+
+  /* …and only the code moves: the gutter (line numbers and staging boxes) and
+     each hunk's header stay put. Being pinned over code that scrolls beneath,
+     they're painted opaque — the card over the window's background, as the
+     panel header is — with their tints layered on top. Split view pins the
+     left gutter; the right one moves with its side's code. */
+  .diff-viewer.no-wrap .diff-table .line-row > .gutter:first-child,
+  .diff-viewer.no-wrap .diff-fill .gutter:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    /* A collapsed border stays behind when its cell is pinned: draw it as a
+       shadow, which moves with the cell. */
+    border-right-color: transparent;
+    box-shadow: inset -1px 0 0 var(--color-border);
+    background:
+      linear-gradient(var(--g-range, transparent), var(--g-range, transparent)),
+      linear-gradient(var(--g-kind, transparent), var(--g-kind, transparent)),
+      linear-gradient(var(--g-row, transparent), var(--g-row, transparent)),
+      linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    background-attachment: fixed;
+  }
+  .diff-viewer.no-wrap .line-row.addition > .gutter {
+    --g-row: var(--color-diff-added-bg);
+  }
+  .diff-viewer.no-wrap .line-row.deletion > .gutter {
+    --g-row: var(--color-diff-removed-bg);
+  }
+  .diff-viewer.no-wrap .gutter.addition {
+    --g-kind: var(--color-diff-added-gutter);
+  }
+  .diff-viewer.no-wrap .gutter.deletion {
+    --g-kind: var(--color-diff-removed-gutter);
+  }
+  .diff-viewer.no-wrap .line-row.in-range > .gutter {
+    --g-range: var(--color-accent-subtle);
+  }
+  /* A line that isn't going in the commit fades by its contents and a lighter
+     tint, not the cell's opacity, which would let the code show through. */
+  .diff-viewer.no-wrap .line-row.unstaged > .gutter:first-child {
+    opacity: 1;
+    --g-row: transparent;
+    --g-kind: color-mix(in srgb, var(--g-kind-base, transparent) 50%, transparent);
+  }
+  .diff-viewer.no-wrap .line-row.unstaged.addition > .gutter:first-child {
+    --g-kind-base: var(--color-diff-added-bg-unstaged);
+  }
+  .diff-viewer.no-wrap .line-row.unstaged.deletion > .gutter:first-child {
+    --g-kind-base: var(--color-diff-removed-bg-unstaged);
+  }
+  .diff-viewer.no-wrap .line-row.unstaged > .gutter:first-child > *,
+  .diff-viewer.no-wrap .split .line-row > .gutter:first-child:has(+ .line.unstaged) > * {
+    opacity: 0.5;
+  }
+  .diff-viewer.no-wrap .split .line-row > .gutter:first-child:has(+ .line.unstaged) {
+    opacity: 1;
+  }
+  .diff-viewer.no-wrap .hunk-bar {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-sizing: border-box;
+    width: var(--view-w);
+    background:
+      linear-gradient(var(--color-diff-hunk-header-bg), var(--color-diff-hunk-header-bg)),
+      linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    background-attachment: fixed;
+  }
+  .diff-viewer.no-wrap .diff-header {
+    left: 0;
   }
   .split .gutter--new {
     border-left: 1px solid var(--color-border);
