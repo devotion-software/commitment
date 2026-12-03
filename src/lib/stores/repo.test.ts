@@ -45,6 +45,7 @@ vi.mock('$lib/commands/git', () => ({
 vi.mock('$lib/commands/advanced', () => ({
   stashList: vi.fn(),
   undoLastCommit: vi.fn(),
+  checkoutCommit: vi.fn(),
   stashSave: vi.fn(),
   stashApply: vi.fn(),
   stashPop: vi.fn(),
@@ -620,6 +621,30 @@ describe('RepoStore', () => {
     await done;
     expect(mockedForge.listPullRequests).toHaveBeenCalled();
     expect(store.prCiStatus?.state).toBe('success');
+  });
+
+  it('checking out a commit remembers the branch to go back to, until you do', async () => {
+    const store = new RepoStore('/repo');
+    vi.spyOn(store, 'refresh').mockResolvedValue();
+    store.status = {
+      branch: 'feature',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    mockedAdv.checkoutCommit.mockResolvedValue(undefined as never);
+    await store.checkoutCommit('abc');
+    expect(store.detachedFrom).toBe('feature');
+    // A second checkout from the detached commit still goes back to feature.
+    store.status = { ...store.status!, branch: null, detached: true };
+    await store.checkoutCommit('def');
+    expect(store.detachedFrom).toBe('feature');
+    mocked.checkoutBranch.mockResolvedValue(undefined as never);
+    await store.checkout('feature');
+    expect(store.detachedFrom).toBeNull();
   });
 
   it('Undo last commit puts its message back in an empty commit box, and refuses with nothing to undo', async () => {

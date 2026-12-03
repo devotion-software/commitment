@@ -126,7 +126,12 @@
   });
 
   const branchLabel = $derived(
-    repo?.status?.branch ?? (repo?.status?.detached ? 'Detached HEAD' : 'No branch'),
+    repo?.status?.branch ??
+      (repo?.status?.detached
+        ? repo.detachedAt
+          ? `At ${repo.detachedAt} (no branch)`
+          : 'Not on a branch'
+        : 'No branch'),
   );
 </script>
 

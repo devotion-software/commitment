@@ -20,6 +20,13 @@ fn committer(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
 pub fn checkout_commit(repo: &Repository, oid_str: &str) -> Result<(), CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
     let commit = repo.find_commit(oid)?;
+    // Mid-merge (or rebase, cherry-pick, revert) the half-done work would be
+    // left behind on the wrong commit.
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(CommitmentError::Refused(
+            "Finish or abort the merge, rebase or cherry-pick in progress first.".into(),
+        ));
+    }
     let mut opts = CheckoutBuilder::new();
     opts.safe();
     if let Err(e) = repo.checkout_tree(commit.as_object(), Some(&mut opts)) {
@@ -327,5 +334,183 @@ mod tests {
         checkout_branch(&repo, &main).unwrap();
         let err = cherry_pick_onto(&repo, &change, "release").unwrap_err();
         assert!(matches!(err, CommitmentError::Refused(_)));
+    }
+}
+
+/// Checking out a commit (History › Check out) in the situations it meets.
+#[cfg(test)]
+mod checkout_tests {
+    use super::*;
+    use crate::git::branch::{checkout_branch, create_branch};
+    use crate::git::status::{current_branch, get_status};
+    use crate::git::test_support::{commit_file, init_repo, write_file};
+    use std::path::Path;
+
+    fn read(repo: &Repository, rel: &str) -> Option<String> {
+        std::fs::read_to_string(repo.workdir().unwrap().join(rel)).ok()
+    }
+    fn stage(repo: &Repository, rel: &str) {
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(rel)).unwrap();
+        index.write().unwrap();
+    }
+    fn remove_and_commit(repo: &Repository, rel: &str, message: &str) -> String {
+        std::fs::remove_file(repo.workdir().unwrap().join(rel)).unwrap();
+        let mut index = repo.index().unwrap();
+        index.remove_path(Path::new(rel)).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = crate::git::test_support::sig();
+        repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[&head])
+            .unwrap()
+            .to_string()
+    }
+    fn clean(repo: &Repository) -> bool {
+        let s = get_status(repo).unwrap();
+        s.staged.is_empty() && s.unstaged.is_empty()
+    }
+
+    #[test]
+    fn files_added_later_go_and_files_deleted_later_come_back() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "keep.txt", "k\n", "first");
+        commit_file(&repo, "dir/new.txt", "n\n", "add");
+        remove_and_commit(&repo, "keep.txt", "remove");
+        checkout_commit(&repo, &first).unwrap();
+        assert_eq!(read(&repo, "keep.txt").as_deref(), Some("k\n"));
+        assert_eq!(read(&repo, "dir/new.txt"), None);
+        assert!(!repo.workdir().unwrap().join("dir").exists());
+        assert!(clean(&repo), "index and tree match the commit");
+    }
+
+    #[test]
+    fn changes_that_dont_clash_come_along_staged_or_not() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "other.txt", "o\n", "base");
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        commit_file(&repo, "a.txt", "two\n", "second");
+        commit_file(&repo, "staged.txt", "s\n", "third");
+        // Hmm: staged.txt is new since `first`, so put the staged change on
+        // a file both commits share.
+        write_file(repo.workdir().unwrap(), "other.txt", "mine\n");
+        stage(&repo, "other.txt");
+        write_file(repo.workdir().unwrap(), "untracked.txt", "u\n");
+        checkout_commit(&repo, &first).unwrap();
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("one\n"));
+        assert_eq!(read(&repo, "other.txt").as_deref(), Some("mine\n"));
+        assert_eq!(read(&repo, "untracked.txt").as_deref(), Some("u\n"));
+        let s = get_status(&repo).unwrap();
+        assert!(
+            s.staged.iter().any(|e| e.path == "other.txt"),
+            "still staged"
+        );
+    }
+
+    #[test]
+    fn a_staged_change_that_clashes_is_refused_and_nothing_moves() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        let second = commit_file(&repo, "a.txt", "two\n", "second");
+        write_file(repo.workdir().unwrap(), "a.txt", "mine\n");
+        stage(&repo, "a.txt");
+        assert!(matches!(
+            checkout_commit(&repo, &first),
+            Err(CommitmentError::Refused(_))
+        ));
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), second);
+        assert!(!repo.head_detached().unwrap());
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("mine\n"));
+    }
+
+    #[test]
+    fn an_untracked_file_in_the_way_is_refused_not_overwritten() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "base.txt", "b\n", "base");
+        let with_file = commit_file(&repo, "x.txt", "theirs\n", "add x");
+        remove_and_commit(&repo, "x.txt", "remove x");
+        write_file(repo.workdir().unwrap(), "x.txt", "my untracked\n");
+        let err = checkout_commit(&repo, &with_file);
+        assert!(matches!(err, Err(CommitmentError::Refused(_))), "{err:?}");
+        assert!(!repo.head_detached().unwrap());
+        assert_eq!(read(&repo, "x.txt").as_deref(), Some("my untracked\n"));
+    }
+
+    #[test]
+    fn a_commit_on_another_branch_and_back_again() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "main\n", "first");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        let feat = commit_file(&repo, "f.txt", "feature\n", "on feature");
+        checkout_branch(&repo, &main).unwrap();
+        commit_file(&repo, "a.txt", "main 2\n", "main moves on");
+        checkout_commit(&repo, &feat).unwrap();
+        assert_eq!(read(&repo, "f.txt").as_deref(), Some("feature\n"));
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("main\n"));
+        let (_, detached) = current_branch(&repo).unwrap();
+        assert!(detached);
+        // Switching back to the branch from there restores it.
+        checkout_branch(&repo, &main).unwrap();
+        assert_eq!(read(&repo, "f.txt"), None);
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("main 2\n"));
+        assert_eq!(current_branch(&repo).unwrap(), (Some(main), false));
+        assert!(clean(&repo));
+    }
+
+    #[test]
+    fn the_current_commit_just_detaches() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let head = commit_file(&repo, "a.txt", "one\n", "first");
+        write_file(repo.workdir().unwrap(), "a.txt", "editing\n");
+        checkout_commit(&repo, &head).unwrap();
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("editing\n"));
+    }
+
+    #[test]
+    fn refused_mid_merge_or_rebase() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        let second = commit_file(&repo, "a.txt", "two\n", "second");
+        // A merge in progress (MERGE_HEAD present).
+        std::fs::write(repo.path().join("MERGE_HEAD"), format!("{second}\n")).unwrap();
+        let err = checkout_commit(&repo, &first);
+        assert!(matches!(err, Err(CommitmentError::Refused(_))), "{err:?}");
+        assert!(!repo.head_detached().unwrap());
+    }
+
+    #[test]
+    fn a_folder_and_a_file_swapping_places() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "thing/inner.txt", "inner\n", "folder");
+        remove_and_commit(&repo, "thing/inner.txt", "drop folder");
+        std::fs::remove_dir_all(repo.workdir().unwrap().join("thing")).ok();
+        let second = commit_file(&repo, "thing", "now a file\n", "file");
+        checkout_commit(&repo, &first).unwrap();
+        assert_eq!(read(&repo, "thing/inner.txt").as_deref(), Some("inner\n"));
+        checkout_commit(&repo, &second).unwrap();
+        assert_eq!(read(&repo, "thing").as_deref(), Some("now a file\n"));
+        assert!(clean(&repo));
+    }
+
+    #[test]
+    fn an_unknown_commit_is_an_error_and_nothing_moves() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let head = commit_file(&repo, "a.txt", "one\n", "first");
+        assert!(checkout_commit(&repo, "0123456789abcdef0123456789abcdef01234567").is_err());
+        assert!(checkout_commit(&repo, "not-a-sha").is_err());
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), head);
     }
 }

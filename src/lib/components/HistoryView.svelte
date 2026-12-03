@@ -413,10 +413,14 @@
     const short = detail.info.shortOid;
     try {
       await repo.checkoutCommit(detail.info.oid);
+      const back = repo.detachedFrom;
       toast.addToast(
-        `Now looking at ${short}. Your branch isn't changed; switch back from the branch picker.`,
+        back
+          ? `Now looking at ${short}. ${back} isn't changed.`
+          : `Now looking at ${short}. Your branch isn't changed; switch back from the branch picker.`,
         'success',
-        5000,
+        8000,
+        back ? { label: `Back to ${back}`, onClick: () => void repo.checkout(back) } : undefined,
       );
     } catch {
       // Shown by the store (repo.error).

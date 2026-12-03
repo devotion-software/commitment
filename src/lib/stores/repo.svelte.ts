@@ -976,6 +976,7 @@ export class RepoStore {
       await git.checkoutBranch(this.path, name);
       this.clearSelection();
     });
+    this.detachedFrom = null;
   }
 
   async createBranch(name: string, checkout = true): Promise<void> {
@@ -1182,10 +1183,22 @@ export class RepoStore {
 
   // ── History's commit actions (SPEC §4) ──────────────────────────────────
 
+  /** The branch you were on before checking out a commit: where "Back to"
+   *  goes. */
+  detachedFrom = $state<string | null>(null);
+
   /** Look at the code as it was: a detached checkout of `oid`. */
-  checkoutCommit(oid: string): Promise<void> {
+  async checkoutCommit(oid: string): Promise<void> {
+    const from = this.status?.branch ?? this.detachedFrom;
     this.resetSections();
-    return this.mutate(() => adv.checkoutCommit(this.path, oid));
+    await this.mutate(() => adv.checkoutCommit(this.path, oid));
+    this.detachedFrom = from;
+  }
+
+  /** The short id of the commit checked out when not on a branch. */
+  get detachedAt(): string | null {
+    if (!this.status?.detached) return null;
+    return this.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.shortOid ?? null;
   }
 
   /** The commit Undo commit would take back: the branch's latest, while it
