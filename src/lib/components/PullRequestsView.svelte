@@ -1360,8 +1360,11 @@
     border-top: 1px solid var(--color-border);
     position: sticky;
     bottom: 0;
+    /* Opaque over what scrolls beneath, painted over the window's own
+       background so the theme's gradient shows rather than a flat colour. */
     background:
-      linear-gradient(var(--color-bg-secondary), var(--color-bg-secondary)), var(--color-bg-opaque);
+      linear-gradient(var(--color-bg-secondary), var(--color-bg-secondary)), var(--app-background);
+    background-attachment: fixed;
   }
   .merge-row {
     display: flex;

@@ -1572,7 +1572,9 @@
     height: 84vh;
     border: 1px solid var(--color-border-kbd);
     border-radius: var(--radius-xl);
-    background: var(--color-bg-opaque);
+    background: var(--color-bg-overlay);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: var(--shadow-overlay);
     overflow: hidden;
   }

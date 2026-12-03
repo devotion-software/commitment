@@ -883,9 +883,11 @@
     flex-shrink: 0;
     min-height: 46px;
     padding: 0 14px;
-    /* Opaque even where the card colour is translucent (Glassmorphism themes):
-       lines scroll beneath it. */
-    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--color-bg-opaque);
+    /* Opaque, as lines scroll beneath it, but painted as the card over the
+       window's own background (fixed to the window), so on Glassmorphism
+       themes it matches the card around it instead of a flat solid colour. */
+    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    background-attachment: fixed;
     border-bottom: 1px solid var(--color-border);
     font-family: var(--font-family-ui);
   }
@@ -923,7 +925,9 @@
     gap: var(--spacing-1) var(--spacing-4);
     flex-shrink: 0;
     padding: 9px 14px;
-    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--color-bg-opaque);
+    /* Opaque over the lines, but the theme's background shows (see .panel-head). */
+    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    background-attachment: fixed;
     border-top: 1px solid var(--color-border);
     font-family: var(--font-family-ui);
     font-size: var(--font-size-sm);

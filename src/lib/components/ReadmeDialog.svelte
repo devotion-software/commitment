@@ -128,9 +128,9 @@
     z-index: 901;
     width: 680px;
     max-width: 92vw;
-    background:
-      linear-gradient(var(--color-bg-overlay), var(--color-bg-overlay)),
-      var(--color-bg-opaque, var(--color-bg-primary));
+    background: var(--color-bg-overlay);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     border-left: 1px solid var(--color-border-strong);
     box-shadow: var(--shadow-overlay);
     animation: drawer-in var(--duration-panel, 260ms) var(--ease-out, ease) both;
