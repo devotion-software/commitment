@@ -101,6 +101,7 @@
             <div class="diff-body">
               <DiffViewer
                 diff={repo.diff}
+                repoPath={tab.path}
                 view={repo.diffView}
                 actions={diffActions}
                 busy={repo.busy}

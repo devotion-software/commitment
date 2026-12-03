@@ -106,6 +106,8 @@ pub fn file_diff_from_parts(
         },
         status,
         binary,
+        old_oid: None,
+        new_oid: None,
         hunks: if binary {
             Vec::new()
         } else {
@@ -209,6 +211,8 @@ fn parse_file_block(block: &[&str]) -> Option<FileDiff> {
         status,
         binary,
         hunks,
+        old_oid: None,
+        new_oid: None,
     })
 }
 

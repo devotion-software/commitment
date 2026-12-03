@@ -74,6 +74,7 @@ pub fn run() {
             // Diff
             commands::git::get_file_diff,
             commands::git::get_file_diff_full,
+            commands::git::read_image,
             commands::git::set_staged_lines,
             commands::git::discard_selected_lines,
             // Commit

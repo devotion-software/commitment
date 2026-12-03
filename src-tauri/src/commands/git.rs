@@ -232,6 +232,23 @@ pub fn get_file_diff(
     })?)
 }
 
+/// One side of an image diff, as raw bytes (an ArrayBuffer in JS): blob `oid`,
+/// else the working-tree `file` (see `diff::read_image`).
+#[tauri::command]
+pub async fn read_image(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+    oid: Option<String>,
+    file: Option<String>,
+) -> AppResult<tauri::ipc::Response> {
+    let bytes = registry
+        .detached(&path, move |repo| {
+            diff::read_image(repo, oid.as_deref(), file.as_deref())
+        })
+        .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Combined HEAD→worktree diff for a file, each changed line flagged staged or
 /// not (GitHub Desktop-style per-line staging).
 #[tauri::command(async)]

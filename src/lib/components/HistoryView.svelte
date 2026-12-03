@@ -884,7 +884,7 @@
                   <div class="file-diff" transition:reveal>
                     <div class="file-diff-body">
                       {#if loaded}
-                        <DiffViewer diff={loaded} showHeader={false} />
+                        <DiffViewer diff={loaded} repoPath={repo.path} showHeader={false} />
                       {:else}
                         <p class="file-diff-wait">
                           {repo.commitFileDiffs[d.path] === 'error'
@@ -1009,7 +1009,9 @@
         <span class="mono">{d.path}</span>
         <ActionButton chord="Escape" onclick={() => (fullDiff = null)}>Close</ActionButton>
       </div>
-      <div class="full-diff-body"><DiffViewer diff={d} showHeader={false} /></div>
+      <div class="full-diff-body">
+        <DiffViewer diff={d} repoPath={repo.path} showHeader={false} />
+      </div>
     </div>
   </Modal>
 {/if}

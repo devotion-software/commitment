@@ -8,6 +8,7 @@
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import ImageDiff, { imageMime } from './ImageDiff.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { copyText } from '$lib/util/os';
   import { fileParts } from '$lib/util/wording';
@@ -25,6 +26,7 @@
     onOpen,
     openLabel = 'Open',
     openChord = null,
+    repoPath = null,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
@@ -42,6 +44,9 @@
     /** Its tooltip ("Open in Visual Studio Code"). */
     openLabel?: string;
     openChord?: string | null;
+    /** The repository the diff is from: with it, a changed image shows as
+     *  pictures to compare (2-up, swipe, onion skin, difference). */
+    repoPath?: string | null;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
@@ -544,6 +549,8 @@
   {/if}
   {#if !diff}
     <div class="placeholder">Select a file to view its diff.</div>
+  {:else if diff.binary && repoPath && imageMime(diff.path)}
+    <ImageDiff {diff} {repoPath} />
   {:else if diff.binary}
     <div class="placeholder">Binary file — no textual diff available.</div>
   {:else if diff.hunks.length === 0}

@@ -287,6 +287,11 @@ export interface FileDiff {
   /** True when the diff was suppressed because the file is binary. */
   binary: boolean;
   hunks: DiffHunk[];
+  /** The blob each side was read from; null for a side that doesn't exist or
+   *  that git hasn't stored (a working-tree file). Absent on PR diffs. The
+   *  image viewer loads the two versions by these. */
+  oldOid?: string | null;
+  newOid?: string | null;
 }
 
 // ── Commit graph (M2) ─────────────────────────────────────────────────────────

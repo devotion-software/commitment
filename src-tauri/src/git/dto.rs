@@ -354,4 +354,9 @@ pub struct FileDiff {
     pub status: FileStatus,
     pub binary: bool,
     pub hunks: Vec<DiffHunk>,
+    /// The blob each side was read from (None for a side that doesn't exist,
+    /// or one git hasn't hashed, such as a working-tree file). The diff
+    /// viewer fetches an image's two versions by these.
+    pub old_oid: Option<String>,
+    pub new_oid: Option<String>,
 }

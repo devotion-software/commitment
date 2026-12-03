@@ -103,6 +103,16 @@ export function getFileDiffFull(path: string, file: string): Promise<FileDiff> {
   return invoke<FileDiff>('get_file_diff_full', { path, file });
 }
 
+/** One side of an image diff as raw bytes: blob `oid` if the repository has
+ *  it, else the working-tree `file` (a repo-relative path). */
+export function readImage(
+  path: string,
+  oid: string | null,
+  file: string | null,
+): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('read_image', { path, oid, file });
+}
+
 /** Rebuild a file's staged content to exactly HEAD + the checked lines. */
 export function setStagedLines(
   path: string,

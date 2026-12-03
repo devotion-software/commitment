@@ -47,6 +47,13 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
         .map(|p| p.to_string_lossy().into_owned());
 
     let status = delta_status(delta.status());
+    let oid_of = |f: git2::DiffFile| {
+        Some(f.id())
+            .filter(|id| !id.is_zero())
+            .map(|id| id.to_string())
+    };
+    let old_oid = oid_of(delta.old_file());
+    let new_oid = oid_of(delta.new_file());
 
     // NB: libgit2 only populates a delta's BINARY flag once the content has been
     // loaded, which happens inside `Patch::from_diff`. Reading `delta.flags()`
@@ -97,6 +104,8 @@ fn file_diff_at(diff: &Diff, idx: usize) -> Result<FileDiff, CommitmentError> {
         status,
         binary,
         hunks,
+        old_oid,
+        new_oid,
     })
 }
 
@@ -133,6 +142,48 @@ pub fn build_all_file_diffs(diff: &Diff) -> Result<Vec<FileDiff>, CommitmentErro
         out.push(file_diff_at(diff, idx)?);
     }
     Ok(out)
+}
+
+/// Largest image the diff viewer will load, per side.
+const IMAGE_MAX_BYTES: usize = 50 * 1024 * 1024;
+
+/// One side of an image diff: the blob `oid` if it's in the repository, else
+/// (when `file` is given) the working-tree file at that repo-relative path —
+/// the new side of an unstaged change, whose id git hashed but never stored.
+pub fn read_image(
+    repo: &Repository,
+    oid: Option<&str>,
+    file: Option<&str>,
+) -> Result<Vec<u8>, CommitmentError> {
+    if let Some(oid) = oid {
+        if let Ok(blob) = repo.find_blob(git2::Oid::from_str(oid)?) {
+            if blob.size() > IMAGE_MAX_BYTES {
+                return Err(CommitmentError::InvalidPath(
+                    "image is too large to show".into(),
+                ));
+            }
+            return Ok(blob.content().to_vec());
+        }
+    }
+    let file = file.ok_or_else(|| CommitmentError::InvalidPath("no such image".into()))?;
+    let rel = std::path::Path::new(file);
+    // Only a plain path inside the working tree: no absolute paths or `..`.
+    if !rel
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(CommitmentError::InvalidPath(file.to_string()));
+    }
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
+    let full = workdir.join(rel);
+    if std::fs::metadata(&full)?.len() > IMAGE_MAX_BYTES as u64 {
+        return Err(CommitmentError::InvalidPath(
+            "image is too large to show".into(),
+        ));
+    }
+    Ok(std::fs::read(full)?)
 }
 
 pub(crate) fn diff_options(rel_path: &str) -> DiffOptions {
@@ -268,6 +319,24 @@ mod tests {
         let fd = diff_unstaged(&repo, "img.bin").unwrap();
         assert!(fd.binary, "modified binary file must be flagged binary");
         assert!(fd.hunks.is_empty(), "binary file has no textual hunks");
+
+        // The image viewer reads both sides: the old one from its blob, the
+        // new (unstored, working-tree) one from disk.
+        let old = read_image(&repo, fd.old_oid.as_deref(), None).unwrap();
+        assert_eq!(old, vec![0u8, 1, 2, 0, 255, 0, 3]);
+        let new = read_image(&repo, fd.new_oid.as_deref(), Some("img.bin")).unwrap();
+        assert_eq!(new, vec![0u8, 9, 9, 0, 1, 0, 2, 7]);
+    }
+
+    #[test]
+    fn read_image_stays_inside_the_working_tree() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "seed", "x", "seed");
+        for bad in ["../secret.png", "/etc/hosts", "a/../../b.png"] {
+            let err = read_image(&repo, None, Some(bad)).unwrap_err();
+            assert!(matches!(err, CommitmentError::InvalidPath(_)), "{bad}");
+        }
     }
 
     #[test]
