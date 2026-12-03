@@ -9,7 +9,7 @@
 /** `changes` is the Changes view's centre column (collapsible, so the diff
  *  can fill the view); `diff` is its right-hand diff panel; `history` is the
  *  History view's right-hand commit details panel. */
-export type PanelKey = 'changes' | 'diff' | 'history';
+export type PanelKey = 'changes' | 'diff' | 'history' | 'stashes';
 
 /**
  * The panels you can jump to with a single key: the Changes view's file list
@@ -51,9 +51,10 @@ export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   changes: { min: 220, max: 640, default: 320 },
   diff: { min: 360, max: 1400, default: 620 },
   history: { min: 360, max: 1200, default: 520 },
+  stashes: { min: 300, max: 1000, default: 400 },
 };
 
-const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history'];
+const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history', 'stashes'];
 
 const STORAGE_KEY = 'commitment_panels';
 const DETAILS_KEY = 'commitment_details';
@@ -72,11 +73,12 @@ function defaultWidths(): Widths {
     changes: PANEL_CONFIG.changes.default,
     diff: PANEL_CONFIG.diff.default,
     history: PANEL_CONFIG.history.default,
+    stashes: PANEL_CONFIG.stashes.default,
   };
 }
 
 function defaultCollapsed(): Collapsed {
-  return { changes: false, diff: false, history: false };
+  return { changes: false, diff: false, history: false, stashes: false };
 }
 
 function clamp(key: PanelKey, value: number): number {

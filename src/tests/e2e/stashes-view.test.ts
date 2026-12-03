@@ -208,6 +208,16 @@ describe('StashesView', () => {
     expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
   });
 
+  it('the details panel has a handle to resize it, and keeps its width', async () => {
+    setup();
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(panel.style.width).toBe('400px');
+    const handle = within(panel).getByRole('separator', { name: 'Resize stash details' });
+    // ← widens a left-edge panel.
+    await fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(parseInt(panel.style.width)).toBeGreaterThan(400);
+  });
+
   it('⌘⇧N starts a new branch from the selected stash', async () => {
     const repo = setup();
     const panel = screen.getByRole('complementary', { name: 'Stash details' });

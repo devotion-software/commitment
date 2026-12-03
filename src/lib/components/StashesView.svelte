@@ -10,6 +10,7 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, StashInfo } from '$lib/types';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { stashFileDiff } from '$lib/commands/advanced';
@@ -412,153 +413,158 @@
     <aside
       class="detail"
       transition:panelSlide
+      class:no-anim={panels.dragging}
+      style:width="{panels.widths.stashes}px"
       aria-label="Stash details"
       data-focus-region="detail"
     >
-      <div class="detail-head">
-        {#if renaming}
-          <input
-            bind:this={renameEl}
-            bind:value={renameValue}
-            class="text-input"
-            aria-label="Stash message"
-            onkeydown={(e) => {
-              if (e.key === 'Enter') void finishRename(s);
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                renaming = false;
-              }
-            }}
-            onblur={() => void finishRename(s)}
-          />
-        {:else}
-          <div class="detail-title">{s.summary}</div>
-        {/if}
-        <p class="fit" class:ok={f.ok}>{f.text}</p>
-      </div>
+      <PanelResizer panel="stashes" edge="left" label="Resize stash details" />
+      <div class="detail-scroll">
+        <div class="detail-head">
+          {#if renaming}
+            <input
+              bind:this={renameEl}
+              bind:value={renameValue}
+              class="text-input"
+              aria-label="Stash message"
+              onkeydown={(e) => {
+                if (e.key === 'Enter') void finishRename(s);
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  renaming = false;
+                }
+              }}
+              onblur={() => void finishRename(s)}
+            />
+          {:else}
+            <div class="detail-title">{s.summary}</div>
+          {/if}
+          <p class="fit" class:ok={f.ok}>{f.text}</p>
+        </div>
 
-      <dl class="facts">
-        <div class="kv">
-          <dt>Made</dt>
-          <dd>{fullTime(s.timestamp)} · {relTime(s.timestamp)}</dd>
-        </div>
-        <div class="kv">
-          <dt>On branch</dt>
-          <dd class="mono">{s.branch ?? '—'}</dd>
-        </div>
-        <div class="kv">
-          <dt>Based on commit</dt>
-          <dd title={s.baseOid}>
-            {s.baseSummary} · <span class="mono">{s.baseOid.slice(0, 7)}</span>
-          </dd>
-        </div>
-        <div class="kv">
-          <dt>Since then</dt>
-          <dd>{since(s)}</dd>
-        </div>
-        <div class="kv">
-          <dt>Contains</dt>
-          <dd>{contains(s)}</dd>
-        </div>
-      </dl>
+        <dl class="facts">
+          <div class="kv">
+            <dt>Made</dt>
+            <dd>{fullTime(s.timestamp)} · {relTime(s.timestamp)}</dd>
+          </div>
+          <div class="kv">
+            <dt>On branch</dt>
+            <dd class="mono">{s.branch ?? '—'}</dd>
+          </div>
+          <div class="kv">
+            <dt>Based on commit</dt>
+            <dd title={s.baseOid}>
+              {s.baseSummary} · <span class="mono">{s.baseOid.slice(0, 7)}</span>
+            </dd>
+          </div>
+          <div class="kv">
+            <dt>Since then</dt>
+            <dd>{since(s)}</dd>
+          </div>
+          <div class="kv">
+            <dt>Contains</dt>
+            <dd>{contains(s)}</dd>
+          </div>
+        </dl>
 
-      <div class="label">Files</div>
-      <div class="files">
-        {#each s.files as file (file.path)}
-          {@const word = statusWord(file.status)}
-          <button
-            class="file"
-            class:chosen={(previewPath ?? s.files[0]?.path) === file.path}
-            onclick={() => (previewPath = file.path)}
-          >
-            <span class="word {word.tone}">{word.label}</span>
-            <span class="file-name" title={file.path}>{fileParts(file.path).name}</span>
-            {#if file.conflicts}<span class="conflicts">conflicts</span>{/if}
-            <span class="meta">
-              {#if file.additions}<span class="add">+{file.additions}</span>{/if}
-              {#if file.deletions}<span class="del">−{file.deletions}</span>{/if}
-            </span>
-          </button>
-        {/each}
-      </div>
-      {#if s.files.length}
-        <div class="preview">
-          <InlinePreview diff={preview} />
+        <div class="label">Files</div>
+        <div class="files">
+          {#each s.files as file (file.path)}
+            {@const word = statusWord(file.status)}
+            <button
+              class="file"
+              class:chosen={(previewPath ?? s.files[0]?.path) === file.path}
+              onclick={() => (previewPath = file.path)}
+            >
+              <span class="word {word.tone}">{word.label}</span>
+              <span class="file-name" title={file.path}>{fileParts(file.path).name}</span>
+              {#if file.conflicts}<span class="conflicts">conflicts</span>{/if}
+              <span class="meta">
+                {#if file.additions}<span class="add">+{file.additions}</span>{/if}
+                {#if file.deletions}<span class="del">−{file.deletions}</span>{/if}
+              </span>
+            </button>
+          {/each}
         </div>
-      {/if}
+        {#if s.files.length}
+          <div class="preview">
+            <InlinePreview diff={preview} />
+          </div>
+        {/if}
 
-      <div class="actions">
-        {#if branching}
-          <input
-            bind:this={branchEl}
-            bind:value={branchName}
-            class="text-input mono"
-            aria-label="New branch name"
-            onkeydown={(e) => {
-              if (e.key === 'Enter') void finishBranch(s);
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                branching = false;
-              }
-            }}
-          />
-        {/if}
-        {#if canSwitch(s)}
-          <!-- Made on another branch: putting it back there comes first. -->
+        <div class="actions">
+          {#if branching}
+            <input
+              bind:this={branchEl}
+              bind:value={branchName}
+              class="text-input mono"
+              aria-label="New branch name"
+              onkeydown={(e) => {
+                if (e.key === 'Enter') void finishBranch(s);
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  branching = false;
+                }
+              }}
+            />
+          {/if}
+          {#if canSwitch(s)}
+            <!-- Made on another branch: putting it back there comes first. -->
+            {@render action(
+              `Switch to ${s.branch} and restore`,
+              changedCount
+                ? `Your ${plural(changedCount, 'changed file')} are stashed first`
+                : 'Puts the changes back on the branch they were made on',
+              'Enter',
+              true,
+              () => switchAndRestore(s),
+            )}
+          {:else if branchGone(s)}
+            {@render action(
+              `Make ${s.branch} again and restore`,
+              `${s.branch} has been deleted; this makes it again where the stash was made`,
+              'Enter',
+              true,
+              () => recreate(s),
+            )}
+          {/if}
+          <!-- Restoring here too, unless it would conflict when there's a clean way. -->
+          {#if !(s.conflicts.length && (canSwitch(s) || branchGone(s)))}
+            {@render action(
+              canSwitch(s) || branchGone(s)
+                ? 'Restore here and delete stash'
+                : 'Restore and delete stash',
+              s.conflicts.length
+                ? 'Conflicts are left for you to resolve; the stash is kept until then'
+                : 'Put the changes back in your folder, then remove the stash',
+              'Mod+Enter',
+              !s.conflicts.length && !canSwitch(s) && !branchGone(s),
+              () => restore(s, true),
+            )}
+            {@render action(
+              canSwitch(s) || branchGone(s) ? 'Restore here, keep stash' : 'Restore, keep stash',
+              'Put the changes back and keep the stash for later',
+              canSwitch(s) || branchGone(s) ? null : 'Enter',
+              false,
+              () => restore(s, false),
+            )}
+          {/if}
           {@render action(
-            `Switch to ${s.branch} and restore`,
-            changedCount
-              ? `Your ${plural(changedCount, 'changed file')} are stashed first`
-              : 'Puts the changes back on the branch they were made on',
-            'Enter',
-            true,
-            () => switchAndRestore(s),
-          )}
-        {:else if branchGone(s)}
-          {@render action(
-            `Make ${s.branch} again and restore`,
-            `${s.branch} has been deleted; this makes it again where the stash was made`,
-            'Enter',
-            true,
-            () => recreate(s),
-          )}
-        {/if}
-        <!-- Restoring here too, unless it would conflict when there's a clean way. -->
-        {#if !(s.conflicts.length && (canSwitch(s) || branchGone(s)))}
-          {@render action(
-            canSwitch(s) || branchGone(s)
-              ? 'Restore here and delete stash'
-              : 'Restore and delete stash',
-            s.conflicts.length
-              ? 'Conflicts are left for you to resolve; the stash is kept until then'
-              : 'Put the changes back in your folder, then remove the stash',
-            'Mod+Enter',
-            !s.conflicts.length && !canSwitch(s) && !branchGone(s),
-            () => restore(s, true),
-          )}
-          {@render action(
-            canSwitch(s) || branchGone(s) ? 'Restore here, keep stash' : 'Restore, keep stash',
-            'Put the changes back and keep the stash for later',
-            canSwitch(s) || branchGone(s) ? null : 'Enter',
+            'Make a new branch from it…',
+            'Starts where the stash was made, so no conflicts',
+            kb.chordFor('stash-to-branch'),
             false,
-            () => restore(s, false),
+            () => startBranch(s),
           )}
-        {/if}
-        {@render action(
-          'Make a new branch from it…',
-          'Starts where the stash was made, so no conflicts',
-          kb.chordFor('stash-to-branch'),
-          false,
-          () => startBranch(s),
-        )}
-        {@render action('Rename…', '', 'F2', false, () => startRename(s))}
-        {@render action(
-          'Delete stash…',
-          "You'll be asked to confirm",
-          'Mod+Backspace',
-          false,
-          () => (confirmDrop = s),
-        )}
+          {@render action('Rename…', '', 'F2', false, () => startRename(s))}
+          {@render action(
+            'Delete stash…',
+            "You'll be asked to confirm",
+            'Mod+Backspace',
+            false,
+            () => (confirmDrop = s),
+          )}
+        </div>
       </div>
     </aside>
   {/if}
@@ -786,14 +792,25 @@
 
   /* ── Details ── */
   .detail {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    width: 400px;
-    max-width: 45%;
-    overflow: auto;
+    /* Width from the panels store (drag its left edge); the list keeps room. */
+    max-width: calc(100% - 320px);
     background: var(--color-bg-secondary);
     border-left: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
+  }
+  .detail.no-anim {
+    transition: none;
+  }
+  .detail-scroll {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
   }
   .detail-head {
     display: flex;
