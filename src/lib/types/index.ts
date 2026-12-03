@@ -345,10 +345,25 @@ export interface StashEntry {
   oid: string;
 }
 
+/** A worktree: the main checkout or a linked one. */
 export interface WorktreeInfo {
+  /** The linked worktree's name; the main checkout's folder name. */
   name: string;
   path: string;
   locked: boolean;
+  lockReason: string | null;
+  /** The main checkout (with the .git folder), not a linked one. */
+  main: boolean;
+  /** The one open in this window. */
+  current: boolean;
+  /** Its folder is gone; only git's record of it is left. */
+  missing: boolean;
+  /** The branch checked out there; null when detached or missing. */
+  branch: string | null;
+  /** Short id of the commit checked out there. */
+  head: string | null;
+  /** Files with uncommitted changes there; null when unknown. */
+  changes: number | null;
 }
 
 export interface SubmoduleInfo {

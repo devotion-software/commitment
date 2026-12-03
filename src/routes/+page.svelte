@@ -45,6 +45,7 @@
   import { copyText } from '$lib/util/os';
   import { useToast } from '$lib/stores/toast.svelte';
   import type { AppError } from '$lib/types';
+  import { provideOpenRepo } from '$lib/stores/openRepoContext';
 
   const tabs = useTabs();
   const projects = useProjects();
@@ -111,6 +112,17 @@
     switchProject(path);
     showHome = false;
   }
+
+  // Views open another repository here (a worktree) through this.
+  provideOpenRepo(async (path) => {
+    try {
+      const canonical = await openRepo(path);
+      openProject(canonical);
+      projects.load();
+    } catch (e) {
+      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+    }
+  });
 
   /** R / the repo name: show the Repositories page, or go back from it. */
   function toggleRepositories() {

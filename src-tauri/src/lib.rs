@@ -148,6 +148,7 @@ pub fn run() {
             commands::advanced::list_worktrees,
             commands::advanced::add_worktree,
             commands::advanced::remove_worktree,
+            commands::advanced::set_worktree_locked,
             // Submodules
             commands::advanced::list_submodules,
             commands::advanced::add_submodule,

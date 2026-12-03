@@ -1189,14 +1189,27 @@ export class RepoStore {
 
   // ── Worktrees ─────────────────────────────────────────────────────────────
 
-  addWorktree(name: string, worktreePath: string): Promise<void> {
-    return this.mutate(async () => {
-      await adv.addWorktree(this.path, name, worktreePath);
+  /** Add a worktree (see `adv.addWorktree`); resolves with its details. */
+  async addWorktree(
+    worktreePath: string,
+    branch: string,
+    create: boolean,
+    base: string | null = null,
+  ): Promise<WorktreeInfo> {
+    let info!: WorktreeInfo;
+    await this.mutate(async () => {
+      info = await adv.addWorktree(this.path, worktreePath, branch, create, base);
     });
+    if (this.branchStats !== null) void this.loadBranchStats();
+    return info;
   }
 
-  removeWorktree(name: string): Promise<void> {
-    return this.mutate(() => adv.removeWorktree(this.path, name));
+  removeWorktree(name: string, force = false): Promise<void> {
+    return this.mutate(() => adv.removeWorktree(this.path, name, force));
+  }
+
+  setWorktreeLocked(name: string, locked: boolean, reason: string | null = null): Promise<void> {
+    return this.mutate(() => adv.setWorktreeLocked(this.path, name, locked, reason));
   }
 
   // ── Submodules ────────────────────────────────────────────────────────────

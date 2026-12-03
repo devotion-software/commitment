@@ -14,6 +14,8 @@ vi.mock('$lib/commands/credentials', () => ({
 import BranchesView from '$lib/components/BranchesView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { __resetPanelsStore } from '$lib/stores/panels.svelte';
+import { OPEN_REPO_KEY } from '$lib/stores/openRepoContext';
+import type { WorktreeInfo } from '$lib/types';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -42,8 +44,9 @@ function stats(over: Partial<BranchStats> & { name: string }): BranchStats {
   };
 }
 
-function setup() {
-  const repo = new RepoStore('/repo');
+function setup(opts: { worktrees?: WorktreeInfo[]; openRepo?: (p: string) => Promise<void> } = {}) {
+  const repo = new RepoStore('/code/web');
+  repo.worktrees = opts.worktrees ?? [];
   repo.status = {
     branch: 'feature/checkout',
     upstream: 'origin/feature/checkout',
@@ -93,7 +96,10 @@ function setup() {
       upstream: 'origin/feature/gift-cards',
     }),
   ];
-  render(BranchesView, { props: { repo } });
+  render(BranchesView, {
+    props: { repo },
+    context: new Map(opts.openRepo ? [[OPEN_REPO_KEY, opts.openRepo]] : []),
+  });
   return repo;
 }
 
@@ -315,5 +321,115 @@ describe('BranchesView', () => {
     });
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete on GitHub' }));
     expect(del).toHaveBeenCalledWith([{ remote: 'origin/feature/gift-cards' }]);
+  });
+  const wt = (over: Partial<WorktreeInfo> & { name: string; path: string }): WorktreeInfo => ({
+    locked: false,
+    lockReason: null,
+    main: false,
+    current: false,
+    missing: false,
+    branch: null,
+    head: 'abc1234',
+    changes: 0,
+    ...over,
+  });
+
+  it('lists worktrees with their branch and changes; Open opens one here', async () => {
+    const openRepo = vi.fn().mockResolvedValue(undefined);
+    setup({
+      openRepo,
+      worktrees: [
+        wt({
+          name: 'web',
+          path: '/code/web',
+          main: true,
+          current: true,
+          branch: 'feature/checkout',
+        }),
+        wt({ name: 'cart', path: '/code/web-cart', branch: 'fix/cart', changes: 3 }),
+        wt({ name: 'old', path: '/code/web-old', missing: true }),
+      ],
+    });
+    const list = screen.getByRole('listbox', { name: 'Worktrees' });
+    expect(list).toHaveTextContent('This window');
+    expect(list).toHaveTextContent('Main');
+    expect(list).toHaveTextContent('3 uncommitted files');
+    expect(list).toHaveTextContent('Folder missing');
+    // No Open (or Remove) for the one in this window.
+    expect(within(list).getAllByRole('button', { name: 'Open' })).toHaveLength(1);
+    await fireEvent.click(within(list).getByRole('button', { name: 'Open' }));
+    expect(openRepo).toHaveBeenCalledWith('/code/web-cart');
+  });
+
+  it('removing a worktree with changes says they will be lost, then forces it', async () => {
+    const repo = setup({
+      worktrees: [
+        wt({ name: 'web', path: '/code/web', main: true, current: true }),
+        wt({ name: 'cart', path: '/code/web-cart', branch: 'fix/cart', changes: 3 }),
+      ],
+    });
+    const remove = vi.spyOn(repo, 'removeWorktree').mockResolvedValue();
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove worktree cart' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent("3 uncommitted files — they'll be lost");
+    expect(dialog).toHaveTextContent('The branch fix/cart and its commits are kept');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove anyway' }));
+    expect(remove).toHaveBeenCalledWith('cart', true);
+  });
+
+  it('a branch checked out in another worktree opens it instead of switching', async () => {
+    const openRepo = vi.fn().mockResolvedValue(undefined);
+    const repo = setup({ openRepo });
+    repo.branchStats = repo.branchStats!.map((b) =>
+      b.name === 'fix/cart' ? { ...b, checkedOutAt: '/code/web-cart' } : b,
+    );
+    await tick();
+    const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+    await fireEvent.click(row('fix/cart'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    expect(within(panel).queryByRole('button', { name: /Switch to this branch/ })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /new worktree/ })).toBeNull();
+    await fireEvent.click(within(panel).getByRole('button', { name: /Open its worktree/ }));
+    expect(openRepo).toHaveBeenCalledWith('/code/web-cart');
+    await fireEvent.keyDown(row('fix/cart'), { key: 'Enter' });
+    expect(openRepo).toHaveBeenCalledTimes(2);
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it('checks a branch out in a new worktree, in a folder beside the repository', async () => {
+    const repo = setup();
+    const add = vi
+      .spyOn(repo, 'addWorktree')
+      .mockResolvedValue(
+        wt({ name: 'apple-pay', path: '/code/web-apple-pay', branch: 'spike/apple-pay' }),
+      );
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /new worktree/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add worktree' });
+    expect(within(dialog).getByLabelText('Worktree folder')).toHaveValue('/code/web-apple-pay');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Add worktree' }));
+    expect(add).toHaveBeenCalledWith('/code/web-apple-pay', 'spike/apple-pay', false);
+  });
+
+  it('Add worktree… makes a new branch; the folder follows its name until edited', async () => {
+    const repo = setup();
+    const add = vi
+      .spyOn(repo, 'addWorktree')
+      .mockResolvedValue(wt({ name: 'login', path: '/code/web-login', branch: 'feature/login' }));
+    await fireEvent.click(screen.getByRole('button', { name: /Add worktree/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add worktree' });
+    await fireEvent.input(within(dialog).getByLabelText('New branch name'), {
+      target: { value: 'feature/login' },
+    });
+    const folder = within(dialog).getByLabelText('Worktree folder');
+    expect(folder).toHaveValue('/code/web-login');
+    await fireEvent.input(folder, { target: { value: '/tmp/login' } });
+    await fireEvent.input(within(dialog).getByLabelText('New branch name'), {
+      target: { value: 'feature/login-2' },
+    });
+    expect(folder).toHaveValue('/tmp/login');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Add worktree' }));
+    expect(add).toHaveBeenCalledWith('/tmp/login', 'feature/login-2', true);
   });
 });

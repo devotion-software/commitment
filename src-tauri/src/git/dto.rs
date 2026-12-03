@@ -138,13 +138,29 @@ pub struct StashEntry {
     pub oid: String,
 }
 
-/// A linked worktree.
+/// A worktree: the main checkout or a linked one.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {
+    /// The linked worktree's name (its folder under `.git/worktrees`); the
+    /// main checkout's folder name.
     pub name: String,
     pub path: String,
     pub locked: bool,
+    /// Why it's locked, when a reason was given.
+    pub lock_reason: Option<String>,
+    /// The main checkout (the one with the `.git` folder), not a linked one.
+    pub main: bool,
+    /// The one open in this window.
+    pub current: bool,
+    /// Its folder is gone (moved or deleted): only its record is left, to prune.
+    pub missing: bool,
+    /// The branch checked out there; None when detached (or missing).
+    pub branch: Option<String>,
+    /// Short id of the commit checked out there.
+    pub head: Option<String>,
+    /// Files with uncommitted changes there; None when it couldn't be read.
+    pub changes: Option<usize>,
 }
 
 /// A submodule and its state.

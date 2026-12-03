@@ -96,16 +96,32 @@ export function listWorktrees(path: string): Promise<WorktreeInfo[]> {
   return invoke<WorktreeInfo[]>('list_worktrees', { path });
 }
 
+/** Add a worktree at `worktreePath` with `branch` checked out; `create` makes
+ *  the branch first from `base` (HEAD when omitted). A remote branch
+ *  (`origin/x`) gets a local copy that tracks it. */
 export function addWorktree(
   path: string,
-  name: string,
   worktreePath: string,
+  branch: string,
+  create: boolean,
+  base: string | null = null,
 ): Promise<WorktreeInfo> {
-  return invoke<WorktreeInfo>('add_worktree', { path, name, worktreePath });
+  return invoke<WorktreeInfo>('add_worktree', { path, worktreePath, branch, create, base });
 }
 
-export function removeWorktree(path: string, name: string): Promise<void> {
-  return invoke('remove_worktree', { path, name });
+/** Remove a linked worktree and its folder; `force` even with uncommitted
+ *  changes or a lock. */
+export function removeWorktree(path: string, name: string, force = false): Promise<void> {
+  return invoke('remove_worktree', { path, name, force });
+}
+
+export function setWorktreeLocked(
+  path: string,
+  name: string,
+  locked: boolean,
+  reason: string | null = null,
+): Promise<void> {
+  return invoke('set_worktree_locked', { path, name, locked, reason });
 }
 
 // ── Submodules ────────────────────────────────────────────────────────────────

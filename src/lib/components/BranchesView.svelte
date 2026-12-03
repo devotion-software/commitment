@@ -20,6 +20,8 @@
   import DeleteBranchesDialog from './DeleteBranchesDialog.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import WorktreesSection from './WorktreesSection.svelte';
+  import AddWorktreeDialog from './AddWorktreeDialog.svelte';
+  import { useOpenRepo } from '$lib/stores/openRepoContext';
   import SubmodulesSection from './SubmodulesSection.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { newPullRequestUrl, plural, remoteLabel, thisComputer } from '$lib/util/wording';
@@ -35,6 +37,7 @@
   const accounts = useAccounts();
   const kb = useKeybindings();
   const toast = useToast();
+  const openRepo = useOpenRepo();
 
   onMount(() => {
     accounts.load();
@@ -192,7 +195,10 @@
       select: selectAt,
       activate: (i) => {
         const b = ordered[i];
-        if (b && !b.isHead) void switchTo(b);
+        const at = b && elsewhere(b);
+        if (at) {
+          if (openRepo) void openRepo(at);
+        } else if (b && !b.isHead) void switchTo(b);
       },
     });
   }
@@ -452,7 +458,19 @@
     }
   }
 
-  let addingWorktree = $state(false);
+  /** The Add worktree dialog, maybe for a given branch. */
+  let addingWorktree = $state<{ branch?: string } | null>(null);
+  function worktreeAdded(info: { branch: string | null; path: string }) {
+    toast.addToast(
+      `Added a worktree for ${info.branch ?? 'the branch'} at ${info.path}.`,
+      'success',
+      6000,
+      openRepo ? { label: 'Open it', onClick: () => void openRepo(info.path) } : undefined,
+    );
+  }
+  /** Where a branch is checked out in another worktree (not this window). */
+  const elsewhere = (b: BranchStats) =>
+    !b.isHead && !b.remoteOnly && b.checkedOutAt ? b.checkedOutAt : null;
   let addingSubmodule = $state(false);
 
   /** The delete dialog: one branch, or the Clean up… list. */
@@ -581,12 +599,15 @@
           <div class="card-head extras-head">
             <span class="card-title">Worktrees & submodules</span>
             <span class="grow"></span>
-            <ActionButton onclick={() => (addingWorktree = true)}>Add worktree…</ActionButton>
+            <ActionButton
+              title="Check a branch out in its own folder, to work on two at once"
+              onclick={() => (addingWorktree = {})}>Add worktree…</ActionButton
+            >
             <ActionButton onclick={() => (addingSubmodule = true)}>Add submodule…</ActionButton>
           </div>
-          <WorktreesSection {repo} bind:adding={addingWorktree} />
+          <WorktreesSection {repo} />
           <SubmodulesSection {repo} bind:adding={addingSubmodule} />
-          {#if !repo.worktrees.length && !repo.submodules.length && !addingWorktree && !addingSubmodule}
+          {#if !repo.worktrees.length && !repo.submodules.length && !addingSubmodule}
             <p class="empty">None in this repository.</p>
           {/if}
         </section>
@@ -691,7 +712,12 @@
 
       <div class="actions">
         <div class="label">Actions</div>
-        {#if !b.isHead}
+        {#if elsewhere(b) && openRepo}
+          {@const at = elsewhere(b) ?? ''}
+          {@render action('Open its worktree', `It's checked out at ${at}`, 'Enter', true, () =>
+            openRepo(at),
+          )}
+        {:else if !b.isHead}
           {@render action(
             'Switch to this branch',
             b.remoteOnly
@@ -702,6 +728,15 @@
             'Enter',
             true,
             () => switchTo(b),
+          )}
+        {/if}
+        {#if !b.isHead && !elsewhere(b)}
+          {@render action(
+            'Check out in a new worktree…',
+            'Its own folder, so you can work on it alongside this one',
+            null,
+            false,
+            () => (addingWorktree = { branch: b.name }),
           )}
         {/if}
         {#if localOnly(b) && repo.remotes.length}
@@ -794,6 +829,15 @@
     confirmText="Merge"
     onconfirm={() => merge(name)}
     oncancel={() => (confirmMerge = null)}
+  />
+{/if}
+
+{#if addingWorktree}
+  <AddWorktreeDialog
+    {repo}
+    branch={addingWorktree.branch}
+    onadded={worktreeAdded}
+    onclose={() => (addingWorktree = null)}
   />
 {/if}
 

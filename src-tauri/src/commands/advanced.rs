@@ -157,17 +157,39 @@ pub fn list_worktrees(registry: State<RepoRegistry>, path: String) -> AppResult<
 pub fn add_worktree(
     registry: State<RepoRegistry>,
     path: String,
-    name: String,
     worktree_path: String,
+    branch: String,
+    create: bool,
+    base: Option<String>,
 ) -> AppResult<WorktreeInfo> {
     Ok(registry.with_repo(&path, |repo| {
-        worktree::add_worktree(repo, &name, &worktree_path)
+        worktree::add_worktree(repo, &worktree_path, &branch, create, base.as_deref())
     })?)
 }
 
 #[tauri::command(async)]
-pub fn remove_worktree(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
-    Ok(registry.with_repo(&path, |repo| worktree::remove_worktree(repo, &name))?)
+pub fn remove_worktree(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    force: Option<bool>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        worktree::remove_worktree(repo, &name, force.unwrap_or(false))
+    })?)
+}
+
+#[tauri::command(async)]
+pub fn set_worktree_locked(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    locked: bool,
+    reason: Option<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        worktree::set_worktree_locked(repo, &name, locked, reason.as_deref())
+    })?)
 }
 
 // ── Submodules ────────────────────────────────────────────────────────────────
