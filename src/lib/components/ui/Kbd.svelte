@@ -19,13 +19,20 @@
   const keys = $derived(chordKeys(chord));
 </script>
 
+<!-- A key's label, with every 0 slashed so it can't be read as O. -->
+{#snippet label(text: string)}
+  {#each text.split(/(0)/) as part, i (i)}
+    {#if part === '0'}<span class="zero">0</span>{:else}{part}{/if}
+  {/each}
+{/snippet}
+
 {#if keys.length}
   <span class="kbd kbd--{size}" aria-label={displayChord(chord)}>
     {#if single}
-      <kbd aria-hidden="true">{keys.join('')}</kbd>
+      <kbd aria-hidden="true">{@render label(keys.join(''))}</kbd>
     {:else}
       {#each keys as key, i (i)}
-        <kbd aria-hidden="true">{key}</kbd>
+        <kbd aria-hidden="true">{@render label(key)}</kbd>
       {/each}
     {/if}
   </span>
@@ -55,6 +62,23 @@
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     line-height: 1;
+  }
+
+  /* A slashed zero, drawn rather than left to the font (not every font has
+     one), so 0 and O can't be mistaken. */
+  .zero {
+    position: relative;
+    display: inline-block;
+  }
+  .zero::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 18%;
+    bottom: 18%;
+    width: 1px;
+    background: currentColor;
+    transform: translateX(-50%) rotate(28deg);
   }
 
   .kbd--md kbd {
