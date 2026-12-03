@@ -488,6 +488,16 @@
     });
   }
 
+  /** Nothing changed, staged, committed or to pull, on a branch that tracks a
+   *  remote one: the top of the page says so. */
+  const upToDate = $derived(
+    !!status?.upstream &&
+      changed.length === 0 &&
+      staged.length === 0 &&
+      pushCount === 0 &&
+      behind === 0,
+  );
+
   const remoteStatus = $derived(
     repo.remotes.length === 0
       ? 'no remote yet'
@@ -511,6 +521,25 @@
   onkeydown={onRootKeydown}
 >
   <div class="column">
+    {#if upToDate}
+      <div class="up-to-date" role="status">
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12.5 10 17.5 19 7" />
+        </svg>
+        <span>All up to date</span>
+        <span class="up-to-date-with">with {status?.upstream}</span>
+      </div>
+    {/if}
     <SectionCard
       {repo}
       id="changed"
@@ -901,6 +930,26 @@
     gap: var(--spacing-1);
     max-width: 860px;
     margin: 0 auto;
+  }
+
+  /* "All up to date": a green badge above the sections when there's nothing
+     to stage, commit, push or pull. */
+  .up-to-date {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--spacing-2);
+    margin-bottom: var(--spacing-3);
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--color-success-subtle);
+    color: var(--color-success-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+  .up-to-date-with {
+    color: var(--color-text-muted);
+    font-weight: var(--font-weight-normal);
   }
 
   .arrow {

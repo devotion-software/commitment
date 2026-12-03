@@ -77,4 +77,16 @@ describe('On GitHub card', () => {
     await fireEvent.click(within(card).getByRole('button', { name: /Pull 3/ }));
     expect(pull).toHaveBeenCalledWith('origin');
   });
+
+  it('says "All up to date" only when nothing is changed, staged, committed or to pull', () => {
+    setup(0);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'All up to date with origin/feature/checkout',
+    );
+  });
+
+  it('has no "All up to date" badge with commits to pull', () => {
+    setup(2);
+    expect(screen.queryByText('All up to date')).toBeNull();
+  });
 });
