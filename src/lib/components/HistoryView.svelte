@@ -1460,9 +1460,14 @@
     color: var(--color-text-faint);
     font-size: var(--font-size-sm);
   }
-  .file-diff-body {
-    max-height: 360px;
-    overflow: auto;
+  /* The diff takes its full height, so the details panel is the one thing
+     that scrolls (a capped, scrolling box here put a second scroll bar
+     beside the panel's). Open full diff is there for very long ones. */
+  .file-diff-body :global(.diff-viewer) {
+    height: auto;
+    /* A line too long to wrap still scrolls sideways, inside the diff. */
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   /* A narrow details panel wraps the buttons onto another line rather than
      pushing the last one out of view. */
