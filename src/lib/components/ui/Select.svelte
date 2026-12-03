@@ -3,6 +3,7 @@
   Supports grouped options, three size variants, keyboard navigation, and portal positioning.
 -->
 <script lang="ts">
+  import { placeDropdown } from '$lib/util/dropdownPlace';
   import { fuzzyMatches } from '$lib/util/fuzzy';
   import { tick } from 'svelte';
   import { portal } from '$lib/actions/portal';
@@ -64,6 +65,8 @@
   let dropLeft = $state(0);
   let dropWidth = $state(0);
   let openUp = $state(false);
+  let dropMaxH = $state(260);
+  let dropMaxW = $state(10000);
 
   const flat = $derived(flatOptions(options));
   const selectedLabel = $derived(flat.find((o) => o.value === value)?.label ?? '');
@@ -93,13 +96,15 @@
   function positionDropdown() {
     if (!triggerEl || !dropdownEl) return;
     const rect = triggerEl.getBoundingClientRect();
-    const dropH = Math.min(dropdownEl.scrollHeight, 260);
-    const spaceBelow = window.innerHeight - rect.bottom - 6;
-    const spaceAbove = rect.top - 6;
-
-    openUp = spaceBelow < dropH && spaceAbove > spaceBelow;
-    dropTop = openUp ? rect.top - dropH - 4 : rect.bottom + 4;
-    dropLeft = rect.left;
+    const place = placeDropdown(rect, {
+      width: dropdownEl.offsetWidth,
+      height: dropdownEl.scrollHeight,
+    });
+    openUp = place.openUp;
+    dropTop = place.top;
+    dropLeft = place.left;
+    dropMaxH = place.maxHeight;
+    dropMaxW = place.maxWidth;
     dropWidth = rect.width;
   }
 
@@ -265,7 +270,10 @@
     class="select-dropdown select-dropdown--{size}"
     class:select-dropdown--mono={mono}
     class:select-dropdown--up={openUp}
-    style="top:{dropTop}px;left:{dropLeft}px;min-width:{dropWidth}px;{style}"
+    style="top:{dropTop}px;left:{dropLeft}px;min-width:{Math.min(
+      dropWidth,
+      dropMaxW,
+    )}px;max-width:{dropMaxW}px;max-height:{dropMaxH}px;{style}"
     role="listbox"
     aria-label={ariaLabel}
     tabindex="-1"
@@ -463,6 +471,9 @@
 
   .select-dropdown {
     position: fixed;
+    /* Its own width, not squeezed by the space left beside it: placeDropdown
+       measures it to keep it on screen. */
+    width: max-content;
     z-index: 9999;
     background: var(--color-bg-overlay);
     -webkit-backdrop-filter: blur(20px) saturate(160%);

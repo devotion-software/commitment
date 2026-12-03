@@ -3,6 +3,7 @@
   Styled identically to the Select component; allows values not in the suggestion list.
 -->
 <script lang="ts">
+  import { placeDropdown } from '$lib/util/dropdownPlace';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { portal } from '$lib/actions/portal';
   import SmallChevronIcon from '$lib/components/icons/SmallChevronIcon.svelte';
@@ -35,18 +36,23 @@
   let dropLeft = $state(0);
   let dropWidth = $state(0);
   let openUp = $state(false);
+  let dropMaxH = $state(260);
+  let dropMaxW = $state(10000);
 
   const filtered = $derived(fuzzyFilter(suggestions, value, (s) => s));
 
   function positionDropdown() {
     if (!inputEl || !dropdownEl) return;
     const rect = inputEl.getBoundingClientRect();
-    const dropH = Math.min(dropdownEl.scrollHeight, 260);
-    const spaceBelow = window.innerHeight - rect.bottom - 6;
-    const spaceAbove = rect.top - 6;
-    openUp = spaceBelow < dropH && spaceAbove > spaceBelow;
-    dropTop = openUp ? rect.top - dropH - 4 : rect.bottom + 4;
-    dropLeft = rect.left;
+    const place = placeDropdown(rect, {
+      width: dropdownEl.offsetWidth,
+      height: dropdownEl.scrollHeight,
+    });
+    openUp = place.openUp;
+    dropTop = place.top;
+    dropLeft = place.left;
+    dropMaxH = place.maxHeight;
+    dropMaxW = place.maxWidth;
     dropWidth = rect.width;
   }
 
@@ -176,7 +182,10 @@
     id={dropdownId}
     class="combo-dropdown"
     class:combo-dropdown--up={openUp}
-    style="top:{dropTop}px;left:{dropLeft}px;min-width:{dropWidth}px"
+    style="top:{dropTop}px;left:{dropLeft}px;min-width:{Math.min(
+      dropWidth,
+      dropMaxW,
+    )}px;max-width:{dropMaxW}px;max-height:{dropMaxH}px"
     role="listbox"
     tabindex="-1"
     use:portal
@@ -287,6 +296,9 @@
 
   .combo-dropdown {
     position: fixed;
+    /* Its own width, not squeezed by the space left beside it: placeDropdown
+       measures it to keep it on screen. */
+    width: max-content;
     z-index: 9999;
     background: var(--color-bg-overlay);
     -webkit-backdrop-filter: blur(20px) saturate(160%);
