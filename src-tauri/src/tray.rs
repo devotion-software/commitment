@@ -6,16 +6,25 @@
 //! remote branch; choosing one opens it in the window. The list is rebuilt
 //! when the pointer reaches the icon (at most every few seconds), so it's
 //! fresh when the menu opens.
+//!
+//! On macOS and Windows a click on the icon opens a styled popover instead —
+//! a small borderless window showing the `/tray` page (the same list, in the
+//! app's own look) under the icon. It closes when it loses focus. The plain
+//! menu stays on right-click (and is the only one on Linux, where tray icons
+//! report no clicks).
 
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use git2::{Repository, StatusOptions};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, Wry,
+};
 
 use crate::db::ConfigStore;
 use crate::git::status;
@@ -28,6 +37,13 @@ const REPO_ITEM_PREFIX: &str = "tray-repo:";
 const MAX_REPOS: i64 = 15;
 /// Don't rebuild the menu more often than this.
 const REBUILD_EVERY: Duration = Duration::from_secs(5);
+/// The popover window's label (matches the `commitment-*` capability).
+pub const POPOVER: &str = "commitment-tray";
+/// Sent to the popover each time it opens, so it re-reads the list.
+pub const POPOVER_SHOWN_EVENT: &str = "tray-popover-shown";
+/// The popover's width, in points; its height follows its content.
+const POPOVER_W: f64 = 340.0;
+const POPOVER_MAX_H: f64 = 560.0;
 
 /// The repository open in the window, as the frontend last reported it.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -45,6 +61,44 @@ pub struct ActiveRepo {
 pub struct TrayState {
     active: Mutex<Option<ActiveRepo>>,
     last_build: Mutex<Option<Instant>>,
+    /// When the popover last closed by losing focus: a click on the icon
+    /// takes its focus first, and shouldn't then open it again.
+    popover_hidden: Mutex<Option<Instant>>,
+}
+
+/// One saved repository, for the popover's list.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSummary {
+    pub path: String,
+    pub name: String,
+    /// False when it can't be read (moved or deleted).
+    pub readable: bool,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub has_upstream: bool,
+    pub ahead: usize,
+    pub behind: usize,
+    pub changes: usize,
+    /// It's the one open in the window.
+    pub open: bool,
+}
+
+impl RepoSummary {
+    fn new(path: String, name: String, line: Option<&RepoLine>, open: bool) -> Self {
+        Self {
+            path,
+            name,
+            readable: line.is_some(),
+            branch: line.and_then(|l| l.branch.clone()),
+            detached: line.is_some_and(|l| l.detached),
+            has_upstream: line.is_some_and(|l| l.has_upstream),
+            ahead: line.map_or(0, |l| l.ahead),
+            behind: line.map_or(0, |l| l.behind),
+            changes: line.map_or(0, |l| l.changes),
+            open,
+        }
+    }
 }
 
 /// Where one repository stands, for its menu line.
@@ -148,10 +202,13 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
     let fixed = fixed_items(app.handle())?;
     let refs: Vec<&dyn IsMenuItem<Wry>> = fixed.iter().map(|i| i.as_ref()).collect();
     let menu = Menu::with_items(app, &refs)?;
+    // Where clicks are reported, a left click opens the popover and the menu
+    // is for right-click; elsewhere the menu is all there is.
+    let popover = cfg!(any(target_os = "macos", target_os = "windows"));
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("Commitment")
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(!popover)
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
             if let Some(path) = id.strip_prefix(REPO_ITEM_PREFIX) {
@@ -171,9 +228,15 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
                 _ => {}
             }
         })
-        .on_tray_icon_event(|tray, event| match event {
+        .on_tray_icon_event(move |tray, event| match event {
             // The pointer reached the icon: refresh the list before it opens.
             TrayIconEvent::Enter { .. } => schedule_rebuild(tray.app_handle()),
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                rect,
+                ..
+            } if popover => toggle_popover(tray.app_handle(), rect),
             TrayIconEvent::Click { .. } => schedule_rebuild(tray.app_handle()),
             _ => {}
         });
@@ -233,9 +296,10 @@ fn schedule_rebuild(app: &AppHandle) {
     });
 }
 
-async fn rebuild(app: &AppHandle) -> tauri::Result<()> {
+/// The saved repositories (most recent first) and where each stands.
+async fn read_repos(app: &AppHandle) -> Vec<(String, String, Option<RepoLine>)> {
     let Some(config) = app.try_state::<ConfigStore>() else {
-        return Ok(());
+        return Vec::new();
     };
     let repos = config
         .list_recent_repos(MAX_REPOS)
@@ -243,7 +307,7 @@ async fn rebuild(app: &AppHandle) -> tauri::Result<()> {
         .unwrap_or_default();
     let paths: Vec<(String, String)> = repos.into_iter().map(|r| (r.path, r.name)).collect();
     // Reading each repo's status touches the disk: off the async runtime.
-    let lines = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         paths
             .into_iter()
             .map(|(path, name)| {
@@ -253,15 +317,24 @@ async fn rebuild(app: &AppHandle) -> tauri::Result<()> {
             .collect::<Vec<_>>()
     })
     .await
-    .unwrap_or_default();
+    .unwrap_or_default()
+}
 
-    let active_path = app
-        .state::<TrayState>()
+fn active_path(app: &AppHandle) -> Option<String> {
+    app.state::<TrayState>()
         .active
         .lock()
         .unwrap()
         .as_ref()
-        .map(|a| a.path.clone());
+        .map(|a| a.path.clone())
+}
+
+async fn rebuild(app: &AppHandle) -> tauri::Result<()> {
+    if app.try_state::<ConfigStore>().is_none() {
+        return Ok(());
+    }
+    let lines = read_repos(app).await;
+    let active_path = active_path(app);
 
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     if lines.is_empty() {
@@ -331,6 +404,176 @@ pub fn set_tray_status(app: AppHandle, active: Option<ActiveRepo>) -> crate::err
     *state.last_build.lock().unwrap() = None;
     schedule_rebuild(&app);
     Ok(())
+}
+
+// ── The popover ──────────────────────────────────────────────────────────────
+
+fn create_popover(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("tray".into()))
+        .title("Commitment")
+        .inner_size(POPOVER_W, 420.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false);
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        // The system's popover material behind the page, with round corners.
+        builder = builder
+            .effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Popover)
+                    .state(EffectState::Active)
+                    .radius(12.0)
+                    .build(),
+            )
+            .visible_on_all_workspaces(true);
+    }
+    let window = builder.build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Focused(false) = event {
+            hide_popover(&handle);
+        }
+    });
+    Ok(window)
+}
+
+fn hide_popover(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(POPOVER) {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            *app.state::<TrayState>().popover_hidden.lock().unwrap() = Some(Instant::now());
+        }
+    }
+}
+
+/// Where the popover goes: centred under the icon (above it when the icon
+/// is at the bottom of the screen, as on Windows), kept on that screen.
+/// All in physical pixels; `screen` is (x, y, width, height).
+fn popover_position(
+    icon: (f64, f64, f64, f64),
+    size: (f64, f64),
+    screen: Option<(f64, f64, f64, f64)>,
+    gap: f64,
+) -> (f64, f64) {
+    let (ix, iy, iw, ih) = icon;
+    let (w, h) = size;
+    let mut x = ix + iw / 2.0 - w / 2.0;
+    let mut y = iy + ih + gap;
+    if let Some((sx, sy, sw, sh)) = screen {
+        x = x.clamp(sx + gap, (sx + sw - w - gap).max(sx + gap));
+        if y + h > sy + sh {
+            y = (iy - h - gap).max(sy);
+        }
+    }
+    (x, y)
+}
+
+fn toggle_popover(app: &AppHandle, rect: Rect) {
+    let state = app.state::<TrayState>();
+    if let Some(w) = app.get_webview_window(POPOVER) {
+        if w.is_visible().unwrap_or(false) {
+            hide_popover(app);
+            return;
+        }
+    }
+    // This very click took the popover's focus and so closed it.
+    if state
+        .popover_hidden
+        .lock()
+        .unwrap()
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(300))
+    {
+        return;
+    }
+    let window = match app.get_webview_window(POPOVER) {
+        Some(w) => w,
+        None => match create_popover(app) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("tray: couldn't open the popover: {e}");
+                return;
+            }
+        },
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let pos = rect.position.to_physical::<f64>(scale);
+    let size = rect.size.to_physical::<f64>(scale);
+    let outer = window
+        .outer_size()
+        .map(|s| (s.width as f64, s.height as f64))
+        .unwrap_or((POPOVER_W * scale, 420.0 * scale));
+    let screen = window
+        .monitor_from_point(pos.x, pos.y)
+        .ok()
+        .flatten()
+        .map(|m| {
+            let (p, s) = (m.position(), m.size());
+            (p.x as f64, p.y as f64, s.width as f64, s.height as f64)
+        });
+    let (x, y) = popover_position(
+        (pos.x, pos.y, size.width, size.height),
+        outer,
+        screen,
+        6.0 * scale,
+    );
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit_to(POPOVER, POPOVER_SHOWN_EVENT, ());
+}
+
+/// The popover's list: every saved repository and where it stands.
+#[tauri::command]
+pub async fn tray_repos(app: AppHandle) -> Vec<RepoSummary> {
+    let active = active_path(&app);
+    read_repos(&app)
+        .await
+        .into_iter()
+        .map(|(path, name, line)| {
+            let open = active.as_deref() == Some(path.as_str());
+            RepoSummary::new(path, name, line.as_ref(), open)
+        })
+        .collect()
+}
+
+/// Something chosen in the popover: `open` (a repository, by `path`), `show`
+/// the window, `check` for activity, `quit`, or just `close` the popover.
+#[tauri::command]
+pub fn tray_action(app: AppHandle, action: String, path: Option<String>) {
+    hide_popover(&app);
+    match action.as_str() {
+        "open" => {
+            if let Some(path) = path {
+                reveal_main_window(&app);
+                let _ = app.emit(TRAY_OPEN_REPO_EVENT, path);
+            }
+        }
+        "show" => reveal_main_window(&app),
+        "check" => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::notifications::poller::poll_once(&handle).await;
+            });
+        }
+        "quit" => app.exit(0),
+        _ => {}
+    }
+}
+
+/// The popover's page reports its content's height; the window follows it.
+#[tauri::command]
+pub fn tray_fit(app: AppHandle, height: f64) {
+    if let Some(w) = app.get_webview_window(POPOVER) {
+        let h = height.clamp(120.0, POPOVER_MAX_H);
+        let _ = w.set_size(LogicalSize::new(POPOVER_W, h));
+    }
 }
 
 /// Bring the main window to the foreground.
@@ -416,5 +659,44 @@ mod tests {
         };
         assert_eq!(tooltip(Some(&up)), "web · main: up to date");
         assert_eq!(tooltip(None), "Commitment");
+    }
+
+    #[test]
+    fn the_popover_sits_under_the_icon_and_on_screen() {
+        let screen = Some((0.0, 0.0, 1000.0, 800.0));
+        // Under the icon, centred.
+        assert_eq!(
+            popover_position((500.0, 0.0, 20.0, 24.0), (340.0, 400.0), screen, 6.0),
+            (340.0, 30.0)
+        );
+        // Near the right edge: moved left to stay on screen.
+        assert_eq!(
+            popover_position((980.0, 0.0, 20.0, 24.0), (340.0, 400.0), screen, 6.0).0,
+            654.0
+        );
+        // An icon at the bottom (Windows): above it.
+        assert_eq!(
+            popover_position((500.0, 770.0, 20.0, 30.0), (340.0, 400.0), screen, 6.0).1,
+            364.0
+        );
+    }
+
+    #[test]
+    fn a_summary_says_where_a_repo_stands() {
+        let line = RepoLine {
+            branch: Some("main".into()),
+            detached: false,
+            has_upstream: true,
+            ahead: 2,
+            behind: 0,
+            changes: 3,
+        };
+        let s = RepoSummary::new("/r".into(), "r".into(), Some(&line), true);
+        assert!(s.readable && s.open && s.has_upstream);
+        assert_eq!(
+            (s.ahead, s.changes, s.branch.as_deref()),
+            (2, 3, Some("main"))
+        );
+        assert!(!RepoSummary::new("/x".into(), "x".into(), None, false).readable);
     }
 }

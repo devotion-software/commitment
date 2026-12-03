@@ -53,6 +53,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tray::set_tray_status,
+            tray::tray_repos,
+            tray::tray_action,
+            tray::tray_fit,
             // Repo lifecycle
             commands::git::open_repo,
             commands::git::find_parent_repo,

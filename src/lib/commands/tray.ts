@@ -15,3 +15,36 @@ export interface TrayRepo {
 export function setTrayStatus(active: TrayRepo | null): Promise<void> {
   return invoke('set_tray_status', { active });
 }
+
+/** One saved repository in the menu bar popover. */
+export interface TrayRepoSummary {
+  path: string;
+  name: string;
+  /** False when it can't be read (moved or deleted). */
+  readable: boolean;
+  branch: string | null;
+  detached: boolean;
+  hasUpstream: boolean;
+  ahead: number;
+  behind: number;
+  changes: number;
+  /** The one open in the window. */
+  open: boolean;
+}
+
+export function trayRepos(): Promise<TrayRepoSummary[]> {
+  return invoke<TrayRepoSummary[]>('tray_repos');
+}
+
+/** Something chosen in the popover (it closes either way). */
+export function trayAction(
+  action: 'open' | 'show' | 'check' | 'quit' | 'close',
+  path?: string,
+): Promise<void> {
+  return invoke('tray_action', { action, path: path ?? null });
+}
+
+/** Size the popover window to its content. */
+export function trayFit(height: number): Promise<void> {
+  return invoke('tray_fit', { height });
+}
