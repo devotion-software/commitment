@@ -2,7 +2,7 @@
 //! (detached checkout), undo it (revert), and copy it to a branch
 //! (cherry-pick, onto another branch without switching to it).
 
-use git2::{build::CheckoutBuilder, Oid, Repository, Signature};
+use git2::{build::CheckoutBuilder, Oid, Repository, ResetType, Signature};
 
 use super::cherrypick;
 use crate::error::CommitmentError;
@@ -67,6 +67,73 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<Option<String>,
     let new_oid = repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?;
     repo.cleanup_state()?;
     Ok(Some(new_oid.to_string()))
+}
+
+/// Whether `oid` is on a remote: on the branch's upstream, or (with none) on
+/// any remote-tracking branch.
+fn is_pushed(repo: &Repository, oid: Oid) -> Result<bool, CommitmentError> {
+    let head = repo.head()?;
+    let upstream = head
+        .shorthand()
+        .and_then(|name| repo.find_branch(name, git2::BranchType::Local).ok())
+        .and_then(|b| b.upstream().ok())
+        .and_then(|u| u.get().target());
+    let on = |r: Oid| r == oid || repo.graph_descendant_of(r, oid).unwrap_or(false);
+    if let Some(u) = upstream {
+        return Ok(on(u));
+    }
+    for r in repo.references_glob("refs/remotes/*")?.flatten() {
+        if r.target().is_some_and(on) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Undo the branch's latest commit, if it hasn't been pushed, as if it had
+/// never been made (`git reset --soft HEAD^`): the branch steps back to its
+/// parent and the commit's changes are left staged, with anything you had
+/// staged or changed since untouched. Returns the commit's message, to put
+/// back in the commit box.
+pub fn undo_last_commit(repo: &Repository, oid_str: &str) -> Result<String, CommitmentError> {
+    let oid = Oid::from_str(oid_str)?;
+    let head = repo.head()?;
+    if !head.is_branch() {
+        return Err(CommitmentError::Refused(
+            "Undo works on a branch's latest commit; you're not on a branch.".into(),
+        ));
+    }
+    let commit = head.peel_to_commit()?;
+    if commit.id() != oid {
+        return Err(CommitmentError::Refused(
+            "Only the branch's latest commit can be undone. Use Revert commit for this one.".into(),
+        ));
+    }
+    if commit.parent_count() == 0 {
+        return Err(CommitmentError::Refused(
+            "This is the repository's first commit, so there's nothing to go back to.".into(),
+        ));
+    }
+    if commit.parent_count() > 1 {
+        return Err(CommitmentError::Refused(
+            "Undoing a merge commit isn't supported. Use Revert commit instead.".into(),
+        ));
+    }
+    if is_pushed(repo, oid)? {
+        return Err(CommitmentError::Refused(
+            "It's already been pushed. Use Revert commit, which adds a commit that reverses it."
+                .into(),
+        ));
+    }
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(CommitmentError::Refused(
+            "Finish or abort the merge, rebase or cherry-pick in progress first.".into(),
+        ));
+    }
+    let message = commit.message().unwrap_or_default().trim_end().to_string();
+    let parent = commit.parent(0)?;
+    repo.reset(parent.as_object(), ResetType::Soft, None)?;
+    Ok(message)
 }
 
 /// Copy `oid` onto `branch` (`git cherry-pick`). Onto the current branch it
@@ -146,6 +213,68 @@ mod tests {
         assert!(matches!(err, CommitmentError::Refused(_)));
         assert!(!repo.head_detached().unwrap());
         assert_eq!(read(&repo, "a.txt"), "mine\n");
+    }
+
+    #[test]
+    fn undo_steps_back_leaving_the_changes_staged() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        let second = commit_file(&repo, "a.txt", "two\n", "second\n\nwhy");
+        // Something else changed meanwhile stays as it is.
+        write_file(repo.workdir().unwrap(), "b.txt", "new\n");
+        let message = undo_last_commit(&repo, &second).unwrap();
+        assert_eq!(message, "second\n\nwhy");
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), first);
+        assert_eq!(read(&repo, "a.txt"), "two\n");
+        assert_eq!(read(&repo, "b.txt"), "new\n");
+        let statuses = repo.statuses(None).unwrap();
+        let a = statuses.iter().find(|s| s.path() == Some("a.txt")).unwrap();
+        assert!(a.status().contains(git2::Status::INDEX_MODIFIED));
+    }
+
+    #[test]
+    fn undo_refuses_a_pushed_older_first_or_detached_commit() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        // The first commit has nothing to go back to.
+        assert!(matches!(
+            undo_last_commit(&repo, &first),
+            Err(CommitmentError::Refused(_))
+        ));
+        let second = commit_file(&repo, "a.txt", "two\n", "second");
+        let third = commit_file(&repo, "a.txt", "three\n", "third");
+        // Not the latest.
+        assert!(matches!(
+            undo_last_commit(&repo, &second),
+            Err(CommitmentError::Refused(_))
+        ));
+        // Already on a remote.
+        let oid = Oid::from_str(&third).unwrap();
+        repo.reference("refs/remotes/origin/main", oid, true, "test")
+            .unwrap();
+        let err = undo_last_commit(&repo, &third).unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(ref m) if m.contains("pushed")));
+        assert_eq!(repo.head().unwrap().target().unwrap(), oid);
+        // A remote branch that's behind doesn't count as pushed.
+        repo.reference(
+            "refs/remotes/origin/main",
+            Oid::from_str(&second).unwrap(),
+            true,
+            "t",
+        )
+        .unwrap();
+        assert!(undo_last_commit(&repo, &third).is_ok());
+        // Detached: not on a branch. (The undone changes are dropped first, or
+        // the checkout would rightly refuse to overwrite them.)
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.reset(head.as_object(), ResetType::Hard, None).unwrap();
+        checkout_commit(&repo, &first).unwrap();
+        assert!(matches!(
+            undo_last_commit(&repo, &first),
+            Err(CommitmentError::Refused(_))
+        ));
     }
 
     #[test]

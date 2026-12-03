@@ -79,7 +79,13 @@ export function checkoutCommit(path: string, oid: string): Promise<void> {
   return invoke('checkout_commit', { path, oid });
 }
 
-/** Undo a commit with a new commit that reverses it; null on conflicts. */
+/** Undo the branch's latest, unpushed commit as if it hadn't been made: its
+ *  changes come back staged. Returns its message. */
+export function undoLastCommit(path: string, oid: string): Promise<string> {
+  return invoke<string>('undo_last_commit', { path, oid });
+}
+
+/** Revert a commit: a new commit that reverses it; null on conflicts. */
 export function revertCommit(path: string, oid: string): Promise<string | null> {
   return invoke<string | null>('revert_commit', { path, oid });
 }

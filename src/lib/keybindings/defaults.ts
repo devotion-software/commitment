@@ -129,9 +129,15 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'revert-commit',
-    label: 'Undo Commit (adds a commit that reverses it)',
+    label: 'Revert Commit (adds a commit that reverses it)',
     category: 'History',
     defaultChord: 'Mod+Shift+r',
+  },
+  {
+    id: 'undo-last-commit',
+    label: 'Undo Last Commit (if not pushed: its changes come back)',
+    category: 'History',
+    defaultChord: null,
   },
   {
     id: 'copy-to-branch',

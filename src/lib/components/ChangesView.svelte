@@ -17,6 +17,7 @@
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
   import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
@@ -354,6 +355,13 @@
    * on). ↓ off the end of Changed carries on into Staged, and ↑ back.
    */
   const DISCARD_KEYS = ['Backspace', 'Delete'];
+  const toast = useToast();
+  async function undoLast() {
+    const summary = repo.undoableCommit?.summary;
+    if (await repo.undoLastCommit())
+      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+  }
+
   let composer = $state<{ focusSummary: () => boolean }>();
   /** Tab out of the commit message: the next panel, as from the file lists. */
   function tabOutOfMessage() {
@@ -808,6 +816,15 @@
         fade={!allEmpty}
       >
         {#snippet actions()}
+          {#if repo.undoableCommit}
+            <ActionButton
+              chord={kb.chordFor('undo-last-commit')}
+              disabled={repo.busy}
+              title="Take back “{repo.undoableCommit
+                .summary}” as if you hadn't committed: its changes come back, staged, and its message back in the commit box"
+              onclick={undoLast}>Undo last</ActionButton
+            >
+          {/if}
           <ActionButton
             chord={kb.chordFor('push')}
             disabled={repo.busy}

@@ -274,7 +274,7 @@ describe('HistoryView', () => {
     await fireEvent.click(rows[0]);
     expect(repo.loadCommitFileDiff).toHaveBeenCalledWith('src/a.ts');
     expect(repo.loadCommitFileDiff).not.toHaveBeenCalledWith('src/b.ts');
-    for (const name of ['Check out', 'Undo commit', 'Copy to branch…', 'Copy SHA']) {
+    for (const name of ['Check out', 'Revert commit', 'Copy to branch…', 'Copy SHA']) {
       expect(within(panel).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
     }
   });
@@ -355,7 +355,7 @@ describe('HistoryView', () => {
     expect(show).toHaveBeenCalledWith('src/a.ts');
   });
 
-  it('Undo commit reverts; Copy to branch… picks a branch to copy onto', async () => {
+  it('Revert commit reverts; Copy to branch… picks a branch to copy onto', async () => {
     const repo = setup(1, true);
     repo.branches = [
       {
@@ -379,12 +379,36 @@ describe('HistoryView', () => {
     const copy = vi.spyOn(repo, 'copyToBranch').mockResolvedValue('new');
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
-    await fireEvent.click(within(panel).getByRole('button', { name: /Undo commit/ }));
+    // Not the latest unpushed commit: no Undo, only Revert.
+    expect(within(panel).queryByRole('button', { name: /Undo commit/ })).toBeNull();
+    await fireEvent.click(within(panel).getByRole('button', { name: /Revert commit/ }));
     expect(revert).toHaveBeenCalledWith('aaaaaaa1');
     await fireEvent.click(within(panel).getByRole('button', { name: /Copy to branch/ }));
     const picker = screen.getByRole('dialog', { name: 'Copy to branch' });
     await fireEvent.click(within(picker).getByText('release'));
     expect(copy).toHaveBeenCalledWith('aaaaaaa1', 'release');
+  });
+
+  it('the latest commit, not pushed yet, can be undone outright', async () => {
+    const repo = setup(1, true);
+    repo.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 1,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    repo.unpushed = [
+      { oid: 'aaaaaaa1', shortOid: 'aaaaaaa', summary: 'Latest', timestamp: 0 } as never,
+    ];
+    const undo = vi.spyOn(repo, 'undoLastCommit').mockResolvedValue(true);
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Undo commit/ }));
+    expect(undo).toHaveBeenCalled();
+    expect(within(panel).getByRole('button', { name: /Revert commit/ })).toBeInTheDocument();
   });
 });
 

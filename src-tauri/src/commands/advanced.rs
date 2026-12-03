@@ -123,7 +123,7 @@ pub fn checkout_commit(registry: State<RepoRegistry>, path: String, oid: String)
     Ok(registry.with_repo(&path, |repo| commit_actions::checkout_commit(repo, &oid))?)
 }
 
-/// Undo a commit with a new commit that reverses it (History › Undo commit).
+/// Undo a commit with a new commit that reverses it (History › Revert commit).
 #[tauri::command(async)]
 pub fn revert_commit(
     registry: State<RepoRegistry>,
@@ -131,6 +131,17 @@ pub fn revert_commit(
     oid: String,
 ) -> AppResult<Option<String>> {
     Ok(registry.with_repo(&path, |repo| commit_actions::revert_commit(repo, &oid))?)
+}
+
+/// Undo the branch's latest, unpushed commit, its changes left staged
+/// (History › Undo commit). Returns its message.
+#[tauri::command(async)]
+pub fn undo_last_commit(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+) -> AppResult<String> {
+    Ok(registry.with_repo(&path, |repo| commit_actions::undo_last_commit(repo, &oid))?)
 }
 
 /// Copy a commit onto a branch (History › Copy to branch…).

@@ -44,6 +44,7 @@ vi.mock('$lib/commands/git', () => ({
 
 vi.mock('$lib/commands/advanced', () => ({
   stashList: vi.fn(),
+  undoLastCommit: vi.fn(),
   stashSave: vi.fn(),
   stashApply: vi.fn(),
   stashPop: vi.fn(),
@@ -95,6 +96,7 @@ import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
 import * as notify from '$lib/commands/notifications';
 import { usePreferences } from '$lib/stores/preferences.svelte';
+import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
 import { RepoStore, useRepo, __resetRepoStores } from './repo.svelte';
 
 const mocked = vi.mocked(git);
@@ -618,6 +620,34 @@ describe('RepoStore', () => {
     await done;
     expect(mockedForge.listPullRequests).toHaveBeenCalled();
     expect(store.prCiStatus?.state).toBe('success');
+  });
+
+  it('Undo last commit puts its message back in an empty commit box, and refuses with nothing to undo', async () => {
+    const store = new RepoStore('/undo-repo');
+    vi.spyOn(store, 'refresh').mockResolvedValue();
+    store.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 1,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    // Nothing unpushed: refused, with a reason.
+    expect(await store.undoLastCommit()).toBe(false);
+    expect(store.error).toMatch(/pushed/);
+    store.unpushed = [{ oid: 'abc', shortOid: 'abc', summary: 'Fix it' } as never];
+    mockedAdv.undoLastCommit.mockResolvedValue('Fix it\n\nBecause');
+    const before = store.draftVersion;
+    expect(await store.undoLastCommit()).toBe(true);
+    expect(mockedAdv.undoLastCommit).toHaveBeenCalledWith('/undo-repo', 'abc');
+    expect(getCommitDraft('/undo-repo')).toBe('Fix it\n\nBecause');
+    expect(store.draftVersion).toBe(before + 1);
+    // A message being written is kept.
+    setCommitDraft('/undo-repo', 'Mine');
+    await store.undoLastCommit();
+    expect(getCommitDraft('/undo-repo')).toBe('Mine');
   });
 
   it('fetches checks again only for pull requests whose checks are still running', async () => {

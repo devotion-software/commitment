@@ -423,14 +423,25 @@
     }
   }
 
+  /** The selected commit is the branch's latest and not pushed yet: it can
+   *  be undone outright rather than reverted. */
+  const canUndo = $derived(!!detail && repo.undoableCommit?.oid === detail.info.oid);
+
   async function undo() {
+    if (!canUndo || !detail) return;
+    const summary = detail.info.summary;
+    if (await repo.undoLastCommit())
+      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+  }
+
+  async function revert() {
     if (!detail) return;
     try {
       const made = await repo.revertCommit(detail.info.oid);
       toast.addToast(
         made
-          ? 'Undone with a new commit that reverses it.'
-          : 'Undo stopped on conflicts — resolve them to finish.',
+          ? 'Reverted with a new commit that reverses it.'
+          : 'Revert stopped on conflicts — resolve them to finish.',
         made ? 'success' : 'error',
         4000,
       );
@@ -481,7 +492,7 @@
     lastAction = a.n;
     untrack(() => {
       if (!panels.details) panels.setDetails(true);
-      if (a.kind === 'revert') void undo();
+      if (a.kind === 'revert') void revert();
       else if (a.kind === 'copy-sha') copySha();
       else if (a.kind === 'file-history') {
         const path = targetFile();
@@ -923,12 +934,21 @@
             title="Look at the code as it was — your branch is not changed"
             onclick={checkOut}>Check out</ActionButton
           >
+          {#if canUndo}
+            <ActionButton
+              size="md"
+              chord={kb.chordFor('undo-last-commit')}
+              disabled={repo.busy}
+              title="It isn't pushed yet: take it back as if you hadn't committed — its changes come back, staged, and its message back in the commit box"
+              onclick={undo}>Undo commit</ActionButton
+            >
+          {/if}
           <ActionButton
             size="md"
             chord={kb.chordFor('revert-commit')}
             disabled={repo.busy}
-            title="Adds a new commit that reverses this one (safe)"
-            onclick={undo}>Undo commit</ActionButton
+            title="Adds a new commit that reverses this one (safe, even once pushed)"
+            onclick={revert}>Revert commit</ActionButton
           >
           <div class="pop-anchor">
             <ActionButton

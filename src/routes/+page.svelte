@@ -604,6 +604,7 @@
       if (repo && repo.remotes.length) void repo.fetch(repo.syncRemote);
     },
     'revert-commit': () => historyAction('revert'),
+    'undo-last-commit': () => void undoLastCommit(),
     'copy-to-branch': () => historyAction('copy-to-branch'),
     'copy-sha': () => historyAction('copy-sha'),
     'file-history': () => historyAction('file-history'),
@@ -773,6 +774,14 @@
     const result = await repo.switchToMain();
     if (result === 'none') toast.addToast('This repository has no main or master branch.', 'info');
     else if (result === 'already') toast.addToast(`Already on ${main}.`, 'info');
+  }
+
+  async function undoLastCommit() {
+    const repo = activeRepo();
+    if (!repo) return;
+    const summary = repo.undoableCommit?.summary;
+    if (await repo.undoLastCommit())
+      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
   }
 
   function historyAction(

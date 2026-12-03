@@ -32,6 +32,7 @@ import { usePreferences } from '$lib/stores/preferences.svelte';
 import { useOpenWith } from '$lib/stores/openWith.svelte';
 import { getSetting, setSetting } from '$lib/commands/config';
 import { watchFailure } from '$lib/commands/repo';
+import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -1187,7 +1188,42 @@ export class RepoStore {
     return this.mutate(() => adv.checkoutCommit(this.path, oid));
   }
 
-  /** Undo `oid` with a new commit that reverses it. Null on conflicts. */
+  /** The commit Undo commit would take back: the branch's latest, while it
+   *  hasn't been pushed. Null when there's none (or no branch). */
+  get undoableCommit(): import('$lib/types').UnpushedCommit | null {
+    if (!this.status || this.status.detached) return null;
+    return this.unpushed[0] ?? null;
+  }
+
+  /** Undo the branch's latest commit, if it hasn't been pushed, as if it
+   *  hadn't been made: its changes come back staged, and its message back in
+   *  the commit box (unless a message is being written there). False when
+   *  there was nothing to undo or it was refused (the reason in `error`). */
+  async undoLastCommit(): Promise<boolean> {
+    const c = this.undoableCommit;
+    if (!c) {
+      this.error = this.status?.detached
+        ? "You're not on a branch, so there's no latest commit to undo."
+        : 'Every commit on this branch has been pushed: use Revert commit in History instead.';
+      return false;
+    }
+    let message = '';
+    this.resetSections();
+    try {
+      await this.mutate(async () => {
+        message = await adv.undoLastCommit(this.path, c.oid);
+      });
+    } catch {
+      return false;
+    }
+    if (message && !getCommitDraft(this.path).trim()) {
+      setCommitDraft(this.path, message);
+      this.draftVersion += 1;
+    }
+    return true;
+  }
+
+  /** Revert `oid`: a new commit that reverses it. Null on conflicts. */
   async revertCommit(oid: string): Promise<string | null> {
     let result: string | null = null;
     this.resetSections();
