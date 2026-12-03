@@ -162,6 +162,43 @@ pub fn parse_ci(pipelines: &Value) -> CiStatus {
     CiStatus { state, checks }
 }
 
+/// The pipeline's status with each of its jobs as a check (the pipeline as
+/// its one check when it has none).
+pub fn ci_from_jobs(pipeline: &CiStatus, jobs: &Value) -> CiStatus {
+    let checks: Vec<CiCheck> = jobs
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|j| CiCheck {
+                    name: j
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("job")
+                        .to_string(),
+                    status: match j.get("status").and_then(Value::as_str).unwrap_or("pending") {
+                        // Waits for someone to start it: not part of the run.
+                        "manual" => "skipped".to_string(),
+                        other => normalise_state(other),
+                    },
+                    url: j.get("web_url").and_then(Value::as_str).map(str::to_string),
+                    summary: j.get("stage").and_then(Value::as_str).map(str::to_string),
+                    duration_secs: j
+                        .get("duration")
+                        .and_then(Value::as_f64)
+                        .map(|d| d.round() as u64),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if checks.is_empty() {
+        return pipeline.clone();
+    }
+    CiStatus {
+        state: pipeline.state.clone(),
+        checks,
+    }
+}
+
 fn normalise_state(s: &str) -> String {
     match s {
         "success" => "success",
@@ -639,9 +676,27 @@ impl ForgeProvider for GitlabProvider {
 
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
-        let url = self.project_url(&format!("/pipelines?ref={git_ref}&per_page=1"));
-        let v = get_json(self.auth(client.get(url))).await?;
-        Ok(parse_ci(&v))
+        let url = self.project_url("/pipelines");
+        let req = client
+            .get(url)
+            .query(&[("ref", git_ref), ("per_page", "1")]);
+        let v = get_json(self.auth(req)).await?;
+        let pipeline_ci = parse_ci(&v);
+        // Each job of the latest pipeline is a check, as on GitHub, so a row
+        // can say "11 of 12 checks passed"; the pipeline alone if that fails.
+        let Some(id) = v
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|p| p.get("id"))
+            .and_then(Value::as_u64)
+        else {
+            return Ok(pipeline_ci);
+        };
+        let url = self.project_url(&format!("/pipelines/{id}/jobs?per_page=100"));
+        match get_json(self.auth(client.get(url))).await {
+            Ok(jobs) => Ok(ci_from_jobs(&pipeline_ci, &jobs)),
+            Err(_) => Ok(pipeline_ci),
+        }
     }
 
     async fn list_reviews(&self, number: u64) -> Result<Vec<super::Review>, CommitmentError> {
@@ -735,6 +790,24 @@ impl ForgeProvider for GitlabProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_pipeline_job_is_a_check() {
+        let pipeline = parse_ci(&serde_json::json!([{"id": 9, "status": "running"}]));
+        let jobs = serde_json::json!([
+            {"name": "unit", "stage": "test", "status": "success", "duration": 61.4, "web_url": "u"},
+            {"name": "e2e", "stage": "test", "status": "running"},
+            {"name": "lint", "stage": "test", "status": "failed"},
+            {"name": "deploy", "stage": "deploy", "status": "manual"}
+        ]);
+        let ci = ci_from_jobs(&pipeline, &jobs);
+        assert_eq!(ci.state, "pending");
+        let st: Vec<&str> = ci.checks.iter().map(|c| c.status.as_str()).collect();
+        assert_eq!(st, ["success", "pending", "failure", "skipped"]);
+        assert_eq!(ci.checks[0].duration_secs, Some(61));
+        // No jobs: the pipeline is the one check.
+        assert_eq!(ci_from_jobs(&pipeline, &serde_json::json!([])), pipeline);
+    }
 
     #[test]
     fn parse_discussions_keeps_resolvable_threads() {
