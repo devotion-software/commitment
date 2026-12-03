@@ -25,6 +25,7 @@ pub mod datewalk;
 pub mod diff;
 pub mod dto;
 pub mod fuzzy;
+pub mod git_credential;
 pub mod history;
 pub mod hunk;
 pub mod lfs;

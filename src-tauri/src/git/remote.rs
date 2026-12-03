@@ -1,8 +1,8 @@
 //! Remote management and sync: list/add remotes, fetch, pull, push.
 //!
-//! Credential handling here is deliberately minimal (SSH agent + git credential
-//! helper + default) — full multi-account/OAuth credential resolution arrives in
-//! M6. `file://` remotes need no credentials, which is what the tests exercise.
+//! Credentials: a linked account, what the user's git has saved (see
+//! [`super::git_credential`]), the SSH agent and key files, then the defaults.
+//! `file://` remotes need no credentials, which is what the tests exercise.
 
 use git2::{
     AnnotatedCommit, AutotagOption, Cred, CredentialType, FetchOptions, PushOptions,
@@ -131,6 +131,8 @@ struct Offered {
     key_files: usize,
     default: bool,
     username: bool,
+    /// The helper had a saved credential (so that's what was turned down).
+    saved: bool,
 }
 
 /// What to offer next, given what the server allows and what's been offered.
@@ -193,9 +195,19 @@ fn sign_in_refused(url: &str, offered: Offered) -> String {
             "{host} didn't accept any of your SSH keys. Check that your key is added to your account on {host}; a key with a passphrase needs adding to the agent first (ssh-add)."
         );
     }
+    if offered.saved {
+        return format!(
+            "{host} turned down the password git has saved for it. Sign in again with git in Terminal to update it, or link your account in Settings › Accounts."
+        );
+    }
     if offered.account {
         return format!(
             "{host} turned down the sign-in. The token for your linked account may have expired or not have access to this repository: reconnect the account in Settings › Accounts."
+        );
+    }
+    if url.starts_with("http") {
+        return format!(
+            "{host} needs you to sign in, and git has no password saved for it. Link your account in Settings › Accounts — or, to use your SSH keys, change the remote to its SSH address (git@{host}:…)."
         );
     }
     format!("{host} needs you to sign in. Link your account in Settings › Accounts.")
@@ -236,9 +248,16 @@ fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
                 return Cred::userpass_plaintext(user, token);
             }
             Offer::Helper => {
+                // What the user's own git has saved (its helpers may be set
+                // in config libgit2 doesn't read), then libgit2's own lookup.
+                if let Some((user, pass)) = super::git_credential::fill(url) {
+                    offered.saved = true;
+                    return Cred::userpass_plaintext(&user, &pass);
+                }
                 let helped = git2::Config::open_default()
                     .and_then(|cfg| Cred::credential_helper(&cfg, url, username));
                 if let Ok(cred) = helped {
+                    offered.saved = true;
                     return Ok(cred);
                 }
                 // No saved credential: on to the next source.
@@ -702,5 +721,18 @@ mod tests {
         assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::KeyFile(1));
         assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::GiveUp);
         assert!(sign_in_refused("git@github.com:me/r.git", o).contains("SSH keys"));
+
+        // HTTPS with nothing saved points at SSH; a saved password turned
+        // down says so.
+        let none = Offered::default();
+        let msg = sign_in_refused("https://gitlab.example.com/g/r.git", none);
+        assert!(msg.contains("no password saved") && msg.contains("git@gitlab.example.com"));
+        let saved = Offered {
+            helper: true,
+            saved: true,
+            ..Offered::default()
+        };
+        assert!(sign_in_refused("https://gitlab.example.com/g/r.git", saved)
+            .contains("turned down the password"));
     }
 }
