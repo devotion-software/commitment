@@ -169,6 +169,19 @@ describe('E2E: settings page', () => {
       'href',
       'https://github.com/settings/applications/new',
     );
+    // GitLab: its form's fields, Device authorization grant included.
+    await fireEvent.click(screen.getByRole('combobox', { name: 'OAuth provider' }));
+    await fireEvent.mouseDown(await screen.findByRole('option', { name: 'GitLab' }));
+    const lab = await screen.findByText(/How to register the OAuth application on gitlab.com/);
+    const labDetails = lab.closest('details')!;
+    for (const field of [
+      'Name',
+      'Redirect URI',
+      'Confidential',
+      'Device authorization grant',
+      'Scopes',
+    ])
+      expect(labDetails).toHaveTextContent(field);
   });
 
   it('shows the app version on the About section', async () => {

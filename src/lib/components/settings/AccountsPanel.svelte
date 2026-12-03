@@ -497,6 +497,8 @@
             </dd>
             <dt>Confidential</dt>
             <dd><strong>Untick it</strong> — Commitment can't keep a secret</dd>
+            <dt>Device authorization grant</dt>
+            <dd><strong>Tick it</strong> — this is how Commitment signs in</dd>
             <dt>Scopes</dt>
             <dd>Tick <code>api</code> and <code>read_user</code></dd>
           </dl>
@@ -508,7 +510,8 @@
         </li>
       </ol>
       <p class="oauth-note">
-        Sign-in uses GitLab's device authorization grant, which needs a recent GitLab (17.x).
+        If there's no <em>Device authorization grant</em> option, this GitLab is too old for Commitment's
+        sign-in (it needs 17.x or later).
       </p>
     {/if}
     {#if !isSelfHosted}
