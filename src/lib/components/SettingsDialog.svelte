@@ -4,7 +4,7 @@
   scrollable content pane; Done or Escape returns.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import AppearancePanel from '$lib/components/settings/AppearancePanel.svelte';
@@ -22,6 +22,7 @@
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { checkForUpdates } from '$lib/commands/updater';
+  import { radioGroups } from '$lib/actions/radioGroups';
 
   type Section =
     'general' | 'appearance' | 'keyboard' | 'git' | 'accounts' | 'diff' | 'notifications' | 'about';
@@ -76,15 +77,93 @@
   // Bound from the keyboard panel so Escape doesn't close the dialog mid-capture.
   let capturingId = $state<string | null>(null);
 
-  // Move focus into the page when it opens, and back where it was on close.
+  // Move focus into the page when it opens (onto the current section in the
+  // list, so ↑/↓ work straight away), and back where it was on close.
   let shellEl = $state<HTMLElement>();
+  let navEl = $state<HTMLElement>();
+  let contentEl = $state<HTMLElement>();
   let returnFocus: HTMLElement | null = null;
   $effect(() => {
     if (!open || !shellEl) return;
     returnFocus = document.activeElement as HTMLElement | null;
-    shellEl.focus();
+    void tick().then(focusNav);
     return () => returnFocus?.focus?.();
   });
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────
+  // The section list: ↑/↓ (Home/End) open each section as they reach it,
+  // keeping the keyboard in the list; → or ⏎ move into the section. In a
+  // section, Tab or ↑/↓ move between controls, and ← (outside text fields)
+  // goes back to the list.
+  function focusNav() {
+    const i = SECTIONS.findIndex((s) => s.id === section);
+    navEl?.querySelector<HTMLElement>(`[data-section-index="${i}"]`)?.focus();
+  }
+
+  /** Text fields, an open dropdown and a shortcut being recorded keep ← / →
+   *  for themselves. (Option groups handle their own arrows, passing on ←
+   *  from their first option.) */
+  function ownsArrows(el: Element | null): boolean {
+    if (!el) return false;
+    return !!el.closest(
+      'input:not([type="checkbox"]):not([type="radio"]), textarea, select, ' +
+        '[contenteditable="true"], [aria-expanded="true"], .capturing',
+    );
+  }
+
+  /** The section's Tab stops, in order (an option group counts once). */
+  function contentStops(): HTMLElement[] {
+    const candidates = contentEl?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), [tabindex], select, textarea, a[href]',
+    );
+    return Array.from(candidates ?? []).filter(
+      (c) => c.tabIndex >= 0 && c.getClientRects().length > 0,
+    );
+  }
+
+  /** The section's first Tab stop (an option group's chosen option). */
+  function focusContent() {
+    contentStops()[0]?.focus();
+  }
+
+  function onNavKeydown(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const at = SECTIONS.findIndex((s) => s.id === section);
+    let next = -1;
+    if (e.key === 'ArrowDown') next = Math.min(SECTIONS.length - 1, at + 1);
+    else if (e.key === 'ArrowUp') next = Math.max(0, at - 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = SECTIONS.length - 1;
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      e.preventDefault();
+      void tick().then(focusContent);
+      return;
+    } else return;
+    e.preventDefault();
+    section = SECTIONS[next].id;
+    void tick().then(focusNav);
+  }
+
+  function onContentKeydown(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    const target = e.target as Element;
+    if (ownsArrows(target)) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      focusNav();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // ↑ / ↓ step through the section's controls. (A dropdown keeps them
+      // to open its list.)
+      if (target.closest('[role="combobox"], textarea')) return;
+      const stops = contentStops();
+      const at = stops.findIndex((s) => s === target || s.contains(target));
+      const next = stops[at + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
+      next.scrollIntoView({ block: 'nearest' });
+    }
+  }
 
   onMount(async () => {
     try {
@@ -174,12 +253,20 @@
 
       <div class="settings-page">
         <!-- Section nav -->
-        <nav class="settings-nav" aria-label="Settings sections">
-          {#each SECTIONS as s (s.id)}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <nav
+          class="settings-nav"
+          aria-label="Settings sections"
+          bind:this={navEl}
+          onkeydown={onNavKeydown}
+        >
+          {#each SECTIONS as s, i (s.id)}
             <button
               class="nav-item"
               class:active={section === s.id}
               aria-current={section === s.id ? 'page' : undefined}
+              data-section-index={i}
+              tabindex={section === s.id ? 0 : -1}
               onclick={() => (section = s.id)}
             >
               {s.label}
@@ -188,7 +275,13 @@
         </nav>
 
         <!-- Content -->
-        <div class="settings-content">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="settings-content"
+          bind:this={contentEl}
+          use:radioGroups
+          onkeydown={onContentKeydown}
+        >
           {#if section === 'general'}
             <div class="section-header">
               <h3 class="section-title">General</h3>
@@ -500,6 +593,13 @@
     background: var(--color-bg-active);
     color: var(--color-text-primary);
     font-weight: var(--font-weight-medium);
+  }
+  /* The keyboard is in the list: an accent edge on the current section, like
+     the views sidebar's cursor. */
+  .nav-item:focus-visible,
+  :global(:root[data-input='keyboard']) .nav-item:focus {
+    outline: none;
+    box-shadow: inset 2px 0 0 var(--color-accent);
   }
 
   .settings-content {
