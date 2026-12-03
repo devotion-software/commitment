@@ -51,7 +51,10 @@ fn classify(root: &Path, path: &Path, ignored: impl Fn(&Path) -> bool) -> Change
     };
     let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
     let Some(first) = parts.next() else {
-        return Change::None;
+        // The root folder itself: something in it was added or removed, or
+        // the system lost track of what changed beneath it (an FSEvents
+        // "rescan this folder"). Re-read the status either way.
+        return Change::Files;
     };
     if first != ".git" {
         return if ignored(rel) {
@@ -116,8 +119,21 @@ impl WatcherManager {
         // Its own handle, for the ignore rules (kept for the watcher's life).
         let repo = git2::Repository::open(&canonical).ok();
         let mut debouncer = new_debouncer(DEBOUNCE, move |res| {
-            let Ok(events) = res else { return };
-            let events: Vec<notify_debouncer_mini::DebouncedEvent> = events;
+            let events: Vec<notify_debouncer_mini::DebouncedEvent> = match res {
+                Ok(events) => events,
+                // The watcher dropped or lost events (a queue overflow, a
+                // rescan): what changed is unknown, so refresh everything.
+                Err(_) => {
+                    let _ = app_handle.emit(
+                        REPO_CHANGED_EVENT,
+                        RepoChanged {
+                            path: emit_path.clone(),
+                            refs: true,
+                        },
+                    );
+                    return;
+                }
+            };
             let ignored = |rel: &Path| {
                 repo.as_ref()
                     .and_then(|r| r.is_path_ignored(rel).ok())
@@ -199,6 +215,8 @@ mod tests {
         assert_eq!(c("/r/.git/packed-refs"), Change::Refs);
         assert_eq!(c("/r/.git/MERGE_HEAD"), Change::Refs);
         assert_eq!(c("/elsewhere/x"), Change::None);
+        // The root itself (a rescan of everything beneath it).
+        assert_eq!(c("/r"), Change::Files);
         let ignore_target = |p: &Path| p.starts_with("target");
         assert_eq!(
             classify(root, Path::new("/r/target/debug/x"), ignore_target),
