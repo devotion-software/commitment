@@ -17,6 +17,7 @@
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import RepoSettingsDialog from '$lib/components/RepoSettingsDialog.svelte';
   import { copyText, revealPath } from '$lib/util/os';
   import { tildePath } from '$lib/util/projectFormat';
@@ -37,6 +38,7 @@
     onActivate,
     backName = null,
     onBack,
+    onMyPullRequests,
   }: {
     onOpen: (_path: string) => void;
     onAddRepo: () => void;
@@ -49,9 +51,12 @@
     /** Name of the repository "Back" returns to. */
     backName?: string | null;
     onBack?: () => void;
+    /** Show My pull requests (every repo's). */
+    onMyPullRequests?: () => void;
   } = $props();
 
   const projects = useProjects();
+  const kb = useKeybindings();
   const projectInfo = useProjectInfo();
 
   // ── Remembered choices ─────────────────────────────────────────────────────
@@ -428,6 +433,12 @@
     <h1>Repos</h1>
     <span class="count">{projects.projects.length}</span>
     <span class="grow"></span>
+    {#if onMyPullRequests}
+      <button class="btn ghost" onclick={onMyPullRequests}>
+        My pull requests
+        <Kbd single chord={kb.chordFor('my-pull-requests')} />
+      </button>
+    {/if}
     {#if onBack && backName}
       <button class="btn ghost" onclick={onBack}>
         Back to {backName}

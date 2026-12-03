@@ -27,6 +27,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
+  import { checksSummary } from '$lib/util/checks';
   import { relTime } from '$lib/util/time';
   import { openExternal } from '$lib/util/os';
   import { onMount, tick, untrack } from 'svelte';
@@ -114,6 +115,16 @@
     if (!list.length || list.some((p) => p.number === selectedNumber)) return;
     untrack(() => (selectedNumber = list[0].number));
   });
+  // One opened from My pull requests: select it once it's in the list.
+  $effect(() => {
+    const want = repo.prToSelect;
+    if (want == null || !ordered.some((p) => p.number === want)) return;
+    untrack(() => {
+      repo.prToSelect = null;
+      const i = ordered.findIndex((p) => p.number === want);
+      selectAt(i);
+    });
+  });
   // Load the selected PR's details (reviews, checks, comments, threads).
   $effect(() => {
     const pr = selected;
@@ -194,22 +205,6 @@
       ? repo.prDetails
       : (repo.prRowInfo[pr.number]?.details ?? null);
   const conflicts = (pr: PullRequest) => rowDetails(pr)?.hasConflicts ?? pr.hasConflicts;
-
-  /** "✕ 11 of 12 checks passed" / "◐ 8 of 12 done · 4 running" / "✓ 12 checks passed". */
-  function checksSummary(c: CiStatus | null): { text: string; tone: 'bad' | 'wait' | 'ok' } | null {
-    const all = (c?.checks ?? []).filter((x) => x.status !== 'skipped');
-    if (!all.length) return null;
-    const failed = all.filter((x) => x.status === 'failure').length;
-    const pending = all.filter((x) => x.status === 'pending').length;
-    const ok = all.length - failed - pending;
-    if (failed) return { text: `✕ ${ok} of ${all.length} checks passed`, tone: 'bad' };
-    if (pending)
-      return {
-        text: `◐ ${all.length - pending} of ${all.length} done · ${pending} running`,
-        tone: 'wait',
-      };
-    return { text: `✓ ${plural(all.length, 'check')} passed`, tone: 'ok' };
-  }
 
   const ci = $derived(loaded ? repo.prCiStatus : null);
   const details = $derived(loaded ? repo.prDetails : null);

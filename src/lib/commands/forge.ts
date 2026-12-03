@@ -5,6 +5,7 @@ import type {
   CiStatus,
   FileDiff,
   MergeMethod,
+  MyPullRequests,
   PrDetails,
   PrState,
   PullRequest,
@@ -101,4 +102,10 @@ export function createPr(
   target: string,
 ): Promise<PullRequest> {
   return invoke<PullRequest>('create_pr', { path, title, body, source, target });
+}
+
+/** Your open pull requests, and ones waiting for your review, across every
+ *  saved repository — with your own ones' checks. */
+export function myPullRequests(): Promise<MyPullRequests> {
+  return invoke<MyPullRequests>('my_pull_requests');
 }

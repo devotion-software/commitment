@@ -234,6 +234,9 @@ export class RepoStore {
   });
   /** Checks and size per row, fetched in the background after the list. */
   prRowInfo = $state<Record<number, { ci: CiStatus | null; details: PrDetails | null }>>({});
+  /** A pull request to select once the Pull requests view has it (set when
+   *  one is opened from My pull requests). */
+  prToSelect = $state<number | null>(null);
   /** When the PR list was last fetched (epoch seconds). */
   prSyncedAt = $state<number | null>(null);
   prDiffs = $state.raw<FileDiff[]>([]);

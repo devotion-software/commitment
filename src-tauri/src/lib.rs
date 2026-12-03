@@ -212,6 +212,7 @@ pub fn run() {
             commands::forge::list_pull_requests,
             commands::forge::get_pr_diff,
             commands::forge::get_ci_status,
+            commands::forge::my_pull_requests,
             commands::forge::list_ci_runs,
             commands::forge::list_ci_jobs,
             commands::forge::get_ci_job_log,

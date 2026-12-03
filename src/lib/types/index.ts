@@ -672,3 +672,20 @@ export interface DiffViewerActions {
   /** Discard the given changed-lines, reverting them to HEAD. */
   discardLines: (_selections: { hunk: number; lines: number[] }[]) => void;
 }
+
+/** One of your pull requests, from any saved repository (My pull requests). */
+export interface MyPullRequest {
+  repoPath: string;
+  repoName: string;
+  /** Yours, or one your review was asked for. */
+  role: 'author' | 'reviewer';
+  pr: PullRequest;
+  /** Its checks (your own pull requests only). */
+  ci: CiStatus | null;
+}
+
+export interface MyPullRequests {
+  items: MyPullRequest[];
+  /** Repositories whose pull requests couldn't be read, and why. */
+  problems: { repoPath: string; repoName: string; message: string }[];
+}

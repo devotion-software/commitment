@@ -5,6 +5,8 @@
   import { listen } from '@tauri-apps/api/event';
   import RepoView from '$lib/components/RepoView.svelte';
   import ProjectsHome from '$lib/components/ProjectsHome.svelte';
+  import MyPullRequestsPage from '$lib/components/MyPullRequestsPage.svelte';
+  import type { MyPullRequest } from '$lib/types';
   import ViewsSidebar from '$lib/components/ViewsSidebar.svelte';
   import CloneDialog from '$lib/components/CloneDialog.svelte';
   import OpenRepoResolveDialog from '$lib/components/OpenRepoResolveDialog.svelte';
@@ -72,6 +74,14 @@
   let restored = $state(false);
   /** When true, show the Repositories page even if a repository is open. */
   let showHome = $state(false);
+  /** Which window-wide page shows while `showHome`: the Repos page, or My pull
+   *  requests (every repo's). */
+  let homePage = $state<'repos' | 'prs'>('repos');
+  // Leaving the window-wide pages (Esc, opening a repo…) starts the next visit
+  // on the Repos page.
+  $effect(() => {
+    if (!showHome && tabs.active) homePage = 'repos';
+  });
   let projectsHome = $state<ReturnType<typeof ProjectsHome>>();
   /** Force push waiting on confirmation: the repo path, branch and remote. */
   let forcePush = $state<{ path: string; branch: string; remote: string } | null>(null);
@@ -158,7 +168,33 @@
 
   /** R / the repo name: show the Repositories page, or go back from it. */
   function toggleRepositories() {
-    showHome = tabs.active ? !showHome : true;
+    if (showHome && homePage === 'prs') homePage = 'repos';
+    else {
+      homePage = 'repos';
+      showHome = tabs.active ? !showHome : true;
+    }
+  }
+
+  /** ⇧⌘P: show My pull requests, or go back from it. */
+  function toggleMyPullRequests() {
+    if (showHome && homePage === 'prs') {
+      homePage = 'repos';
+      showHome = !tabs.active;
+    } else {
+      homePage = 'prs';
+      showHome = true;
+    }
+  }
+
+  /** Open one of My pull requests in its repository's Pull requests view. */
+  async function openMyPullRequest(item: MyPullRequest) {
+    if (tabs.active?.path !== item.repoPath) switchProject(item.repoPath);
+    showHome = false;
+    homePage = 'repos';
+    await tick();
+    const repo = useRepo(item.repoPath);
+    repo.prToSelect = item.pr.number;
+    if (repo.view !== 'prs') await repo.setView('prs');
   }
 
   /** Switch the open repository to a view (C H B S P, the views sidebar). */
@@ -259,6 +295,7 @@
       onTogglePanel: (key) => panels.toggleCollapsed(key),
       onShowView: (view) => void showView(view),
       onRepositories: toggleRepositories,
+      onMyPullRequests: toggleMyPullRequests,
       onToggleDetails: () => panels.toggleDetails(),
       onToggleSidebar: prefs.current.hideSidebar ? undefined : () => panels.toggleSidebar(),
       projects: projects.projects,
@@ -530,6 +567,7 @@
       else if (repo.view === 'history') historyAction('open-file');
     },
     'toggle-projects': toggleRepositories,
+    'my-pull-requests': toggleMyPullRequests,
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-diff-layout': () => {
       if (!tabs.active) return;
@@ -1137,7 +1175,13 @@
     onfocusout={onWorkspaceFocusout}
     class="workspace"
   >
-    {#if showHome || !tabs.active}
+    {#if (showHome || !tabs.active) && homePage === 'prs'}
+      <MyPullRequestsPage
+        backName={tabs.active ? tabs.active.name : 'Repos'}
+        onBack={toggleMyPullRequests}
+        onOpen={(item) => void openMyPullRequest(item)}
+      />
+    {:else if showHome || !tabs.active}
       <!-- The Repositories page fills the window. Arrowing onto a card opens
            that repository behind the page; Enter or Open shows it. -->
       <ProjectsHome
@@ -1150,6 +1194,7 @@
         onNewRepo={handleInitRepo}
         onClone={() => (cloneOpen = true)}
         onActivate={() => (showHome = false)}
+        onMyPullRequests={toggleMyPullRequests}
       />
     {/if}
     {#if tabs.active}

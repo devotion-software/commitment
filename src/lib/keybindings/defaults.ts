@@ -16,6 +16,12 @@ export const COMMANDS: CommandDef[] = [
   { id: 'open-repo', label: 'Open Repository', category: 'General', defaultChord: 'Mod+o' },
   { id: 'open-settings', label: 'Settings', category: 'General', defaultChord: 'Mod+,' },
   {
+    id: 'my-pull-requests',
+    label: 'My Pull Requests (every repo)',
+    category: 'General',
+    defaultChord: 'Mod+Shift+p',
+  },
+  {
     id: 'manage-accounts',
     label: 'Accounts & SSH Keys',
     category: 'General',

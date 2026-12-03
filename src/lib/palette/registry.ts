@@ -14,6 +14,8 @@ export interface PaletteContext {
   onShowView?: (_view: ViewMode) => void;
   /** Show the Repositories page (or go back from it). */
   onRepositories?: () => void;
+  /** Show My pull requests (every repo's), or go back from it. */
+  onMyPullRequests?: () => void;
   /** Show or hide the current view's details panel. */
   onToggleDetails?: () => void;
   /** Cycle the views sidebar: full → compact → hidden. */
@@ -116,6 +118,18 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       shortcut: chord('toggle-projects'),
       keywords: ['projects', 'repositories', 'repos', 'switch', 'open'],
       run: ctx.onRepositories,
+    });
+  }
+
+  if (ctx.onMyPullRequests) {
+    items.push({
+      id: 'action:my-pull-requests',
+      title: 'My Pull Requests',
+      subtitle: 'Yours and ones waiting for your review, in every repo, with their checks',
+      group: 'Actions',
+      shortcut: chord('my-pull-requests'),
+      keywords: ['pull requests', 'merge requests', 'prs', 'mrs', 'checks', 'ci', 'review', 'all'],
+      run: ctx.onMyPullRequests,
     });
   }
 

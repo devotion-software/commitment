@@ -293,3 +293,176 @@ pub async fn create_pr(
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
     Ok(provider.create_pr(&title, &body, &source, &target).await?)
 }
+
+/// One of your pull requests, from any saved repository.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MyPullRequest {
+    /// The saved repository it was found through.
+    pub repo_path: String,
+    pub repo_name: String,
+    /// "author" (yours) or "reviewer" (your review was asked for).
+    pub role: String,
+    pub pr: PullRequest,
+    /// Its checks (yours only — someone else's are theirs to watch).
+    pub ci: Option<CiStatus>,
+}
+
+/// A repository whose pull requests couldn't be read, and why.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MyPullRequestsProblem {
+    pub repo_path: String,
+    pub repo_name: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MyPullRequests {
+    pub items: Vec<MyPullRequest>,
+    pub problems: Vec<MyPullRequestsProblem>,
+}
+
+/// Whether `login` is `me` (forges compare user names case-insensitively).
+fn is_me(login: &str, me: &str) -> bool {
+    !me.is_empty() && login.eq_ignore_ascii_case(me)
+}
+
+/// Your open pull requests — and ones waiting for your review — across every
+/// saved repository with a forge and a linked account, with the checks of
+/// your own. Repositories sharing a remote are asked once.
+#[tauri::command]
+pub async fn my_pull_requests(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+) -> AppResult<MyPullRequests> {
+    let repos = config.list_recent_repos(500).await?;
+    let list = config.list_accounts().await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut set = tokio::task::JoinSet::new();
+    let mut problems = Vec::new();
+
+    for r in repos {
+        let path = r.path.clone();
+        let url = tokio::task::spawn_blocking(move || {
+            git2::Repository::open(&path)
+                .ok()
+                .and_then(|repo| remote::remote_url(&repo, "origin"))
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(url) = url else { continue };
+        let provider = detect_provider(&url);
+        if provider == crate::credentials::accounts::Provider::Generic {
+            continue;
+        }
+        let Some(slug) = parse_slug(&url) else {
+            continue;
+        };
+        let host = parse_host(&url).unwrap_or_default();
+        let key = format!(
+            "{}/{}/{}",
+            host.to_lowercase(),
+            slug.owner.to_lowercase(),
+            slug.repo.to_lowercase()
+        );
+        if !seen.insert(key) {
+            continue;
+        }
+        let Some(account) = accounts::resolve(&list, &url, None).cloned() else {
+            problems.push(MyPullRequestsProblem {
+                repo_path: r.path,
+                repo_name: r.name,
+                message: format!("No account linked for {host}."),
+            });
+            continue;
+        };
+        let token = crate::credentials::tokens::access_token(keychain.inner(), &account)
+            .await
+            .ok()
+            .flatten();
+        let Some(token) = token else {
+            problems.push(MyPullRequestsProblem {
+                repo_path: r.path,
+                repo_name: r.name,
+                message: format!("No sign-in stored for {} on {host}.", account.username),
+            });
+            continue;
+        };
+        let Some(forge) = build_provider(ForgeConfig {
+            provider,
+            host,
+            owner: slug.owner,
+            repo: slug.repo,
+            token,
+        }) else {
+            continue;
+        };
+        let me = account.username.clone();
+        set.spawn(async move {
+            let prs = forge.list_pull_requests().await;
+            let out = match prs {
+                Err(e) => Err(AppError::from(e).message),
+                Ok(prs) => {
+                    let mut items = Vec::new();
+                    for pr in prs {
+                        let role = if is_me(&pr.author, &me) {
+                            "author"
+                        } else if pr.requested_reviewers.iter().any(|x| is_me(x, &me)) {
+                            "reviewer"
+                        } else {
+                            continue;
+                        };
+                        let ci = if role == "author" {
+                            forge.get_ci_status(&pr.source_branch).await.ok()
+                        } else {
+                            None
+                        };
+                        items.push(MyPullRequest {
+                            repo_path: r.path.clone(),
+                            repo_name: r.name.clone(),
+                            role: role.to_string(),
+                            pr,
+                            ci,
+                        });
+                    }
+                    Ok(items)
+                }
+            };
+            (r.path, r.name, out)
+        });
+    }
+
+    let mut items = Vec::new();
+    while let Some(done) = set.join_next().await {
+        let Ok((repo_path, repo_name, out)) = done else {
+            continue;
+        };
+        match out {
+            Ok(mut found) => items.append(&mut found),
+            Err(message) => problems.push(MyPullRequestsProblem {
+                repo_path,
+                repo_name,
+                message,
+            }),
+        }
+    }
+    // Most recently updated first.
+    items.sort_by(|a, b| b.pr.updated_at.cmp(&a.pr.updated_at));
+    problems.sort_by(|a, b| a.repo_name.cmp(&b.repo_name));
+    Ok(MyPullRequests { items, problems })
+}
+
+#[cfg(test)]
+mod my_prs_tests {
+    use super::is_me;
+
+    #[test]
+    fn matches_your_login_ignoring_case() {
+        assert!(is_me("JHerbert", "jherbert"));
+        assert!(!is_me("someone", "jherbert"));
+        assert!(!is_me("", ""));
+    }
+}
