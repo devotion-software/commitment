@@ -198,6 +198,10 @@ describe('BranchesView', () => {
     const panel = screen.getByRole('complementary', { name: 'Branch details' });
     await fireEvent.click(within(panel).getByRole('button', { name: 'Copy branch name' }));
     expect(writeText).toHaveBeenLastCalledWith('spike/apple-pay');
+    // And among the Actions.
+    writeText.mockClear();
+    await fireEvent.click(within(panel).getByRole('button', { name: /^Copy branch name\s*spike/ }));
+    expect(writeText).toHaveBeenLastCalledWith('spike/apple-pay');
     // A teammate's branch copies the name to check out, without "origin/".
     await fireEvent.click(row('feature/gift-cards'));
     repo.branchAction = { kind: 'copy-name', n: 99 };

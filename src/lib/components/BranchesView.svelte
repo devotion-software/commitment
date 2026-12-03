@@ -643,6 +643,13 @@
             () => openPullRequest(b),
           )}
         {/if}
+        {@render action(
+          'Copy branch name',
+          display(b),
+          kb.chordFor('copy-branch-name'),
+          false,
+          () => copyName(b),
+        )}
         {#if !b.remoteOnly}
           {@render action('Rename…', '', 'F2', false, startRename)}
         {/if}
