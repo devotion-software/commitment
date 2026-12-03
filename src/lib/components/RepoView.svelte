@@ -50,7 +50,9 @@
   });
 
   // ⌘I: the details panel on the right of the view (the diff in Changes).
-  const showDiff = $derived(panels.details);
+  // With no files changed there's nothing to diff, so it stays hidden (the
+  // ⌘I setting is kept and it returns once a file changes).
+  const showDiff = $derived(panels.details && !repo.nothingToDiff);
 
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.

@@ -40,9 +40,15 @@
     return k ? ` (${k})` : '';
   };
 
-  /** Every view has a details panel (⌘I), except while resolving conflicts
-   *  and on Pull requests for a repository with no forge remote. */
-  const hasDetails = $derived(!!repo && !repo.inConflict && (repo.view !== 'prs' || repo.hasForge));
+  /** Every view has a details panel (⌘I), except while resolving conflicts,
+   *  on Pull requests for a repository with no forge remote, and on Changes
+   *  with no files to diff. */
+  const hasDetails = $derived(
+    !!repo &&
+      !repo.inConflict &&
+      (repo.view !== 'prs' || repo.hasForge) &&
+      !(repo.view === 'changes' && repo.nothingToDiff),
+  );
 
   let branchBtn = $state<HTMLButtonElement>();
   let branchText = $state<HTMLSpanElement>();

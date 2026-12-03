@@ -258,6 +258,12 @@ export class RepoStore {
     return new Set([...s.staged, ...s.unstaged].map((e) => e.path)).size;
   }
 
+  /** Changes has no files to diff (status loaded, nothing changed or
+   *  staged): its diff panel stays out of the way. */
+  get nothingToDiff(): boolean {
+    return !!this.status && this.changedFileCount === 0;
+  }
+
   get currentBranch(): string | null {
     return this.status?.branch ?? null;
   }

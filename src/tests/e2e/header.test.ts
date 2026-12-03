@@ -163,9 +163,9 @@ describe('TitleBar', () => {
     __resetPanelsStore();
   });
 
-  function setup(view: 'changes' | 'prs' = 'changes') {
+  function setup(view: 'changes' | 'prs' = 'changes', files = [entry('a.ts')]) {
     const repo = new RepoStore('/repo');
-    repo.status = status({ branch: 'feature/a-really-long-branch-name' });
+    repo.status = status({ branch: 'feature/a-really-long-branch-name', unstaged: files });
     repo.view = view;
     const onRepositories = vi.fn();
     const onPalette = vi.fn();
@@ -199,6 +199,11 @@ describe('TitleBar', () => {
 
   it('has no details toggle on views without a details panel yet', () => {
     setup('prs');
+    expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
+  });
+
+  it('Changes with no files to diff has no details panel, so no toggle', () => {
+    setup('changes', []);
     expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
   });
 
