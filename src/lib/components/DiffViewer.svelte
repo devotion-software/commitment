@@ -652,140 +652,144 @@
       </div>
     {/if}
 
-    {#each diff.hunks as hunk, hi (hi)}
-      <div class="hunk">
-        {#if actions}
-          {@const st = hunkState(hi, hunk)}
-          <div class="hunk-bar stageable">
-            <button
-              class="box hunk-box"
-              class:on={st.all}
-              class:some={st.some}
-              role="checkbox"
-              aria-checked={st.some ? 'mixed' : st.all}
-              aria-label={st.all
-                ? `Unstage all changes in hunk ${hi + 1}`
-                : `Stage all changes in hunk ${hi + 1}`}
-              tabindex="-1"
-              onclick={() => toggleHunkStaged(hi, hunk)}
-            >
-              {#if st.all}
-                <CheckIcon width={10} height={10} strokeWidth={3.5} />
-              {:else if st.some}
-                <span class="dash"></span>
-              {/if}
-            </button>
-            <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
-            <span class="hunk-count">{st.staged} of {st.total} lines staged</span>
-            <button
-              class="hunk-discard"
-              type="button"
-              tabindex="-1"
-              disabled={busy}
-              title="Throw away this hunk's changes (⇧⌫)"
-              aria-label="Discard hunk {hi + 1}"
-              onclick={() => discardHunk(hi)}>Discard</button
-            >
-          </div>
-        {:else}
-          <div class="hunk-bar">
-            <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
-          </div>
-        {/if}
+    <!-- The hunks share one width: with long lines scrolling sideways, the
+         widest hunk's, so every row and hunk header spans the whole scroll. -->
+    <div class="hunks">
+      {#each diff.hunks as hunk, hi (hi)}
+        <div class="hunk">
+          {#if actions}
+            {@const st = hunkState(hi, hunk)}
+            <div class="hunk-bar stageable">
+              <button
+                class="box hunk-box"
+                class:on={st.all}
+                class:some={st.some}
+                role="checkbox"
+                aria-checked={st.some ? 'mixed' : st.all}
+                aria-label={st.all
+                  ? `Unstage all changes in hunk ${hi + 1}`
+                  : `Stage all changes in hunk ${hi + 1}`}
+                tabindex="-1"
+                onclick={() => toggleHunkStaged(hi, hunk)}
+              >
+                {#if st.all}
+                  <CheckIcon width={10} height={10} strokeWidth={3.5} />
+                {:else if st.some}
+                  <span class="dash"></span>
+                {/if}
+              </button>
+              <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
+              <span class="hunk-count">{st.staged} of {st.total} lines staged</span>
+              <button
+                class="hunk-discard"
+                type="button"
+                tabindex="-1"
+                disabled={busy}
+                title="Throw away this hunk's changes (⇧⌫)"
+                aria-label="Discard hunk {hi + 1}"
+                onclick={() => discardHunk(hi)}>Discard</button
+              >
+            </div>
+          {:else}
+            <div class="hunk-bar">
+              <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
+            </div>
+          {/if}
 
-        {#if view === 'split'}
-          {@const rows = splitRows(hunk.lines)}
-          <table class="diff-table split">
-            <tbody>
-              {#each rows as row, ri (ri)}
-                {@const nk = `${hi}:r${ri}`}
-                <tr
-                  class="line-row"
-                  class:in-range={inRange(nk)}
-                  data-nav-key={nk}
-                  data-nav-index={navIndex.get(nk)}
-                  tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
-                  aria-label={`Row ${row.left?.line.oldLineno ?? ''} / ${row.right?.line.newLineno ?? ''}`}
-                >
-                  {@render gutter(hi, row.left, 'old', nk)}
-                  <td
-                    class="line {row.left?.line.kind ?? 'empty'}"
-                    class:unstaged={isUnstaged(hi, row.left)}
-                    oncontextmenu={(e) =>
-                      row.left && openLineMenu(e, hi, row.left.index, row.left.line)}
-                    >{#if row.left}{@html highlightLine(
-                        row.left.line.content.replace(/\n$/, ''),
-                        language,
-                      )}{/if}</td
+          {#if view === 'split'}
+            {@const rows = splitRows(hunk.lines)}
+            <table class="diff-table split">
+              <tbody>
+                {#each rows as row, ri (ri)}
+                  {@const nk = `${hi}:r${ri}`}
+                  <tr
+                    class="line-row"
+                    class:in-range={inRange(nk)}
+                    data-nav-key={nk}
+                    data-nav-index={navIndex.get(nk)}
+                    tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
+                    aria-label={`Row ${row.left?.line.oldLineno ?? ''} / ${row.right?.line.newLineno ?? ''}`}
                   >
-                  {@render gutter(hi, row.right, 'new', nk)}
-                  <td
-                    class="line {row.right?.line.kind ?? 'empty'}"
-                    class:unstaged={isUnstaged(hi, row.right)}
-                    oncontextmenu={(e) =>
-                      row.right && openLineMenu(e, hi, row.right.index, row.right.line)}
-                    >{#if row.right}{@html highlightLine(
-                        row.right.line.content.replace(/\n$/, ''),
-                        language,
-                      )}{/if}</td
+                    {@render gutter(hi, row.left, 'old', nk)}
+                    <td
+                      class="line {row.left?.line.kind ?? 'empty'}"
+                      class:unstaged={isUnstaged(hi, row.left)}
+                      oncontextmenu={(e) =>
+                        row.left && openLineMenu(e, hi, row.left.index, row.left.line)}
+                      >{#if row.left}{@html highlightLine(
+                          row.left.line.content.replace(/\n$/, ''),
+                          language,
+                        )}{/if}</td
+                    >
+                    {@render gutter(hi, row.right, 'new', nk)}
+                    <td
+                      class="line {row.right?.line.kind ?? 'empty'}"
+                      class:unstaged={isUnstaged(hi, row.right)}
+                      oncontextmenu={(e) =>
+                        row.right && openLineMenu(e, hi, row.right.index, row.right.line)}
+                      >{#if row.right}{@html highlightLine(
+                          row.right.line.content.replace(/\n$/, ''),
+                          language,
+                        )}{/if}</td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {:else}
+            <table class="diff-table">
+              <tbody>
+                {#each hunk.lines as line, li (li)}
+                  {@const nk = `${hi}:${li}`}
+                  <tr
+                    class="line-row {line.kind}"
+                    class:unstaged={isUnstaged(hi, { line, index: li })}
+                    class:in-range={inRange(nk)}
+                    data-nav-key={nk}
+                    data-nav-index={navIndex.get(nk)}
+                    tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
+                    aria-label={`${
+                      line.kind === 'addition' ? 'Added' : line.kind === 'deletion' ? 'Removed' : ''
+                    } line ${line.newLineno ?? line.oldLineno ?? ''}${
+                      actions && isChange(line)
+                        ? line.staged
+                          ? ', staged, press Space to unstage'
+                          : ', press Space to stage'
+                        : ''
+                    }`}
+                    oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                   >
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {:else}
-          <table class="diff-table">
-            <tbody>
-              {#each hunk.lines as line, li (li)}
-                {@const nk = `${hi}:${li}`}
-                <tr
-                  class="line-row {line.kind}"
-                  class:unstaged={isUnstaged(hi, { line, index: li })}
-                  class:in-range={inRange(nk)}
-                  data-nav-key={nk}
-                  data-nav-index={navIndex.get(nk)}
-                  tabindex={cursorIndex === navIndex.get(nk) ? 0 : -1}
-                  aria-label={`${
-                    line.kind === 'addition' ? 'Added' : line.kind === 'deletion' ? 'Removed' : ''
-                  } line ${line.newLineno ?? line.oldLineno ?? ''}${
-                    actions && isChange(line)
-                      ? line.staged
-                        ? ', staged, press Space to unstage'
-                        : ', press Space to stage'
-                      : ''
-                  }`}
-                  oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
-                >
-                  {@render gutter(hi, { line, index: li }, 'both', nk)}
-                  <td class="line"
-                    >{@html highlightLine(line.content.replace(/\n$/, ''), language)}</td
-                  >
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-      </div>
-    {/each}
+                    {@render gutter(hi, { line, index: li }, 'both', nk)}
+                    <td class="line"
+                      >{@html highlightLine(line.content.replace(/\n$/, ''), language)}</td
+                    >
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+        </div>
+      {/each}
 
-    <!-- Fills the panel below a short diff with the same columns (built from
+      <!-- Fills the panel below a short diff with the same columns (built from
          the same cells, so the dividers line up exactly), so the gutter runs
          the full height instead of stopping partway down. -->
-    <div class="diff-fill" aria-hidden="true">
-      <table class="diff-table" class:split={view === 'split'}>
-        <tbody>
-          <tr>
-            <!-- The same (empty) gutter cells as the rows above, so the
+      <div class="diff-fill" aria-hidden="true">
+        <table class="diff-table" class:split={view === 'split'}>
+          <tbody>
+            <tr>
+              <!-- The same (empty) gutter cells as the rows above, so the
                  column lines continue exactly in line with them. -->
-            {@render gutter(-1, null, view === 'split' ? 'old' : 'both', '')}
-            <td class="line"></td>
-            {#if view === 'split'}
-              {@render gutter(-1, null, 'new', '')}
+              {@render gutter(-1, null, view === 'split' ? 'old' : 'both', '')}
               <td class="line"></td>
-            {/if}
-          </tr>
-        </tbody>
-      </table>
+              {#if view === 'split'}
+                {@render gutter(-1, null, 'new', '')}
+                <td class="line"></td>
+              {/if}
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
     {#if actions && onClose}
       <div class="shortcut-strip" aria-label="Diff panel keys">
@@ -991,11 +995,14 @@
   }
   /* Scroll sideways: that skipping also clips paint to the hunk's box, so a
      hunk as wide as the panel cut long lines off at its edge and left nothing
-     to scroll to. Each hunk grows to its longest line instead (an off-screen
-     one keeps the width it last had, or the panel's). */
-  .no-wrap:not(.split-view) .hunk {
+     to scroll to. The hunks grow together to the longest line among them
+     (an off-screen hunk counts with the width it last had once it's been
+     shown), so every hunk's rows and header span the whole scroll. */
+  .no-wrap:not(.split-view) .hunks {
     width: max-content;
     min-width: 100%;
+  }
+  .no-wrap:not(.split-view) .hunk {
     contain-intrinsic-size: auto none auto 400px;
   }
   .hunk-bar {
@@ -1121,6 +1128,11 @@
   .hunk,
   .diff-header {
     flex-shrink: 0;
+  }
+  .hunks {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
   }
   .diff-fill {
     flex: 1 0 0;
