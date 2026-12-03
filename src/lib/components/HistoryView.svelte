@@ -178,6 +178,32 @@
     return d && d !== 'error' ? d : null;
   };
 
+  // ── Top / bottom ───────────────────────────────────────────────────────────
+  let listCard = $state<HTMLElement>();
+  let atTop = $state(true);
+  let atBottom = $state(true);
+  function onListScroll() {
+    const el = listCard;
+    if (!el) return;
+    atTop = el.scrollTop <= 4;
+    atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+  }
+  // Re-measure when the rows change (filter, load more, a new graph).
+  $effect(() => {
+    void commits.length;
+    void tick().then(onListScroll);
+  });
+
+  /** Select and show the newest or oldest loaded commit. */
+  function jumpToEnd(end: 'top' | 'bottom') {
+    if (!commits.length) return;
+    const i = end === 'top' ? 0 : commits.length - 1;
+    void pick(commits[i].oid);
+    focusListItem(listEl, i);
+    if (end === 'top') listCard?.scrollTo({ top: 0 });
+    else listCard?.scrollTo({ top: listCard.scrollHeight });
+  }
+
   function onListKeydown(e: KeyboardEvent) {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
     if (plain && e.key.toLowerCase() === 'f' && !e.shiftKey) {
@@ -193,6 +219,13 @@
     if (plain && (e.key === '[' || e.key === ']')) {
       e.preventDefault();
       stepFile(e.key === ']' ? 1 : -1);
+      return;
+    }
+    // ⌥↑ / ⌥↓ (and Home / End, in handleListKeydown): the newest / oldest
+    // loaded commit.
+    if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      jumpToEnd(e.key === 'ArrowUp' ? 'top' : 'bottom');
       return;
     }
     // ⇧⏎ from the commit list: the open (or first) file's full diff.
@@ -568,103 +601,152 @@
       <span class="hint">
         <Kbd single chord="ArrowUp" />
         <Kbd single chord="ArrowDown" /> move ·
-        <Kbd single chord="Enter" /> open · <Kbd single chord="f" /> filter ·
+        <Kbd single chord="Enter" /> open · <Kbd single chord="Home" />
+        <Kbd single chord="End" /> top / bottom · <Kbd single chord="f" /> filter ·
         <Kbd single chord="g" /> go to branch
       </span>
     </div>
 
-    <section class="list-card" aria-label="History" bind:clientWidth={cardWidth}>
-      {#if dirtyCount > 0 && repo.historyFilter !== 'mine' && !repo.fileHistory}
-        <button
-          class="wip-row"
-          style:height="{ROW_HEIGHT}px"
-          title="Show the Changes view"
-          onclick={() => repo.setView('changes')}
-        >
-          {#if showGraph}
-            <span class="wip-graph" style:width="{graphWidth}px" aria-hidden="true">
-              <span
-                class="wip-node"
-                style:left="{headColumn * GRAPH_COL_WIDTH + GRAPH_COL_WIDTH / 2 - 5}px"
-              ></span>
-            </span>
-          {/if}
-          <span class="wip-text">Uncommitted changes · {plural(dirtyCount, 'file')}</span>
-        </button>
-      {/if}
-
-      {#if commits.length === 0 && !repo.graphLoading}
-        <div class="placeholder">
-          {repo.fileHistory
-            ? 'No loaded commits changed this file.'
-            : repo.historyFilter === 'mine'
-              ? 'None of these commits are yours.'
-              : 'No commits yet.'}
-        </div>
-      {:else}
-        <div class="commit-rows">
-          {#if showGraph && repo.graph}
-            <div class="graph-layer">
-              <CommitGraph
-                graph={repo.graph}
-                rowHeight={ROW_HEIGHT}
-                colWidth={GRAPH_COL_WIDTH}
-                {base}
-              />
-            </div>
-          {/if}
-          <ul
-            class="rows"
-            class:hide-author={rowRoom < 420}
-            class:hide-when={rowRoom < 300}
-            style:--graph-w="{graphWidth}px"
-            role="listbox"
-            aria-label="Commit history"
-            bind:this={listEl}
-            onkeydown={onListKeydown}
+    <div class="list-wrap">
+      <section
+        class="list-card"
+        aria-label="History"
+        bind:clientWidth={cardWidth}
+        bind:this={listCard}
+        onscroll={onListScroll}
+      >
+        {#if dirtyCount > 0 && repo.historyFilter !== 'mine' && !repo.fileHistory}
+          <button
+            class="wip-row"
+            style:height="{ROW_HEIGHT}px"
+            title="Show the Changes view"
+            onclick={() => repo.setView('changes')}
           >
-            {#each commits as commit, i (commit.oid)}
-              <li>
-                <button
-                  class="commit-row"
-                  role="option"
-                  aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
-                  aria-selected={repo.selectedCommit === commit.oid}
-                  data-nav-index={i}
-                  tabindex={(commitIndex < 0 ? i === 0 : commitIndex === i) ? 0 : -1}
-                  style:height="{ROW_HEIGHT}px"
-                  onclick={() => pick(commit.oid)}
-                  oncontextmenu={(e) => {
-                    e.preventDefault();
-                    commitMenu = { x: e.clientX, y: e.clientY, commit };
-                  }}
-                >
-                  <span class="message">
-                    {#each pills(commit.refs) as p (p.title + p.label)}
-                      <span class="pill {p.kind}" title={p.title}>{p.label}</span>
-                    {/each}
-                    <span
-                      class="summary"
-                      class:mine={myEmails.has(commit.authorEmail.toLowerCase())}
-                      >{commit.summary}</span
-                    >
-                  </span>
-                  <span class="author" title={commit.authorEmail}>{commit.author}</span>
-                  <span class="when" title={fullTime(commit.timestamp)}
-                    >{historyTime(commit.timestamp)}</span
-                  >
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </div>
-        {#if repo.hasMoreHistory}
-          <button class="load-more" disabled={repo.graphLoading} onclick={() => void loadMore()}>
-            {repo.graphLoading ? 'Loading…' : 'Load older commits'}
+            {#if showGraph}
+              <span class="wip-graph" style:width="{graphWidth}px" aria-hidden="true">
+                <span
+                  class="wip-node"
+                  style:left="{headColumn * GRAPH_COL_WIDTH + GRAPH_COL_WIDTH / 2 - 5}px"
+                ></span>
+              </span>
+            {/if}
+            <span class="wip-text">Uncommitted changes · {plural(dirtyCount, 'file')}</span>
           </button>
         {/if}
+
+        {#if commits.length === 0 && !repo.graphLoading}
+          <div class="placeholder">
+            {repo.fileHistory
+              ? 'No loaded commits changed this file.'
+              : repo.historyFilter === 'mine'
+                ? 'None of these commits are yours.'
+                : 'No commits yet.'}
+          </div>
+        {:else}
+          <div class="commit-rows">
+            {#if showGraph && repo.graph}
+              <div class="graph-layer">
+                <CommitGraph
+                  graph={repo.graph}
+                  rowHeight={ROW_HEIGHT}
+                  colWidth={GRAPH_COL_WIDTH}
+                  {base}
+                />
+              </div>
+            {/if}
+            <ul
+              class="rows"
+              class:hide-author={rowRoom < 420}
+              class:hide-when={rowRoom < 300}
+              style:--graph-w="{graphWidth}px"
+              role="listbox"
+              aria-label="Commit history"
+              bind:this={listEl}
+              onkeydown={onListKeydown}
+            >
+              {#each commits as commit, i (commit.oid)}
+                <li>
+                  <button
+                    class="commit-row"
+                    role="option"
+                    aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
+                    aria-selected={repo.selectedCommit === commit.oid}
+                    data-nav-index={i}
+                    tabindex={(commitIndex < 0 ? i === 0 : commitIndex === i) ? 0 : -1}
+                    style:height="{ROW_HEIGHT}px"
+                    onclick={() => pick(commit.oid)}
+                    oncontextmenu={(e) => {
+                      e.preventDefault();
+                      commitMenu = { x: e.clientX, y: e.clientY, commit };
+                    }}
+                  >
+                    <span class="message">
+                      {#each pills(commit.refs) as p (p.title + p.label)}
+                        <span class="pill {p.kind}" title={p.title}>{p.label}</span>
+                      {/each}
+                      <span
+                        class="summary"
+                        class:mine={myEmails.has(commit.authorEmail.toLowerCase())}
+                        >{commit.summary}</span
+                      >
+                    </span>
+                    <span class="author" title={commit.authorEmail}>{commit.author}</span>
+                    <span class="when" title={fullTime(commit.timestamp)}
+                      >{historyTime(commit.timestamp)}</span
+                    >
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+          {#if repo.hasMoreHistory}
+            <button class="load-more" disabled={repo.graphLoading} onclick={() => void loadMore()}>
+              {repo.graphLoading ? 'Loading…' : 'Load older commits'}
+            </button>
+          {/if}
+        {/if}
+      </section>
+      {#if commits.length && !(atTop && atBottom)}
+        <div class="ends">
+          <button
+            class="end-btn"
+            disabled={atTop}
+            aria-label="Jump to the newest commit"
+            title="Newest commit (Home or ⌥↑)"
+            onclick={() => jumpToEnd('top')}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path
+                d="M2 2h8M6 10V4.5M3 7l3-3 3 3"
+                stroke="currentColor"
+                stroke-width="1.5"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            class="end-btn"
+            disabled={atBottom}
+            aria-label="Jump to the oldest loaded commit"
+            title="Oldest loaded commit (End or ⌥↓)"
+            onclick={() => jumpToEnd('bottom')}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path
+                d="M2 10h8M6 2v5.5M3 5l3 3 3-3"
+                stroke="currentColor"
+                stroke-width="1.5"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
       {/if}
-    </section>
+    </div>
   </div>
 
   <!-- ⌘I: the commit's details panel. -->
@@ -962,6 +1044,47 @@
     gap: var(--spacing-1);
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
+  }
+
+  /* The list plus its floating top / bottom buttons. */
+  .list-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .ends {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 2;
+  }
+  .end-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 50%;
+    background:
+      linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
+    box-shadow: var(--shadow-sm);
+    color: var(--color-text-secondary);
+    transition:
+      color var(--duration-state) var(--ease-out),
+      opacity var(--duration-state) var(--ease-out);
+  }
+  .end-btn:hover:not(:disabled) {
+    color: var(--color-text-primary);
+  }
+  .end-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .list-card {

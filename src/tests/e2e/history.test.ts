@@ -306,6 +306,19 @@ describe('HistoryView', () => {
     expect(await screen.findByRole('dialog', { name: 'Diff for src/b.ts' })).toBeInTheDocument();
   });
 
+  it('⌥↓ / ⌥↑ jump to the oldest and newest commit', async () => {
+    const repo = setup(1);
+    const pick = vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    await tick();
+    const rows = screen.getAllByRole('option');
+    rows[0].focus();
+    await fireEvent.keyDown(rows[0], { key: 'ArrowDown', altKey: true });
+    expect(pick).toHaveBeenLastCalledWith('bbbbbbb2');
+    expect(document.activeElement).toBe(rows[1]);
+    await fireEvent.keyDown(rows[1], { key: 'ArrowUp', altKey: true });
+    expect(pick).toHaveBeenLastCalledWith('aaaaaaa1');
+  });
+
   it('the File history shortcut acts on the open file', async () => {
     const repo = setup(1, true);
     const show = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
