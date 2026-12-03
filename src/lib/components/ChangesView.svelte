@@ -488,6 +488,12 @@
     });
   }
 
+  /** All four cards are empty: none is faded (there's nothing to stand out
+   *  from). */
+  const allEmpty = $derived(
+    changed.length === 0 && staged.length === 0 && pushCount === 0 && behind === 0,
+  );
+
   /** Nothing changed, staged, committed or to pull, on a branch that tracks a
    *  remote one: the top of the page says so. */
   const upToDate = $derived(
@@ -548,6 +554,7 @@
       count={changed.length}
       tone="warning"
       hasAction={changed.length > 0}
+      fade={!allEmpty}
     >
       {#snippet actions()}
         {#if selectedIndex('changed') >= 0}
@@ -592,6 +599,7 @@
       count={staged.length}
       tone="accent"
       hasAction={staged.length > 0}
+      fade={!allEmpty}
     >
       {#snippet actions()}
         {#if selectedIndex('staged') >= 0}
@@ -628,6 +636,7 @@
       description="not on {remote} yet"
       count={pushCount}
       hasAction={pushCount > 0}
+      fade={!allEmpty}
     >
       {#snippet actions()}
         <ActionButton
@@ -695,6 +704,7 @@
       description={remoteStatus}
       tone="success"
       hasAction={behind > 0}
+      fade={!allEmpty}
       keepActions={repo.remotes.length > 0}
     >
       {#snippet actions()}

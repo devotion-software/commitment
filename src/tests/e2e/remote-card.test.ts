@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
-import type { RepoStatus } from '$lib/types';
+import type { RepoStatus, StatusEntry } from '$lib/types';
 
 vi.mock('$lib/commands/credentials', () => ({
   listAccounts: vi.fn().mockResolvedValue([]),
@@ -14,7 +14,7 @@ import ChangesView from '$lib/components/ChangesView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { __resetPanelsStore } from '$lib/stores/panels.svelte';
 
-function setup(behind: number) {
+function setup(behind: number, unstaged: StatusEntry[] = []) {
   const repo = new RepoStore('/repo');
   repo.status = {
     branch: 'feature/checkout',
@@ -23,7 +23,7 @@ function setup(behind: number) {
     behind,
     detached: false,
     staged: [],
-    unstaged: [],
+    unstaged,
   } as RepoStatus;
   repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
   repo.remoteOverview = {
@@ -57,7 +57,16 @@ describe('On GitHub card', () => {
   });
 
   it('offers Fetch when there is nothing to pull, even though the card is faded', async () => {
-    const { card, fetch } = setup(0);
+    const edited = {
+      path: 'a.ts',
+      origPath: null,
+      status: 'modified',
+      staged: false,
+      unstaged: true,
+      additions: 1,
+      deletions: 0,
+    } as StatusEntry;
+    const { card, fetch } = setup(0, [edited]);
     expect(card).toHaveClass('faded');
     expect(card).toHaveTextContent('nothing new to pull');
     await fireEvent.click(within(card).getByRole('button', { name: /Fetch/ }));
@@ -83,6 +92,11 @@ describe('On GitHub card', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'All up to date with origin/feature/checkout',
     );
+  });
+
+  it('fades no card when all four are empty', () => {
+    setup(0);
+    expect(document.querySelectorAll('section.faded')).toHaveLength(0);
   });
 
   it('has no "All up to date" badge with commits to pull', () => {

@@ -3,7 +3,8 @@
   a header with a collapse chevron, a count badge tinted to the section, the
   title and a muted description, and buttons on the right.
 
-  A card with nothing to act on is collapsed and faded, and shows no buttons;
+  A card with nothing to act on is collapsed and faded (unless all four are
+  empty, when none is faded), and shows no buttons;
   opened, it's shown at full strength. Opening or closing it
   by hand overrides that until the next state-changing action (stage all,
   commit, push, …), which clears `repo.sectionOverrides`.
@@ -26,6 +27,9 @@
     /** Show the buttons even with nothing to act on (e.g. Fetch, which is
      *  how you find out whether there's anything to pull). */
     keepActions?: boolean;
+    /** Fade the card back while it has nothing to act on. Off when every
+     *  card is empty, where fading them all would just dim the page. */
+    fade?: boolean;
     actions?: Snippet;
     children: Snippet;
   }
@@ -39,6 +43,7 @@
     tone = 'neutral',
     hasAction,
     keepActions = false,
+    fade = true,
     actions,
     children,
   }: Props = $props();
@@ -50,7 +55,11 @@
   }
 </script>
 
-<section class="card" class:faded={!hasAction && !open} aria-labelledby="section-{id}-title">
+<section
+  class="card"
+  class:faded={fade && !hasAction && !open}
+  aria-labelledby="section-{id}-title"
+>
   <header class="head" class:closed={!open}>
     <span class="heading">
       <button
