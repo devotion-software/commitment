@@ -1464,8 +1464,11 @@
     max-height: 360px;
     overflow: auto;
   }
+  /* A narrow details panel wraps the buttons onto another line rather than
+     pushing the last one out of view. */
   .file-diff-foot {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--spacing-2);
     padding: var(--spacing-2) var(--spacing-3);
     border-top: 1px solid var(--color-border);
