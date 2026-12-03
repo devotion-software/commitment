@@ -119,6 +119,33 @@
     return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   }
 
+  // ── Keeping up with checks that are still running ──────────────────────────
+  /** How often to look again while any check is running. */
+  const WATCH_MS = 20_000;
+  const anyRunning = $derived(
+    running.length > 0 || items.some((i) => checksSummary(i.ci)?.tone === 'wait'),
+  );
+  $effect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(() => void watchTick(), WATCH_MS);
+    return () => clearInterval(timer);
+  });
+  async function watchTick() {
+    const item = current;
+    await store.load(true);
+    // Kept details take the list's fresh checks; the selected one's are
+    // fetched again (a pull request you're reviewing has none in the list).
+    for (const i of items) {
+      const m = more[keyOf(i)];
+      if (m && m !== 'loading' && i.ci) m.ci = i.ci;
+    }
+    if (!item) return;
+    const m = more[keyOf(item)];
+    if (!m || m === 'loading' || !m.ci?.checks.some((c) => c.status === 'pending')) return;
+    const fresh = await forge.getCiStatus(item.repoPath, item.pr.sourceBranch).catch(() => null);
+    if (fresh) m.ci = fresh;
+  }
+
   onMount(async () => {
     await store.load();
     // A refresh may have changed things: details are fetched afresh.

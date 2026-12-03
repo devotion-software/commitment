@@ -69,6 +69,26 @@
     if (list.length) untrack(() => void repo.loadPrRowInfo(list));
   });
 
+  // While any open pull request's checks are running, look again every so
+  // often, so rows and the details keep up without a Refresh.
+  const WATCH_MS = 15_000;
+  const anyRunning = $derived(
+    repo.pullRequests.some(
+      (p) =>
+        checksSummary(repo.prRowInfo[p.number]?.ci ?? null)?.tone === 'wait' ||
+        (p.number === repo.selectedPr?.number &&
+          !!repo.prCiStatus?.checks.some((c) => c.status === 'pending')),
+    ),
+  );
+  $effect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(
+      () => void repo.refreshRunningChecks(untrack(() => repo.pullRequests)),
+      WATCH_MS,
+    );
+    return () => clearInterval(timer);
+  });
+
   const origin = $derived(repo.remotes.find((r) => r.name === 'origin') ?? repo.remotes[0] ?? null);
   const forge = $derived((origin && forgeFromUrl(origin.url)) ?? 'the forge');
   const mine = $derived(new Set(accounts.accounts.map((a) => a.username.toLowerCase())));
@@ -254,9 +274,6 @@
     const reviewed = new Set(reviews.map((r) => r.author));
     for (const who of pr.requestedReviewers.filter((w) => !reviewed.has(w)))
       out.push({ tone: required ? 'info' : 'wait', text: `Waiting for a review from ${who}` });
-    for (const r of approvals) out.push({ tone: 'ok', text: `Approved by ${r.author}` });
-    if (checks.length && !failing.length && !running.length)
-      out.push({ tone: 'ok', text: 'All checks passed' });
     if (conflicts(pr) === false) out.push({ tone: 'ok', text: `No conflicts with ${target}` });
     const behind = details?.behindBy;
     if (behind === 0) out.push({ tone: 'ok', text: `Up to date with ${target}` });
@@ -264,6 +281,14 @@
       out.push({ tone: 'info', text: `${plural(behind, 'commit')} behind ${target}` });
     return out;
   });
+  const blockers = $derived(checklist.filter((i) => i.tone === 'bad' || i.tone === 'wait'));
+  /** What's fine, in one line under the blockers. */
+  const fine = $derived(
+    checklist
+      .filter((i) => i.tone === 'ok' || i.tone === 'info')
+      .map((i) => i.text)
+      .join(' · '),
+  );
   const toFix = $derived(checklist.filter((i) => i.tone === 'bad').length);
   const waiting = $derived(checklist.filter((i) => i.tone === 'wait').length);
   const isOpen = $derived(!!selected && selected.state !== 'merged' && selected.state !== 'closed');
@@ -537,10 +562,12 @@
                     <span class="when">{when(pr.updatedAt)}</span>
                   </span>
                   <span class="line2">
-                    <span class="meta">#{pr.number}</span>
-                    <span class="avatar" title={pr.author}>{initials(pr.author)}</span>
-                    <span class="branch mono">{pr.sourceBranch}</span>
-                    {#if cs}<span class="checks {cs.tone}">{cs.text}</span>{/if}
+                    <span class="meta">#{pr.number} · {pr.author}</span>
+                    <span class="meta mono branch-text" title={pr.sourceBranch}
+                      >{pr.sourceBranch}</span
+                    >
+                    <span class="grow"></span>
+                    {#if cs?.tone === 'ok'}<span class="checks ok">{cs.text}</span>{/if}
                     {#if pr.commentCount}
                       <span
                         class="meta"
@@ -554,7 +581,6 @@
                         <span class="del">−{d.deletions ?? 0}</span></span
                       >
                     {/if}
-                    {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
                   </span>
                 </button>
               {/each}
@@ -572,7 +598,6 @@
 
   {#if panels.details && selected}
     {@const pr = selected}
-    {@const p = pill(pr)}
     <aside
       class="detail"
       transition:panelSlide
@@ -580,11 +605,10 @@
       data-focus-region="detail"
     >
       <div class="detail-head">
+        <div class="detail-title">{pr.title}</div>
         <div class="head-line">
-          <span class="pill {p.tone}">{p.label}</span>
           <span class="meta">#{pr.number} · opened {when(pr.createdAt)} by {pr.author}</span>
         </div>
-        <div class="detail-title">{pr.title}</div>
         <div class="head-line">
           <span class="branch mono">{pr.sourceBranch}</span>
           <span class="meta">→</span>
@@ -610,24 +634,17 @@
 
       <div class="verdict" class:ok={mergeable || pr.state === 'merged'} class:bad={!!toFix}>
         <div class="verdict-line">{verdict}</div>
-        {#if checklist.length}
+        {#if blockers.length}
           <ul class="checklist">
-            {#each checklist as item (item.text)}
+            {#each blockers as item (item.text)}
               <li class={item.tone}>
-                <span class="mark" aria-hidden="true"
-                  >{item.tone === 'bad'
-                    ? '✕'
-                    : item.tone === 'wait'
-                      ? '◐'
-                      : item.tone === 'info'
-                        ? '·'
-                        : '✓'}</span
-                >
+                <span class="mark" aria-hidden="true">{item.tone === 'bad' ? '✕' : '◐'}</span>
                 {item.text}
               </li>
             {/each}
           </ul>
         {/if}
+        {#if fine}<p class="fine">{fine}</p>{/if}
       </div>
 
       {#if checks.length || details?.deployments?.length}
@@ -1089,7 +1106,6 @@
     gap: var(--spacing-2);
     min-width: 0;
   }
-  .line2,
   .head-line {
     flex-wrap: wrap;
   }
@@ -1240,6 +1256,18 @@
     flex-direction: column;
     gap: 4px;
     font-size: var(--font-size-sm);
+  }
+  .fine {
+    margin: 6px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .branch-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 1;
   }
   .checklist li {
     display: flex;

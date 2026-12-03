@@ -116,6 +116,41 @@ describe('My pull requests page', () => {
     expect(within(details).getByRole('button', { name: 'Open on GitLab' })).toBeInTheDocument();
   });
 
+  it('looks again while checks are running, until they finish', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const check = (status: string) => ({
+        name: 'e2e',
+        status,
+        url: null,
+        summary: null,
+        durationSecs: null,
+      });
+      const withCi = (status: string): MyPullRequests => ({
+        items: [{ ...data.items[0], ci: { state: status, checks: [check(status)] } }],
+        problems: [],
+      });
+      let answer = withCi('pending');
+      mockInvoke.mockImplementation(async (cmd: string) =>
+        cmd === 'my_pull_requests' ? answer : null,
+      );
+      render(MyPullRequestsPage, { props: { onOpen: vi.fn() } });
+      const row = await screen.findByRole('option', { name: /Squad lists/ });
+      expect(row).toHaveTextContent('1 running');
+      answer = withCi('success');
+      await vi.advanceTimersByTimeAsync(20_000);
+      await vi.waitFor(() => expect(row).toHaveTextContent('✓ 1 check passed'));
+      // Nothing running any more: no more looking.
+      const calls = mockInvoke.mock.calls.filter(([c]) => c === 'my_pull_requests').length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mockInvoke.mock.calls.filter(([c]) => c === 'my_pull_requests')).toHaveLength(calls);
+      // A background look doesn't put up the "checking" note.
+      expect(screen.queryByText('Checking your repositories…')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says so when there are none', async () => {
     mockInvoke.mockImplementation(async (cmd: string) =>
       cmd === 'my_pull_requests' ? { items: [], problems: [] } : null,

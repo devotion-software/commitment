@@ -16,16 +16,24 @@ class MyPrsStore {
   /** Unix seconds of the last successful load. */
   loadedAt = $state<number | null>(null);
 
-  async load(): Promise<void> {
-    if (this.loading) return;
-    this.loading = true;
-    this.error = null;
+  #busy = false;
+
+  /** `quiet`: a background refresh — no "checking" note, and a failure keeps
+   *  what's shown rather than putting up an error. */
+  async load(quiet = false): Promise<void> {
+    if (this.#busy) return;
+    this.#busy = true;
+    if (!quiet) {
+      this.loading = true;
+      this.error = null;
+    }
     try {
       this.data = await myPullRequests();
       this.loadedAt = Math.floor(Date.now() / 1000);
     } catch (e) {
-      this.error = errorMessage(e);
+      if (!quiet) this.error = errorMessage(e);
     } finally {
+      this.#busy = false;
       this.loading = false;
     }
   }

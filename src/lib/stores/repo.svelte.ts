@@ -1371,6 +1371,29 @@ export class RepoStore {
     await Promise.all([worker(), worker(), worker()]);
   }
 
+  /** Fetch the checks again for open PRs whose checks are still running (the
+   *  selected one's included), so their rows and details keep up. */
+  async refreshRunningChecks(prs: PullRequest[]): Promise<void> {
+    const runningIn = (c: CiStatus | null | undefined) =>
+      !!c?.checks.some((x) => x.status === 'pending');
+    const sel = this.selectedPr?.number;
+    const due = prs.filter(
+      (p) =>
+        runningIn(this.prRowInfo[p.number]?.ci) || (p.number === sel && runningIn(this.prCiStatus)),
+    );
+    await Promise.all(
+      due.map(async (pr) => {
+        const ci = await forge.getCiStatus(this.path, pr.sourceBranch).catch(() => undefined);
+        if (ci === undefined) return;
+        const row = this.prRowInfo[pr.number];
+        this.prRowInfo[pr.number] = { ci, details: row?.details ?? null };
+        const cached = this.prCache.get(pr.number);
+        if (cached) cached.ci = ci;
+        if (this.selectedPr?.number === pr.number) this.prCiStatus = ci;
+      }),
+    );
+  }
+
   /** Each PR's details as last loaded, so going back to one shows it at once
    *  (then refreshes it quietly). Not reactive: read only in selectPr. */
   private prCache = new Map<

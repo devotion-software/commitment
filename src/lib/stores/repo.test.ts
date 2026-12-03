@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { BranchInfo, BranchStats, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
+import type {
+  BranchInfo,
+  BranchStats,
+  FileDiff,
+  PullRequest,
+  RemoteInfo,
+  RepoStatus,
+} from '$lib/types';
 
 // Mock the git command layer so no real IPC happens.
 vi.mock('$lib/commands/git', () => ({
@@ -577,6 +584,29 @@ describe('RepoStore', () => {
     // First file auto-selected.
     expect(store.prSelectedFile).toBe('a.txt');
     expect(store.prCurrentDiff?.path).toBe('a.txt');
+  });
+
+  it('fetches checks again only for pull requests whose checks are still running', async () => {
+    const pr = (number: number) =>
+      ({ number, sourceBranch: `b${number}`, state: 'open' }) as unknown as PullRequest;
+    const check = (status: string) => ({
+      name: 'build',
+      status,
+      url: null,
+      summary: null,
+      durationSecs: null,
+    });
+    const store = new RepoStore('/repo');
+    store.prRowInfo = {
+      1: { ci: { state: 'pending', checks: [check('pending')] }, details: null },
+      2: { ci: { state: 'success', checks: [check('success')] }, details: null },
+    };
+    mockedForge.getCiStatus.mockClear();
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [check('success')] });
+    await store.refreshRunningChecks([pr(1), pr(2)]);
+    expect(mockedForge.getCiStatus).toHaveBeenCalledTimes(1);
+    expect(mockedForge.getCiStatus).toHaveBeenCalledWith('/repo', 'b1');
+    expect(store.prRowInfo[1].ci?.checks[0].status).toBe('success');
   });
 
   it('going back to a pull request shows it from the cache, refreshing it once it has aged', async () => {
