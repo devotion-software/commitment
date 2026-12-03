@@ -92,13 +92,28 @@ describe('My pull requests page', () => {
     const opened = onOpen.mock.calls[0][0] as MyPullRequest;
     expect(opened.repoPath).toBe('/r/fas');
     expect(opened.pr.number).toBe(42);
-    // Open on a row does the same.
-    await fireEvent.click(
-      within(screen.getByRole('option', { name: /Squad lists/ })).getByRole('button', {
-        name: 'Open',
-      }),
-    );
+    // The details panel's Open does the same for the selected one.
+    await fireEvent.click(screen.getByRole('option', { name: /Squad lists/ }));
+    const details = screen.getByRole('complementary', { name: 'Pull request details' });
+    await fireEvent.click(within(details).getByRole('button', { name: /Open in ifas/ }));
     expect((onOpen.mock.calls[1][0] as MyPullRequest).pr.number).toBe(115);
+  });
+
+  it('the details panel shows the selected one’s checks and reviews', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'my_pull_requests') return data;
+      if (cmd === 'get_pr_reviews')
+        return [
+          { author: 'sam', state: 'approved', body: '', submittedAt: '2026-12-02T10:00:00Z' },
+        ];
+      return null;
+    });
+    render(MyPullRequestsPage, { props: { onOpen: vi.fn() } });
+    const details = await screen.findByRole('complementary', { name: 'Pull request details' });
+    expect(within(details).getByText('Squad lists improvements')).toBeInTheDocument();
+    expect(within(details).getByText('e2e')).toBeInTheDocument();
+    expect(await within(details).findByText('sam approved')).toBeInTheDocument();
+    expect(within(details).getByRole('button', { name: 'Open on GitLab' })).toBeInTheDocument();
   });
 
   it('says so when there are none', async () => {

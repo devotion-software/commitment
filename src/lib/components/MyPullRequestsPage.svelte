@@ -1,16 +1,21 @@
 <!--
   My pull requests: your open pull requests across every saved repository,
   with their checks, and the ones waiting for your review. Fills the window
-  like the Repos page; Enter opens one in its repository's Pull requests view.
+  like the Repos page, with a details panel (⌘I) for the selected one; Enter
+  opens it in its repository's Pull requests view.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { open as openShell } from '@tauri-apps/plugin-shell';
-  import type { MyPullRequest } from '$lib/types';
+  import type { CiStatus, MyPullRequest, PrDetails, Review } from '$lib/types';
+  import * as forge from '$lib/commands/forge';
   import { useMyPrs } from '$lib/stores/myPrs.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
   import { checksSummary } from '$lib/util/checks';
   import { handleListKeydown } from '$lib/util/listNav';
+  import { panelSlide } from '$lib/util/motion';
   import { relTime } from '$lib/util/time';
+  import { forgeFromUrl, plural } from '$lib/util/wording';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 
@@ -27,15 +32,12 @@
   } = $props();
 
   const store = useMyPrs();
+  const panels = usePanels();
 
   const items = $derived(store.data?.items ?? []);
   const groups = $derived(
     [
-      {
-        id: 'author',
-        label: 'Yours',
-        items: items.filter((i) => i.role === 'author'),
-      },
+      { id: 'author', label: 'Yours', items: items.filter((i) => i.role === 'author') },
       {
         id: 'reviewer',
         label: 'Waiting for your review',
@@ -50,6 +52,7 @@
 
   let selected = $state(0);
   const at = $derived(Math.min(selected, Math.max(0, ordered.length - 1)));
+  const current = $derived(ordered[at] ?? null);
   let listEl = $state<HTMLElement>();
 
   function selectAt(i: number) {
@@ -68,14 +71,60 @@
     return { label: 'Open', tone: 'open' };
   }
 
-  function openOnForge(i: MyPullRequest) {
-    if (i.pr.webUrl) void openShell(i.pr.webUrl).catch(() => {});
+  function openOnForge(url: string | null | undefined) {
+    if (url) void openShell(url).catch(() => {});
+  }
+
+  // ── Details of the selected one, fetched once each and kept ──────────────
+  type More = { details: PrDetails | null; reviews: Review[]; ci: CiStatus | null };
+  let more = $state<Record<string, More | 'loading'>>({});
+
+  $effect(() => {
+    const item = current;
+    if (!item || !panels.details) return;
+    const key = keyOf(item);
+    if (more[key]) return;
+    more[key] = 'loading';
+    void Promise.all([
+      forge.getPrDetails(item.repoPath, item.pr.number).catch(() => null),
+      forge.getPrReviews(item.repoPath, item.pr.number).catch(() => []),
+      item.ci
+        ? Promise.resolve(item.ci)
+        : forge.getCiStatus(item.repoPath, item.pr.sourceBranch).catch(() => null),
+    ]).then(([details, reviews, ci]) => {
+      more[key] = { details, reviews: Array.isArray(reviews) ? reviews : [], ci };
+    });
+  });
+
+  const extra = $derived.by<More | null>(() => {
+    const m = current ? more[keyOf(current)] : undefined;
+    return m && m !== 'loading' ? m : null;
+  });
+  const ci = $derived(extra?.ci ?? current?.ci ?? null);
+  const checks = $derived((ci?.checks ?? []).filter((c) => c.status !== 'skipped'));
+  const failing = $derived(checks.filter((c) => c.status === 'failure'));
+  const running = $derived(checks.filter((c) => c.status === 'pending'));
+  const passed = $derived(checks.filter((c) => c.status === 'success'));
+  const forgeName = $derived(current ? (forgeFromUrl(current.pr.webUrl) ?? 'the web') : '');
+
+  function reviewWords(state: string): { text: string; tone: string } {
+    if (state === 'approved') return { text: 'approved', tone: 'ok' };
+    if (state === 'changes_requested') return { text: 'asked for changes', tone: 'bad' };
+    return { text: 'commented', tone: 'info' };
+  }
+
+  function duration(s: number): string {
+    if (s < 60) return `${s}s`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+    return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   }
 
   onMount(async () => {
     await store.load();
+    // A refresh may have changed things: details are fetched afresh.
+    more = {};
     await tick();
-    if (ordered.length) selectAt(0);
+    if (ordered.length) selectAt(Math.min(selected, ordered.length - 1));
   });
 </script>
 
@@ -93,124 +142,229 @@
   }}
 />
 
-<div class="page motion-rise" data-focus-region="my-prs">
-  <header class="head">
-    <h1>My pull requests</h1>
-    {#if store.data}<span class="count">{items.length}</span>{/if}
-    <span class="grow"></span>
-    {#if store.loading}
-      <span class="note">Checking your repositories…</span>
-    {:else if store.loadedAt}
-      <span class="note">Updated {relTime(store.loadedAt)}</span>
-    {/if}
-    <button class="btn ghost" disabled={store.loading} onclick={() => void store.load()}
-      >Refresh</button
-    >
-    {#if onBack && backName}
-      <button class="btn ghost" onclick={onBack}>
-        Back to {backName}
-        <Kbd single chord="Escape" />
-      </button>
-    {/if}
-  </header>
+<div class="page motion-rise">
+  <div class="main" data-focus-region="my-prs">
+    <header class="head">
+      <h1>My pull requests</h1>
+      {#if store.data}<span class="count">{items.length}</span>{/if}
+      <span class="grow"></span>
+      {#if store.loading}
+        <span class="note">Checking your repositories…</span>
+      {:else if store.loadedAt}
+        <span class="note">Updated {relTime(store.loadedAt)}</span>
+      {/if}
+      <button
+        class="btn ghost"
+        disabled={store.loading}
+        onclick={async () => {
+          await store.load();
+          more = {};
+        }}>Refresh</button
+      >
+      {#if onBack && backName}
+        <button class="btn ghost" onclick={onBack}>
+          Back to {backName}
+          <Kbd single chord="Escape" />
+        </button>
+      {/if}
+    </header>
 
-  {#if store.error}<ErrorMessage message={store.error} />{/if}
+    {#if store.error}<ErrorMessage message={store.error} />{/if}
 
-  {#if !store.data && store.loading}
-    <p class="empty">Looking through your saved repositories for pull requests…</p>
-  {:else if store.data && !items.length}
-    <p class="empty">
-      No open pull requests of yours, and none waiting for your review, in your saved repositories.
-    </p>
-  {:else}
-    <div
-      class="list"
-      role="listbox"
-      aria-label="My pull requests"
-      tabindex="-1"
-      bind:this={listEl}
-      onkeydown={(e) =>
-        handleListKeydown(e, {
-          count: ordered.length,
-          index: at,
-          select: selectAt,
-          activate: (i) => ordered[i] && onOpen(ordered[i]),
-        })}
-    >
-      {#each groups as g (g.id)}
-        <div class="group-label" role="presentation">{g.label} · {g.items.length}</div>
-        <section class="card" role="presentation">
-          {#each g.items as item (keyOf(item))}
-            {@const i = indexOf.get(keyOf(item)) ?? -1}
-            {@const p = pill(item)}
-            {@const cs = checksSummary(item.ci)}
-            <div
-              class="row"
-              role="option"
-              aria-selected={at === i}
-              data-nav-index={i}
-              tabindex={at === i ? 0 : -1}
-              onclick={() => (selected = i)}
-              ondblclick={() => onOpen(item)}
-              onkeydown={() => {}}
-            >
-              <span class="line1">
-                <span class="pill {p.tone}">{p.label}</span>
-                <span class="title">{item.pr.title}</span>
-                <span class="when">{since(item.pr.updatedAt)}</span>
-              </span>
-              <span class="line2">
-                <span class="repo">{item.repoName}</span>
-                <span class="meta">#{item.pr.number}</span>
-                <span class="branch mono">{item.pr.sourceBranch} → {item.pr.targetBranch}</span>
-                {#if cs}
-                  <span class="checks {cs.tone}">{cs.text}</span>
-                {:else if item.role === 'author'}
-                  <span class="meta">No checks</span>
-                {:else}
-                  <span class="meta">by {item.pr.author}</span>
-                {/if}
-                <span class="grow"></span>
-                <button
-                  class="mini"
-                  tabindex="-1"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    onOpen(item);
-                  }}>Open</button
-                >
-                {#if item.pr.webUrl}
-                  <button
-                    class="mini"
-                    tabindex="-1"
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      openOnForge(item);
-                    }}>On the web</button
-                  >
-                {/if}
-              </span>
-            </div>
-          {/each}
-        </section>
-      {/each}
-    </div>
-  {/if}
-
-  {#if store.data?.problems.length}
-    <section class="problems">
-      <h2>Couldn’t check</h2>
-      <ul>
-        {#each store.data.problems as pr (pr.repoPath)}
-          <li><strong>{pr.repoName}</strong> — {pr.message}</li>
+    {#if !store.data && store.loading}
+      <p class="empty">Looking through your saved repositories for pull requests…</p>
+    {:else if store.data && !items.length}
+      <p class="empty">
+        No open pull requests of yours, and none waiting for your review, in your saved
+        repositories.
+      </p>
+    {:else}
+      <div
+        class="list"
+        role="listbox"
+        aria-label="My pull requests"
+        tabindex="-1"
+        bind:this={listEl}
+        onkeydown={(e) =>
+          handleListKeydown(e, {
+            count: ordered.length,
+            index: at,
+            select: selectAt,
+            activate: (i) => ordered[i] && onOpen(ordered[i]),
+          })}
+      >
+        {#each groups as g (g.id)}
+          <div class="group-label" role="presentation">{g.label} · {g.items.length}</div>
+          <section class="card" role="presentation">
+            {#each g.items as item (keyOf(item))}
+              {@const i = indexOf.get(keyOf(item)) ?? -1}
+              {@const p = pill(item)}
+              {@const cs = checksSummary(item.ci)}
+              <div
+                class="row"
+                role="option"
+                aria-selected={at === i}
+                data-nav-index={i}
+                tabindex={at === i ? 0 : -1}
+                onclick={() => (selected = i)}
+                ondblclick={() => onOpen(item)}
+                onkeydown={() => {}}
+              >
+                <span class="line1">
+                  <span class="pill {p.tone}">{p.label}</span>
+                  <span class="title">{item.pr.title}</span>
+                  <span class="when">{since(item.pr.updatedAt)}</span>
+                </span>
+                <span class="line2">
+                  <span class="repo">{item.repoName}</span>
+                  <span class="meta">#{item.pr.number}</span>
+                  <span class="branch mono">{item.pr.sourceBranch} → {item.pr.targetBranch}</span>
+                  {#if cs}
+                    <span class="checks {cs.tone}">{cs.text}</span>
+                  {:else if item.role === 'author'}
+                    <span class="meta">No checks</span>
+                  {:else}
+                    <span class="meta">by {item.pr.author}</span>
+                  {/if}
+                </span>
+              </div>
+            {/each}
+          </section>
         {/each}
-      </ul>
-    </section>
+      </div>
+    {/if}
+
+    {#if store.data?.problems.length}
+      <section class="problems">
+        <h2>Couldn’t check</h2>
+        <ul>
+          {#each store.data.problems as pr (pr.repoPath)}
+            <li><strong>{pr.repoName}</strong> — {pr.message}</li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  </div>
+
+  {#if panels.details && current}
+    {@const pr = current.pr}
+    {@const p = pill(current)}
+    {@const d = extra?.details ?? null}
+    <aside
+      class="detail"
+      transition:panelSlide
+      aria-label="Pull request details"
+      data-focus-region="detail"
+    >
+      <div class="detail-head">
+        <div class="head-line">
+          <span class="pill {p.tone}">{p.label}</span>
+          <span class="meta">{current.repoName} #{pr.number} · by {pr.author}</span>
+        </div>
+        <div class="detail-title">{pr.title}</div>
+        <div class="head-line">
+          <span class="branch mono">{pr.sourceBranch}</span>
+          <span class="meta">→</span>
+          <span class="branch mono">{pr.targetBranch}</span>
+        </div>
+        {#if d || pr.labels.length}
+          <div class="head-line">
+            {#if d?.commits != null}<span class="meta">{plural(d.commits, 'commit')}</span>{/if}
+            {#if d?.changedFiles != null}<span class="meta">{plural(d.changedFiles, 'file')}</span
+              >{/if}
+            {#if d?.additions != null}
+              <span class="meta"
+                ><span class="add">+{d.additions}</span>
+                <span class="del">−{d.deletions ?? 0}</span></span
+              >
+            {/if}
+            {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
+          </div>
+        {/if}
+      </div>
+
+      <div class="section-label">Checks</div>
+      <div class="block">
+        {#if !checks.length}
+          <p class="quiet">{extra || current.ci ? 'No checks ran.' : 'Loading…'}</p>
+        {/if}
+        {#each [...failing, ...running] as c (c.name)}
+          <div class="check">
+            <span class="mark {c.status === 'failure' ? 'bad' : 'wait'}"
+              >{c.status === 'failure' ? '✕' : '◐'}</span
+            >
+            <span class="grow check-text">
+              <span>{c.name}</span>
+              <span class="quote"
+                >{c.summary ?? (c.status === 'failure' ? 'Failing' : 'In progress')}</span
+              >
+            </span>
+            {#if c.durationSecs != null}<span class="meta">{duration(c.durationSecs)}</span>{/if}
+            {#if c.url}<button class="link" onclick={() => openOnForge(c.url)}>Logs</button>{/if}
+          </div>
+        {/each}
+        {#if passed.length}
+          <div class="check">
+            <span class="mark ok">✓</span>
+            <span class="grow"
+              >{failing.length || running.length
+                ? `+ ${passed.length} more`
+                : plural(passed.length, 'check')}
+              passed: {passed.map((c) => c.name).join(', ')}</span
+            >
+          </div>
+        {/if}
+      </div>
+
+      <div class="section-label">Reviews</div>
+      <div class="block">
+        {#if !extra}
+          <p class="quiet">Loading…</p>
+        {:else if !extra.reviews.length && !pr.requestedReviewers.length}
+          <p class="quiet">No reviews yet.</p>
+        {/if}
+        {#each extra?.reviews ?? [] as r (r.author + r.submittedAt)}
+          {@const w = reviewWords(r.state)}
+          <div class="check">
+            <span class="mark {w.tone}">{w.tone === 'ok' ? '✓' : w.tone === 'bad' ? '✕' : '·'}</span
+            >
+            <span class="grow">{r.author} {w.text}</span>
+            <span class="meta">{since(r.submittedAt)}</span>
+          </div>
+        {/each}
+        {#each pr.requestedReviewers as who (who)}
+          <div class="check">
+            <span class="mark wait">◐</span>
+            <span class="grow">{who} hasn’t reviewed yet</span>
+          </div>
+        {/each}
+      </div>
+
+      {#if pr.body.trim()}
+        <div class="section-label">Description</div>
+        <div class="block body">{pr.body}</div>
+      {/if}
+
+      <div class="actions">
+        <button class="act primary" onclick={() => onOpen(current)}>
+          <span>Open in {current.repoName}</span><Kbd single chord="Enter" />
+        </button>
+        {#if pr.webUrl}
+          <button class="act" onclick={() => openOnForge(pr.webUrl)}>Open on {forgeName}</button>
+        {/if}
+      </div>
+    </aside>
   {/if}
 </div>
 
 <style>
   .page {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+  }
+  .main {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
@@ -238,6 +392,43 @@
     flex: 1;
     min-width: 0;
   }
+
+  /* The Repos page's buttons. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-height);
+    padding: 0 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+  }
+  .btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-text-secondary);
+  }
+  .btn.ghost:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+
   .empty {
     margin: var(--spacing-8) auto;
     max-width: 420px;
@@ -251,13 +442,16 @@
     gap: var(--spacing-2);
     outline: none;
   }
-  .group-label {
-    margin-top: var(--spacing-2);
+  .group-label,
+  .section-label {
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
     color: var(--color-text-tertiary);
     text-transform: uppercase;
     letter-spacing: 0.04em;
+  }
+  .group-label {
+    margin-top: var(--spacing-2);
   }
   .card {
     display: flex;
@@ -279,11 +473,15 @@
     border-top: 1px solid var(--color-border);
   }
   .line1,
-  .line2 {
+  .line2,
+  .head-line {
     display: flex;
     align-items: center;
     gap: var(--spacing-2);
     min-width: 0;
+  }
+  .head-line {
+    flex-wrap: wrap;
   }
   .title {
     flex: 1;
@@ -344,14 +542,6 @@
   .checks.wait {
     color: var(--color-warning-text);
   }
-  .mini {
-    flex-shrink: 0;
-    opacity: 0;
-  }
-  .row:hover .mini,
-  .row[aria-selected='true'] .mini {
-    opacity: 1;
-  }
 
   .problems h2 {
     font-size: var(--font-size-sm);
@@ -363,5 +553,145 @@
     padding-left: var(--spacing-4);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+
+  /* Details: as in a repository's Pull requests view. */
+  .detail {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 420px;
+    max-width: 45%;
+    overflow: auto;
+    background: var(--color-bg-secondary);
+    border-left: 1px solid var(--color-border);
+  }
+  .detail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .detail-title {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+  }
+  .label-tag {
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-active);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
+  }
+  .add {
+    color: var(--color-success-text);
+  }
+  .del {
+    color: var(--color-danger-text);
+  }
+  .section-label {
+    padding: 16px 20px 6px;
+  }
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 20px;
+    font-size: var(--font-size-sm);
+  }
+  .quiet {
+    margin: 0;
+    color: var(--color-text-muted);
+  }
+  .check {
+    display: flex;
+    align-items: baseline;
+    gap: var(--spacing-2);
+  }
+  .check-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .quote {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+  }
+  .mark {
+    flex-shrink: 0;
+    width: 12px;
+    text-align: center;
+  }
+  .mark.ok {
+    color: var(--color-success-text);
+  }
+  .mark.bad {
+    color: var(--color-danger-text);
+  }
+  .mark.wait {
+    color: var(--color-warning-text);
+  }
+  .mark.info {
+    color: var(--color-text-muted);
+  }
+  .link {
+    flex-shrink: 0;
+    color: var(--color-accent);
+    font-size: var(--font-size-sm);
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--color-text-secondary);
+    max-height: 240px;
+    overflow: auto;
+  }
+
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: auto;
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--color-border);
+    position: sticky;
+    bottom: 0;
+    background: transparent;
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+  .act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-2);
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-control);
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-medium);
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
+  }
+  .act:hover {
+    background: var(--color-bg-hover);
+  }
+  .act:active {
+    transform: scale(0.97);
+  }
+  .act.primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-text-on-accent);
+  }
+  .act.primary:hover {
+    background: var(--color-accent-hover);
   }
 </style>
