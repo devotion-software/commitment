@@ -159,6 +159,18 @@ describe('E2E: settings page', () => {
     expect(run).toHaveBeenCalled();
   });
 
+  it('Accounts explains how to register the OAuth application, for GitHub and GitLab', async () => {
+    render(SettingsDialog, { props: { open: true, section: 'accounts' } });
+    const help = await screen.findByText(/How to register the OAuth application on github.com/);
+    const details = help.closest('details')!;
+    expect(details).toHaveTextContent('Enable Device Flow');
+    expect(details).toHaveTextContent('Authorization callback URL');
+    expect(details.querySelector('a')).toHaveAttribute(
+      'href',
+      'https://github.com/settings/applications/new',
+    );
+  });
+
   it('shows the app version on the About section', async () => {
     render(SettingsDialog, { props: { open: true } });
     await fireEvent.click(screen.getByRole('button', { name: 'About' }));

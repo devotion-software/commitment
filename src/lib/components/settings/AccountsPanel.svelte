@@ -294,6 +294,7 @@
             </div>
           </div>
         {/if}
+        {@render oauthHelp()}
       {/if}
     </div>
 
@@ -423,6 +424,101 @@
     </details>
   </section>
 </div>
+
+<!-- How to register the OAuth application "Sign in" needs, for the provider
+     and host chosen above: where to go, what to fill in, what to copy back. -->
+{#snippet oauthHelp()}
+  {@const host = oauthHost.trim() || DEFAULT_HOSTS[oauthProvider]}
+  <details class="oauth-help" open={!canOAuth}>
+    <summary>How to register the OAuth application on {host}</summary>
+    {#if canOAuth}
+      <p class="oauth-note">
+        Sign-in to {host} is already set up: this is only needed to use an OAuth application of your own.
+        Its ID then replaces the current one {isSelfHosted
+          ? 'under Self-hosted OAuth apps below'
+          : `via VITE_${oauthProvider.toUpperCase()}_OAUTH_CLIENT_ID`}.
+      </p>
+    {/if}
+    {#if oauthProvider === 'github'}
+      <ol>
+        <li>
+          Open <a href="https://{host}/settings/applications/new" target="_blank" rel="noreferrer"
+            >{host}/settings/applications/new</a
+          >
+          (for an organisation: its
+          <em>Settings › Developer settings › OAuth Apps › New OAuth App</em>).
+        </li>
+        <li>
+          Fill in:
+          <dl class="oauth-fields">
+            <dt>Application name</dt>
+            <dd>Commitment</dd>
+            <dt>Homepage URL</dt>
+            <dd>Any URL, e.g. <code>https://{host}</code></dd>
+            <dt>Authorization callback URL</dt>
+            <dd>
+              <code>http://127.0.0.1</code> — required by the form, but not used: Commitment signs in
+              with a code instead of a redirect
+            </dd>
+            <dt>Enable Device Flow</dt>
+            <dd><strong>Tick it</strong> — sign-in doesn't work without it</dd>
+          </dl>
+        </li>
+        <li>Click <em>Register application</em>.</li>
+        <li>
+          Copy the <strong>Client ID</strong> and paste it into the client ID field above. Don't generate
+          a client secret: none is needed.
+        </li>
+      </ol>
+      <p class="oauth-note">
+        Commitment asks for the <code>repo</code> and <code>read:user</code> scopes when you sign in.
+      </p>
+    {:else}
+      <ol>
+        <li>
+          Open <a
+            href="https://{host}/-/user_settings/applications"
+            target="_blank"
+            rel="noreferrer">{host}/-/user_settings/applications</a
+          >
+          (<em>Preferences › Applications</em>; an administrator can use
+          <em>Admin › Applications</em>
+          for the whole instance) and click <em>Add new application</em>.
+        </li>
+        <li>
+          Fill in:
+          <dl class="oauth-fields">
+            <dt>Name</dt>
+            <dd>Commitment</dd>
+            <dt>Redirect URI</dt>
+            <dd>
+              <code>http://127.0.0.1</code> — required by the form, but not used: Commitment signs in
+              with a code instead of a redirect
+            </dd>
+            <dt>Confidential</dt>
+            <dd><strong>Untick it</strong> — Commitment can't keep a secret</dd>
+            <dt>Scopes</dt>
+            <dd>Tick <code>api</code> and <code>read_user</code></dd>
+          </dl>
+        </li>
+        <li>Click <em>Save application</em>.</li>
+        <li>
+          Copy the <strong>Application ID</strong> (not the secret) and paste it into the client ID field
+          above.
+        </li>
+      </ol>
+      <p class="oauth-note">
+        Sign-in uses GitLab's device authorization grant, which needs a recent GitLab (17.x).
+      </p>
+    {/if}
+    {#if !isSelfHosted}
+      <p class="oauth-note">
+        For builds of the app, the ID can be built in instead, with
+        <code>VITE_{oauthProvider.toUpperCase()}_OAUTH_CLIENT_ID</code> in <code>.env</code>.
+      </p>
+    {/if}
+  </details>
+{/snippet}
 
 <style>
   .accounts-panel {
@@ -596,6 +692,46 @@
   }
   details {
     margin-top: var(--spacing-2);
+  }
+  .oauth-help {
+    margin-top: var(--spacing-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .oauth-help ol {
+    margin: var(--spacing-2) 0 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    line-height: 1.5;
+  }
+  .oauth-help a {
+    color: var(--color-accent-text);
+  }
+  .oauth-help code {
+    font-family: var(--font-family-mono);
+    font-size: 0.95em;
+    padding: 0 4px;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-hover);
+  }
+  .oauth-fields {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px var(--spacing-3);
+    margin: 6px 0 0;
+  }
+  .oauth-fields dt {
+    color: var(--color-text-primary);
+    font-weight: var(--font-weight-medium);
+  }
+  .oauth-fields dd {
+    margin: 0;
+  }
+  .oauth-note {
+    margin: var(--spacing-2) 0 0;
+    color: var(--color-text-muted);
   }
   summary {
     cursor: pointer;
