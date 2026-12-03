@@ -577,6 +577,48 @@ describe('RepoStore', () => {
     expect(store.prCurrentDiff?.path).toBe('a.txt');
   });
 
+  it('going back to a pull request shows it from the cache, refreshing it once it has aged', async () => {
+    mockedForge.getPrComments.mockResolvedValue([]);
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'pending', checks: [] });
+    mockedForge.getPrDiff.mockResolvedValue([]);
+    const store = new RepoStore('/repo');
+    const pr = (number: number) => ({
+      number,
+      title: 'T',
+      state: 'open',
+      author: 'me',
+      sourceBranch: `b${number}`,
+      targetBranch: 'main',
+      webUrl: 'u',
+      draft: false,
+      body: '',
+      createdAt: '',
+      updatedAt: '',
+      labels: [],
+      requestedReviewers: [],
+      commentCount: null,
+      hasConflicts: null,
+    });
+    await store.selectPr(pr(1));
+    await store.selectPr(pr(2));
+    mockedForge.getCiStatus.mockClear();
+    // Straight back: shown from the cache, nothing fetched.
+    await store.selectPr(pr(1));
+    expect(store.prCiStatus?.state).toBe('pending');
+    expect(store.prDiffLoading).toBe(false);
+    expect(mockedForge.getCiStatus).not.toHaveBeenCalled();
+    // Later: shown at once, then refreshed in the background.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 60_000);
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [] });
+    const done = store.selectPr(pr(2));
+    expect(store.prCiStatus?.state).toBe('pending');
+    expect(store.prDiffLoading).toBe(false);
+    await done;
+    expect(store.prCiStatus?.state).toBe('success');
+    vi.useRealTimers();
+  });
+
   it('setNotifications persists the opt-in', async () => {
     const store = new RepoStore('/repo');
     await store.setNotifications(true);

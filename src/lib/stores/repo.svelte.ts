@@ -68,6 +68,9 @@ export interface CommitDetail {
   signature: import('$lib/types').SignatureStatus | null;
 }
 
+/** How long a pull request's cached details count as fresh. */
+const PR_FRESH_MS = 30_000;
+
 function errorMessage(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) {
     return String((e as AppError).message);
@@ -1295,7 +1298,7 @@ export class RepoStore {
     try {
       this.pullRequests = await forge.listPullRequests(this.path);
       this.prNeedsAccount = false;
-      this.prRowInfo = {};
+      // Rows keep their last checks and size while fresh ones load.
       this.prSyncedAt = Math.floor(Date.now() / 1000);
       this.prOther = { merged: null, closed: null };
     } catch (e) {
@@ -1328,7 +1331,9 @@ export class RepoStore {
 
   /** Checks and size for each open PR row, a few at a time. */
   async loadPrRowInfo(prs: PullRequest[]): Promise<void> {
-    const queue = prs.filter((p) => !this.prRowInfo[p.number]);
+    const now = Date.now();
+    const queue = prs.filter((p) => now - (this.prRowAt.get(p.number) ?? 0) > PR_FRESH_MS);
+    for (const p of queue) this.prRowAt.set(p.number, now);
     const worker = async () => {
       for (let pr = queue.shift(); pr; pr = queue.shift()) {
         const [ci, details] = await Promise.all([
@@ -1342,16 +1347,47 @@ export class RepoStore {
     await Promise.all([worker(), worker(), worker()]);
   }
 
-  /** Select a PR and load its comments, CI status and file diff. */
+  /** Each PR's details as last loaded, so going back to one shows it at once
+   *  (then refreshes it quietly). Not reactive: read only in selectPr. */
+  private prCache = new Map<
+    number,
+    {
+      comments: ReviewComment[];
+      ci: CiStatus | null;
+      diffs: FileDiff[];
+      reviews: Review[];
+      details: PrDetails | null;
+      at: number;
+    }
+  >();
+
+  /** When each row's checks and size were last asked for. */
+  private prRowAt = new Map<number, number>();
+
+  /** Select a PR and load its comments, CI status and file diff — from the
+   *  cache straight away when it's been shown before, refreshed in the
+   *  background once that copy is more than a few seconds old. */
   async selectPr(pr: PullRequest): Promise<void> {
     this.selectedPr = pr;
-    this.prComments = [];
-    this.prCiStatus = null;
-    this.prReviews = [];
-    this.prDetails = null;
-    this.prDiffs = [];
-    this.prSelectedFile = null;
-    this.prDiffLoading = true;
+    const cached = this.prCache.get(pr.number);
+    if (cached) {
+      this.prComments = cached.comments;
+      this.prCiStatus = cached.ci;
+      this.prReviews = cached.reviews;
+      this.prDetails = cached.details;
+      this.prDiffs = cached.diffs;
+      this.prSelectedFile = cached.diffs[0]?.path ?? null;
+      this.prDiffLoading = false;
+      if (Date.now() - cached.at < PR_FRESH_MS) return;
+    } else {
+      this.prComments = [];
+      this.prCiStatus = null;
+      this.prReviews = [];
+      this.prDetails = null;
+      this.prDiffs = [];
+      this.prSelectedFile = null;
+      this.prDiffLoading = true;
+    }
     try {
       const [comments, ci, diffs, reviews, details] = await Promise.all([
         forge.getPrComments(this.path, pr.number),
@@ -1360,18 +1396,22 @@ export class RepoStore {
         (async () => forge.getPrReviews(this.path, pr.number))().catch(() => []),
         (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
       ]);
+      this.prCache.set(pr.number, { comments, ci, diffs, reviews, details, at: Date.now() });
+      if (details) this.prRowInfo[pr.number] = { ci, details };
       if (this.selectedPr?.number !== pr.number) return;
       this.prComments = comments;
       this.prReviews = reviews;
       this.prDetails = details;
-      if (details) this.prRowInfo[pr.number] = { ci, details };
       this.prCiStatus = ci;
+      // A background refresh keeps the file you're looking at.
+      const keep = cached && diffs.some((d) => d.path === this.prSelectedFile);
       this.prDiffs = diffs;
-      this.prSelectedFile = diffs[0]?.path ?? null;
+      if (!keep) this.prSelectedFile = diffs[0]?.path ?? null;
     } catch (e) {
-      this.error = errorMessage(e);
+      // With a cached copy showing, a failed refresh isn't worth an error.
+      if (!cached) this.error = errorMessage(e);
     } finally {
-      this.prDiffLoading = false;
+      if (this.selectedPr?.number === pr.number) this.prDiffLoading = false;
     }
   }
 
@@ -1397,6 +1437,8 @@ export class RepoStore {
     try {
       await forge.postPrComment(this.path, number, body);
       this.prComments = await forge.getPrComments(this.path, number);
+      const cached = this.prCache.get(number);
+      if (cached) cached.comments = this.prComments;
     } catch (e) {
       this.error = errorMessage(e);
       throw e;
@@ -1416,6 +1458,8 @@ export class RepoStore {
   private async refreshPrDetails(number: number): Promise<void> {
     try {
       const d = await forge.getPrDetails(this.path, number);
+      const cached = this.prCache.get(number);
+      if (cached) cached.details = d;
       if (this.selectedPr?.number === number) this.prDetails = d;
     } catch {
       // Keep what's shown.
@@ -1469,6 +1513,8 @@ export class RepoStore {
       this.prCiStatus = await forge
         .getCiStatus(this.path, pr.sourceBranch)
         .catch(() => this.prCiStatus);
+      const cached = this.prCache.get(pr.number);
+      if (cached) cached.ci = this.prCiStatus;
     } catch (e) {
       this.error = errorMessage(e);
       throw e;
