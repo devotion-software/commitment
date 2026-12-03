@@ -99,6 +99,7 @@ pub fn run() {
             commands::git::add_remote,
             commands::git::fetch,
             commands::git::pull,
+            commands::git::pull_branch,
             commands::git::push,
             // History / graph
             commands::history::get_commit_graph,

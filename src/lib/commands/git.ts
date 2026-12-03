@@ -284,6 +284,20 @@ export function contributors(path: string): Promise<Contributor[]> {
 }
 
 /** Push any local branch (Branches › Publish), setting its upstream. */
+/** What updating a branch that isn't checked out from its remote did. */
+export type BranchPullOutcome =
+  | { kind: 'upToDate' }
+  | { kind: 'fastForwarded'; commits: number }
+  | { kind: 'diverged'; ahead: number; behind: number }
+  | { kind: 'noUpstream' }
+  | { kind: 'checkedOut'; path: string };
+
+/** Update local branch `branch` (not checked out) from its remote branch,
+ *  leaving the current branch and working tree alone. */
+export function pullBranch(path: string, branch: string): Promise<BranchPullOutcome> {
+  return invoke<BranchPullOutcome>('pull_branch', { path, branch });
+}
+
 export function pushBranch(path: string, remote: string, branch: string): Promise<void> {
   return invoke('push_branch', { path, remote, branch });
 }

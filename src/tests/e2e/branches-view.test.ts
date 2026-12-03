@@ -189,6 +189,26 @@ describe('BranchesView', () => {
     expect(screen.queryByText('main', { selector: '.name' })).toBeNull();
   });
 
+  it('pulls a branch you are not on from GitHub, without switching to it', async () => {
+    const repo = setup();
+    vi.spyOn(repo, 'loadBranchStats').mockResolvedValue();
+    const pull = vi
+      .spyOn(repo, 'pullBranch')
+      .mockResolvedValue({ kind: 'fastForwarded', commits: 3 });
+    const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+    await fireEvent.click(row('fix/cart'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Pull from GitHub/ }));
+    expect(pull).toHaveBeenCalledWith('fix/cart');
+    expect(checkout).not.toHaveBeenCalled();
+    // Not offered for the current branch (the usual Pull does that), nor a
+    // branch that isn't on GitHub.
+    await fireEvent.click(row('feature/checkout'));
+    expect(within(panel).queryByRole('button', { name: /Pull from GitHub/ })).toBeNull();
+    await fireEvent.click(row('spike/apple-pay'));
+    expect(within(panel).queryByRole('button', { name: /Pull from GitHub/ })).toBeNull();
+  });
+
   it("copies a branch's name: its button, or ⌘⇧C for the selected branch", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

@@ -23,6 +23,68 @@ pub enum PullOutcome {
     Conflicts,
 }
 
+/// Outcome of updating a branch that isn't checked out from its remote
+/// branch ([`pull_branch`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BranchPullOutcome {
+    /// It already has everything on its remote branch.
+    UpToDate,
+    /// Moved forward to its remote branch, taking `commits` new commits.
+    FastForwarded { commits: usize },
+    /// Both it and its remote branch have commits the other lacks: combining
+    /// them needs a merge or rebase, which needs a checkout.
+    #[serde(rename_all = "camelCase")]
+    Diverged { ahead: usize, behind: usize },
+    /// It doesn't track a remote branch.
+    NoUpstream,
+    /// It's checked out (here or in another worktree): pull it there instead,
+    /// so that checkout's files stay in step with it.
+    CheckedOut { path: String },
+}
+
+/// Update local branch `branch_name` from its remote branch without checking
+/// it out, leaving the current branch and the working tree alone: fetch its
+/// remote, then fast-forward the branch when that's all it takes.
+pub fn pull_branch(
+    repo: &Repository,
+    branch_name: &str,
+    creds: RemoteCreds,
+) -> Result<BranchPullOutcome, CommitmentError> {
+    if let Some((path, _)) = crate::git::branch_stats::checkouts(repo).get(branch_name) {
+        return Ok(BranchPullOutcome::CheckedOut { path: path.clone() });
+    }
+    let ref_name = format!("refs/heads/{branch_name}");
+    let upstream_ref = match repo.branch_upstream_name(&ref_name) {
+        Ok(name) => name.as_str().unwrap_or_default().to_string(),
+        Err(_) => return Ok(BranchPullOutcome::NoUpstream),
+    };
+    let remote_name = repo.branch_upstream_remote(&ref_name)?;
+    let remote_name = remote_name.as_str().unwrap_or("origin").to_string();
+    fetch(repo, &remote_name, creds)?;
+
+    let local = repo.refname_to_id(&ref_name)?;
+    let Ok(remote_tip) = repo.refname_to_id(&upstream_ref) else {
+        // The remote branch is gone.
+        return Ok(BranchPullOutcome::NoUpstream);
+    };
+    if local == remote_tip {
+        return Ok(BranchPullOutcome::UpToDate);
+    }
+    let (ahead, behind) = repo.graph_ahead_behind(local, remote_tip)?;
+    if behind == 0 {
+        return Ok(BranchPullOutcome::UpToDate);
+    }
+    if ahead > 0 {
+        return Ok(BranchPullOutcome::Diverged { ahead, behind });
+    }
+    repo.find_reference(&ref_name)?.set_target(
+        remote_tip,
+        &format!("pull: fast-forward {branch_name} to {upstream_ref}"),
+    )?;
+    Ok(BranchPullOutcome::FastForwarded { commits: behind })
+}
+
 /// List configured remotes with their fetch URLs.
 pub fn list_remotes(repo: &Repository) -> Result<Vec<RemoteInfo>, CommitmentError> {
     let mut out = Vec::new();
@@ -270,6 +332,89 @@ mod tests {
     }
 
     /// End-to-end offline sync: clone → commit upstream → fetch/pull → push.
+    #[test]
+    fn pulls_a_branch_that_isnt_checked_out() {
+        let (_up_tmp, up_path) = init_repo();
+        let up = Repository::open(&up_path).unwrap();
+        commit_file(&up, "a.txt", "one\n", "first");
+        let first = up.head().unwrap().peel_to_commit().unwrap();
+        up.branch("side", &first, false).unwrap();
+
+        let clone_tmp = tempfile::tempdir().unwrap();
+        let repo = Repository::clone(&format!("file://{up_path}"), clone_tmp.path()).unwrap();
+        let main = repo.head().unwrap().shorthand().unwrap().to_string();
+        let origin_side = repo
+            .find_branch("origin/side", git2::BranchType::Remote)
+            .unwrap()
+            .get()
+            .peel_to_commit()
+            .unwrap();
+        let mut side = repo.branch("side", &origin_side, false).unwrap();
+        side.set_upstream(Some("origin/side")).unwrap();
+        let head_before = repo.head().unwrap().target().unwrap();
+
+        // Nothing new yet.
+        assert_eq!(
+            pull_branch(&repo, "side", None).unwrap(),
+            BranchPullOutcome::UpToDate
+        );
+
+        // Two new commits on the remote's side branch: fast-forwarded, while
+        // the checked-out branch and its files stay put.
+        up.set_head("refs/heads/side").unwrap();
+        commit_file(&up, "b.txt", "two\n", "second");
+        commit_file(&up, "c.txt", "three\n", "third");
+        assert_eq!(
+            pull_branch(&repo, "side", None).unwrap(),
+            BranchPullOutcome::FastForwarded { commits: 2 }
+        );
+        assert_eq!(
+            repo.refname_to_id("refs/heads/side").unwrap(),
+            up.head().unwrap().target().unwrap()
+        );
+        assert_eq!(repo.head().unwrap().target().unwrap(), head_before);
+        assert!(!repo.workdir().unwrap().join("b.txt").exists());
+
+        // A local commit on side plus another remote one: diverged, untouched.
+        let tip = repo
+            .find_reference("refs/heads/side")
+            .unwrap()
+            .peel_to_commit()
+            .unwrap();
+        let sig = crate::git::test_support::sig();
+        let local = repo
+            .commit(
+                Some("refs/heads/side"),
+                &sig,
+                &sig,
+                "local",
+                &tip.tree().unwrap(),
+                &[&tip],
+            )
+            .unwrap();
+        commit_file(&up, "d.txt", "four\n", "fourth");
+        assert_eq!(
+            pull_branch(&repo, "side", None).unwrap(),
+            BranchPullOutcome::Diverged {
+                ahead: 1,
+                behind: 1
+            }
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/side").unwrap(), local);
+
+        // The checked-out branch is pulled the usual way instead.
+        assert!(matches!(
+            pull_branch(&repo, &main, None).unwrap(),
+            BranchPullOutcome::CheckedOut { .. }
+        ));
+        // A branch with no remote branch.
+        repo.branch("solo", &tip, false).unwrap();
+        assert_eq!(
+            pull_branch(&repo, "solo", None).unwrap(),
+            BranchPullOutcome::NoUpstream
+        );
+    }
+
     #[test]
     fn fetch_pull_push_against_file_remote() {
         // 1. Create an "upstream" bare-ish repo by initialising a normal repo

@@ -442,6 +442,35 @@ pub async fn pull(
         .await?)
 }
 
+/// Update a branch that isn't checked out from its remote branch (Branches ›
+/// Pull), leaving the current branch and working tree alone.
+#[tauri::command]
+pub async fn pull_branch(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    branch: String,
+) -> AppResult<remote::BranchPullOutcome> {
+    let remote = {
+        let b = branch.clone();
+        registry
+            .detached(&path, move |repo| {
+                Ok::<_, crate::error::CommitmentError>(
+                    repo.branch_upstream_remote(&format!("refs/heads/{b}"))
+                        .ok()
+                        .and_then(|r| r.as_str().map(str::to_string))
+                        .unwrap_or_else(|| "origin".to_string()),
+                )
+            })
+            .await?
+    };
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry
+        .detached(&path, move |repo| remote::pull_branch(repo, &branch, creds))
+        .await?)
+}
+
 #[tauri::command]
 pub async fn push(
     registry: State<'_, RepoRegistry>,

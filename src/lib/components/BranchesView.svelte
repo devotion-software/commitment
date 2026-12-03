@@ -306,6 +306,32 @@
     }
   }
 
+  /** Bring a branch you're not on up to date with its remote branch. */
+  async function pullOther(b: BranchStats) {
+    try {
+      const out = await repo.pullBranch(b.name);
+      if (out.kind === 'fastForwarded')
+        toast.addToast(
+          `Pulled ${plural(out.commits, 'new commit')} into ${b.name}.`,
+          'success',
+          3000,
+        );
+      else if (out.kind === 'upToDate')
+        toast.addToast(`${b.name} already has everything on ${forge}.`, 'info', 3000);
+      else if (out.kind === 'diverged')
+        toast.addToast(
+          `${b.name} and its copy on ${forge} both have new commits (${out.ahead} here, ${out.behind} there). Switch to it and pull to combine them.`,
+          'info',
+          8000,
+        );
+      else if (out.kind === 'checkedOut')
+        toast.addToast(`${b.name} is checked out at ${out.path}. Pull it there.`, 'info', 6000);
+      else toast.addToast(`${b.name} isn't on ${forge}.`, 'info', 4000);
+    } catch {
+      // Shown by the store.
+    }
+  }
+
   let confirmMerge = $state<string | null>(null);
   async function merge(name: string) {
     confirmMerge = null;
@@ -614,6 +640,17 @@
             kb.chordFor('push'),
             false,
             () => publish(b),
+          )}
+        {/if}
+        {#if !b.isHead && !b.remoteOnly && b.upstream && !b.upstreamGone}
+          {@render action(
+            `Pull from ${forge}`,
+            b.behind
+              ? `Brings in its ${plural(b.behind, 'new commit')}, without switching to it`
+              : `Gets any new commits, without switching to it`,
+            null,
+            false,
+            () => pullOther(b),
           )}
         {/if}
         {#if !b.isHead && currentName && !isMerged(b)}

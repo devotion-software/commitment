@@ -459,7 +459,7 @@ pub(crate) fn stash_branch(message: &str) -> Option<&str> {
 
 /// Where each branch is checked out — this repo's working tree and any linked
 /// worktrees — and whether that checkout has uncommitted changes.
-fn checkouts(repo: &Repository) -> HashMap<String, (String, bool)> {
+pub(crate) fn checkouts(repo: &Repository) -> HashMap<String, (String, bool)> {
     let mut out = HashMap::new();
     let mut add = |r: &Repository| {
         let Ok(head) = r.head() else { return };

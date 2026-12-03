@@ -998,6 +998,16 @@ export class RepoStore {
     return outcome;
   }
 
+  /** Update another branch from its remote branch without switching to it
+   *  (Branches › Pull): only ever a fast-forward. */
+  async pullBranch(name: string): Promise<git.BranchPullOutcome> {
+    let outcome: git.BranchPullOutcome = { kind: 'upToDate' };
+    await this.mutate(async () => {
+      outcome = await git.pullBranch(this.path, name);
+    });
+    return outcome;
+  }
+
   /** Push the current branch; `force` overwrites a diverged remote branch. */
   push(remote = 'origin', force = false): Promise<void> {
     this.resetSections();
