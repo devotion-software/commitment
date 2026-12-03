@@ -216,6 +216,8 @@ pub fn run() {
             commands::notifications::get_notification_optin,
             commands::notifications::set_notification_optin,
             commands::notifications::poll_now,
+            // Fonts
+            commands::fonts::list_fonts,
             // Themes
             commands::themes::themes_list,
             commands::themes::themes_open,

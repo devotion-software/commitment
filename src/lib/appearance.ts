@@ -8,8 +8,9 @@
  */
 
 export const ACCENTS = ['blue', 'violet', 'green', 'orange', 'pink', 'teal', 'custom'] as const;
-export const UI_FONTS = ['inter', 'plex', 'grotesk', 'system'] as const;
-export const CODE_FONTS = ['jetbrains', 'plexmono', 'fira', 'system'] as const;
+/** 'custom': any installed font, named by uiFontCustom / codeFontCustom. */
+export const UI_FONTS = ['inter', 'plex', 'grotesk', 'system', 'custom'] as const;
+export const CODE_FONTS = ['jetbrains', 'plexmono', 'fira', 'system', 'custom'] as const;
 export const TEXT_SIZES = ['small', 'medium', 'large'] as const;
 export const DENSITIES = ['compact', 'cozy', 'roomy'] as const;
 export const CORNERS = ['sharp', 'soft', 'round'] as const;
@@ -27,6 +28,10 @@ export interface AppearancePrefs {
   customAccent: string;
   uiFont: UiFont;
   codeFont: CodeFont;
+  /** The installed font family `uiFont: 'custom'` uses. */
+  uiFontCustom?: string;
+  /** The installed font family `codeFont: 'custom'` uses. */
+  codeFontCustom?: string;
   ligatures: boolean;
   textSize: TextSize;
   density: Density;
@@ -40,8 +45,18 @@ export interface AppearancePrefs {
 
 export const APPEARANCE_STORAGE_KEY = 'commitment_appearance';
 
-/** Inline variables a custom accent sets (and that we clear otherwise). */
-const ACCENT_VARS = ['--accent-dark', '--accent-light'] as const;
+/** Inline variables a custom accent / font sets (and that we clear otherwise). */
+const INLINE_VARS = [
+  '--accent-dark',
+  '--accent-light',
+  '--font-family-ui',
+  '--font-family-mono',
+] as const;
+
+/** A font family name as a CSS string, with fallbacks after it. */
+function family(name: string, fallback: string): string {
+  return `"${name.replace(/["\\\n]/g, '')}", ${fallback}`;
+}
 
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -60,11 +75,18 @@ export function appearanceState(p: AppearancePrefs): AppearanceState {
   const custom = p.accent === 'custom' && isHexColour(p.customAccent);
   const accent = p.accent === 'custom' && !custom ? 'blue' : p.accent;
   const hex = p.customAccent.trim();
+  // An installed font by name; with none named, the default font.
+  const uiName = p.uiFont === 'custom' ? (p.uiFontCustom ?? '').trim() : '';
+  const codeName = p.codeFont === 'custom' ? (p.codeFontCustom ?? '').trim() : '';
+  const vars: Record<string, string> = {};
+  if (custom) vars['--accent-dark'] = vars['--accent-light'] = hex;
+  if (uiName) vars['--font-family-ui'] = family(uiName, 'system-ui, sans-serif');
+  if (codeName) vars['--font-family-mono'] = family(codeName, 'ui-monospace, monospace');
   return {
     attrs: {
       'data-accent': accent,
-      'data-ui-font': p.uiFont,
-      'data-code-font': p.codeFont,
+      'data-ui-font': p.uiFont === 'custom' && !uiName ? 'inter' : p.uiFont,
+      'data-code-font': p.codeFont === 'custom' && !codeName ? 'jetbrains' : p.codeFont,
       'data-ligatures': p.ligatures ? 'on' : 'off',
       'data-text-size': p.textSize,
       'data-density': p.density,
@@ -73,7 +95,7 @@ export function appearanceState(p: AppearancePrefs): AppearanceState {
       'data-button-keys': p.buttonKeys === false ? 'off' : 'on',
       'data-buttons': p.keyboardOnly ? 'keyboard-only' : 'shown',
     },
-    vars: custom ? { '--accent-dark': hex, '--accent-light': hex } : {},
+    vars,
   };
 }
 
@@ -84,7 +106,7 @@ export function applyAppearance(p: AppearancePrefs): void {
   const root = document.documentElement;
   const state = appearanceState(p);
   for (const [k, v] of Object.entries(state.attrs)) root.setAttribute(k, v);
-  for (const k of ACCENT_VARS) {
+  for (const k of INLINE_VARS) {
     if (state.vars[k]) root.style.setProperty(k, state.vars[k]);
     else root.style.removeProperty(k);
   }

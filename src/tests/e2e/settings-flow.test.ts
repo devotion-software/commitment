@@ -59,6 +59,32 @@ describe('E2E: settings page', () => {
     expect(await screen.findByText('Diff Layout')).toBeInTheDocument();
   });
 
+  it('Appearance: any installed font can be the interface or code font', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) =>
+      cmd === 'list_fonts'
+        ? [
+            { name: 'Avenir Next', monospaced: false },
+            { name: 'SF Mono', monospaced: true },
+          ]
+        : null,
+    );
+    render(SettingsDialog, { props: { open: true } });
+    const pick = await screen.findByRole('combobox', { name: 'Any installed code font' });
+    await fireEvent.click(pick);
+    await fireEvent.mouseDown(await screen.findByRole('option', { name: 'SF Mono' }));
+    await waitFor(() => {
+      const last = mockInvoke.mock.calls.filter((c) => c[0] === 'set_setting').at(-1);
+      const saved = JSON.parse((last![1] as { value: string }).value);
+      expect(saved.codeFont).toBe('custom');
+      expect(saved.codeFontCustom).toBe('SF Mono');
+    });
+    // Its own tile joins the suggestions, chosen.
+    expect(await screen.findByRole('radio', { name: /SF Mono/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
   it('persists a preference toggle through the backend', async () => {
     render(SettingsDialog, { props: { open: true, section: 'general' } });
     // Wait for prefs to load (defaults → restoreSession checked).

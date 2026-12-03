@@ -83,4 +83,27 @@ describe('appearance', () => {
     expect(isHexColour('abc')).toBe(false);
     expect(isHexColour('#abcd')).toBe(false);
   });
+
+  it('any installed font: its name goes in the font variable, with fallbacks', () => {
+    const state = appearanceState({
+      ...base,
+      uiFont: 'custom',
+      uiFontCustom: 'Avenir Next',
+      codeFont: 'custom',
+      codeFontCustom: 'SF Mono',
+    });
+    expect(state.attrs['data-ui-font']).toBe('custom');
+    expect(state.vars['--font-family-ui']).toBe('"Avenir Next", system-ui, sans-serif');
+    expect(state.vars['--font-family-mono']).toBe('"SF Mono", ui-monospace, monospace');
+    applyAppearance({ ...base, uiFont: 'custom', uiFontCustom: 'Avenir Next' });
+    expect(document.documentElement.style.getPropertyValue('--font-family-ui')).toContain('Avenir');
+    applyAppearance(base);
+    expect(document.documentElement.style.getPropertyValue('--font-family-ui')).toBe('');
+  });
+
+  it('a custom font with no name falls back to the default font', () => {
+    const state = appearanceState({ ...base, uiFont: 'custom', uiFontCustom: ' ' });
+    expect(state.attrs['data-ui-font']).toBe('inter');
+    expect(state.vars).toEqual({});
+  });
 });

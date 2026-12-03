@@ -32,6 +32,10 @@ export interface AppPreferences {
   uiFont: UiFont;
   /** Code font (diffs, SHAs, paths). */
   codeFont: CodeFont;
+  /** The installed font the interface uses when `uiFont` is 'custom'. */
+  uiFontCustom: string;
+  /** The installed font code uses when `codeFont` is 'custom'. */
+  codeFontCustom: string;
   /** Ligatures in the code font. */
   ligatures: boolean;
   /** Scales every text size step. */
@@ -64,6 +68,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   customAccent: '#6ea8fe',
   uiFont: 'inter',
   codeFont: 'jetbrains',
+  uiFontCustom: '',
+  codeFontCustom: '',
   ligatures: true,
   textSize: 'medium',
   density: 'cozy',

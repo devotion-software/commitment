@@ -20,12 +20,19 @@
   import ThemeEditor from './ThemeEditor.svelte';
   import { VARIABLE_GROUPS } from './theme-variables';
   import { onMount } from 'svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import { listFonts, type FontFamily } from '$lib/commands/fonts';
 
   const prefs = usePreferences();
   const theme = useTheme();
   const toast = useToast();
 
-  onMount(() => void theme.loadCustomThemes());
+  onMount(() => {
+    void theme.loadCustomThemes();
+    listFonts()
+      .then((f) => (installed = Array.isArray(f) ? f : []))
+      .catch(() => (installed = []));
+  });
 
   // ── Theme ──────────────────────────────────────────────────────────────────
   /** Swatches for each built-in: window, card, text, a line of accent. */
@@ -74,6 +81,43 @@
     { id: 'fira', label: 'Fira Code', family: "'Fira Code', monospace" },
     { id: 'system', label: 'System mono', family: "ui-monospace, 'SF Mono', Menlo, monospace" },
   ];
+  // Any installed font, beyond the four suggestions.
+  let installed = $state<FontFamily[]>([]);
+  /** Likely code fonts: fixed-width, or named like one (not every code font
+   *  marks itself fixed-width). */
+  const looksMono = (f: FontFamily) =>
+    f.monospaced || /mono|code|courier|consol|menlo|monaco|terminal/i.test(f.name);
+  const uiFontOptions = $derived(installed.map((f) => ({ value: f.name, label: f.name })));
+  const codeFontOptions = $derived(
+    [
+      {
+        group: 'Fixed-width',
+        options: installed.filter(looksMono).map((f) => ({ value: f.name, label: f.name })),
+      },
+      {
+        group: 'Other fonts',
+        options: installed
+          .filter((f) => !looksMono(f))
+          .map((f) => ({ value: f.name, label: f.name })),
+      },
+    ].filter((g) => g.options.length),
+  );
+  async function pickFont(which: 'ui' | 'code', name: string) {
+    if (!name) return;
+    if (which === 'ui') {
+      await prefs.set('uiFontCustom', name);
+      await prefs.set('uiFont', 'custom');
+    } else {
+      await prefs.set('codeFontCustom', name);
+      await prefs.set('codeFont', 'custom');
+    }
+  }
+  /** A family name as a CSS font-family, for its tile. */
+  const cssFamily = (name: string, fallback: string) =>
+    `"${name.replace(/["\\]/g, '')}", ${fallback}`;
+  const uiCustom = $derived(prefs.current.uiFontCustom?.trim() ?? '');
+  const codeCustom = $derived(prefs.current.codeFontCustom?.trim() ?? '');
+
   type Seg = 'textSize' | 'density' | 'corners';
   const SEGMENTS: { key: Seg; label: string; options: { id: string; label: string }[] }[] = [
     {
@@ -216,6 +260,8 @@
     'customAccent',
     'uiFont',
     'codeFont',
+    'uiFontCustom',
+    'codeFontCustom',
     'ligatures',
     'textSize',
     'density',
@@ -298,7 +344,32 @@
             <span class="font-name">{f.label}</span>
           </button>
         {/each}
+        {#if uiCustom}
+          <button
+            class="font"
+            role="radio"
+            aria-checked={prefs.current.uiFont === 'custom'}
+            style:font-family={cssFamily(uiCustom, 'system-ui, sans-serif')}
+            onclick={() => prefs.set('uiFont', 'custom')}
+          >
+            <span class="font-sample">Aa</span>
+            <span class="font-name">{uiCustom}</span>
+          </button>
+        {/if}
       </div>
+      {#if installed.length}
+        <div class="any-font">
+          <span>Any installed font</span>
+          <Select
+            searchable
+            aria-label="Any installed interface font"
+            placeholder="Choose a font…"
+            value={prefs.current.uiFont === 'custom' ? uiCustom : ''}
+            options={uiFontOptions}
+            onchange={(v) => void pickFont('ui', v)}
+          />
+        </div>
+      {/if}
     </section>
 
     <section class="block">
@@ -316,7 +387,32 @@
             <span class="font-name">{f.label}</span>
           </button>
         {/each}
+        {#if codeCustom}
+          <button
+            class="font"
+            role="radio"
+            aria-checked={prefs.current.codeFont === 'custom'}
+            style:font-family={cssFamily(codeCustom, 'ui-monospace, monospace')}
+            onclick={() => prefs.set('codeFont', 'custom')}
+          >
+            <span class="font-sample code">{'=> !='}</span>
+            <span class="font-name">{codeCustom}</span>
+          </button>
+        {/if}
       </div>
+      {#if installed.length}
+        <div class="any-font">
+          <span>Any installed font</span>
+          <Select
+            searchable
+            aria-label="Any installed code font"
+            placeholder="Choose a font…"
+            value={prefs.current.codeFont === 'custom' ? codeCustom : ''}
+            options={codeFontOptions}
+            onchange={(v) => void pickFont('code', v)}
+          />
+        </div>
+      {/if}
       <label class="toggle">
         <input
           type="checkbox"
@@ -664,6 +760,18 @@
     font-variant-ligatures: normal;
   }
   .font-name {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .any-font {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
   }
