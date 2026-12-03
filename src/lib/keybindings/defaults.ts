@@ -29,7 +29,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'p' },
   {
     id: 'toggle-sidebar',
-    label: 'Sidebar: Full / Compact / Hidden',
+    label: 'Collapse / Expand Sidebar',
     category: 'View',
     defaultChord: 'Mod+b',
   },

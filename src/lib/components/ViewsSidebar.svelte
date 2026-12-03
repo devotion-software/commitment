@@ -1,8 +1,8 @@
 <!--
   ViewsSidebar — the left column of a repository window (SPEC §2): the five
-  views with their counts and keycaps, then Settings and All shortcuts at the
-  bottom. Every item has an icon; compact shows just the icon (name, count and key in its
-  tooltip). ↑/↓ open each view as they reach it (the keyboard stays here);
+  views with their counts and keycaps, then Settings and, at the very bottom,
+  the collapse / expand button (⌘B). Every item has an icon; compact shows just
+  the icon (name, count and key in its tooltip). ↑/↓ open each view as they reach it (the keyboard stays here);
   Enter or a click opens one and moves into it. Settings only opens on Enter
   or a click.
 -->
@@ -14,18 +14,20 @@
   import { displayChord } from '$lib/keybindings/keymap';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { onMount } from 'svelte';
+  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
 
   interface Props {
     repo: RepoStore;
     /** Open a view; `focus` also moves the keyboard into its list. */
     onView: (_view: ViewMode, _focus: boolean) => void;
     onSettings: () => void;
-    onShortcuts: () => void;
+    /** Switch between full and compact (icons only). */
+    onToggleCompact: () => void;
     /** Icons only, in a narrow rail. */
     compact?: boolean;
   }
 
-  let { repo, onView, onSettings, onShortcuts, compact = false }: Props = $props();
+  let { repo, onView, onSettings, onToggleCompact, compact = false }: Props = $props();
 
   /** "Changes · 4 (C)": the compact rail's tooltip. */
   function tip(label: string, count: number | null | undefined, command: string): string {
@@ -157,15 +159,17 @@
       </li>
     {/each}
   </ul>
-  <button
-    class="shortcuts"
-    aria-label={compact ? 'All shortcuts' : undefined}
-    title={compact ? 'All shortcuts (?)' : undefined}
-    onclick={onShortcuts}
-  >
-    {#if !compact}<span>All shortcuts</span>{/if}
-    <Kbd single chord="?" />
-  </button>
+  <div class="foot">
+    <button
+      class="collapse"
+      aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+      aria-expanded={!compact}
+      title={tip(compact ? 'Expand sidebar' : 'Collapse sidebar', null, 'toggle-sidebar')}
+      onclick={onToggleCompact}
+    >
+      <SidebarLeftIcon active={!compact} />
+    </button>
+  </div>
 </nav>
 
 {#snippet viewIcon(id: string)}
@@ -278,19 +282,26 @@
     font-weight: var(--font-weight-normal);
   }
 
-  .shortcuts {
+  /* The collapse / expand button: a bare icon at the foot, like the title
+     bar's details toggle — muted, brighter on hover. */
+  .foot {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 2px;
-    padding: 10px;
-    border-radius: var(--radius-md);
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    text-align: left;
+    margin-top: var(--spacing-2);
+    padding-top: var(--spacing-2);
+    border-top: 1px solid var(--color-divider);
   }
-  .shortcuts:hover {
-    background: var(--color-divider);
+  .collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    margin-left: 4px;
+    border-radius: var(--radius-md);
+    color: var(--color-text-faint);
+    transition: color var(--duration-state) var(--ease-out);
+  }
+  .collapse:hover {
     color: var(--color-text-primary);
   }
 
@@ -300,10 +311,15 @@
     padding-left: 6px;
     padding-right: 6px;
   }
-  .compact .item,
-  .compact .shortcuts {
+  .compact .item {
     justify-content: center;
     padding: 9px 0;
+  }
+  .compact .foot {
+    justify-content: center;
+  }
+  .compact .collapse {
+    margin-left: 0;
   }
   .icon {
     position: relative;

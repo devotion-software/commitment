@@ -225,9 +225,9 @@ describe('ViewsSidebar', () => {
     ];
     const onView = vi.fn();
     const onSettings = vi.fn();
-    const onShortcuts = vi.fn();
-    render(ViewsSidebar, { props: { repo, onView, onSettings, onShortcuts, compact } });
-    return { repo, onView, onSettings, onShortcuts };
+    const onToggleCompact = vi.fn();
+    render(ViewsSidebar, { props: { repo, onView, onSettings, onToggleCompact, compact } });
+    return { repo, onView, onSettings, onToggleCompact };
   }
 
   it('compact: icons only, with the name, count and key in each tooltip', () => {
@@ -235,7 +235,7 @@ describe('ViewsSidebar', () => {
     const changes = screen.getByRole('button', { name: 'Changes' });
     expect(changes).toHaveAttribute('title', 'Changes · 2 (C)');
     expect(changes).not.toHaveTextContent('Changes');
-    expect(screen.getByRole('button', { name: 'All shortcuts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
   });
 
   it('lists the views with counts, marking the current one', () => {
@@ -246,19 +246,20 @@ describe('ViewsSidebar', () => {
     // a.ts is partly staged: it counts once.
     expect(changes).toHaveTextContent('Changes 2');
     expect(within(nav).getByRole('button', { name: /Branches/ })).toHaveTextContent('Branches 2');
-    for (const name of ['History', 'Stashes', 'Pull requests', 'Settings', 'All shortcuts']) {
+    expect(within(nav).queryByRole('button', { name: /All shortcuts/ })).toBeNull();
+    for (const name of ['History', 'Stashes', 'Pull requests', 'Settings', 'Collapse sidebar']) {
       expect(within(nav).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
     }
   });
 
-  it('clicking a view opens it; Settings and All shortcuts have their own actions', async () => {
-    const { onView, onSettings, onShortcuts } = setup();
+  it('clicking a view opens it; Settings and the collapse button have their own actions', async () => {
+    const { onView, onSettings, onToggleCompact } = setup();
     await fireEvent.click(screen.getByRole('button', { name: /Stashes/ }));
     expect(onView).toHaveBeenCalledWith('stashes', true);
     await fireEvent.click(screen.getByRole('button', { name: /Settings/ }));
     expect(onSettings).toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole('button', { name: /All shortcuts/ }));
-    expect(onShortcuts).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(onToggleCompact).toHaveBeenCalled();
   });
 
   it('arrows open each view as they reach it, keeping the keyboard here; Enter moves in', async () => {

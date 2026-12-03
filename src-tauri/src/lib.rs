@@ -365,7 +365,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let toggle_sidebar = MenuItem::with_id(
         app,
         "toggle-sidebar",
-        "Sidebar: Full / Compact / Hidden",
+        "Collapse / Expand Sidebar",
         true,
         None::<&str>,
     )?;

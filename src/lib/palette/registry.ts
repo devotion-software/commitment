@@ -152,7 +152,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     if (ctx.onToggleSidebar) {
       items.push({
         id: 'action:toggle-sidebar',
-        title: 'Cycle Sidebar: Full / Compact / Hidden',
+        title: 'Collapse / Expand Sidebar',
         subtitle: 'The views list on the left',
         group: 'Actions',
         shortcut: chord('toggle-sidebar'),

@@ -1,6 +1,6 @@
 /** Typed wrappers around the Tauri `themes_*` commands.
  *  Themes are user-created JSON files under ~/.config/commitment/themes/. */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 import type { ThemeMeta, ThemeData } from '$lib/types';
 
 export async function themesList(): Promise<ThemeMeta[]> {

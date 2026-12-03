@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './invoke';
 
 export function getNotificationOptin(path: string): Promise<boolean> {
   return invoke<boolean>('get_notification_optin', { path });

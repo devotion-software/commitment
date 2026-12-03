@@ -17,6 +17,8 @@ export interface AppPreferences {
   confirmBeforeDiscard: boolean;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
+  /** Hide the views sidebar altogether (views stay on ⌘1–5 and the palette). */
+  hideSidebar: boolean;
 
   // ── Appearance (SPEC §9) — applied as data-* attributes on <html> by
   //    src/lib/appearance.ts; the theme itself lives in the theme store.
@@ -54,6 +56,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
   showCommitGraph: true,
+  hideSidebar: false,
   accent: 'blue',
   customAccent: '#6ea8fe',
   uiFont: 'inter',

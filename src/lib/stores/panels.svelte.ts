@@ -23,15 +23,16 @@ export const FOCUS_PANELS: { id: FocusPanel; key: string; label: string }[] = [
   { id: 'diff', key: 'd', label: 'Diff' },
 ];
 
-/** The views sidebar: full (names, counts, keys), compact (icons only) or
- *  hidden. ⌘B and the title-bar button cycle full → compact → hidden. */
-export type SidebarMode = 'full' | 'compact' | 'hidden';
-const SIDEBAR_CYCLE: SidebarMode[] = ['full', 'compact', 'hidden'];
+/** The views sidebar: full (names, counts, keys) or compact (icons only).
+ *  ⌘B and the button at the foot of the sidebar switch between them. Hiding
+ *  it altogether is a setting (Settings › General › Hide Sidebar). */
+export type SidebarMode = 'full' | 'compact';
 
 function loadSidebar(): SidebarMode {
   try {
     const v = localStorage.getItem(SIDEBAR_KEY);
-    if (v === 'compact' || v === 'hidden') return v;
+    // The old 'hidden' state collapses instead (hiding is now a setting).
+    if (v === 'compact' || v === 'hidden') return 'compact';
   } catch {
     // Storage unavailable — default.
   }
@@ -126,7 +127,7 @@ export class PanelsStore {
   /** The current view's right-hand details panel (⌘I): the diff in Changes,
    *  the commit detail in History. */
   details = $state(true);
-  /** The views sidebar on the left (⌘B cycles it). */
+  /** The views sidebar on the left (⌘B collapses / expands it). */
   sidebar = $state<SidebarMode>('full');
   /** True while a resize drag is in progress — panels suppress their width
    *  transition so dragging tracks the pointer instead of lagging behind it. */
@@ -154,10 +155,9 @@ export class PanelsStore {
     }
   }
 
-  /** Full → compact → hidden → full. */
-  cycleSidebar(): void {
-    const i = SIDEBAR_CYCLE.indexOf(this.sidebar);
-    this.setSidebar(SIDEBAR_CYCLE[(i + 1) % SIDEBAR_CYCLE.length]);
+  /** Full ⇄ compact. */
+  toggleSidebar(): void {
+    this.setSidebar(this.sidebar === 'full' ? 'compact' : 'full');
   }
 
   toggleDetails(): void {

@@ -110,7 +110,8 @@
       prefs.isDefault('autoUpdateCheck') &&
       prefs.isDefault('defaultView') &&
       prefs.isDefault('defaultDiffView') &&
-      prefs.isDefault('showCommitGraph'),
+      prefs.isDefault('showCommitGraph') &&
+      prefs.isDefault('hideSidebar'),
   );
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
 
@@ -121,6 +122,7 @@
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
     await prefs.reset('showCommitGraph');
+    await prefs.reset('hideSidebar');
   }
 
   function close() {
@@ -203,6 +205,20 @@
                   aria-label="Restore Previous Session"
                   checked={prefs.current.restoreSession}
                   onchange={(c) => prefs.set('restoreSession', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Hide Sidebar</span>
+                  <span class="label-hint"
+                    >Hide the views list on the left completely; switch views with their shortcuts
+                    or the command palette</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Hide Sidebar"
+                  checked={prefs.current.hideSidebar}
+                  onchange={(c) => prefs.set('hideSidebar', c)}
                 />
               </div>
             </div>

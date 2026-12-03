@@ -16,7 +16,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import BranchPicker from './BranchPicker.svelte';
   import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
-  import SidebarLeftIcon from '$lib/components/icons/SidebarLeftIcon.svelte';
+  import LoadingBar from './LoadingBar.svelte';
 
   interface Props {
     /** The open repository, or null on the Repositories page. */
@@ -119,13 +119,6 @@
     };
   });
 
-  /** What the sidebar button does next (it cycles full → compact → hidden). */
-  const SIDEBAR_NEXT = {
-    full: 'Make sidebar compact',
-    compact: 'Hide sidebar',
-    hidden: 'Show sidebar',
-  } as const;
-
   const branchLabel = $derived(
     repo?.status?.branch ?? (repo?.status?.detached ? 'Detached HEAD' : 'No branch'),
   );
@@ -136,18 +129,6 @@
        (None in full screen, where the buttons are hidden.) -->
   {#if !fullscreen}
     <div class="lights" data-tauri-drag-region></div>
-  {/if}
-
-  {#if repo}
-    <button
-      class="btn icon"
-      aria-pressed={panels.sidebar !== 'hidden'}
-      aria-label={SIDEBAR_NEXT[panels.sidebar]}
-      title={`Sidebar: ${panels.sidebar} — click to ${SIDEBAR_NEXT[panels.sidebar].toLowerCase()}${keyHint('toggle-sidebar')}`}
-      onclick={() => panels.cycleSidebar()}
-    >
-      <SidebarLeftIcon />
-    </button>
   {/if}
 
   <div class="crumbs" data-tauri-drag-region>
@@ -194,10 +175,11 @@
         title={`${panels.details ? 'Hide' : 'Show'} the details panel${keyHint('toggle-details')}`}
         onclick={() => panels.toggleDetails()}
       >
-        <SidebarRightIcon />
+        <SidebarRightIcon active={panels.details} />
       </button>
     {/if}
   </div>
+  <LoadingBar />
 </div>
 
 {#if repo}
@@ -211,6 +193,7 @@
 
 <style>
   .titlebar {
+    position: relative;
     container-type: inline-size;
     display: flex;
     align-items: center;
@@ -345,18 +328,28 @@
     }
   }
 
-  /* Show / hide the sidebar and the details: icon buttons, filled in while
-     their panel is shown. */
+  /* Show / hide the details: a bare icon that blends into the bar — muted
+     while the panel is hidden, the accent colour (and a filled pane) while
+     it's shown. */
   .btn.icon {
     flex-shrink: 0;
     justify-content: center;
     width: var(--control-height);
     padding: 0;
-    color: var(--color-text-muted);
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-text-faint);
+    transition:
+      color var(--duration-state) var(--ease-out),
+      transform var(--duration-state) var(--ease-out);
   }
-  .btn.icon[aria-pressed='true'] {
-    background: var(--color-bg-active);
+  .btn.icon:hover:not(:disabled) {
+    background: transparent;
     color: var(--color-text-primary);
+  }
+  .btn.icon[aria-pressed='true'],
+  .btn.icon[aria-pressed='true']:hover:not(:disabled) {
+    color: var(--color-accent);
   }
 
   .actions {
