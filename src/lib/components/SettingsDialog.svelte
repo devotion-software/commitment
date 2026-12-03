@@ -421,12 +421,13 @@
     background: var(--app-background, var(--color-bg-opaque));
     animation: settings-in var(--duration-panel, 220ms) var(--ease-out, ease) both;
   }
+  /* Unpainted: the shell's window background (the Glassmorphism themes'
+     gradient) shows through, as it does behind the views. */
   .settings-frame {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-width: 0;
-    background: var(--color-bg-opaque, var(--color-bg-primary));
   }
   @keyframes settings-in {
     from {
