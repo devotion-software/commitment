@@ -64,6 +64,9 @@
     !isBase(b) && (b.mergeState === 'merged' || b.mergeState === 'squashed');
   /** Just created, nothing committed on it yet. */
   const isNew = (b: BranchStats) => b.mergeState === 'new';
+  /** The Extras column (uncommitted changes, stashes) only when some branch
+   *  has something to show in it. */
+  const anyExtras = $derived(stats.some((b) => (b.isHead && dirtyCount) || b.stashes));
   // A new branch's last commit is the one it started from, however old.
   const isStale = (b: BranchStats) =>
     !isNew(b) && !!b.lastCommitTime && now() - b.lastCommitTime > STALE_DAYS * 86_400;
@@ -579,7 +582,7 @@
       <span class="c-by">By</span>
       <span class="c-remote">vs {forge}</span>
       <span class="c-main">vs {repo.remoteOverview?.base ?? 'main'}</span>
-      <span class="c-extras">Extras</span>
+      {#if anyExtras}<span class="c-extras">Extras</span>{/if}
     </div>
 
     <div
@@ -913,14 +916,16 @@
         </span>
         <span class="c-remote tone-{remote.tone}">{remote.text}</span>
         <span class="c-main">{vsMain(b)}</span>
-        <span class="c-extras">
-          {#if b.isHead && dirtyCount}
-            <span class="extra dirty" title="Uncommitted changes">✎{dirtyCount}</span>
-          {/if}
-          {#if b.stashes}
-            <span class="extra" title="Stashes made on this branch">≡{b.stashes}</span>
-          {/if}
-        </span>
+        {#if anyExtras}
+          <span class="c-extras">
+            {#if b.isHead && dirtyCount}
+              <span class="extra dirty" title="Uncommitted changes">✎{dirtyCount}</span>
+            {/if}
+            {#if b.stashes}
+              <span class="extra" title="Stashes made on this branch">≡{b.stashes}</span>
+            {/if}
+          </span>
+        {/if}
       </button>
     {/each}
     {#if hidden > 0}

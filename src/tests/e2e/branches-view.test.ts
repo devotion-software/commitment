@@ -121,6 +121,14 @@ describe('BranchesView', () => {
     expect(names.at(-1)).toBe('feature/gift-cards');
   });
 
+  it('shows the Extras column only when some branch has something in it', async () => {
+    const repo = setup();
+    expect(screen.getByText('Extras')).toBeInTheDocument();
+    repo.branchStats = repo.branchStats!.map((b) => ({ ...b, stashes: 0 }));
+    await tick();
+    expect(screen.queryByText('Extras')).toBeNull();
+  });
+
   it('says a branch is being checked while its squash-merge check runs', async () => {
     const repo = setup();
     repo.branchStats = repo.branchStats!.map((b) =>
