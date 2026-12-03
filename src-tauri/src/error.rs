@@ -78,6 +78,10 @@ pub enum CommitmentError {
 impl From<CommitmentError> for AppError {
     fn from(err: CommitmentError) -> Self {
         match err {
+            // A sign-in turned down: our own sentence, as-is.
+            CommitmentError::Git(ref e) if e.code() == git2::ErrorCode::Auth => {
+                AppError::new("AUTH_ERROR", e.message().to_string()).with_detail(format!("{e:#}"))
+            }
             CommitmentError::Git(ref e) => {
                 AppError::new("GIT_ERROR", err.to_string()).with_detail(format!("{e:#}"))
             }
