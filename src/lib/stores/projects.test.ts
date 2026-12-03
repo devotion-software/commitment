@@ -149,3 +149,41 @@ describe('ProjectsStore mutations', () => {
     expect(store.projects.find((p) => p.path === '/b')?.groupId).toBe(2);
   });
 });
+
+describe('custom repo order', () => {
+  function setup() {
+    mocked.setRepoGroup.mockResolvedValue(undefined);
+    const store = new ProjectsStore();
+    store.groups = [group(1, 'Work')];
+    store.projects = [
+      repo('/a', { groupId: 1, sortOrder: 0 }),
+      repo('/b', { groupId: 1, sortOrder: 1 }),
+      repo('/c', { groupId: 1, sortOrder: 2 }),
+      repo('/x', { groupId: null, sortOrder: 0 }),
+    ];
+    return store;
+  }
+  const order = (store: ProjectsStore, id: number | null) =>
+    store.sections.find((s) => (s.group?.id ?? null) === id)!.projects.map((p) => p.path);
+
+  it('moveProjectBefore drops a repo in front of another and persists the group', async () => {
+    const store = setup();
+    await store.moveProjectBefore('/c', '/a');
+    expect(order(store, 1)).toEqual(['/c', '/a', '/b']);
+    expect(mocked.setRepoGroup).toHaveBeenCalledWith('/c', 1, 0);
+  });
+
+  it('dropping onto a repo in another group moves it there', async () => {
+    const store = setup();
+    await store.moveProjectBefore('/x', '/b');
+    expect(order(store, 1)).toEqual(['/a', '/x', '/b', '/c']);
+    expect(store.sections.some((s) => s.group === null)).toBe(false);
+  });
+
+  it('moveProjectBy steps one place and stops at the ends', async () => {
+    const store = setup();
+    expect(await store.moveProjectBy('/a', -1)).toBe(false);
+    expect(await store.moveProjectBy('/a', 1)).toBe(true);
+    expect(order(store, 1)).toEqual(['/b', '/a', '/c']);
+  });
+});

@@ -55,7 +55,7 @@
 
   // ── Remembered choices ─────────────────────────────────────────────────────
   type GroupBy = 'groups' | 'folder' | 'none';
-  type SortBy = 'recent' | 'name';
+  type SortBy = 'recent' | 'name' | 'custom';
   function remembered<T extends string>(key: string, fallback: T, allowed: T[]): T {
     try {
       const v = localStorage.getItem(key) as T | null;
@@ -74,7 +74,7 @@
   let groupBy = $state<GroupBy>(
     remembered('repos.groupBy', 'groups', ['groups', 'folder', 'none']),
   );
-  let sortBy = $state<SortBy>(remembered('repos.sort', 'recent', ['recent', 'name']));
+  let sortBy = $state<SortBy>(remembered('repos.sort', 'recent', ['recent', 'name', 'custom']));
   let collapsed = $state<Record<string, boolean>>(
     (() => {
       try {
@@ -106,10 +106,20 @@
     folder: string | null;
     projects: RecentRepo[];
   };
+  /** Custom: the order you dragged them into (⌥← / ⌥→ too), per group. */
   const sorted = (list: RecentRepo[]) =>
     [...list].sort((a, b) =>
-      sortBy === 'name' ? a.name.localeCompare(b.name) : b.lastOpened - a.lastOpened,
+      sortBy === 'name'
+        ? a.name.localeCompare(b.name)
+        : sortBy === 'custom'
+          ? a.sortOrder - b.sortOrder || b.lastOpened - a.lastOpened
+          : b.lastOpened - a.lastOpened,
     );
+  function useCustomOrder() {
+    if (sortBy === 'custom') return;
+    sortBy = 'custom';
+    remember('repos.sort', sortBy);
+  }
   const parentOf = (path: string) => path.replace(/[/\\][^/\\]+[/\\]?$/, '') || path;
 
   const sections = $derived.by((): Section[] => {
@@ -244,6 +254,13 @@
       jumpGroup(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
+    // ⌥← / ⌥→: move the card itself one place (custom order).
+    if (e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      if (current && groupBy === 'groups')
+        void nudge(current.path, e.key === 'ArrowRight' ? 1 : -1);
+      return;
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       moveTo(navIndex + (e.key === 'ArrowRight' ? 1 : -1));
@@ -260,6 +277,33 @@
       select: moveTo,
       activate: (i) => activate(navProjects[i].path),
     });
+  }
+
+  /** Move a card one place, switching to the custom order (seeded from what's
+   *  on screen, so nothing else jumps), and keep it selected. */
+  async function nudge(path: string, dir: 1 | -1) {
+    if (sortBy !== 'custom') {
+      await seedCustomOrder();
+      useCustomOrder();
+    }
+    if (!(await projects.moveProjectBy(path, dir))) return;
+    await tick();
+    const i = navIndexOf(path);
+    navCursor = i;
+    focusListItem(sectionsEl, i);
+  }
+
+  /** Before switching to the custom order, save what's on screen as it, so
+   *  the cards don't jump. (Only in Group by My groups, where the order is
+   *  per group; elsewhere the saved order is used as is.) */
+  async function seedCustomOrder() {
+    if (groupBy !== 'groups') return;
+    for (const s of projects.sections) {
+      await projects.saveOrder(
+        s.group?.id ?? null,
+        sorted(s.projects).map((p) => p.path),
+      );
+    }
   }
 
   // ── Groups ─────────────────────────────────────────────────────────────────
@@ -288,8 +332,25 @@
     await projects.reorderGroups(ids);
   }
 
-  // ── Drag a card into a group ───────────────────────────────────────────────
+  // ── Drag a card into a group, or onto another card to reorder ─────────────
   let dragPath = $state<string | null>(null);
+  /** The card a dragged card would land in front of. */
+  let dropBefore = $state<string | null>(null);
+  async function onCardDrop(e: DragEvent, target: RecentRepo) {
+    if (dragGroupId !== null || groupBy !== 'groups') return;
+    const path = e.dataTransfer?.getData('text/plain') || dragPath;
+    e.preventDefault();
+    e.stopPropagation();
+    dropBefore = null;
+    dragOverKey = null;
+    dragPath = null;
+    if (!path || path === target.path) return;
+    if (sortBy !== 'custom') {
+      await seedCustomOrder();
+      useCustomOrder();
+    }
+    await projects.moveProjectBefore(path, target.path);
+  }
   let dragOverKey = $state<string | null>(null);
   /** A group being dragged by its header to reorder the groups. */
   let dragGroupId = $state<number | null>(null);
@@ -416,6 +477,7 @@
       <select aria-label="Sort" bind:value={sortBy} onchange={() => remember('repos.sort', sortBy)}>
         <option value="recent">Recently opened</option>
         <option value="name">Name</option>
+        <option value="custom">Custom order</option>
       </select>
     </label>
     <span class="grow"></span>
@@ -541,7 +603,20 @@
                     e.dataTransfer.setData('text/plain', project.path);
                   }
                 }}
-                ondragend={() => (dragPath = null)}
+                ondragend={() => {
+                  dragPath = null;
+                  dropBefore = null;
+                }}
+                class:drop-before={dropBefore === project.path && dragPath !== project.path}
+                ondragover={(e) => {
+                  if (groupBy !== 'groups' || dragGroupId !== null || !dragPath) return;
+                  e.preventDefault();
+                  dropBefore = project.path;
+                }}
+                ondragleave={() => {
+                  if (dropBefore === project.path) dropBefore = null;
+                }}
+                ondrop={(e) => onCardDrop(e, project)}
               >
                 <ProjectCard
                   {project}
@@ -572,6 +647,11 @@
       <span><Kbd single chord="Space" /> README</span>
       <span><Kbd single chord="Mod+g" /> Move to group</span>
       <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
+      {#if groupBy === 'groups'}
+        <span
+          ><Kbd single chord="Alt+ArrowLeft" /> <Kbd single chord="Alt+ArrowRight" /> Reorder</span
+        >
+      {/if}
     </div>
   {/if}
 </div>
@@ -993,6 +1073,21 @@
   }
   .card-wrap.dragging {
     opacity: 0.4;
+  }
+  /* Where a dragged card will land: an accent bar on the leading edge of the
+     card it goes in front of. */
+  .card-wrap {
+    position: relative;
+  }
+  .card-wrap.drop-before::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: -7px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--color-accent);
   }
   .section-empty {
     margin: 0;

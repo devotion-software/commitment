@@ -115,6 +115,58 @@ export class ProjectsStore {
     await this.reorderGroups(ids);
   }
 
+  /** A group's projects in their custom order (null: ungrouped). */
+  #siblings(groupId: number | null): RecentRepo[] {
+    return this.projects
+      .filter((p) => (p.groupId ?? null) === groupId)
+      .sort((a, b) => a.sortOrder - b.sortOrder || b.lastOpened - a.lastOpened);
+  }
+
+  /** Persist `ordered` as group `groupId`'s custom order. */
+  async saveOrder(groupId: number | null, ordered: string[]): Promise<void> {
+    const rank = new Map(ordered.map((path, i) => [path, i]));
+    this.projects = this.projects.map((p) =>
+      rank.has(p.path) ? { ...p, groupId, sortOrder: rank.get(p.path) as number } : p,
+    );
+    await Promise.all(ordered.map((path, i) => setRepoGroup(path, groupId, i)));
+  }
+
+  /** Drag-to-reorder: put `path` just before `targetPath`, joining its group. */
+  async moveProjectBefore(path: string, targetPath: string): Promise<void> {
+    if (path === targetPath) return;
+    const target = this.projects.find((p) => p.path === targetPath);
+    if (!target) return;
+    const groupId = target.groupId ?? null;
+    const ids = this.#siblings(groupId)
+      .map((p) => p.path)
+      .filter((p) => p !== path);
+    ids.splice(ids.indexOf(targetPath), 0, path);
+    await this.saveOrder(groupId, ids);
+  }
+
+  /** Drag-to-reorder onto the end of a group (null: ungrouped). */
+  async moveProjectToEnd(path: string, groupId: number | null): Promise<void> {
+    const ids = this.#siblings(groupId)
+      .map((p) => p.path)
+      .filter((p) => p !== path);
+    await this.saveOrder(groupId, [...ids, path]);
+  }
+
+  /** ⌥← / ⌥→: move a project one place earlier (−1) or later (+1) in its
+   *  group. Returns false at either end. */
+  async moveProjectBy(path: string, dir: 1 | -1): Promise<boolean> {
+    const p = this.projects.find((x) => x.path === path);
+    if (!p) return false;
+    const groupId = p.groupId ?? null;
+    const ids = this.#siblings(groupId).map((x) => x.path);
+    const at = ids.indexOf(path);
+    const to = at + dir;
+    if (to < 0 || to >= ids.length) return false;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    await this.saveOrder(groupId, ids);
+    return true;
+  }
+
   /** Move a project into a folder (or null for ungrouped), appending it last. */
   async moveToGroup(path: string, groupId: number | null): Promise<void> {
     const siblings = this.projects.filter((p) => (p.groupId ?? null) === groupId);
