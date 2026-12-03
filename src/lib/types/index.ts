@@ -90,8 +90,9 @@ export interface BranchStats {
   baseAhead: number | null;
   baseBehind: number | null;
   /** Whether all its changes are in the base — `squashed` covers squash and
-   *  rebase merges. Null for the base itself / no base. */
-  mergeState: 'merged' | 'squashed' | 'notMerged' | null;
+   *  rebase merges; `new`: nothing ever committed on it yet (just created).
+   *  Null for the base itself / no base. */
+  mergeState: 'merged' | 'squashed' | 'notMerged' | 'new' | null;
   /** The ref it was found merged into (`main` or `origin/main`). */
   mergedInto: string | null;
   upstream: string | null;

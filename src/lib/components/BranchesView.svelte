@@ -52,8 +52,11 @@
   const isBase = (b: BranchStats) => !b.remoteOnly && b.base === b.name;
   const isMerged = (b: BranchStats) =>
     !isBase(b) && (b.mergeState === 'merged' || b.mergeState === 'squashed');
+  /** Just created, nothing committed on it yet. */
+  const isNew = (b: BranchStats) => b.mergeState === 'new';
+  // A new branch's last commit is the one it started from, however old.
   const isStale = (b: BranchStats) =>
-    !!b.lastCommitTime && now() - b.lastCommitTime > STALE_DAYS * 86_400;
+    !isNew(b) && !!b.lastCommitTime && now() - b.lastCommitTime > STALE_DAYS * 86_400;
   const localOnly = (b: BranchStats) => !b.remoteOnly && !b.upstream && !b.upstreamGone;
 
   /** My names: git config plus linked accounts (authors are known by name). */
@@ -183,10 +186,11 @@
   }
 
   // ── Words ──────────────────────────────────────────────────────────────────
-  type Badge = { label: string; kind: 'current' | 'merged' | 'stale' | 'gone' };
+  type Badge = { label: string; kind: 'current' | 'new' | 'merged' | 'stale' | 'gone' };
   function badges(b: BranchStats): Badge[] {
     const out: Badge[] = [];
     if (b.isHead) out.push({ label: 'Current', kind: 'current' });
+    if (isNew(b)) out.push({ label: 'New', kind: 'new' });
     if (isMerged(b)) out.push({ label: 'Merged', kind: 'merged' });
     if (b.upstreamGone) out.push({ label: 'Remote deleted', kind: 'gone' });
     if (isStale(b)) out.push({ label: 'Stale', kind: 'stale' });
@@ -245,6 +249,8 @@
     }
     if (b.remoteOnly)
       return "A teammate's branch. Check it out to get a local copy you can work on.";
+    if (isNew(b))
+      return `A new branch, started from ${b.base}. Nothing has been committed on it yet.`;
     if (isMerged(b))
       return `Everything on this branch is already in ${b.base}. It's safe to delete.`;
     if (b.upstreamGone)
@@ -959,6 +965,10 @@
   .badge.current {
     background: var(--color-accent);
     color: var(--color-text-on-accent);
+  }
+  .badge.new {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent-text);
   }
   .badge.merged {
     background: var(--color-success-subtle);

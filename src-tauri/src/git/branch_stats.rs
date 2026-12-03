@@ -38,6 +38,10 @@ pub enum MergeState {
     Squashed,
     /// The branch has changes the base doesn't.
     NotMerged,
+    /// Nothing was ever committed on it: just created, still where it started
+    /// (which, being part of the base's history, would otherwise read as
+    /// merged).
+    New,
 }
 /// Authors reported per branch.
 const TOP_AUTHORS: usize = 5;
@@ -163,6 +167,9 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
         let (merge_state, merged_into) = match tip {
             Some(t) if !is_base && !merge_targets.is_empty() => {
                 match merge_state(repo, t, &merge_targets) {
+                    Some((MergeState::Merged, _)) if never_committed(repo, &name, t, &upstream) => {
+                        (Some(MergeState::New), None)
+                    }
                     Some((state, into)) => (Some(state), Some(into)),
                     None => (Some(MergeState::NotMerged), None),
                 }
@@ -314,6 +321,27 @@ fn count_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCo
     authors.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.name.cmp(&b.name)));
     authors.truncate(TOP_AUTHORS);
     authors
+}
+
+/// Whether the local branch `name` has never had a commit of its own: its
+/// reflog holds only its creation, it still points where it was created, and
+/// it doesn't track a remote branch (one created from `origin/feature` got
+/// its commits there). Without a reflog, it can't tell: no.
+fn never_committed(repo: &Repository, name: &str, tip: Oid, upstream: &Option<String>) -> bool {
+    if upstream.is_some() {
+        return false;
+    }
+    let tracks = repo
+        .config()
+        .and_then(|c| c.get_string(&format!("branch.{name}.merge")))
+        .is_ok();
+    if tracks {
+        return false;
+    }
+    let Ok(reflog) = repo.reflog(&format!("refs/heads/{name}")) else {
+        return false;
+    };
+    reflog.len() == 1 && reflog.get(0).map(|e| e.id_new()) == Some(tip)
 }
 
 /// Whether everything on `tip` is already in one of `targets`, and which.
@@ -537,6 +565,36 @@ mod tests {
         // Not merged: main only has part of the work.
         let partial = commit_on(&repo, other, &[("b", "feature\n")], "half");
         assert_eq!(state_of(&repo, feature, partial), MergeState::NotMerged);
+    }
+
+    #[test]
+    fn a_new_branch_with_no_commits_is_new_not_merged() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+        let head = repo.find_commit(root).unwrap();
+        repo.branch("fresh", &head, false).unwrap();
+        assert!(never_committed(&repo, "fresh", root, &None));
+
+        // One that had commits, merged by fast-forward: merged, not new.
+        repo.branch("done", &head, false).unwrap();
+        let work = commit_on(&repo, root, &[("b", "work\n")], "work");
+        let mut done = repo.find_reference("refs/heads/done").unwrap();
+        done = done.set_target(work, "commit: work").unwrap();
+        assert!(!never_committed(&repo, "done", work, &None));
+        drop(done);
+
+        // One tracking a remote branch: its commits were made there.
+        assert!(!never_committed(
+            &repo,
+            "fresh",
+            root,
+            &Some("origin/fresh".into())
+        ));
+        // Moved since it was created (e.g. reset): not new either.
+        assert!(!never_committed(&repo, "fresh", work, &None));
+        // No reflog (unknown branch): can't tell, so no.
+        assert!(!never_committed(&repo, "nope", root, &None));
     }
 
     #[test]

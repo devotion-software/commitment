@@ -156,6 +156,29 @@ describe('BranchesView', () => {
     expect(row('feature/gift-cards')).toHaveTextContent('↓ Not on this');
   });
 
+  it('a branch with nothing committed yet is New, not Merged or Stale', async () => {
+    const repo = setup();
+    repo.branchStats = [
+      ...repo.branchStats!,
+      stats({
+        name: 'feature/sidebar',
+        mergeState: 'new',
+        baseAhead: 0,
+        // Started from an old commit of main.
+        lastCommitTime: NOW - 86_400 * 90,
+      }),
+    ];
+    await tick();
+    const r = row('feature/sidebar');
+    expect(within(r).getByText('New')).toBeInTheDocument();
+    expect(within(r).queryByText('Merged')).toBeNull();
+    expect(within(r).queryByText('Stale')).toBeNull();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Merged · safe to delete' }));
+    expect(screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent)).toEqual(
+      ['fix/cart'],
+    );
+  });
+
   it('chips filter: merged · safe to delete, and mine', async () => {
     setup();
     await fireEvent.click(screen.getByRole('radio', { name: 'Merged · safe to delete' }));
