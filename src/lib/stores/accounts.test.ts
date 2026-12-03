@@ -273,8 +273,9 @@ describe('per-host OAuth client IDs (self-hosted)', () => {
     });
     mocked.oauthDeviceFlowPoll.mockResolvedValue({
       status: 'authorized',
-      accessToken: 'glpat',
-      refreshToken: null,
+      accessToken: 'gl-oauth',
+      refreshToken: 'gl-refresh',
+      expiresIn: 7200,
     });
     mocked.fetchAccountIdentity.mockResolvedValue({
       username: 'jdoe',
@@ -298,6 +299,16 @@ describe('per-host OAuth client IDs (self-hosted)', () => {
     expect(mocked.linkAccount).toHaveBeenCalledWith(
       expect.objectContaining({ host: 'gitlab.example.com', username: 'jdoe', authType: 'oauth' }),
     );
+    // GitLab's token expires: what renewing it takes is kept with the account.
+    expect(mocked.linkAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: 'gl-oauth',
+        refreshToken: 'gl-refresh',
+        expiresIn: 7200,
+        clientId: 'selfhosted-id',
+        baseUrl: 'https://gitlab.example.com',
+      }),
+    );
   });
 });
 
@@ -307,12 +318,12 @@ describe('pollUntilDone', () => {
   it('returns tokens when authorized', async () => {
     const results: PollResult[] = [
       { status: 'pending' },
-      { status: 'authorized', accessToken: 'tok', refreshToken: 'ref' },
+      { status: 'authorized', accessToken: 'tok', refreshToken: 'ref', expiresIn: 7200 },
     ];
     let i = 0;
     const poll = vi.fn(() => Promise.resolve(results[i++]));
     const out = await pollUntilDone(poll, 1, { sleep: noSleep });
-    expect(out).toEqual({ accessToken: 'tok', refreshToken: 'ref' });
+    expect(out).toEqual({ accessToken: 'tok', refreshToken: 'ref', expiresIn: 7200 });
     expect(poll).toHaveBeenCalledTimes(2);
   });
 

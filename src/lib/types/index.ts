@@ -489,7 +489,13 @@ export interface Identity {
 export type PollResult =
   | { status: 'pending' }
   | { status: 'slowDown' }
-  | { status: 'authorized'; accessToken: string; refreshToken: string | null }
+  | {
+      status: 'authorized';
+      accessToken: string;
+      refreshToken: string | null;
+      /** Seconds the access token lasts; absent when it doesn't expire. */
+      expiresIn?: number | null;
+    }
   | { status: 'failed'; message: string };
 
 // ── Secret detection (M7) ─────────────────────────────────────────────────────

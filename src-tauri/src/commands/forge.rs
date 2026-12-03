@@ -4,7 +4,6 @@ use tauri::State;
 
 use crate::commands::credentials::AppKeychain;
 use crate::credentials::accounts::{self, parse_host};
-use crate::credentials::keychain::SecretKind;
 use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 use crate::forge::{
@@ -55,8 +54,8 @@ async fn provider_for(
     let list = config.list_accounts().await?;
     let account = accounts::resolve(&list, &url, None)
         .ok_or_else(|| AppError::new("NO_ACCOUNT", "no linked account for this forge"))?;
-    let token = keychain
-        .get(SecretKind::Token, &account.id)?
+    let token = crate::credentials::tokens::access_token(keychain, account)
+        .await?
         .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
 
     build_provider(ForgeConfig {

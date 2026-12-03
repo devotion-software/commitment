@@ -7,7 +7,7 @@ use crate::credentials::identity::Identity;
 use crate::credentials::keychain::{Keychain, KeyringStore, SecretKind};
 use crate::credentials::oauth::{DeviceCodeResponse, PollResult};
 use crate::credentials::ssh::SshKeyInfo;
-use crate::credentials::{accounts, identity, oauth, ssh, upload};
+use crate::credentials::{accounts, identity, oauth, ssh, tokens, upload};
 use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 
@@ -41,6 +41,11 @@ pub async fn link_account(
     email: Option<String>,
     auth_type: String,
     token: String,
+    // From an OAuth sign-in whose token expires (GitLab): what renewing it needs.
+    refresh_token: Option<String>,
+    expires_in: Option<u64>,
+    client_id: Option<String>,
+    base_url: Option<String>,
 ) -> AppResult<Account> {
     let account = Account {
         id: uuid::Uuid::new_v4().to_string(),
@@ -57,6 +62,14 @@ pub async fn link_account(
     if !token.is_empty() {
         keychain.store(SecretKind::Token, &account.id, &token)?;
     }
+    let renewal = tokens::renewal_for(
+        refresh_token,
+        expires_in,
+        client_id.as_deref().unwrap_or_default(),
+        base_url.as_deref(),
+    )
+    .filter(|r| !r.client_id.is_empty());
+    tokens::save_renewal(&keychain, &account.id, renewal.as_ref())?;
     Ok(account)
 }
 
@@ -87,8 +100,8 @@ pub async fn account_orgs(
         .into_iter()
         .find(|a| a.id == id)
         .ok_or_else(|| AppError::new("ACCOUNT_NOT_FOUND", "no such account"))?;
-    let token = keychain
-        .get(SecretKind::Token, &id)?
+    let token = tokens::access_token(&keychain, &account)
+        .await?
         .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
     Ok(identity::fetch_orgs(account.provider, &account.host, &token).await?)
 }
@@ -120,6 +133,8 @@ pub async fn resolve_account(
 #[tauri::command(async)]
 pub fn set_account_token(keychain: State<AppKeychain>, id: String, token: String) -> AppResult<()> {
     keychain.store(SecretKind::Token, &id, &token)?;
+    // A token set by hand doesn't expire on a schedule.
+    tokens::save_renewal(&keychain, &id, None)?;
     Ok(())
 }
 
@@ -204,8 +219,8 @@ pub async fn upload_ssh_key_to_forge(
         .into_iter()
         .find(|a| a.id == account_id)
         .ok_or_else(|| AppError::new("ACCOUNT_NOT_FOUND", "no such account"))?;
-    let token = keychain
-        .get(SecretKind::Token, &account_id)?
+    let token = tokens::access_token(&keychain, &account)
+        .await?
         .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
     upload::upload_key(account.provider, &account.host, &token, &title, &public_key).await?;
     Ok(())

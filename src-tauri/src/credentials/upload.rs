@@ -56,7 +56,7 @@ pub async fn upload_key(
         Provider::Github => req
             .header("Authorization", format!("Bearer {token}"))
             .header("Accept", "application/vnd.github+json"),
-        Provider::Gitlab => req.header("PRIVATE-TOKEN", token),
+        Provider::Gitlab => req.header("Authorization", format!("Bearer {token}")),
         _ => req,
     };
 

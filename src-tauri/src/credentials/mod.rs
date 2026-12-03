@@ -6,10 +6,12 @@
 //! - [`identity`] — fetch the authenticated user's identity from a forge.
 //! - [`ssh`]      — SSH key detection / ed25519 generation / agent registration.
 //! - [`upload`]   — upload an SSH public key to a forge.
+//! - [`tokens`]   — an account's access token, renewed before it expires.
 
 pub mod accounts;
 pub mod identity;
 pub mod keychain;
 pub mod oauth;
 pub mod ssh;
+pub mod tokens;
 pub mod upload;

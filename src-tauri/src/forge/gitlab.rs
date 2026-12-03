@@ -43,7 +43,9 @@ impl GitlabProvider {
     }
 
     fn auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        req.header("PRIVATE-TOKEN", &self.token)
+        // Bearer takes both OAuth tokens and personal access tokens;
+        // PRIVATE-TOKEN only the latter.
+        req.header("Authorization", format!("Bearer {}", self.token))
     }
 }
 
@@ -348,6 +350,11 @@ pub fn parse_pipeline_jobs(v: &Value) -> Vec<super::CiJob> {
         .collect()
 }
 
+/// What to say when GitLab turns the account's token down.
+fn unauthorized(host: &str) -> String {
+    format!("{host} no longer accepts the sign-in for your account. Sign in again in Settings › Accounts.")
+}
+
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
     let resp = req
         .send()
@@ -355,7 +362,11 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
     if !resp.status().is_success() {
         let status = resp.status();
+        let host = resp.url().host_str().unwrap_or("GitLab").to_string();
         let text = resp.text().await.unwrap_or_default();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(CommitmentError::Auth(unauthorized(&host)));
+        }
         return Err(CommitmentError::Network(format!(
             "GitLab API {status}: {text}"
         )));

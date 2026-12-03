@@ -79,7 +79,11 @@ fn default_interval() -> u64 {
 struct TokenResponse {
     access_token: Option<String>,
     refresh_token: Option<String>,
+    /// Seconds the access token lasts (GitLab: 2 hours; GitHub OAuth app
+    /// tokens don't expire and leave it out).
+    expires_in: Option<u64>,
     error: Option<String>,
+    error_description: Option<String>,
 }
 
 /// Outcome of a single poll of the token endpoint.
@@ -96,6 +100,8 @@ pub enum PollResult {
         access_token: String,
         #[serde(rename = "refreshToken")]
         refresh_token: Option<String>,
+        #[serde(rename = "expiresIn")]
+        expires_in: Option<u64>,
     },
     /// Terminal failure (expired, denied, etc.).
     Failed { message: String },
@@ -109,6 +115,7 @@ fn interpret_token_body(body: &str) -> Result<PollResult, CommitmentError> {
         return Ok(PollResult::Authorized {
             access_token: token,
             refresh_token: parsed.refresh_token,
+            expires_in: parsed.expires_in,
         });
     }
     match parsed.error.as_deref() {
@@ -189,9 +196,71 @@ pub async fn poll(
     interpret_token_body(&body)
 }
 
+/// Trade a refresh token for a new access token (and, on GitLab, a new
+/// refresh token: each one works once). Returns the [`PollResult::Authorized`]
+/// fields, or an error saying why the provider refused.
+pub async fn refresh(
+    provider: Provider,
+    base_url: Option<&str>,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<(String, Option<String>, Option<u64>), CommitmentError> {
+    let ep = endpoints(provider, base_url);
+    if ep.token_url.is_empty() {
+        return Err(CommitmentError::Auth(
+            "provider has no token endpoint".into(),
+        ));
+    }
+    let body = client()?
+        .post(&ep.token_url)
+        .header("Accept", "application/json")
+        .form(&[
+            ("client_id", client_id),
+            ("refresh_token", refresh_token),
+            ("grant_type", "refresh_token"),
+        ])
+        .send()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?
+        .text()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    interpret_refresh_body(&body)
+}
+
+fn interpret_refresh_body(
+    body: &str,
+) -> Result<(String, Option<String>, Option<u64>), CommitmentError> {
+    let parsed: TokenResponse = serde_json::from_str(body)
+        .map_err(|e| CommitmentError::Auth(format!("bad token response: {e}")))?;
+    match parsed.access_token {
+        Some(token) => Ok((token, parsed.refresh_token, parsed.expires_in)),
+        None => Err(CommitmentError::Auth(
+            parsed
+                .error_description
+                .or(parsed.error)
+                .unwrap_or_else(|| "the provider didn't renew the sign-in".into()),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_body_gives_the_new_tokens_or_the_reason() {
+        let ok = interpret_refresh_body(
+            r#"{"access_token":"a2","refresh_token":"r2","expires_in":7200,"token_type":"Bearer"}"#,
+        )
+        .unwrap();
+        assert_eq!(ok, ("a2".into(), Some("r2".into()), Some(7200)));
+        let err = interpret_refresh_body(
+            r#"{"error":"invalid_grant","error_description":"The provided authorization grant is invalid"}"#,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("grant is invalid"));
+    }
 
     #[test]
     fn github_endpoints() {
@@ -250,6 +319,7 @@ mod tests {
             PollResult::Authorized {
                 access_token,
                 refresh_token,
+                ..
             } => {
                 assert_eq!(access_token, "gho_xyz");
                 assert_eq!(refresh_token.as_deref(), Some("r1"));

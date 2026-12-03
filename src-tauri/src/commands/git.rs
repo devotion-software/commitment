@@ -436,10 +436,18 @@ async fn resolve_creds(
         .ok()??;
     let accounts = config.list_accounts().await.ok()?;
     let account = crate::credentials::accounts::resolve(&accounts, &url, None)?;
-    let token = keychain
-        .get(crate::credentials::keychain::SecretKind::Token, &account.id)
+    let token = crate::credentials::tokens::access_token(keychain, account)
+        .await
         .ok()??;
-    Some((account.username.clone(), token))
+    // GitLab takes an OAuth token over HTTPS only with the user name "oauth2".
+    let user = match (account.provider, account.auth_type) {
+        (
+            crate::credentials::accounts::Provider::Gitlab,
+            crate::credentials::accounts::AuthType::Oauth,
+        ) => "oauth2".to_string(),
+        _ => account.username.clone(),
+    };
+    Some((user, token))
 }
 
 #[tauri::command]

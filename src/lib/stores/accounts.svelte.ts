@@ -196,7 +196,7 @@ export class AccountsStore {
       this.deviceFlowProvider = input.provider;
       openUrl(device.verificationUriComplete ?? device.verificationUri);
 
-      const { accessToken } = await pollUntilDone(
+      const { accessToken, refreshToken, expiresIn } = await pollUntilDone(
         () =>
           cred.oauthDeviceFlowPoll({
             provider: input.provider,
@@ -221,6 +221,10 @@ export class AccountsStore {
         email: identity.email,
         authType: 'oauth',
         token: accessToken,
+        refreshToken,
+        expiresIn,
+        clientId,
+        baseUrl: input.baseUrl,
       });
       await this.load();
       return account;
@@ -310,14 +314,18 @@ export async function pollUntilDone(
     sleep: (_ms: number) => Promise<void>;
     maxAttempts?: number;
   },
-): Promise<{ accessToken: string; refreshToken: string | null }> {
+): Promise<{ accessToken: string; refreshToken: string | null; expiresIn: number | null }> {
   let interval = intervalSeconds;
   const maxAttempts = opts.maxAttempts ?? 180;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const result = await poll();
     switch (result.status) {
       case 'authorized':
-        return { accessToken: result.accessToken, refreshToken: result.refreshToken };
+        return {
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+          expiresIn: result.expiresIn ?? null,
+        };
       case 'failed':
         throw new Error(result.message);
       case 'slowDown':

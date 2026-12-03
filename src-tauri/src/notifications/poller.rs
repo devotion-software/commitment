@@ -9,7 +9,6 @@ use tauri_plugin_notification::NotificationExt;
 use super::{NotificationManager, PrState, RepoSnapshot};
 use crate::commands::credentials::AppKeychain;
 use crate::credentials::accounts::{self, parse_host, Provider};
-use crate::credentials::keychain::SecretKind;
 use crate::db::ConfigStore;
 use crate::forge::{build_provider, detect_provider, parse_slug, ForgeConfig, ForgeProvider};
 use crate::git::{remote, RepoRegistry};
@@ -52,7 +51,9 @@ async fn provider_for(app: &AppHandle, path: &str) -> Option<Box<dyn ForgeProvid
     let host = parse_host(&url).unwrap_or_default();
     let list = config.list_accounts().await.ok()?;
     let account = accounts::resolve(&list, &url, None)?;
-    let token = keychain.get(SecretKind::Token, &account.id).ok()??;
+    let token = crate::credentials::tokens::access_token(keychain.inner(), account)
+        .await
+        .ok()??;
 
     build_provider(ForgeConfig {
         provider,

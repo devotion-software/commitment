@@ -23,6 +23,11 @@ export function linkAccount(input: {
   email: string | null;
   authType: AuthType;
   token: string;
+  /** From an OAuth sign-in whose token expires: what renewing it needs. */
+  refreshToken?: string | null;
+  expiresIn?: number | null;
+  clientId?: string | null;
+  baseUrl?: string | null;
 }): Promise<Account> {
   return invoke<Account>('link_account', input);
 }
