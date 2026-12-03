@@ -74,6 +74,25 @@ describe('keyboard help', () => {
     expect(sections[0]).toHaveTextContent('This panel');
     expect(screen.getByText('Discard changes')).toBeInTheDocument();
   });
+
+  it('scrolls with the arrow, page and Home / End keys', async () => {
+    render(KeyboardHelp, { props: { open: true, region: 'changes' } });
+    const help = screen.getByRole('document');
+    Object.defineProperty(help, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(help, 'scrollHeight', { value: 2000, configurable: true });
+    const key = (k: string, o: KeyboardEventInit = {}) =>
+      fireEvent.keyDown(window, { key: k, ...o });
+    await key('ArrowDown');
+    expect(help.scrollTop).toBe(40);
+    await key('PageDown');
+    expect(help.scrollTop).toBe(400);
+    await key('ArrowUp');
+    expect(help.scrollTop).toBe(360);
+    await key('Home');
+    expect(help.scrollTop).toBe(0);
+    await key('End');
+    expect(help.scrollTop).toBeGreaterThan(0);
+  });
 });
 
 describe('changes view keys', () => {

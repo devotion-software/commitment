@@ -134,6 +134,49 @@
   function close() {
     open = false;
   }
+
+  let scroller = $state<HTMLElement | null>(null);
+
+  /** Lines / pages / ends: ↑ ↓ (j k), PageUp PageDown (Space, ⇧Space), Home End. */
+  function scrollKey(e: KeyboardEvent): boolean {
+    if (!scroller || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const t = e.target as HTMLElement | null;
+    // Buttons keep Space; nothing else in the modal takes these keys.
+    if (e.key === ' ' && t?.closest('button')) return false;
+    const line = 40;
+    const page = Math.max(line, scroller.clientHeight - line);
+    let top: number | null = null;
+    let by = 0;
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'j':
+        by = line;
+        break;
+      case 'ArrowUp':
+      case 'k':
+        by = -line;
+        break;
+      case 'PageDown':
+        by = page;
+        break;
+      case 'PageUp':
+        by = -page;
+        break;
+      case ' ':
+        by = e.shiftKey ? -page : page;
+        break;
+      case 'Home':
+        top = 0;
+        break;
+      case 'End':
+        top = scroller.scrollHeight;
+        break;
+      default:
+        return false;
+    }
+    scroller.scrollTop = top ?? scroller.scrollTop + by;
+    return true;
+  }
 </script>
 
 <svelte:window
@@ -141,13 +184,15 @@
     if (open && e.key === 'Escape') {
       e.preventDefault();
       close();
+    } else if (open && scrollKey(e)) {
+      e.preventDefault();
     }
   }}
 />
 
 {#if open}
   <Modal label="Keyboard help" onbackdropclick={close}>
-    <div class="help" role="document">
+    <div class="help" role="document" bind:this={scroller}>
       <header>
         <h2>Keyboard</h2>
         <button class="link" onclick={() => onCustomise?.()}>Customise shortcuts…</button>
