@@ -653,11 +653,11 @@
       {/if}
       <span class="grow"></span>
       <span class="hint">
-        <Kbd single chord="ArrowUp" />
-        <Kbd single chord="ArrowDown" /> move ·
-        <Kbd single chord="Enter" /> open · <Kbd single chord="Home" />
-        <Kbd single chord="End" /> top / bottom · <Kbd single chord="f" /> filter ·
-        <Kbd single chord="g" /> go to branch
+        <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> move</span>
+        <span><Kbd single chord="Enter" /> open</span>
+        <span><Kbd single chord="Home" /> <Kbd single chord="End" /> top / bottom</span>
+        <span><Kbd single chord="f" /> filter</span>
+        <span><Kbd single chord="g" /> go to branch</span>
       </span>
     </div>
 
@@ -840,9 +840,8 @@
           <div class="files-head">
             <span class="label">{plural(detail.files.length, 'file')} changed</span>
             <span class="hint">
-              <Kbd single chord="[" />
-              <Kbd single chord="]" /> prev / next file · <Kbd single chord="ArrowUp" />
-              <Kbd single chord="ArrowDown" /> move
+              <span><Kbd single chord="[" /> <Kbd single chord="]" /> prev / next file</span>
+              <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> move</span>
             </span>
           </div>
           <div class="files">
@@ -1094,12 +1093,23 @@
   .grow {
     flex: 1;
   }
+  /* Keyboard hints: each key and its words stay together, and the groups
+     wrap onto more lines in a narrow pane rather than running past its edge
+     (under the details panel). */
   .hint {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .hint > span {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
     white-space: nowrap;
   }
   .loading {
@@ -1411,9 +1421,14 @@
   }
   .files-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 6px 12px;
     padding: 14px 20px 6px;
+  }
+  .files-head .hint {
+    justify-content: flex-end;
   }
   .label {
     font-size: var(--font-size-xs);
