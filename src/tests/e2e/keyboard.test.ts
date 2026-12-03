@@ -72,7 +72,7 @@ describe('keyboard help', () => {
     const sections = screen.getAllByRole('heading', { level: 3 });
     expect(sections[0]).toHaveTextContent('Changed files');
     expect(sections[0]).toHaveTextContent('This panel');
-    expect(screen.getByText('Discard changes')).toBeInTheDocument();
+    expect(screen.getByText(/^Discard changes/)).toBeInTheDocument();
   });
 
   it('scrolls with the arrow, page and Home / End keys', async () => {
@@ -327,6 +327,50 @@ describe('changes view keys', () => {
     await fireEvent.keyDown(list, { key: 'Backspace' });
     expect(discard).not.toHaveBeenCalled();
     expect(screen.getByText(/Discard all changes to “a.ts”/)).toBeInTheDocument();
+  });
+
+  it('⇧↓ then ⌫ discards several files; ⇧-click makes the range too', async () => {
+    const { repo, list } = setup({
+      unstaged: [entry('a.ts', false), entry('c.ts', false), entry('d.ts', false)],
+    });
+    const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await fireEvent.keyDown(list, { key: 'Backspace' });
+    const dialog = screen.getByRole('dialog', { name: 'Discard changes to 2 files?' });
+    expect(dialog).toHaveTextContent('anything staged is kept');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard 2' }));
+    expect(many).toHaveBeenCalledWith(['a.ts', 'c.ts'], false);
+    // ⇧-click from the selected file.
+    repo.selection = { file: 'a.ts', staged: false };
+    await tick();
+    await fireEvent.click(screen.getByRole('option', { name: /d\.ts/ }), { shiftKey: true });
+    await fireEvent.click(screen.getByRole('button', { name: /^Discard 3…/ }));
+    await fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard 3' }),
+    );
+    expect(many).toHaveBeenLastCalledWith(['a.ts', 'c.ts', 'd.ts'], false);
+  });
+
+  it('⌫ in Staged discards the file staged changes and all', async () => {
+    const { repo } = setup();
+    const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
+    repo.selection = { file: 'b.ts', staged: true };
+    await tick();
+    const stagedList = screen.getByRole('listbox', { name: 'Staged files' });
+    await fireEvent.keyDown(stagedList, { key: 'Backspace' });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('staged or not');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    expect(many).toHaveBeenCalledWith(['b.ts'], true);
+  });
+
+  it('Discard all (from the palette) always asks, then discards everything', async () => {
+    const { repo } = setup();
+    const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
+    repo.changesAction = { kind: 'discard-all', n: 1 };
+    const dialog = await screen.findByRole('dialog', { name: 'Discard all changes?' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard 2' }));
+    expect(many).toHaveBeenCalledWith(['b.ts', 'a.ts'], true);
   });
 
   it('Esc in the commit message steps back to the file list', async () => {

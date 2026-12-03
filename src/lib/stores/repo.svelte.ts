@@ -362,7 +362,10 @@ export class RepoStore {
   } | null>(null);
   /** Stage all / unstage all from the keymap (⌘⇧S / ⌘⇧U), handled by the
    *  Changes view so the keyboard follows the files to their new list. */
-  changesAction = $state<{ kind: 'stage-all' | 'unstage-all'; n: number } | null>(null);
+  changesAction = $state<{
+    kind: 'stage-all' | 'unstage-all' | 'discard-all';
+    n: number;
+  } | null>(null);
   /** Stashes' "make a branch from it" request (⌘⇧N), for the selected stash. */
   stashBranchRequest = $state(0);
 
@@ -822,6 +825,12 @@ export class RepoStore {
 
   discard(file: string): Promise<void> {
     return this.mutate(() => git.discardChanges(this.path, file));
+  }
+
+  /** Discard several files at once; `stagedToo` throws away their staged
+   *  changes as well (everything uncommitted in them). */
+  discardFiles(files: string[], stagedToo: boolean): Promise<void> {
+    return this.mutate(() => git.discardFiles(this.path, files, stagedToo));
   }
 
   stageHunk(file: string, hunk: number): Promise<void> {

@@ -110,6 +110,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+u',
   },
   {
+    id: 'discard-all',
+    label: 'Discard All Changes (staged and not)…',
+    category: 'Changes',
+    defaultChord: null,
+  },
+  {
     id: 'revert-commit',
     label: 'Undo Commit (adds a commit that reverses it)',
     category: 'History',

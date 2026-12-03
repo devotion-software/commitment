@@ -49,6 +49,11 @@ export function discardChanges(path: string, file: string): Promise<void> {
   return invoke('discard_changes', { path, file });
 }
 
+/** Discard several files; `stagedToo` also drops their staged changes. */
+export function discardFiles(path: string, files: string[], stagedToo: boolean): Promise<void> {
+  return invoke('discard_files', { path, files, stagedToo });
+}
+
 // ── Hunk / line-level staging ─────────────────────────────────────────────────
 
 export function stageHunk(path: string, file: string, hunk: number): Promise<void> {

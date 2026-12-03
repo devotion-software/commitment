@@ -239,18 +239,51 @@
     li: number;
     line: DiffLine;
     selection: string;
+    /** Several rows to discard at once: the ⇧-range the click is in, or the
+     *  rows a text selection spans. Null for just this line. */
+    rows: NavItem[] | null;
   } | null>(null);
+
+  const changedCount = (rows: NavItem[]) => rows.reduce((n, r) => n + r.changed.length, 0);
+
+  /** The rows a mouse text selection runs across (two or more), if any. */
+  function selectedRows(sel: Selection | null): NavItem[] | null {
+    if (!sel || sel.isCollapsed || !diffEl) return null;
+    const rows = navItems.filter((n) => {
+      const el = diffEl!.querySelector(`[data-nav-key="${n.key}"]`);
+      return !!el && sel.containsNode(el, true);
+    });
+    return rows.length > 1 ? rows : null;
+  }
 
   function openLineMenu(e: MouseEvent, hi: number, li: number, line: DiffLine) {
     e.preventDefault();
+    const sel = window.getSelection();
+    const nk = (e.currentTarget as HTMLElement | null)?.closest<HTMLElement>('[data-nav-key]')
+      ?.dataset.navKey;
+    const rows =
+      range && nk && inRange(nk) ? navItems.slice(range[0], range[1] + 1) : selectedRows(sel);
     lineMenu = {
       x: e.clientX,
       y: e.clientY,
       hi,
       li,
       line,
-      selection: window.getSelection()?.toString() ?? '',
+      selection: sel?.toString() ?? '',
+      rows: rows && changedCount(rows) > 1 ? rows : null,
     };
+  }
+
+  /** Discard every change on the given rows. */
+  function discardRows(rows: NavItem[]) {
+    const byHunk = new Map<number, number[]>();
+    for (const r of rows) {
+      if (r.changed.length) byHunk.set(r.hi, [...(byHunk.get(r.hi) ?? []), ...r.changed]);
+    }
+    const sels = [...byHunk].map(([hunk, lines]) => ({ hunk, lines }));
+    const n = changedCount(rows);
+    anchorKey = null;
+    requestDiscard(sels, n === 1 ? 'this line' : `these ${n} changed lines`);
   }
 
   // Lines awaiting discard confirmation.
@@ -450,6 +483,15 @@
       toggleLines(lines);
       return;
     }
+    // ⌫ discards the range, else the line under the cursor; ⇧⌫ the hunk.
+    if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && actions && diff) {
+      const cur = navItems[cursorIndex];
+      e.preventDefault();
+      if (range) discardRows(navItems.slice(range[0], range[1] + 1));
+      else if (cur && e.shiftKey) discardHunk(cur.hi);
+      else if (cur?.changed.length) discardRows([cur]);
+      return;
+    }
     // Plain movement ends a range.
     if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) anchorKey = null;
     handleListKeydown(e, {
@@ -592,6 +634,15 @@
             </button>
             <span class="hunk-title mono">{hunk.header.trimEnd()}</span>
             <span class="hunk-count">{st.staged} of {st.total} lines staged</span>
+            <button
+              class="hunk-discard"
+              type="button"
+              tabindex="-1"
+              disabled={busy}
+              title="Throw away this hunk's changes (⇧⌫)"
+              aria-label="Discard hunk {hi + 1}"
+              onclick={() => discardHunk(hi)}>Discard</button
+            >
           </div>
         {:else}
           <div class="hunk-bar">
@@ -699,6 +750,7 @@
         <span><Kbd single chord="Space" /> Stage / unstage line</span>
         <span><Kbd single chord="Shift+Click" /> Stage / unstage range</span>
         <span><Kbd single chord="s" /> / <Kbd single chord="u" /> Stage / unstage hunk</span>
+        <span><Kbd single chord="Backspace" /> Discard line / range</span>
       </div>
     {/if}
   {/if}
@@ -745,11 +797,26 @@
   {#if lineMenu}
     {@const m = lineMenu}
     <ContextMenu x={m.x} y={m.y} open onclose={() => (lineMenu = null)}>
-      {#if actions && isChange(m.line)}
-        <CtxItem danger disabled={busy} onclick={() => discardLine(m.hi, m.li)}
-          >Discard line</CtxItem
+      {#if actions && m.rows}
+        {@const rows = m.rows}
+        <CtxItem danger disabled={busy} shortcut="Backspace" onclick={() => discardRows(rows)}
+          >Discard {changedCount(rows)} selected lines</CtxItem
         >
-        <CtxItem danger disabled={busy} onclick={() => discardHunk(m.hi)}>Discard hunk</CtxItem>
+      {/if}
+      {#if actions && isChange(m.line)}
+        {#if !m.rows}
+          <CtxItem
+            danger
+            disabled={busy}
+            shortcut="Backspace"
+            onclick={() => discardLine(m.hi, m.li)}>Discard line</CtxItem
+          >
+        {/if}
+        <CtxItem danger disabled={busy} shortcut="Shift+Backspace" onclick={() => discardHunk(m.hi)}
+          >Discard hunk</CtxItem
+        >
+      {/if}
+      {#if actions && (m.rows || isChange(m.line))}
         <CtxSep />
       {/if}
       {#if m.selection}
@@ -795,6 +862,29 @@
 </div>
 
 <style>
+  .hunk-discard {
+    align-self: center;
+    margin: 0 var(--spacing-2);
+    padding: 1px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-text-tertiary);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+  }
+  .hunk:hover .hunk-discard,
+  .hunk:focus-within .hunk-discard,
+  .hunk-discard:focus-visible {
+    opacity: 1;
+  }
+  .hunk-discard:hover:not(:disabled) {
+    color: var(--color-danger);
+    border-color: var(--color-danger);
+  }
   .diff-viewer {
     position: relative;
     display: flex;

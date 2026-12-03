@@ -44,19 +44,57 @@
     if (!openWith.loaded) void openWith.load();
   });
 
-  let pendingDiscard = $state<string | null>(null);
+  /** Files waiting for the discard confirmation. */
+  let pendingDiscard = $state<{ files: StatusEntry[]; stagedToo: boolean; all: boolean } | null>(
+    null,
+  );
   let fileMenu = $state<{
     x: number;
     y: number;
     path: string;
+    side: Side;
+    /** The range's files when the clicked row is in it (else null). */
+    range: StatusEntry[] | null;
     inStaged: boolean;
     inUnstaged: boolean;
   } | null>(null);
 
-  /** Discard a file, prompting for confirmation unless the user opted out. */
-  function requestDiscard(path: string) {
-    if (prefs.current.confirmBeforeDiscard) pendingDiscard = path;
-    else repo.discard(path);
+  /**
+   * Discard files, asking first unless the user opted out (Discard all always
+   * asks). From Changed only their unstaged edits go; `stagedToo` (Staged, or
+   * Discard all) throws away everything uncommitted in them.
+   */
+  function requestDiscard(files: StatusEntry[], stagedToo = false, all = false) {
+    if (!files.length || repo.busy) return;
+    if (prefs.current.confirmBeforeDiscard || all) pendingDiscard = { files, stagedToo, all };
+    else void runDiscard(files, stagedToo);
+  }
+
+  function runDiscard(files: StatusEntry[], stagedToo: boolean): Promise<void> {
+    range = null;
+    if (files.length === 1 && !stagedToo) return repo.discard(files[0].path);
+    // A rename's old path goes back too.
+    const paths = [
+      ...new Set(files.flatMap((e) => (stagedToo && e.origPath ? [e.path, e.origPath] : [e.path]))),
+    ];
+    return repo.discardFiles(paths, stagedToo);
+  }
+
+  function discardTitle(p: { files: StatusEntry[]; stagedToo: boolean; all: boolean }): string {
+    if (p.all) return 'Discard all changes?';
+    return p.files.length === 1 ? 'Discard changes' : `Discard changes to ${p.files.length} files?`;
+  }
+  function discardMessage(p: { files: StatusEntry[]; stagedToo: boolean; all: boolean }): string {
+    const n = p.files.length;
+    const added = p.files.some((e) => e.status === 'new');
+    const gone = added ? ' New files are deleted.' : '';
+    if (p.all)
+      return `Throws away every uncommitted change — staged or not — in ${plural(n, 'file')}, back to the last commit.${gone} This cannot be undone. (Stash keeps them for later instead.)`;
+    if (n === 1 && !p.stagedToo)
+      return `Discard all changes to “${p.files[0].path}”? This reverts the file to its last committed state and cannot be undone.`;
+    if (p.stagedToo)
+      return `Throws away everything uncommitted in ${n === 1 ? `“${p.files[0].path}”` : `these ${n} files`}, staged or not.${gone} This cannot be undone.`;
+    return `Throws away the unstaged changes in these ${n} files (anything staged is kept).${gone} This cannot be undone.`;
   }
 
   // ── The two file lists ─────────────────────────────────────────────────────
@@ -67,6 +105,9 @@
   const staged = $derived(repo.status?.staged ?? []);
   const changedByPath = $derived(new Map(changed.map((e) => [e.path, e])));
   const stagedByPath = $derived(new Map(staged.map((e) => [e.path, e])));
+  /** Every file with uncommitted changes, once each (a partly staged one is
+   *  in both lists). */
+  const everything = $derived([...staged, ...changed.filter((e) => !stagedByPath.has(e.path))]);
 
   const entries = (side: Side) => (side === 'changed' ? changed : staged);
   const isStagedSide = (side: Side) => side === 'staged';
@@ -228,14 +269,17 @@
     else focusFileList();
   }
 
-  // ⌘⇧S / ⌘⇧U from the keymap.
+  // ⌘⇧S / ⌘⇧U / Discard all from the keymap.
   let lastChangesAction = 0;
   $effect(() => {
     const a = repo.changesAction;
     if (!a || a.n === lastChangesAction) return;
     lastChangesAction = a.n;
     repo.changesAction = null;
-    untrack(() => void moveAll(a.kind === 'stage-all' ? 'changed' : 'staged'));
+    untrack(() => {
+      if (a.kind === 'discard-all') requestDiscard(everything, true, true);
+      else void moveAll(a.kind === 'stage-all' ? 'changed' : 'staged');
+    });
   });
 
   function moveSelected(side: Side) {
@@ -263,6 +307,23 @@
           .slice(b[0], b[1] + 1)
           .map((e) => e.path)
       : null;
+  }
+  function rangeEntries(side: Side): StatusEntry[] | null {
+    const b = rangeBounds(side);
+    return b ? entries(side).slice(b[0], b[1] + 1) : null;
+  }
+  /** ⇧-click: a range from the selected row to this one. */
+  function extendTo(side: Side, i: number) {
+    const cur = selectedIndex(side);
+    if (cur < 0) return choose(side, entries(side)[i]);
+    if (!range || range.side !== side) range = { side, anchor: cur };
+    void selectAndFocus(side, i);
+  }
+  /** ⌫: the range, else the selected file. */
+  function discardSelected(side: Side) {
+    const cur = entries(side)[selectedIndex(side)];
+    const files = rangeEntries(side) ?? (cur ? [cur] : []);
+    requestDiscard(files, side === 'staged');
   }
   function inRange(side: Side, i: number): boolean {
     const b = rangeBounds(side);
@@ -325,9 +386,9 @@
         void repo.unstage(cur.path);
         return;
       }
-      if (DISCARD_KEYS.includes(e.key) && side === 'changed') {
+      if (DISCARD_KEYS.includes(e.key)) {
         e.preventDefault();
-        requestDiscard(cur.path);
+        discardSelected(side);
         return;
       }
     }
@@ -361,12 +422,14 @@
     });
   }
 
-  function openFileMenu(e: MouseEvent, path: string) {
+  function openFileMenu(e: MouseEvent, side: Side, i: number, path: string) {
     e.preventDefault();
     fileMenu = {
       x: e.clientX,
       y: e.clientY,
       path,
+      side,
+      range: inRange(side, i) ? rangeEntries(side) : null,
       inStaged: stagedByPath.has(path),
       inUnstaged: changedByPath.has(path),
     };
@@ -625,6 +688,15 @@
           disabled={!changed.length || repo.busy}
           onclick={() => moveAll('changed')}>Stage all</ActionButton
         >
+        {#if rangeFiles('changed')}
+          {@const n = rangeFiles('changed')?.length}
+          <ActionButton
+            chord="Backspace"
+            disabled={repo.busy}
+            title="Throw away the unstaged changes in the {n} selected files"
+            onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
+          >
+        {/if}
         <ActionButton
           chord={kb.chordFor('stash')}
           disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
@@ -853,7 +925,7 @@
         {@const word = statusWord(e.status)}
         {@const parts = fileParts(e.path)}
         {@const partial = partialText(side, e)}
-        <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, e.path)}>
+        <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, side, i, e.path)}>
           <button
             class="row"
             role="option"
@@ -861,7 +933,7 @@
             data-nav-index={i}
             tabindex={fileTabStop(side, e, i) ? 0 : -1}
             title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
-            onclick={() => choose(side, e)}
+            onclick={(ev) => (ev.shiftKey ? extendTo(side, i) : choose(side, e))}
           >
             <span class="word {word.tone}">{word.label}</span>
             <span class="name">
@@ -934,15 +1006,37 @@
         shortcut="u">Unstage</CtxItem
       >
     {/if}
-    {#if m.inUnstaged}
+    {#if m.range}
       <CtxItem
         danger
         disabled={repo.busy}
         onclick={() => {
-          requestDiscard(m.path);
+          requestDiscard(m.range ?? [], m.side === 'staged');
+          fileMenu = null;
+        }}
+        shortcut="Backspace">Discard {m.range.length} files…</CtxItem
+      >
+    {:else if m.side === 'changed' && m.inUnstaged}
+      <CtxItem
+        danger
+        disabled={repo.busy}
+        onclick={() => {
+          const e = changedByPath.get(m.path);
+          if (e) requestDiscard([e]);
           fileMenu = null;
         }}
         shortcut="Backspace">Discard changes…</CtxItem
+      >
+    {:else if m.side === 'staged'}
+      <CtxItem
+        danger
+        disabled={repo.busy}
+        onclick={() => {
+          const e = stagedByPath.get(m.path);
+          if (e) requestDiscard([e], true);
+          fileMenu = null;
+        }}
+        shortcut="Backspace">Discard changes (staged too)…</CtxItem
       >
     {/if}
     <CtxSep />
@@ -963,15 +1057,17 @@
 {/if}
 
 {#if pendingDiscard}
+  {@const p = pendingDiscard}
   <ConfirmDialog
-    title="Discard changes"
-    message={`Discard all changes to “${pendingDiscard}”? This reverts the file to its last committed state and cannot be undone.`}
-    confirmText="Discard"
+    title={discardTitle(p)}
+    message={discardMessage(p)}
+    code={p.files.length > 1 ? p.files.map((e) => e.path).join('\n') : undefined}
+    confirmText={p.files.length > 1 ? `Discard ${p.files.length}` : 'Discard'}
     danger
     onconfirm={async () => {
-      const p = pendingDiscard;
+      const { files, stagedToo } = p;
       pendingDiscard = null;
-      if (p) await repo.discard(p);
+      await runDiscard(files, stagedToo);
     }}
     oncancel={() => (pendingDiscard = null)}
   />

@@ -149,6 +149,17 @@ pub fn discard_changes(registry: State<RepoRegistry>, path: String, file: String
     Ok(registry.with_repo(&path, |repo| stage::discard_changes(repo, &file))?)
 }
 
+/// Discard several files; `staged_too` also drops their staged changes.
+#[tauri::command(async)]
+pub fn discard_files(
+    registry: State<RepoRegistry>,
+    path: String,
+    files: Vec<String>,
+    staged_too: bool,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| stage::discard_files(repo, &files, staged_too))?)
+}
+
 // ── Hunk / line-level staging ─────────────────────────────────────────────────
 
 #[tauri::command(async)]

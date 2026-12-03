@@ -146,6 +146,24 @@ pub fn discard_changes(repo: &Repository, rel_path: &str) -> Result<(), Commitme
     Ok(())
 }
 
+/// Discard several paths at once. With `staged_too`, their staged changes go
+/// as well (each path is unstaged first, so a newly added file is deleted and
+/// a staged deletion is restored) — every uncommitted change to them is gone.
+/// Without it, only unstaged edits go, as [`discard_changes`].
+pub fn discard_files(
+    repo: &Repository,
+    rel_paths: &[String],
+    staged_too: bool,
+) -> Result<(), CommitmentError> {
+    if staged_too {
+        unstage_files(repo, rel_paths)?;
+    }
+    for rel in rel_paths {
+        discard_changes(repo, rel)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +265,34 @@ mod tests {
         discard_changes(&repo, "junk.txt").unwrap();
 
         assert!(!repo.workdir().unwrap().join("junk.txt").exists());
+    }
+
+    #[test]
+    fn discard_files_can_take_staged_changes_too() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        commit_file(&repo, "b.txt", "one\n", "second");
+        // a.txt: staged edit plus an unstaged one; b.txt: unstaged edit;
+        // c.txt: a new file, staged.
+        write_file(Path::new(&path), "a.txt", "two\n");
+        stage_file(&repo, "a.txt").unwrap();
+        write_file(Path::new(&path), "a.txt", "three\n");
+        write_file(Path::new(&path), "b.txt", "two\n");
+        write_file(Path::new(&path), "c.txt", "new\n");
+        stage_file(&repo, "c.txt").unwrap();
+
+        // Unstaged only: a.txt keeps its staged edit.
+        discard_files(&repo, &["a.txt".into(), "b.txt".into()], false).unwrap();
+        let read = |f: &str| std::fs::read_to_string(Path::new(&path).join(f)).ok();
+        assert_eq!(read("a.txt").as_deref(), Some("two\n"));
+        assert_eq!(read("b.txt").as_deref(), Some("one\n"));
+
+        // Everything: back to HEAD, and the new file is gone.
+        discard_files(&repo, &["a.txt".into(), "c.txt".into()], true).unwrap();
+        assert_eq!(read("a.txt").as_deref(), Some("one\n"));
+        assert_eq!(read("c.txt"), None);
+        let st = get_status(&repo).unwrap();
+        assert!(st.staged.is_empty() && st.unstaged.is_empty());
     }
 }

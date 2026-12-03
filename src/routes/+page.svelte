@@ -547,6 +547,16 @@
         void repo.stageAll(files.map((e) => e.path));
       }
     },
+    'discard-all': async () => {
+      const repo = activeRepo();
+      if (!repo || repo.busy || repo.inConflict) return;
+      if (!repo.status?.unstaged.length && !repo.status?.staged.length) return;
+      await repo.setView('changes');
+      // The Changes list asks first; show it if the diff is filling the window.
+      panels.setCollapsed('changes', false);
+      await tick();
+      repo.changesAction = { kind: 'discard-all', n: ++changesActionSeq };
+    },
     'unstage-all': async () => {
       const repo = activeRepo();
       const files = repo?.status?.staged ?? [];

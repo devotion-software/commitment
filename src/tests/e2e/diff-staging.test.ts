@@ -157,10 +157,56 @@ describe('Diff viewer gutter staging', () => {
     const { actions, container } = setup();
     const row = container.querySelectorAll('.line-row')[2] as HTMLElement;
     await fireEvent.contextMenu(row);
-    await fireEvent.click(screen.getByRole('menuitem', { name: 'Discard line' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: /^Discard line/ }));
     const dialog = screen.getByRole('dialog');
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
     expect(actions.discardLines).toHaveBeenCalledWith([{ hunk: 0, lines: [2] }]);
+  });
+
+  it('⌫ discards the line under the cursor, a ⇧-range, or (⇧⌫) the hunk', async () => {
+    const { actions, container } = setup();
+    const viewer = container.querySelector('.diff-viewer') as HTMLElement;
+    const confirm = async () =>
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    // The cursor starts on the first change (the deletion).
+    await fireEvent.keyDown(viewer, { key: 'Backspace' });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Discard this line?');
+    await confirm();
+    expect(actions.discardLines).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1] }]);
+    // ⇧↓ ⇧↓ then ⌫: the three changed lines.
+    await fireEvent.keyDown(viewer, { key: 'ArrowDown', shiftKey: true });
+    await fireEvent.keyDown(viewer, { key: 'ArrowDown', shiftKey: true });
+    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Discard these 3 changed lines?');
+    await confirm();
+    expect(actions.discardLines).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+    // ⇧⌫ with no range: the hunk.
+    await fireEvent.keyDown(viewer, { key: 'Escape' });
+    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true });
+    expect(screen.getByRole('dialog')).toHaveTextContent('the 3 changed lines in this hunk');
+  });
+
+  it("a hunk's Discard button discards the hunk", async () => {
+    const { actions } = setup();
+    await fireEvent.click(screen.getByRole('button', { name: 'Discard hunk 1' }));
+    await fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }),
+    );
+    expect(actions.discardLines).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
+  });
+
+  it('right-click inside a ⇧-range offers to discard the whole range', async () => {
+    const { actions, container } = setup();
+    const viewer = container.querySelector('.diff-viewer') as HTMLElement;
+    await fireEvent.keyDown(viewer, { key: 'ArrowDown', shiftKey: true });
+    const row = container.querySelectorAll('.line-row')[2] as HTMLElement;
+    await fireEvent.contextMenu(row);
+    expect(screen.queryByRole('menuitem', { name: /^Discard line/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('menuitem', { name: /^Discard 2 selected lines/ }));
+    await fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }),
+    );
+    expect(actions.discardLines).toHaveBeenCalledWith([{ hunk: 0, lines: [1, 2] }]);
   });
 
   it('read-only diffs show plain line numbers with no staging controls', () => {
