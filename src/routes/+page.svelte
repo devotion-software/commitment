@@ -1035,7 +1035,7 @@
   // Inside the workspace, Tab moves between panels (wrapping), not through
   // every button. Text fields keep native Tab (e.g. out of the commit box).
   function handleTabNav(e: KeyboardEvent): boolean {
-    if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return false;
     const active = document.activeElement;
     if (!workspaceEl || !active || !workspaceEl.contains(active)) return false;
     if (isTextEntry(active) || overlayOpen()) return false;

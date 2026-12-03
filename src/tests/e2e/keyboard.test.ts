@@ -232,6 +232,16 @@ describe('changes view keys', () => {
     expect(unstage).toHaveBeenCalledTimes(2);
   });
 
+  it('Tab from a file goes into the commit summary, and ⇧Tab comes back', async () => {
+    const { list } = setup();
+    await fireEvent.keyDown(list, { key: 'Tab' });
+    const summary = screen.getByRole('textbox', { name: 'Commit summary' });
+    expect(document.activeElement).toBe(summary);
+    await fireEvent.keyDown(summary, { key: 'Tab', shiftKey: true });
+    await tick();
+    expect(document.activeElement?.closest('[role="listbox"]')).toBeTruthy();
+  });
+
   it('↓ off the end of Changed carries on into Staged, and ↑ comes back', async () => {
     const { repo, list } = setup();
     await fireEvent.keyDown(list, { key: 'ArrowDown' });

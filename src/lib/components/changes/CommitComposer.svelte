@@ -31,9 +31,11 @@
     onManageAccounts?: () => void;
     /** Esc, or after committing: back to the file lists. */
     onBackToFiles?: () => void;
+    /** Tab out of the message: on to the next panel. */
+    onTabOut?: () => void;
   }
 
-  let { repo, onManageAccounts, onBackToFiles }: Props = $props();
+  let { repo, onManageAccounts, onBackToFiles, onTabOut }: Props = $props();
 
   const accounts = useAccounts();
   const kb = useKeybindings();
@@ -116,8 +118,26 @@
     });
   });
 
+  /** Put the cursor in the summary (Tab from the file lists). False when the
+   *  message box isn't showing. */
+  export function focusSummary(): boolean {
+    if (!summaryEl) return false;
+    summaryEl.focus();
+    return true;
+  }
+
   function onFieldKeydown(e: KeyboardEvent, field: 'summary' | 'description') {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    const tabOnly = e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (tabOnly && e.shiftKey && field === 'summary' && onBackToFiles) {
+      // ⇧Tab: back to the file list it was reached from.
+      e.preventDefault();
+      onBackToFiles();
+    } else if (tabOnly && !e.shiftKey && onTabOut && (field === 'description' || !descOpen)) {
+      // Tab from the message's last field: on to the next panel, as Tab does
+      // from the file lists.
+      e.preventDefault();
+      onTabOut();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       void doCommit();
     } else if (e.key === 'Escape') {

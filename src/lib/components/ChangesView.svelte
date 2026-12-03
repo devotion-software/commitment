@@ -22,7 +22,13 @@
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { copyText } from '$lib/util/os';
-  import { handleListKeydown, focusListItem, isTextEntry, mayGrabFocus } from '$lib/util/listNav';
+  import {
+    handleListKeydown,
+    focusListItem,
+    isTextEntry,
+    mayGrabFocus,
+    cycleRegionFocus,
+  } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord } from '$lib/util/wording';
   import { fullTime, relTime, shortTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
@@ -348,7 +354,20 @@
    * on). ↓ off the end of Changed carries on into Staged, and ↑ back.
    */
   const DISCARD_KEYS = ['Backspace', 'Delete'];
+  let composer = $state<{ focusSummary: () => boolean }>();
+  /** Tab out of the commit message: the next panel, as from the file lists. */
+  function tabOutOfMessage() {
+    const workspace = rootEl?.closest<HTMLElement>('main') ?? document.body;
+    cycleRegionFocus(workspace, document.activeElement, 1);
+  }
+
   function onListKeydown(e: KeyboardEvent, side: Side) {
+    // Tab from a file goes into the commit message (Summary), then on to the
+    // next panel from there.
+    if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (composer?.focusSummary()) e.preventDefault();
+      return;
+    }
     const list = entries(side);
     const i = selectedIndex(side);
     const cur = list[i];
@@ -768,7 +787,13 @@
             Nothing staged yet. Pick files in Changed and press Space, or Stage all.
           </p>
         {/if}
-        <CommitComposer {repo} {onManageAccounts} onBackToFiles={focusFileList} />
+        <CommitComposer
+          bind:this={composer}
+          {repo}
+          {onManageAccounts}
+          onBackToFiles={focusFileList}
+          onTabOut={tabOutOfMessage}
+        />
       </SectionCard>
 
       {@render arrow()}

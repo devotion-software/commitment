@@ -89,6 +89,26 @@ describe('CommitComposer', () => {
     expect(commit).toHaveBeenCalledWith('Fix the cart', false, null);
   });
 
+  it('Tab out of the message goes on to the next panel; ⇧Tab from the summary back to the files', async () => {
+    const { summary, onBackToFiles } = setup();
+    await fireEvent.keyDown(summary, { key: 'Tab', shiftKey: true });
+    expect(onBackToFiles).toHaveBeenCalledTimes(1);
+    // Without onTabOut, Tab is left alone.
+    const plain = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    summary.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+  });
+
+  it('with onTabOut, Tab from the summary (description closed) calls it', async () => {
+    const repo = new RepoStore('/work/acme-web');
+    repo.identity = { name: 'Priya Shah', email: 'priya@acme.com' };
+    const onTabOut = vi.fn();
+    render(CommitComposer, { props: { repo, onTabOut } });
+    const summary = screen.getByRole('textbox', { name: 'Commit summary' });
+    await fireEvent.keyDown(summary, { key: 'Tab' });
+    expect(onTabOut).toHaveBeenCalledTimes(1);
+  });
+
   it('counts the summary against 72 and warns past it, without blocking', async () => {
     const { summary } = setup();
     await fireEvent.input(summary, { target: { value: 'x'.repeat(80) } });
