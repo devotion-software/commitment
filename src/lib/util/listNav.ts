@@ -152,3 +152,67 @@ export function mayGrabFocus(): boolean {
   const active = document.activeElement;
   return !isTextEntry(active) && !active?.closest('[data-focus-region="views"]');
 }
+
+// ── Page keys from the views sidebar ─────────────────────────────────────────
+// The views' own keys (History's [ ] and ⇧⏎, Changes' Space / u / ⌫,
+// Branches' F2 …) listen on their lists. With the keyboard in the views
+// sidebar they'd never arrive, so the sidebar hands every key it doesn't use
+// itself to the current view's list, the same as if that list had focus.
+
+/** Keys the views sidebar keeps: moving through it and opening a view. */
+const SIDEBAR_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'Enter',
+  'Tab',
+]);
+
+/** Copies already handed to a view: the window's handler skips them. */
+const forwardedKeys = new WeakSet<Event>();
+
+/** A copy made by `forwardSidebarKey` (the original already went through the
+ *  window's handler). */
+export function isForwardedKey(e: Event): boolean {
+  return forwardedKeys.has(e);
+}
+
+/**
+ * With focus in the views sidebar (`data-focus-region="views"`), hand `e` to
+ * the current view's main list inside `workspace` — its selected row, else its
+ * first row or focus target. Returns true (and cancels `e`, so Space doesn't
+ * also click the sidebar button) when the view handled it.
+ */
+export function forwardSidebarKey(e: KeyboardEvent, workspace: HTMLElement): boolean {
+  if (SIDEBAR_KEYS.has(e.key)) return false;
+  const active = document.activeElement;
+  if (!active?.closest('[data-focus-region="views"]')) return false;
+  // The view's main panel: its first focus region outside the sidebar.
+  const region = Array.from(workspace.querySelectorAll<HTMLElement>('[data-focus-region]')).find(
+    (r) => r.dataset.focusRegion !== 'views' && !r.closest('[inert]'),
+  );
+  const target =
+    region?.querySelector<HTMLElement>('[data-nav-index][tabindex="0"]') ??
+    region?.querySelector<HTMLElement>('[data-nav-index]') ??
+    region?.querySelector<HTMLElement>('[data-focus-target]');
+  if (!target) return false;
+  const copy = new KeyboardEvent('keydown', {
+    key: e.key,
+    code: e.code,
+    metaKey: e.metaKey,
+    ctrlKey: e.ctrlKey,
+    altKey: e.altKey,
+    shiftKey: e.shiftKey,
+    repeat: e.repeat,
+    bubbles: true,
+    cancelable: true,
+  });
+  forwardedKeys.add(copy);
+  target.dispatchEvent(copy);
+  if (!copy.defaultPrevented) return false;
+  e.preventDefault();
+  return true;
+}

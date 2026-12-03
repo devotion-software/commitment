@@ -4,6 +4,8 @@ import {
   isTextEntry,
   focusRegionEntry,
   moveRegionFocus,
+  forwardSidebarKey,
+  isForwardedKey,
   type ListNavOptions,
 } from './listNav';
 
@@ -200,5 +202,56 @@ describe('cycleRegionFocus', () => {
     expect(cycleRegionFocus(container, document.activeElement, -1)).toBe(true);
     expect(document.activeElement?.textContent).toBe('diff');
     container.remove();
+  });
+});
+
+describe('forwardSidebarKey', () => {
+  function setup() {
+    document.body.innerHTML = `
+      <main>
+        <nav data-focus-region="views"><button id="view">Changes</button></nav>
+        <div data-focus-region="commits">
+          <ul id="list">
+            <li><button data-nav-index="0" tabindex="-1">one</button></li>
+            <li><button id="row" data-nav-index="1" tabindex="0">two</button></li>
+          </ul>
+        </div>
+      </main>`;
+    const main = document.querySelector('main') as HTMLElement;
+    const seen: KeyboardEvent[] = [];
+    document.getElementById('list')!.addEventListener('keydown', (e) => {
+      seen.push(e);
+      if (e.key === ']') e.preventDefault();
+    });
+    document.getElementById('view')!.focus();
+    return { main, seen };
+  }
+  const key = (k: string, init: KeyboardEventInit = {}) =>
+    new KeyboardEvent('keydown', { key: k, cancelable: true, ...init });
+
+  it("hands a page key to the view's selected row", () => {
+    const { main, seen } = setup();
+    const e = key(']');
+    expect(forwardSidebarKey(e, main)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+    expect(seen[0].target).toBe(document.getElementById('row'));
+    expect(isForwardedKey(seen[0])).toBe(true);
+  });
+
+  it('reports a key the view ignores as unhandled, so global shortcuts still run', () => {
+    const { main, seen } = setup();
+    const e = key('k', { metaKey: true });
+    expect(forwardSidebarKey(e, main)).toBe(false);
+    expect(seen).toHaveLength(1);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("keeps the sidebar's own keys, and does nothing with focus elsewhere", () => {
+    const { main, seen } = setup();
+    expect(forwardSidebarKey(key('ArrowDown'), main)).toBe(false);
+    expect(forwardSidebarKey(key('Enter'), main)).toBe(false);
+    document.getElementById('row')!.focus();
+    expect(forwardSidebarKey(key(']'), main)).toBe(false);
+    expect(seen).toHaveLength(0);
   });
 });

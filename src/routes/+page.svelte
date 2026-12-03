@@ -33,6 +33,8 @@
   import { buildItems } from '$lib/palette/registry';
   import {
     moveRegionFocus,
+    forwardSidebarKey,
+    isForwardedKey,
     cycleRegionFocus,
     isTextEntry,
     focusRegionEntry,
@@ -888,10 +890,20 @@
     return e.defaultPrevented || isTextEntry(document.activeElement) || overlayOpen();
   }
 
+  // ── Page keys from the views sidebar (forwardSidebarKey in listNav) ───────
+  function forwardFromSidebar(e: KeyboardEvent): boolean {
+    if (overlayOpen() || !workspaceEl) return false;
+    return forwardSidebarKey(e, workspaceEl);
+  }
+
   function onKeydown(e: KeyboardEvent) {
+    // A copy handed to the view from the sidebar: the original already went
+    // through here.
+    if (isForwardedKey(e)) return;
     if (restoreFocus(e)) return;
     if (handleTabNav(e)) return;
     if (handleRegionNav(e)) return;
+    if (forwardFromSidebar(e)) return;
     const commandId = keybindings.resolve(e);
     const run =
       commandId && !yieldToText(commandId) && !yieldBareKey(e) ? actions[commandId] : undefined;
