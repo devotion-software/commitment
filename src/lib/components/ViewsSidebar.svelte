@@ -339,8 +339,12 @@
     height: 15px;
     padding: 0 4px;
     border-radius: 8px;
-    background: var(--color-bg-active);
-    color: var(--color-text-secondary);
+    /* Solid: on its own the tint is see-through, and the icon beneath showed
+       through the number. */
+    background:
+      linear-gradient(var(--color-bg-active), var(--color-bg-active)), var(--color-bg-opaque);
+    box-shadow: 0 0 0 1px var(--color-border-strong);
+    color: var(--color-text-primary);
     font-size: 10px;
     font-weight: var(--font-weight-semibold);
     line-height: 15px;
