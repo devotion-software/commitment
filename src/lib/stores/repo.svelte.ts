@@ -511,6 +511,7 @@ export class RepoStore {
       this.branches = branches;
       this.remotes = remotes;
       this.stashes = stashes;
+      this.lastFullRefresh = Date.now();
       await Promise.all([
         this.loadUnpushed(),
         this.loadIdentity(),
@@ -573,6 +574,18 @@ export class RepoStore {
   }
 
   private pendingRefresh: RefreshScope | null = null;
+
+  /** When everything was last reloaded (ms). */
+  private lastFullRefresh = 0;
+
+  /**
+   * The window came back into use: re-read the files (a safety net for any
+   * change the watcher missed), and everything else too if it's been a while.
+   */
+  refreshOnReturn(now = Date.now()): void {
+    if (!this.loadedOnce) return;
+    this.requestRefresh(now - this.lastFullRefresh > 60_000 ? 'all' : 'files');
+  }
 
   /** A background change: refresh now, or once the current work ends. */
   requestRefresh(scope: RefreshScope): void {

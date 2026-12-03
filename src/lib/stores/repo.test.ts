@@ -221,6 +221,23 @@ describe('RepoStore', () => {
     await vi.waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(2));
   });
 
+  it('coming back to the window re-reads the files, and everything after a while', async () => {
+    const store = new RepoStore('/repo');
+    const request = vi.spyOn(store, 'requestRefresh').mockImplementation(() => {});
+    store.refreshOnReturn();
+    expect(request).not.toHaveBeenCalled(); // not loaded yet
+    store.loadedOnce = true;
+    store.refreshOnReturn();
+    expect(request).toHaveBeenLastCalledWith('all'); // never fully loaded
+    request.mockRestore();
+    await store.refresh();
+    const again = vi.spyOn(store, 'requestRefresh').mockImplementation(() => {});
+    store.refreshOnReturn();
+    expect(again).toHaveBeenLastCalledWith('files');
+    store.refreshOnReturn(Date.now() + 61_000);
+    expect(again).toHaveBeenLastCalledWith('all');
+  });
+
   it('a refs change right after an action still refreshes everything', async () => {
     const store = new RepoStore('/repo');
     await store.stage('a.ts').catch(() => {});

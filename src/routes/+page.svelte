@@ -559,6 +559,26 @@
     return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
   }
 
+  // ── Coming back to the window ───────────────────────────────────────────────
+  // A safety net for anything the file watcher missed: refresh the open repo
+  // when the window is focused or shown again (once, though both fire).
+  let returnedAt = 0;
+  function onReturn() {
+    if (document.hidden) return;
+    const now = Date.now();
+    if (now - returnedAt < 1000) return;
+    returnedAt = now;
+    activeRepo()?.refreshOnReturn(now);
+  }
+  $effect(() => {
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  });
+
   // ── Repos the file watcher couldn't watch ───────────────────────────────────
   // (an inotify limit on Linux, an unusual file system): say so once, and
   // check the open repo's files every few seconds while the window is in use.
