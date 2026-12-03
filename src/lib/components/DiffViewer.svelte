@@ -945,7 +945,15 @@
     flex-direction: column;
     height: 100%;
     overflow: auto;
-    /* Transparent so the center panel's themed glass shows through. */
+    /* One background behind the whole diff: the card over the window's own
+       background, fixed to the window. Everything pinned over lines that
+       scroll beneath it (the header, key strip, line numbers, hunk headers)
+       paints this same surface, so it lines up pixel for pixel and reads as
+       see-through, not as a patch of its own. */
+    --diff-surface:
+      linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    background: var(--diff-surface);
+    background-attachment: fixed;
     font-family: var(--font-family-mono);
     font-size: var(--font-size-sm);
   }
@@ -972,11 +980,10 @@
     position: sticky;
     top: 0;
     padding: var(--spacing-2) var(--spacing-3);
-    /* The lightest surface tint plus a blur: enough to keep the path legible
-       over lines scrolling beneath without reading as a white band. */
-    background: var(--color-bg-tertiary);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
+    /* The diff's own surface (see .diff-viewer), so it's opaque over lines
+       scrolling beneath yet matches what's around it. */
+    background: var(--diff-surface);
+    background-attachment: fixed;
     border-bottom: 1px solid var(--color-border);
     color: var(--color-text-secondary);
     z-index: 2;
@@ -1058,10 +1065,9 @@
     flex-shrink: 0;
     min-height: 46px;
     padding: 0 14px;
-    /* Opaque, as lines scroll beneath it, but painted as the card over the
-       window's own background (fixed to the window), so on Glassmorphism
-       themes it matches the card around it instead of a flat solid colour. */
-    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    /* Opaque, as lines scroll beneath it, but the diff's own surface (see
+       .diff-viewer), so it doesn't show as a band of its own. */
+    background: var(--diff-surface);
     background-attachment: fixed;
     border-bottom: 1px solid var(--color-border);
     font-family: var(--font-family-ui);
@@ -1109,8 +1115,8 @@
     gap: var(--spacing-1) var(--spacing-4);
     flex-shrink: 0;
     padding: 9px 14px;
-    /* Opaque over the lines, but the theme's background shows (see .panel-head). */
-    background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+    /* Opaque over the lines; the diff's own surface (see .diff-viewer). */
+    background: var(--diff-surface);
     background-attachment: fixed;
     border-top: 1px solid var(--color-border);
     font-family: var(--font-family-ui);
@@ -1332,8 +1338,8 @@
 
   /* …and only the code moves: the gutter (line numbers and staging boxes) and
      each hunk's header stay put. Being pinned over code that scrolls beneath,
-     they're painted opaque — the card over the window's background, as the
-     panel header is — with their tints layered on top. Split view pins the
+     they're painted opaque — the diff's own surface (see .diff-viewer), so
+     they line up with it — with their tints layered on top. Split view pins the
      left gutter; the right one moves with its side's code. */
   .diff-viewer.no-wrap .diff-table .line-row > .gutter:first-child,
   .diff-viewer.no-wrap .diff-fill .gutter:first-child {
@@ -1347,8 +1353,7 @@
     background:
       linear-gradient(var(--g-range, transparent), var(--g-range, transparent)),
       linear-gradient(var(--g-kind, transparent), var(--g-kind, transparent)),
-      linear-gradient(var(--g-row, transparent), var(--g-row, transparent)),
-      linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+      linear-gradient(var(--g-row, transparent), var(--g-row, transparent)), var(--diff-surface);
     background-attachment: fixed;
   }
   .diff-viewer.no-wrap .line-row.addition > .gutter {
@@ -1394,7 +1399,7 @@
     width: var(--view-w);
     background:
       linear-gradient(var(--color-diff-hunk-header-bg), var(--color-diff-hunk-header-bg)),
-      linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--app-background);
+      var(--diff-surface);
     background-attachment: fixed;
   }
   .diff-viewer.no-wrap .diff-header {
