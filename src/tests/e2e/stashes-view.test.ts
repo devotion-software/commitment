@@ -139,6 +139,28 @@ describe('StashesView', () => {
     expect(sw).toHaveBeenCalledWith('bbb', 'spike/apple-pay');
   });
 
+  it('a stash from a branch only a remote still has can still switch to it and restore', async () => {
+    const repo = setup();
+    repo.stashInfo = [
+      stash({
+        oid: 'ccc',
+        index: 0,
+        summary: 'Changes saved by GitHub Desktop',
+        branch: 'feature/12195-list-rule',
+        branchCommitsSince: null,
+        remoteBranch: 'origin/feature/12195-list-rule',
+      }),
+    ];
+    const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();
+    await fireEvent.click(rows()[0]);
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    expect(panel).toHaveTextContent('Only on origin/feature/12195-list-rule now');
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: /Switch to feature\/12195-list-rule and restore/ }),
+    );
+    expect(sw).toHaveBeenCalledWith('ccc', 'feature/12195-list-rule');
+  });
+
   it('a stash that would conflict here only offers the clean ways back', async () => {
     const repo = setup();
     const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();

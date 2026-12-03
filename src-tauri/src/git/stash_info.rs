@@ -6,10 +6,11 @@
 
 use std::collections::BTreeSet;
 
-use git2::{build::CheckoutBuilder, Commit, Diff, Oid, Repository, Tree};
+use git2::{build::CheckoutBuilder, BranchType, Commit, Diff, Oid, Repository, Tree};
 use serde::Serialize;
 
 use super::branch::checkout_branch;
+use super::branch_actions::checkout_remote_branch;
 use super::branch_stats::{ahead_behind, stash_branch};
 use super::diff::build_all_file_diffs;
 use super::dto::{FileDiff, FileStatus};
@@ -43,6 +44,9 @@ pub struct StashInfo {
     pub base_summary: String,
     /// Commits the branch has gained since (None if the branch is gone).
     pub branch_commits_since: Option<usize>,
+    /// When the branch is gone here but a remote still has it (`origin/x`):
+    /// switching to it makes the local branch again.
+    pub remote_branch: Option<String>,
     pub has_staged: bool,
     pub has_unstaged: bool,
     /// Untracked (new) files saved with it.
@@ -156,7 +160,10 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
         let (mut files, new_files, has_staged, has_unstaged) =
             CONTENTS.get_or(oid, || stash_contents(repo, &stash).unwrap_or_default());
 
-        let branch = stash_branch(&message).map(str::to_string);
+        let summary = stash_summary(&message);
+        let branch = stash_branch(&message)
+            .or_else(|| desktop_marker(&message))
+            .map(str::to_string);
         let branch_commits_since = branch.as_deref().and_then(|b| {
             let tip = repo
                 .find_branch(b, git2::BranchType::Local)
@@ -178,19 +185,10 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
             f.conflicts = conflicts.contains(&f.path);
         }
 
-        // "On main: msg" / "WIP on main: abc1234 subject" → "msg" / "subject".
-        let summary = message
-            .split_once(": ")
-            .map(|(_, rest)| rest)
-            .map(|rest| {
-                if message.starts_with("WIP on ") {
-                    rest.split_once(' ').map(|(_, s)| s).unwrap_or(rest)
-                } else {
-                    rest
-                }
-            })
-            .unwrap_or(&message)
-            .to_string();
+        let remote_branch = match (&branch, branch_commits_since) {
+            (Some(b), None) => remote_copy(repo, b),
+            _ => None,
+        };
 
         out.push(StashInfo {
             index,
@@ -201,6 +199,7 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
             base_oid: base.id().to_string(),
             base_summary: base.summary().unwrap_or_default().to_string(),
             branch_commits_since,
+            remote_branch,
             has_staged,
             has_unstaged,
             new_files,
@@ -209,6 +208,52 @@ pub fn stash_overview(repo: &mut Repository) -> Result<Vec<StashInfo>, Commitmen
         });
     }
     Ok(out)
+}
+
+/// What to call a stash: the user's message without git's "On main:" /
+/// "WIP on main: abc1234" prefix. Stashes GitHub Desktop makes carry a marker
+/// in place of a message ("!!GitHub_Desktop<branch>"), which reads as words.
+fn stash_summary(message: &str) -> String {
+    let rest = message
+        .split_once(": ")
+        .map(|(_, rest)| {
+            if message.starts_with("WIP on ") {
+                rest.split_once(' ').map(|(_, s)| s).unwrap_or(rest)
+            } else {
+                rest
+            }
+        })
+        .unwrap_or(message);
+    if desktop_marker(rest).is_some() {
+        return "Changes saved by GitHub Desktop".into();
+    }
+    rest.to_string()
+}
+
+/// The branch named in GitHub Desktop's stash marker, anywhere in a stash's
+/// message ("On x: !!GitHub_Desktop<x>", or the marker alone).
+fn desktop_marker(message: &str) -> Option<&str> {
+    let start = message.find("!!GitHub_Desktop<")? + "!!GitHub_Desktop<".len();
+    let rest = &message[start..];
+    let branch = &rest[..rest.find('>')?];
+    (!branch.is_empty()).then_some(branch)
+}
+
+/// A remote's copy of `branch` (`origin/x`, else another remote's), for when
+/// the local branch is gone.
+fn remote_copy(repo: &Repository, branch: &str) -> Option<String> {
+    let remotes = repo.remotes().ok()?;
+    let mut found = None;
+    for remote in remotes.iter().flatten() {
+        let name = format!("{remote}/{branch}");
+        if repo.find_branch(&name, BranchType::Remote).is_ok() {
+            if remote == "origin" {
+                return Some(name);
+            }
+            found.get_or_insert(name);
+        }
+    }
+    found
 }
 
 /// A stash's files, new-file count and whether it has staged / unstaged edits.
@@ -293,6 +338,16 @@ pub fn stash_switch_and_restore(
     branch: &str,
 ) -> Result<(), CommitmentError> {
     let oid = Oid::from_str(oid)?;
+    // The branch, or a remote's copy of it to make it again from.
+    let remote = if repo.find_branch(branch, BranchType::Local).is_ok() {
+        None
+    } else {
+        Some(remote_copy(repo, branch).ok_or_else(|| {
+            CommitmentError::Refused(format!(
+                "{branch} no longer exists, here or on a remote. Make a new branch from the stash instead."
+            ))
+        })?)
+    };
     if is_dirty(repo)? {
         let current = repo
             .head()
@@ -307,7 +362,12 @@ pub fn stash_switch_and_restore(
             true,
         )?;
     }
-    checkout_branch(repo, branch)?;
+    match remote {
+        None => checkout_branch(repo, branch)?,
+        Some(remote) => {
+            checkout_remote_branch(repo, &remote)?;
+        }
+    }
     let index = index_of(repo, oid)?;
     stash_apply(repo, index)
 }
@@ -393,6 +453,52 @@ mod tests {
         commit_file(&repo, "a.txt", "one\ntwo\nthree\n", "init");
         let main = current_branch(&repo).unwrap().0.unwrap();
         (tmp, repo, main)
+    }
+
+    #[test]
+    fn github_desktop_stashes_read_as_words() {
+        assert_eq!(
+            stash_summary("On feature/x: !!GitHub_Desktop<feature/x>"),
+            "Changes saved by GitHub Desktop"
+        );
+        assert_eq!(
+            desktop_marker("!!GitHub_Desktop<feature/x>"),
+            Some("feature/x")
+        );
+        assert_eq!(stash_summary("On main: try a thing"), "try a thing");
+        assert_eq!(stash_summary("WIP on main: abc1234 subject"), "subject");
+        assert_eq!(desktop_marker("On main: try a thing"), None);
+    }
+
+    #[test]
+    fn switches_to_a_branch_only_a_remote_still_has() {
+        let (_tmp, mut repo, main) = setup();
+        let dir = repo.workdir().unwrap().to_path_buf();
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        write_file(&dir, "a.txt", "one\nTWO\nthree\n");
+        stash_save(&mut repo, Some("wip"), true).unwrap();
+        checkout_branch(&repo, &main).unwrap();
+        // Only origin/feature is left.
+        let tip = repo.head().unwrap().peel_to_commit().unwrap().id();
+        repo.reference("refs/remotes/origin/feature", tip, true, "test")
+            .unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.find_branch("feature", BranchType::Local)
+            .unwrap()
+            .delete()
+            .unwrap();
+
+        let s = &stash_overview(&mut repo).unwrap()[0];
+        assert_eq!(s.branch.as_deref(), Some("feature"));
+        assert_eq!(s.branch_commits_since, None);
+        assert_eq!(s.remote_branch.as_deref(), Some("origin/feature"));
+
+        let oid = s.oid.clone();
+        stash_switch_and_restore(&mut repo, &oid, "feature").unwrap();
+        assert_eq!(current_branch(&repo).unwrap().0.as_deref(), Some("feature"));
+        let text = std::fs::read_to_string(dir.join("a.txt")).unwrap();
+        assert!(text.contains("TWO"));
     }
 
     #[test]

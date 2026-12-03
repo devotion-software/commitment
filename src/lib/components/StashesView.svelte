@@ -112,9 +112,10 @@
     });
   }
 
-  /** Its branch still exists and isn't the one checked out. */
+  /** Its branch isn't the one checked out, and still exists — here, or on a
+   *  remote to make it again from. */
   const canSwitch = (s: StashInfo) =>
-    !!s.branch && s.branch !== current && s.branchCommitsSince !== null;
+    !!s.branch && s.branch !== current && (s.branchCommitsSince !== null || !!s.remoteBranch);
 
   // ── Words ──────────────────────────────────────────────────────────────────
   type Tag = { label: string; tone: 'success' | 'danger' | 'muted' | 'warning' };
@@ -168,7 +169,10 @@
   }
 
   function since(s: StashInfo): string {
-    if (s.branchCommitsSince === null) return s.branch ? `${s.branch} no longer exists` : '—';
+    if (s.branchCommitsSince === null) {
+      if (s.remoteBranch) return `Only on ${s.remoteBranch} now`;
+      return s.branch ? `${s.branch} no longer exists` : '—';
+    }
     return s.branchCommitsSince
       ? `Branch has ${plural(s.branchCommitsSince, 'new commit')}`
       : 'No new commits on the branch';
@@ -521,7 +525,9 @@
           {#if canSwitch(s)}
             {@render action(
               `Switch to ${s.branch} and restore`,
-              changedCount ? `Your ${plural(changedCount, 'changed file')} are stashed first` : '',
+              changedCount
+                ? `Your ${plural(changedCount, 'changed file')} are stashed first`
+                : 'Puts the changes back where they were made',
               null,
               false,
               () => switchAndRestore(s),

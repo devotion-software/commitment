@@ -195,6 +195,8 @@ export interface StashInfo {
   baseSummary: string;
   /** Commits the branch has gained since (null if the branch is gone). */
   branchCommitsSince: number | null;
+  /** The branch is gone here but a remote still has it (`origin/x`). */
+  remoteBranch?: string | null;
   hasStaged: boolean;
   hasUnstaged: boolean;
   newFiles: number;
