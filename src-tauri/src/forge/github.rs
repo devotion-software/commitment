@@ -341,6 +341,117 @@ pub fn parse_details(v: &Value) -> super::PrDetails {
     }
 }
 
+/// GitHub starts every log line with a timestamp ("2026-12-01T10:00:00.1234567Z ");
+/// drop it so the log reads like the terminal output it was.
+pub fn strip_timestamps(log: &str) -> String {
+    log.lines()
+        .map(|l| {
+            let b = l.as_bytes();
+            let stamped = b.len() > 20
+                && b[4] == b'-'
+                && b[10] == b'T'
+                && l.find("Z ").is_some_and(|i| i < 40);
+            if stamped {
+                &l[l.find("Z ").unwrap() + 2..]
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A workflow run's or job's state in our words, from GitHub's `status` and
+/// `conclusion`.
+pub fn run_status(status: Option<&str>, conclusion: Option<&str>) -> String {
+    match status {
+        Some("completed") => match conclusion {
+            Some("success" | "neutral") => "success",
+            Some("failure" | "timed_out" | "startup_failure") => "failure",
+            Some("cancelled") => "cancelled",
+            Some("skipped" | "stale") => "skipped",
+            Some("action_required") => "pending",
+            _ => "success",
+        },
+        Some("in_progress") => "running",
+        _ => "pending",
+    }
+    .to_string()
+}
+
+fn str_at<'a>(v: &'a Value, ptr: &str) -> Option<&'a str> {
+    v.pointer(ptr).and_then(Value::as_str)
+}
+
+/// `/actions/runs` → runs.
+pub fn parse_runs(v: &Value) -> Vec<super::CiRun> {
+    v.get("workflow_runs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let status = run_status(str_at(r, "/status"), str_at(r, "/conclusion"));
+            let done = status != "running" && status != "pending";
+            super::CiRun {
+                id: r.get("id").and_then(Value::as_u64).unwrap_or(0).to_string(),
+                number: r.get("run_number").and_then(Value::as_u64),
+                name: str_at(r, "/name").unwrap_or("Workflow").to_string(),
+                title: str_at(r, "/display_title")
+                    .or_else(|| str_at(r, "/head_commit/message"))
+                    .unwrap_or_default()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+                status,
+                branch: str_at(r, "/head_branch").map(str::to_string),
+                sha: str_at(r, "/head_sha").unwrap_or_default().to_string(),
+                event: str_at(r, "/event").map(str::to_string),
+                actor: str_at(r, "/actor/login").map(str::to_string),
+                url: str_at(r, "/html_url").map(str::to_string),
+                created_at: str_at(r, "/created_at").unwrap_or_default().to_string(),
+                duration_secs: super::duration_between(
+                    str_at(r, "/run_started_at").or_else(|| str_at(r, "/created_at")),
+                    if done { str_at(r, "/updated_at") } else { None },
+                ),
+            }
+        })
+        .collect()
+}
+
+/// `/actions/runs/{id}/jobs` → jobs with their steps.
+pub fn parse_jobs(v: &Value) -> Vec<super::CiJob> {
+    v.get("jobs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|j| {
+            let status = run_status(str_at(j, "/status"), str_at(j, "/conclusion"));
+            super::CiJob {
+                id: j.get("id").and_then(Value::as_u64).unwrap_or(0).to_string(),
+                name: str_at(j, "/name").unwrap_or("job").to_string(),
+                stage: None,
+                status,
+                url: str_at(j, "/html_url").map(str::to_string),
+                duration_secs: str_at(j, "/started_at").and_then(|start| {
+                    super::duration_between(Some(start), str_at(j, "/completed_at"))
+                }),
+                steps: j
+                    .get("steps")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|st| super::CiStep {
+                        number: st.get("number").and_then(Value::as_u64).unwrap_or(0),
+                        name: str_at(st, "/name").unwrap_or_default().to_string(),
+                        status: run_status(str_at(st, "/status"), str_at(st, "/conclusion")),
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 impl GithubProvider {
     fn graphql_url(&self) -> String {
         match self.api_base.strip_suffix("/v3") {
@@ -581,6 +692,81 @@ impl ForgeProvider for GithubProvider {
         Ok(parse_unified_diff(&text))
     }
 
+    async fn list_ci_runs(
+        &self,
+        branch: Option<&str>,
+    ) -> Result<Vec<super::CiRun>, CommitmentError> {
+        let client = http_client()?;
+        let mut req = self
+            .auth(client.get(self.repo_url("/actions/runs")))
+            .query(&[("per_page", "30")]);
+        if let Some(b) = branch {
+            req = req.query(&[("branch", b)]);
+        }
+        Ok(parse_runs(&get_json(req).await?))
+    }
+
+    async fn list_ci_jobs(&self, run_id: &str) -> Result<Vec<super::CiJob>, CommitmentError> {
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/actions/runs/{run_id}/jobs?per_page=100"));
+        Ok(parse_jobs(&get_json(self.auth(client.get(url))).await?))
+    }
+
+    async fn get_ci_job_log(&self, job_id: &str) -> Result<String, CommitmentError> {
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/actions/jobs/{job_id}/logs"));
+        // GitHub answers with a redirect to a short-lived download link.
+        let resp = self
+            .auth(client.get(url))
+            .send()
+            .await
+            .map_err(|e| CommitmentError::Network(e.to_string()))?;
+        let status = resp.status();
+        if status.as_u16() == 404 || status.as_u16() == 410 {
+            return Err(CommitmentError::Refused(
+                "GitHub has no log for this job (it hasn't started, or the log has expired)."
+                    .into(),
+            ));
+        }
+        if !status.is_success() {
+            return Err(CommitmentError::Network(format!(
+                "GitHub API {status}: couldn't fetch the log"
+            )));
+        }
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| CommitmentError::Network(e.to_string()))?;
+        Ok(super::clean_log(&strip_timestamps(&text)))
+    }
+
+    async fn rerun_ci_run(&self, run_id: &str, failed_only: bool) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let what = if failed_only {
+            "rerun-failed-jobs"
+        } else {
+            "rerun"
+        };
+        let url = self.repo_url(&format!("/actions/runs/{run_id}/{what}"));
+        let resp = self
+            .auth(client.post(url))
+            .send()
+            .await
+            .map_err(|e| CommitmentError::Network(e.to_string()))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            let msg = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or(text);
+            return Err(CommitmentError::Network(format!(
+                "GitHub API {status}: {msg}"
+            )));
+        }
+        Ok(())
+    }
+
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
         let combined =
@@ -693,6 +879,59 @@ mod tests {
     #[test]
     fn api_base_enterprise() {
         assert_eq!(api_base("ghe.corp.com"), "https://ghe.corp.com/api/v3");
+    }
+
+    #[test]
+    fn parses_workflow_runs_and_jobs() {
+        let runs = serde_json::json!({ "workflow_runs": [
+            { "id": 11, "run_number": 42, "name": "CI", "display_title": "Fix cart\n\nbody",
+              "status": "completed", "conclusion": "failure", "head_branch": "fix/cart",
+              "head_sha": "abc", "event": "push", "actor": { "login": "ada" },
+              "html_url": "https://github.com/o/r/actions/runs/11",
+              "created_at": "2026-12-01T10:00:00Z", "run_started_at": "2026-12-01T10:00:00Z",
+              "updated_at": "2026-12-01T10:03:20Z" },
+            { "id": 12, "name": "Deploy", "status": "in_progress", "conclusion": null,
+              "head_sha": "def", "created_at": "2026-12-01T10:00:00Z" }
+        ]});
+        let r = parse_runs(&runs);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].id, "11");
+        assert_eq!(r[0].number, Some(42));
+        assert_eq!(r[0].title, "Fix cart");
+        assert_eq!(r[0].status, "failure");
+        assert_eq!(r[0].branch.as_deref(), Some("fix/cart"));
+        assert_eq!(r[0].actor.as_deref(), Some("ada"));
+        assert_eq!(r[0].duration_secs, Some(200));
+        assert_eq!(r[1].status, "running");
+
+        let jobs = serde_json::json!({ "jobs": [
+            { "id": 7, "name": "test", "status": "completed", "conclusion": "failure",
+              "started_at": "2026-12-01T10:00:00Z", "completed_at": "2026-12-01T10:01:00Z",
+              "steps": [
+                { "number": 1, "name": "Checkout", "status": "completed", "conclusion": "success" },
+                { "number": 2, "name": "Run tests", "status": "completed", "conclusion": "failure" },
+                { "number": 3, "name": "Upload", "status": "completed", "conclusion": "skipped" }
+              ] },
+            { "id": 8, "name": "lint", "status": "queued", "conclusion": null, "steps": [] }
+        ]});
+        let j = parse_jobs(&jobs);
+        assert_eq!(j[0].id, "7");
+        assert_eq!(j[0].duration_secs, Some(60));
+        assert_eq!(
+            j[0].steps
+                .iter()
+                .map(|s| s.status.as_str())
+                .collect::<Vec<_>>(),
+            ["success", "failure", "skipped"]
+        );
+        assert_eq!(j[1].status, "pending");
+        assert_eq!(j[1].duration_secs, None);
+    }
+
+    #[test]
+    fn log_timestamps_are_dropped() {
+        let log = "2026-12-01T10:00:00.1234567Z ##[group]Run npm test\n2026-12-01T10:00:01.0000000Z ok\nplain";
+        assert_eq!(strip_timestamps(log), "##[group]Run npm test\nok\nplain");
     }
 
     #[test]

@@ -270,6 +270,84 @@ pub fn parse_discussions(v: &Value) -> Vec<super::ReviewThread> {
         .collect()
 }
 
+/// A pipeline's or job's state in our words.
+pub fn pipeline_status(s: &str) -> String {
+    match s {
+        "success" => "success",
+        "failed" => "failure",
+        "running" => "running",
+        "canceled" | "canceling" => "cancelled",
+        "skipped" => "skipped",
+        // created, waiting_for_resource, preparing, pending, scheduled, manual
+        _ => "pending",
+    }
+    .to_string()
+}
+
+fn s_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+/// `/pipelines` → runs.
+pub fn parse_pipelines(v: &Value) -> Vec<super::CiRun> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let status = pipeline_status(s_at(p, "status").unwrap_or("pending"));
+            let done = status != "running" && status != "pending";
+            let sha = s_at(p, "sha").unwrap_or_default().to_string();
+            super::CiRun {
+                id: p.get("id").and_then(Value::as_u64).unwrap_or(0).to_string(),
+                number: p.get("iid").and_then(Value::as_u64),
+                name: s_at(p, "name")
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or("Pipeline")
+                    .to_string(),
+                title: String::new(),
+                status,
+                branch: s_at(p, "ref").map(str::to_string),
+                sha,
+                event: s_at(p, "source").map(str::to_string),
+                actor: p
+                    .pointer("/user/username")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                url: s_at(p, "web_url").map(str::to_string),
+                created_at: s_at(p, "created_at").unwrap_or_default().to_string(),
+                duration_secs: super::duration_between(
+                    s_at(p, "created_at"),
+                    if done { s_at(p, "updated_at") } else { None },
+                ),
+            }
+        })
+        .collect()
+}
+
+/// `/pipelines/:id/jobs` → jobs (GitLab doesn't report steps).
+pub fn parse_pipeline_jobs(v: &Value) -> Vec<super::CiJob> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|j| super::CiJob {
+            id: j.get("id").and_then(Value::as_u64).unwrap_or(0).to_string(),
+            name: s_at(j, "name").unwrap_or("job").to_string(),
+            stage: s_at(j, "stage").map(str::to_string),
+            status: pipeline_status(s_at(j, "status").unwrap_or("pending")),
+            url: s_at(j, "web_url").map(str::to_string),
+            duration_secs: j
+                .get("duration")
+                .and_then(Value::as_f64)
+                .map(|d| d.round() as u64)
+                .or_else(|| {
+                    s_at(j, "started_at")
+                        .and_then(|st| super::duration_between(Some(st), s_at(j, "finished_at")))
+                }),
+            steps: Vec::new(),
+        })
+        .collect()
+}
+
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
     let resp = req
         .send()
@@ -462,6 +540,92 @@ impl ForgeProvider for GitlabProvider {
         Ok(parse_changes(&v))
     }
 
+    async fn list_ci_runs(
+        &self,
+        branch: Option<&str>,
+    ) -> Result<Vec<super::CiRun>, CommitmentError> {
+        let client = http_client()?;
+        let mut req = self
+            .auth(client.get(self.project_url("/pipelines")))
+            .query(&[("per_page", "30")]);
+        if let Some(b) = branch {
+            req = req.query(&[("ref", b)]);
+        }
+        let mut runs = parse_pipelines(&get_json(req).await?);
+        // The list has no commit headlines: fetch each distinct commit's once.
+        let mut titles: std::collections::HashMap<String, String> = Default::default();
+        for run in &mut runs {
+            if run.sha.is_empty() {
+                continue;
+            }
+            if !titles.contains_key(&run.sha) {
+                let url = self.project_url(&format!("/repository/commits/{}", run.sha));
+                let title = get_json(self.auth(client.get(url)))
+                    .await
+                    .ok()
+                    .and_then(|c| c.get("title").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                titles.insert(run.sha.clone(), title);
+            }
+            run.title = titles[&run.sha].clone();
+        }
+        Ok(runs)
+    }
+
+    async fn list_ci_jobs(&self, run_id: &str) -> Result<Vec<super::CiJob>, CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/pipelines/{run_id}/jobs?per_page=100"));
+        Ok(parse_pipeline_jobs(
+            &get_json(self.auth(client.get(url))).await?,
+        ))
+    }
+
+    async fn get_ci_job_log(&self, job_id: &str) -> Result<String, CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/jobs/{job_id}/trace"));
+        let resp = self
+            .auth(client.get(url))
+            .send()
+            .await
+            .map_err(|e| CommitmentError::Network(e.to_string()))?;
+        let status = resp.status();
+        if status.as_u16() == 404 {
+            return Err(CommitmentError::Refused(
+                "GitLab has no log for this job yet.".into(),
+            ));
+        }
+        if !status.is_success() {
+            return Err(CommitmentError::Network(format!(
+                "GitLab API {status}: couldn't fetch the log"
+            )));
+        }
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| CommitmentError::Network(e.to_string()))?;
+        Ok(super::clean_log(&text))
+    }
+
+    async fn rerun_ci_run(&self, run_id: &str, failed_only: bool) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        if failed_only {
+            let url = self.project_url(&format!("/pipelines/{run_id}/retry"));
+            return get_json(self.auth(client.post(url))).await.map(|_| ());
+        }
+        // Everything again: a new pipeline for the same branch.
+        let url = self.project_url(&format!("/pipelines/{run_id}"));
+        let p = get_json(self.auth(client.get(url))).await?;
+        let Some(git_ref) = p.get("ref").and_then(Value::as_str) else {
+            return Err(CommitmentError::Refused(
+                "This pipeline has no branch to run again.".into(),
+            ));
+        };
+        let req = self
+            .auth(client.post(self.project_url("/pipeline")))
+            .query(&[("ref", git_ref)]);
+        get_json(req).await.map(|_| ())
+    }
+
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
         let url = self.project_url(&format!("/pipelines?ref={git_ref}&per_page=1"));
@@ -596,6 +760,38 @@ mod tests {
         assert_eq!(api_base("gitlab.com"), "https://gitlab.com/api/v4");
         assert_eq!(api_base("gl.corp"), "https://gl.corp/api/v4");
         assert_eq!(project_path("group/sub", "proj"), "group%2Fsub%2Fproj");
+    }
+
+    #[test]
+    fn parses_pipelines_and_jobs() {
+        let v = serde_json::json!([
+            { "id": 501, "iid": 77, "sha": "abc", "ref": "main", "status": "failed",
+              "source": "push", "web_url": "https://gitlab.com/g/p/-/pipelines/501",
+              "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-01T10:05:00Z",
+              "user": { "username": "ada" } },
+            { "id": 502, "sha": "def", "ref": "fix", "status": "manual",
+              "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-01T10:00:00Z" }
+        ]);
+        let r = parse_pipelines(&v);
+        assert_eq!(r[0].id, "501");
+        assert_eq!(r[0].number, Some(77));
+        assert_eq!(r[0].name, "Pipeline");
+        assert_eq!(r[0].status, "failure");
+        assert_eq!(r[0].actor.as_deref(), Some("ada"));
+        assert_eq!(r[0].duration_secs, Some(300));
+        assert_eq!(r[1].status, "pending");
+
+        let jobs = serde_json::json!([
+            { "id": 9, "name": "rspec", "stage": "test", "status": "failed", "duration": 61.6,
+              "web_url": "https://gitlab.com/g/p/-/jobs/9" },
+            { "id": 10, "name": "deploy", "stage": "deploy", "status": "created" }
+        ]);
+        let j = parse_pipeline_jobs(&jobs);
+        assert_eq!(j[0].stage.as_deref(), Some("test"));
+        assert_eq!(j[0].status, "failure");
+        assert_eq!(j[0].duration_secs, Some(62));
+        assert_eq!(j[1].status, "pending");
+        assert!(j[1].duration_secs.is_none());
     }
 
     #[test]

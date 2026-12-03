@@ -28,6 +28,12 @@ export const COMMANDS: CommandDef[] = [
   { id: 'show-stashes', label: 'Show Stashes', category: 'View', defaultChord: 's' },
   { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'p' },
   {
+    id: 'show-checks',
+    label: 'Show Checks (CI runs and logs)',
+    category: 'View',
+    defaultChord: 'k',
+  },
+  {
     id: 'toggle-sidebar',
     label: 'Collapse / Expand Sidebar',
     category: 'View',

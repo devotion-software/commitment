@@ -465,6 +465,7 @@
           case 'show-branches':
           case 'show-stashes':
           case 'show-prs':
+          case 'show-checks':
           case 'force-push':
             actions[e.payload]?.();
             break;
@@ -509,6 +510,7 @@
     'show-branches': () => void showViewByKey('branches'),
     'show-stashes': () => void showViewByKey('stashes'),
     'show-prs': () => void showViewByKey('prs'),
+    'show-checks': () => void showViewByKey('checks'),
     'toggle-details': () => panels.toggleDetails(),
     'toggle-sidebar': () => {
       if (!prefs.current.hideSidebar) panels.toggleSidebar();
@@ -681,6 +683,7 @@
     branches: 'sidebar',
     stashes: 'sidebar',
     prs: 'sidebar',
+    checks: 'checks',
   };
 
   /** Focus a panel (`data-focus-region`) once it has rendered. */

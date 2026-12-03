@@ -55,7 +55,7 @@ export interface Selection {
 }
 
 /** The views in the sidebar (C H B S P). */
-export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs';
+export type ViewMode = 'changes' | 'history' | 'branches' | 'stashes' | 'prs' | 'checks';
 
 /** The Changes view's section cards (SPEC §3.1). */
 export type ChangesSection = 'changed' | 'staged' | 'committed' | 'remote';

@@ -127,6 +127,11 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       { view: 'branches', title: 'Show Branches', keywords: ['branch', 'local', 'remote'] },
       { view: 'stashes', title: 'Show Stashes', keywords: ['stash', 'shelve', 'saved'] },
       { view: 'prs', title: 'Show Pull Requests', keywords: ['pr', 'pull request', 'review'] },
+      {
+        view: 'checks',
+        title: 'Show Checks',
+        keywords: ['ci', 'actions', 'pipeline', 'build', 'workflow', 'logs'],
+      },
     ];
     for (const v of views) {
       items.push({

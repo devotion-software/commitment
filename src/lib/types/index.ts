@@ -588,6 +588,38 @@ export interface PrDetails {
 
 export type PrState = 'open' | 'merged' | 'closed';
 
+/** A CI run: a GitHub Actions workflow run or a GitLab pipeline. */
+export interface CiRun {
+  id: string;
+  number: number | null;
+  /** Workflow name ("CI"); GitLab: "Pipeline". */
+  name: string;
+  /** The commit's headline. */
+  title: string;
+  status: CiRunStatus;
+  branch: string | null;
+  sha: string;
+  /** What started it: push, pull_request, schedule, … */
+  event: string | null;
+  actor: string | null;
+  url: string | null;
+  createdAt: string;
+  durationSecs: number | null;
+}
+
+export type CiRunStatus = 'success' | 'failure' | 'running' | 'pending' | 'cancelled' | 'skipped';
+
+export interface CiJob {
+  id: string;
+  name: string;
+  /** GitLab's stage; null on GitHub. */
+  stage: string | null;
+  status: CiRunStatus;
+  url: string | null;
+  durationSecs: number | null;
+  steps: { number: number; name: string; status: CiRunStatus }[];
+}
+
 export interface CiStatus {
   /** 'success' | 'failure' | 'pending' | 'none' */
   state: string;

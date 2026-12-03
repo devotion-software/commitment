@@ -136,6 +136,54 @@ pub struct CiStatus {
     pub checks: Vec<CiCheck>,
 }
 
+/// One CI run: a GitHub Actions workflow run or a GitLab pipeline.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiRun {
+    /// The forge's id, passed back for its jobs / re-running.
+    pub id: String,
+    /// The run (or pipeline) number shown on the forge.
+    pub number: Option<u64>,
+    /// Workflow name ("CI"); GitLab: "Pipeline".
+    pub name: String,
+    /// The commit's headline (GitHub's display title).
+    pub title: String,
+    /// "success" | "failure" | "running" | "pending" | "cancelled" | "skipped".
+    pub status: String,
+    pub branch: Option<String>,
+    pub sha: String,
+    /// What started it: "push", "pull_request", "schedule", …
+    pub event: Option<String>,
+    pub actor: Option<String>,
+    pub url: Option<String>,
+    pub created_at: String,
+    /// How long it ran (or has been running), in seconds.
+    pub duration_secs: Option<u64>,
+}
+
+/// A job in a CI run, with its steps where the forge reports them.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiJob {
+    pub id: String,
+    pub name: String,
+    /// GitLab's stage ("test"); None on GitHub.
+    pub stage: Option<String>,
+    /// Same words as [`CiRun::status`].
+    pub status: String,
+    pub url: Option<String>,
+    pub duration_secs: Option<u64>,
+    pub steps: Vec<CiStep>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiStep {
+    pub number: u64,
+    pub name: String,
+    pub status: String,
+}
+
 /// A review comment on a PR/MR.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +272,22 @@ pub trait ForgeProvider: Send + Sync {
     ) -> Result<(), CommitmentError> {
         Err(unsupported("Re-running checks"))
     }
+    /// Recent CI runs (newest first), on `branch` when given.
+    async fn list_ci_runs(&self, _branch: Option<&str>) -> Result<Vec<CiRun>, CommitmentError> {
+        Err(unsupported("Seeing CI runs"))
+    }
+    /// The jobs (and their steps) of one run.
+    async fn list_ci_jobs(&self, _run_id: &str) -> Result<Vec<CiJob>, CommitmentError> {
+        Err(unsupported("Seeing CI jobs"))
+    }
+    /// A job's log, as plain text.
+    async fn get_ci_job_log(&self, _job_id: &str) -> Result<String, CommitmentError> {
+        Err(unsupported("Reading CI logs"))
+    }
+    /// Run a CI run again: only its failed jobs, or all of them.
+    async fn rerun_ci_run(&self, _run_id: &str, _failed_only: bool) -> Result<(), CommitmentError> {
+        Err(unsupported("Re-running CI"))
+    }
     async fn create_pr(
         &self,
         title: &str,
@@ -231,6 +295,28 @@ pub trait ForgeProvider: Send + Sync {
         source: &str,
         target: &str,
     ) -> Result<PullRequest, CommitmentError>;
+}
+
+/// Strip ANSI colour / cursor codes and carriage-return overwrites from a CI
+/// log, and GitLab's section markers, so it reads as plain text.
+pub fn clean_log(raw: &str) -> String {
+    static ANSI: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let ansi = ANSI.get_or_init(|| {
+        regex::Regex::new(
+            r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|section_(start|end):\d+:[^\r\n\x1b]*",
+        )
+        .expect("valid regex")
+    });
+    let stripped = ansi.replace_all(raw, "");
+    stripped
+        .split('\n')
+        .map(|line| {
+            // A progress bar redraws with \r: keep what was shown last.
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            line.rsplit('\r').next().unwrap_or(line)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Owner + repo name parsed from a remote URL.
@@ -365,6 +451,12 @@ pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clean_log_strips_colours_and_overwrites() {
+        let raw = "\x1b[36;1mRun tests\x1b[0m\r\nsection_start:1700000000:step_script\r\x1b[0KStep\n10%\r50%\r100%\nok";
+        assert_eq!(clean_log(raw), "Run tests\nStep\n100%\nok");
+    }
+
     #[test]
     fn iso_secs_parses_utc_times() {
         assert_eq!(super::iso_secs("1970-01-01T00:00:00Z"), Some(0));

@@ -80,6 +80,7 @@
       command: 'show-prs',
       count: prAttention,
     },
+    { id: 'checks', label: 'Checks', command: 'show-checks' },
   ]);
 
   const items = $derived<Item[]>([
@@ -203,6 +204,10 @@
       <circle cx="6.5" cy="18.5" r="2" />
       <circle cx="17.5" cy="18.5" r="2" />
       <path d="M6.5 7.5v9M17.5 16.5V9a3 3 0 0 0-3-3H11M13 3.5 10.5 6 13 8.5" />
+    {:else if id === 'checks'}
+      <!-- A shield with a tick: checks that guard the branch -->
+      <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z" />
+      <path d="m9 12 2 2 4-4" />
     {:else}
       <!-- Settings: a gear -->
       <circle cx="12" cy="12" r="3" />

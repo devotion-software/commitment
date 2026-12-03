@@ -1,5 +1,7 @@
 import { invoke } from './invoke';
 import type {
+  CiJob,
+  CiRun,
   CiStatus,
   FileDiff,
   MergeMethod,
@@ -50,6 +52,25 @@ export function rerunPrChecks(path: string, number: number, headRef: string): Pr
 
 export function getPrDiff(path: string, number: number): Promise<FileDiff[]> {
   return invoke<FileDiff[]>('get_pr_diff', { path, number });
+}
+
+/** Recent CI runs (GitHub Actions / GitLab pipelines), on `branch` if given. */
+export function listCiRuns(path: string, branch: string | null): Promise<CiRun[]> {
+  return invoke<CiRun[]>('list_ci_runs', { path, branch });
+}
+
+export function listCiJobs(path: string, runId: string): Promise<CiJob[]> {
+  return invoke<CiJob[]>('list_ci_jobs', { path, runId });
+}
+
+/** A job's log as plain text (colours stripped). */
+export function getCiJobLog(path: string, jobId: string): Promise<string> {
+  return invoke<string>('get_ci_job_log', { path, jobId });
+}
+
+/** Run a CI run again: its failed jobs only, or all of it. */
+export function rerunCiRun(path: string, runId: string, failedOnly: boolean): Promise<void> {
+  return invoke('rerun_ci_run', { path, runId, failedOnly });
 }
 
 export function getCiStatus(path: string, gitRef: string): Promise<CiStatus> {

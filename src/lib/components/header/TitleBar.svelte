@@ -46,7 +46,7 @@
   const hasDetails = $derived(
     !!repo &&
       !repo.inConflict &&
-      (repo.view !== 'prs' || repo.hasForge) &&
+      ((repo.view !== 'prs' && repo.view !== 'checks') || repo.hasForge) &&
       !(repo.view === 'changes' && repo.nothingToDiff),
   );
 

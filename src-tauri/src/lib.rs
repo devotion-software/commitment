@@ -208,6 +208,10 @@ pub fn run() {
             commands::forge::list_pull_requests,
             commands::forge::get_pr_diff,
             commands::forge::get_ci_status,
+            commands::forge::list_ci_runs,
+            commands::forge::list_ci_jobs,
+            commands::forge::get_ci_job_log,
+            commands::forge::rerun_ci_run,
             commands::forge::get_pr_comments,
             commands::forge::get_pr_reviews,
             commands::forge::get_pr_details,
@@ -364,6 +368,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         MenuItem::with_id(app, "show-branches", "Show Branches", true, Some("cmd+3"))?;
     let show_stashes = MenuItem::with_id(app, "show-stashes", "Show Stashes", true, Some("cmd+4"))?;
     let show_prs = MenuItem::with_id(app, "show-prs", "Show Pull Requests", true, Some("cmd+5"))?;
+    let show_checks = MenuItem::with_id(app, "show-checks", "Show Checks", true, Some("cmd+6"))?;
     let command_palette = MenuItem::with_id(
         app,
         "command-palette",
@@ -414,6 +419,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &show_branches,
             &show_stashes,
             &show_prs,
+            &show_checks,
             &PredefinedMenuItem::separator(app)?,
             &command_palette,
             &toggle_projects,

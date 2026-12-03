@@ -3,6 +3,7 @@
   import type { RepoTab } from '$lib/types';
   import { useRepo } from '$lib/stores/repo.svelte';
   import ChangesView from './ChangesView.svelte';
+  import ChecksView from './ChecksView.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
@@ -122,6 +123,14 @@
       <div class="split motion-rise"><BranchesView {repo} /></div>
     {:else if repo.view === 'stashes'}
       <div class="split motion-rise"><StashesView {repo} /></div>
+    {:else if repo.view === 'checks'}
+      <div class="split motion-rise" data-focus-region="checks">
+        {#if repo.hasForge}
+          <ChecksView {repo} {onManageAccounts} />
+        {:else}
+          <p class="empty-view">No checks here: this repository has no GitHub or GitLab remote.</p>
+        {/if}
+      </div>
     {:else if repo.view === 'prs'}
       <div class="split motion-rise" data-focus-region="pr">
         {#if repo.hasForge}

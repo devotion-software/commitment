@@ -8,8 +8,8 @@ use crate::credentials::keychain::SecretKind;
 use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 use crate::forge::{
-    build_provider, detect_provider, parse_slug, CiStatus, ForgeConfig, ForgeProvider, MergeMethod,
-    PullRequest, ReviewComment,
+    build_provider, detect_provider, parse_slug, CiJob, CiRun, CiStatus, ForgeConfig,
+    ForgeProvider, MergeMethod, PullRequest, ReviewComment,
 };
 use crate::git::dto::FileDiff;
 use crate::git::{remote, RepoRegistry};
@@ -104,6 +104,57 @@ pub async fn get_ci_status(
 ) -> AppResult<CiStatus> {
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
     Ok(provider.get_ci_status(&git_ref).await?)
+}
+
+/// Recent CI runs (GitHub Actions runs / GitLab pipelines), on `branch`
+/// when given.
+#[tauri::command]
+pub async fn list_ci_runs(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    branch: Option<String>,
+) -> AppResult<Vec<CiRun>> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.list_ci_runs(branch.as_deref()).await?)
+}
+
+#[tauri::command]
+pub async fn list_ci_jobs(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    run_id: String,
+) -> AppResult<Vec<CiJob>> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.list_ci_jobs(&run_id).await?)
+}
+
+#[tauri::command]
+pub async fn get_ci_job_log(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    job_id: String,
+) -> AppResult<String> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.get_ci_job_log(&job_id).await?)
+}
+
+#[tauri::command]
+pub async fn rerun_ci_run(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    run_id: String,
+    failed_only: bool,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.rerun_ci_run(&run_id, failed_only).await?)
 }
 
 #[tauri::command]
