@@ -205,8 +205,8 @@
     const i = end === 'top' ? 0 : commits.length - 1;
     void pick(commits[i].oid);
     focusListItem(listEl, i);
-    if (end === 'top') listCard?.scrollTo({ top: 0 });
-    else listCard?.scrollTo({ top: listCard.scrollHeight });
+    if (end === 'top') listCard?.scrollTo?.({ top: 0 });
+    else listCard?.scrollTo?.({ top: listCard.scrollHeight });
   }
 
   function onListKeydown(e: KeyboardEvent) {
