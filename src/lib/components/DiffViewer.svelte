@@ -811,6 +811,11 @@
   .diff-viewer:focus-visible {
     box-shadow: none;
   }
+  /* Long lines wrap (the default), so nothing should be wider than the
+     panel: it never scrolls sideways, even if something here can't shrink. */
+  .diff-viewer:not(.no-wrap) {
+    overflow-x: hidden;
+  }
 
   .placeholder {
     padding: var(--spacing-6);
@@ -887,6 +892,8 @@
   .panel-head {
     position: sticky;
     top: 0;
+    /* With long lines scrolling sideways, the header and key strip stay put. */
+    left: 0;
     z-index: 2;
     display: flex;
     align-items: center;
@@ -918,11 +925,19 @@
   .panel-path .dir {
     color: var(--color-text-faint);
   }
+  /* Shrinks (to an ellipsis) before Open / Close do, so a narrow panel never
+     has to scroll sideways to reach them. */
   .panel-count {
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: var(--font-size-sm);
     color: var(--color-accent-text);
     white-space: nowrap;
+  }
+  .panel-head > :global(button) {
+    flex-shrink: 0;
   }
   .panel-spacer {
     flex: 1;
@@ -930,6 +945,7 @@
   .shortcut-strip {
     position: sticky;
     bottom: 0;
+    left: 0;
     z-index: 2;
     display: flex;
     flex-wrap: wrap;
@@ -1113,9 +1129,13 @@
 
   /* The code cell: just code, clear of the gutter. Wrapped lines continue
      flush under the code. */
+  /* `anywhere`, not just break-word: a long word (a string, a URL) may break
+     when the table works out its column widths too, so it can't push the
+     table wider than the panel. */
   .line {
     white-space: pre-wrap;
     word-break: break-word;
+    overflow-wrap: anywhere;
     padding: 0 var(--spacing-3);
     color: var(--color-diff-context-text);
   }
