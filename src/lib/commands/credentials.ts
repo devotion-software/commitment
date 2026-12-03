@@ -32,6 +32,18 @@ export function linkAccount(input: {
   return invoke<Account>('link_account', input);
 }
 
+/** Put a fresh OAuth sign-in's token on an existing account. */
+export function reauthorizeAccount(input: {
+  id: string;
+  token: string;
+  refreshToken?: string | null;
+  expiresIn?: number | null;
+  clientId?: string | null;
+  baseUrl?: string | null;
+}): Promise<void> {
+  return invoke('reauthorize_account', input);
+}
+
 export function setAccountLabel(id: string, label: string): Promise<void> {
   return invoke('set_account_label', { id, label });
 }

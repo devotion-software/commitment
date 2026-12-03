@@ -192,6 +192,7 @@ pub fn run() {
             commands::credentials::account_orgs,
             commands::credentials::resolve_account,
             commands::credentials::set_account_token,
+            commands::credentials::reauthorize_account,
             commands::credentials::has_account_token,
             // OAuth
             commands::credentials::oauth_device_flow_start,

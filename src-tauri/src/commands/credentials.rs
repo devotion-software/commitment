@@ -138,6 +138,30 @@ pub fn set_account_token(keychain: State<AppKeychain>, id: String, token: String
     Ok(())
 }
 
+/// Put a fresh OAuth sign-in's token on an existing account ("Sign in
+/// again"), keeping the account — its label and the repositories that use it.
+#[tauri::command(async)]
+pub fn reauthorize_account(
+    keychain: State<AppKeychain>,
+    id: String,
+    token: String,
+    refresh_token: Option<String>,
+    expires_in: Option<u64>,
+    client_id: Option<String>,
+    base_url: Option<String>,
+) -> AppResult<()> {
+    keychain.store(SecretKind::Token, &id, &token)?;
+    let renewal = tokens::renewal_for(
+        refresh_token,
+        expires_in,
+        client_id.as_deref().unwrap_or_default(),
+        base_url.as_deref(),
+    )
+    .filter(|r| !r.client_id.is_empty());
+    tokens::save_renewal(&keychain, &id, renewal.as_ref())?;
+    Ok(())
+}
+
 /// Whether a token is stored for an account (never returns the token itself).
 #[tauri::command(async)]
 pub fn has_account_token(keychain: State<AppKeychain>, id: String) -> AppResult<bool> {

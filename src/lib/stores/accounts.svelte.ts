@@ -168,7 +168,14 @@ export class AccountsStore {
    * Resolves to the linked account on success.
    */
   async linkWithOAuth(
-    input: { provider: Provider; host: string; baseUrl: string | null },
+    input: {
+      provider: Provider;
+      host: string;
+      baseUrl: string | null;
+      /** Sign this account in again: its token is replaced, the account kept
+       *  (unless you sign in as someone else, which links a new account). */
+      replace?: Account;
+    },
     deps: {
       openUrl?: (_url: string) => void;
       sleep?: (_ms: number) => Promise<void>;
@@ -213,6 +220,19 @@ export class AccountsStore {
         host: input.host,
         token: accessToken,
       });
+      const same = input.replace;
+      if (same && same.username.toLowerCase() === identity.username.toLowerCase()) {
+        await cred.reauthorizeAccount({
+          id: same.id,
+          token: accessToken,
+          refreshToken,
+          expiresIn,
+          clientId,
+          baseUrl: input.baseUrl,
+        });
+        await this.load();
+        return same;
+      }
       const account = await cred.linkAccount({
         provider: input.provider,
         host: input.host,

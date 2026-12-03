@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { open as openShell } from '@tauri-apps/plugin-shell';
-  import type { Provider } from '$lib/types';
+  import type { Account, Provider } from '$lib/types';
   import { useAccounts, OAUTH_PROVIDERS, DEFAULT_HOSTS } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import Select from '$lib/components/ui/Select.svelte';
@@ -130,6 +130,40 @@
     }
   }
 
+  const baseUrlFor = (provider: Provider, host: string) =>
+    host === providerHosts[provider] ? null : `https://${host}`;
+
+  /** Sign an OAuth account in again: a fresh token on the same account. */
+  async function signInAgain(a: Account) {
+    oauthError = null;
+    try {
+      const account = await store.linkWithOAuth(
+        { provider: a.provider, host: a.host, baseUrl: baseUrlFor(a.provider, a.host), replace: a },
+        { openUrl: (url) => void openShell(url).catch(() => {}) },
+      );
+      if (account) {
+        toast.addToast(`Signed in again as ${account.username} on ${account.host}`, 'success');
+      }
+    } catch (e) {
+      oauthError = (e as { message?: string })?.message ?? String(e);
+    }
+  }
+
+  /** Remove an account (and its token). Its host's OAuth app stays, and the
+   *  sign-in form is left set to that host, ready to link it again. */
+  async function remove(a: Account) {
+    await store.unlink(a.id);
+    if (store.error || a.authType !== 'oauth' || !store.canSignIn(a.provider, a.host)) return;
+    oauthProvider = a.provider;
+    oauthHost = a.host;
+    syncClientIdInput();
+    const forge = a.provider === 'github' ? 'GitHub' : 'GitLab';
+    toast.addToast(
+      `Removed ${a.username} on ${a.host}. Its OAuth app is kept: Sign in with ${forge} to link it again.`,
+      'info',
+    );
+  }
+
   async function link() {
     linkError = null;
     if (!host.trim() || !username.trim() || !token.trim()) {
@@ -205,7 +239,21 @@
             onchange={(e) => store.setLabel(a.id, e.currentTarget.value)}
           />
           <span class="acc-auth">{a.authType}</span>
-          <button class="mini danger" onclick={() => store.unlink(a.id)}>Unlink</button>
+          {#if a.authType === 'oauth' && store.canSignIn(a.provider, a.host)}
+            <button
+              class="mini"
+              disabled={store.busy}
+              title="Sign in to {a.host} again and use the new sign-in for this account"
+              onclick={() => signInAgain(a)}>Sign in again</button
+            >
+          {/if}
+          <button
+            class="mini danger"
+            title={a.authType === 'oauth'
+              ? `Remove this account and its sign-in from Commitment. The OAuth app for ${a.host} is kept, so you can sign in again.`
+              : 'Remove this account and its token from Commitment'}
+            onclick={() => remove(a)}>Remove</button
+          >
         </li>
       {:else}
         <li class="empty">No linked accounts</li>

@@ -16,6 +16,7 @@ vi.mock('$lib/commands/credentials', () => ({
   oauthDeviceFlowStart: vi.fn(),
   oauthDeviceFlowPoll: vi.fn(),
   fetchAccountIdentity: vi.fn(),
+  reauthorizeAccount: vi.fn().mockResolvedValue(undefined),
 }));
 
 import * as cred from '$lib/commands/credentials';
@@ -91,7 +92,7 @@ describe('E2E: linking an account via personal access token', () => {
     render(AccountsDialog, { props: { open: true } });
 
     await waitFor(() => expect(screen.getByText('octocat')).toBeInTheDocument());
-    await fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(mocked.unlinkAccount).toHaveBeenCalledWith('a1');
   });
 });
@@ -147,6 +148,80 @@ describe('E2E: signing in via OAuth', () => {
     expect(mocked.linkAccount).toHaveBeenCalledWith(
       expect.objectContaining({ authType: 'oauth', username: 'octocat' }),
     );
+  });
+});
+
+describe('E2E: removing or re-signing an OAuth account', () => {
+  const gitlab: Account = {
+    ...account('g1'),
+    provider: 'gitlab',
+    host: 'gitlab.example.com',
+    username: 'jdoe',
+    authType: 'oauth',
+  };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    __resetAccountsStore();
+    const invoke = vi.mocked((await import('@tauri-apps/api/core')).invoke);
+    invoke.mockImplementation(async (cmd: string) =>
+      cmd === 'get_setting' ? JSON.stringify({ 'gitlab.example.com': 'app-id' }) : undefined,
+    );
+    mocked.listAccounts.mockResolvedValue([gitlab]);
+  });
+
+  it('Sign in again puts the new sign-in on the same account', async () => {
+    mocked.oauthDeviceFlowStart.mockResolvedValue({
+      deviceCode: 'dev',
+      userCode: 'AAAA-1111',
+      verificationUri: 'https://gitlab.example.com/oauth/device',
+      verificationUriComplete: null,
+      expiresIn: 900,
+      interval: 5,
+    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({
+      status: 'authorized',
+      accessToken: 'new-tok',
+      refreshToken: 'new-ref',
+      expiresIn: 7200,
+    });
+    mocked.fetchAccountIdentity.mockResolvedValue({
+      username: 'jdoe',
+      displayName: null,
+      email: null,
+    });
+    render(AccountsDialog, { props: { open: true } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    await waitFor(() =>
+      expect(mocked.reauthorizeAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'g1',
+          token: 'new-tok',
+          refreshToken: 'new-ref',
+          clientId: 'app-id',
+          baseUrl: 'https://gitlab.example.com',
+        }),
+      ),
+    );
+    expect(mocked.oauthDeviceFlowStart).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'gitlab', clientId: 'app-id' }),
+    );
+    expect(mocked.linkAccount).not.toHaveBeenCalled();
+    expect(mocked.unlinkAccount).not.toHaveBeenCalled();
+  });
+
+  it('Remove keeps the OAuth app and leaves sign-in set to that host', async () => {
+    render(AccountsDialog, { props: { open: true } });
+    const remove = await screen.findByRole('button', { name: 'Remove' });
+    expect(remove.title).toMatch(/OAuth app for gitlab.example.com is kept/);
+    mocked.listAccounts.mockResolvedValue([]);
+    await fireEvent.click(remove);
+    expect(mocked.unlinkAccount).toHaveBeenCalledWith('g1');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Sign in with GitLab' })).toBeEnabled(),
+    );
+    expect(screen.getByLabelText('OAuth host')).toHaveValue('gitlab.example.com');
+    expect(screen.getByText('app-id')).toBeInTheDocument();
   });
 });
 
