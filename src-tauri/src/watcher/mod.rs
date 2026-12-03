@@ -44,8 +44,9 @@ enum Change {
 }
 
 /// Classify one changed path inside the repository at `root`. `ignored` says
-/// whether a working-tree path is ignored by the repo's .gitignore rules.
-fn classify(root: &Path, path: &Path, ignored: impl Fn(&Path) -> bool) -> Change {
+/// whether a working-tree path is ignored: matched by the repo's .gitignore
+/// rules and not tracked (a tracked file stays in the status, ignored or not).
+fn classify(root: &Path, path: &Path, mut ignored: impl FnMut(&Path) -> bool) -> Change {
     let Ok(rel) = path.strip_prefix(root) else {
         return Change::None;
     };
@@ -86,6 +87,16 @@ fn classify(root: &Path, path: &Path, ignored: impl Fn(&Path) -> bool) -> Change
         }
         _ => Change::Refs,
     }
+}
+
+/// Whether the file `rel` is in the index (a lookup, cheap even for the
+/// thousands of paths a build writes into an ignored folder). A folder's own
+/// event doesn't count: its tracked files report their changes themselves.
+/// Without an index, say yes, so a change is never missed for want of one.
+fn is_tracked(index: Option<&git2::Index>, rel: &Path) -> bool {
+    let Some(index) = index else { return true };
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    index.get_path(Path::new(&rel), 0).is_some()
 }
 
 /// Manages one debounced watcher per repository, keyed by canonical path.
@@ -134,15 +145,26 @@ impl WatcherManager {
                     return;
                 }
             };
-            let ignored = |rel: &Path| {
-                repo.as_ref()
-                    .and_then(|r| r.is_path_ignored(rel).ok())
-                    .unwrap_or(false)
+            // The index, read at most once per batch, and only if an ignored
+            // path turns up (to tell tracked files from untracked ones).
+            let mut index: Option<Option<git2::Index>> = None;
+            let mut ignored = |rel: &Path| {
+                let Some(r) = repo.as_ref() else { return false };
+                if !r.is_path_ignored(rel).unwrap_or(false) {
+                    return false;
+                }
+                let index = index.get_or_insert_with(|| {
+                    r.index().ok().map(|mut i| {
+                        let _ = i.read(false);
+                        i
+                    })
+                });
+                !is_tracked(index.as_ref(), rel)
             };
             let mut files = false;
             let mut refs = false;
             for e in &events {
-                match classify(&root, &e.path, ignored) {
+                match classify(&root, &e.path, &mut ignored) {
                     Change::Refs => {
                         refs = true;
                         break;
@@ -222,6 +244,31 @@ mod tests {
             classify(root, Path::new("/r/target/debug/x"), ignore_target),
             Change::None
         );
+    }
+
+    #[test]
+    fn tracked_files_count_even_when_gitignore_matches_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "*.log\nbuild/\n").unwrap();
+        std::fs::create_dir(dir.path().join("build")).unwrap();
+        std::fs::write(dir.path().join("kept.log"), "x").unwrap();
+        std::fs::write(dir.path().join("build/out.txt"), "x").unwrap();
+        std::fs::write(dir.path().join("other.log"), "x").unwrap();
+        let mut index = repo.index().unwrap();
+        // Force-added despite .gitignore.
+        index.add_path(Path::new("kept.log")).unwrap();
+        index.add_path(Path::new("build/out.txt")).unwrap();
+        index.write().unwrap();
+
+        let ignored = |rel: &str| {
+            let rel = Path::new(rel);
+            repo.is_path_ignored(rel).unwrap() && !is_tracked(Some(&index), rel)
+        };
+        assert!(!ignored("kept.log"));
+        assert!(!ignored("build/out.txt"));
+        assert!(ignored("other.log"));
+        assert!(ignored("build/new.txt"));
     }
 
     #[test]
