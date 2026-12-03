@@ -46,6 +46,7 @@
   import { useToast } from '$lib/stores/toast.svelte';
   import type { AppError } from '$lib/types';
   import { provideOpenRepo } from '$lib/stores/openRepoContext';
+  import { setTrayStatus } from '$lib/commands/tray';
 
   const tabs = useTabs();
   const projects = useProjects();
@@ -113,8 +114,9 @@
     showHome = false;
   }
 
-  // Views open another repository here (a worktree) through this.
-  provideOpenRepo(async (path) => {
+  /** Open a repository in this window (a worktree, or one picked in the
+   *  menu bar). */
+  async function openRepoHere(path: string) {
     try {
       const canonical = await openRepo(path);
       openProject(canonical);
@@ -122,6 +124,36 @@
     } catch (e) {
       toast.addToast((e as AppError)?.message ?? String(e), 'error');
     }
+  }
+  provideOpenRepo(openRepoHere);
+
+  // The menu bar shows the open repository's ↑push ↓pull counts.
+  let lastTray = '';
+  $effect(() => {
+    const path = tabs.active?.path ?? null;
+    const st = path ? useRepo(path).status : null;
+    const info =
+      path && st
+        ? {
+            path,
+            name:
+              path
+                .replace(/[\\/]+$/, '')
+                .split(/[\\/]/)
+                .pop() ?? path,
+            branch: st.detached ? null : st.branch,
+            upstream: st.upstream,
+            ahead: st.ahead,
+            behind: st.behind,
+          }
+        : null;
+    // Only when it changed (the status refreshes on every file save).
+    const key = JSON.stringify(info);
+    if (key === lastTray) return;
+    lastTray = key;
+    setTrayStatus(info).catch(() => {
+      // No backend (browser preview, tests).
+    });
   });
 
   /** R / the repo name: show the Repositories page, or go back from it. */
@@ -311,6 +343,7 @@
     let unlistenChanged: (() => void) | undefined;
     let unlistenMenu: (() => void) | undefined;
     let unlistenActivity: (() => void) | undefined;
+    let unlistenTray: (() => void) | undefined;
 
     (async () => {
       // Load user keybinding overrides before wiring the keymap.
@@ -348,6 +381,10 @@
 
       unlistenChanged = await listen<{ path: string; refs: boolean }>('repo-changed', (e) => {
         refreshRepoIfOpen(e.payload.path, e.payload.refs);
+      });
+      unlistenTray = await listen<string>('tray-open-repo', (e) => {
+        if (tabs.active?.path === e.payload) showHome = false;
+        else void openRepoHere(e.payload);
       });
       unlistenActivity = await listen<string>('forge-activity', (e) => {
         // Background monitoring saw PR/CI activity — refresh that repo's PRs.
@@ -443,6 +480,7 @@
       unlistenChanged?.();
       unlistenMenu?.();
       unlistenActivity?.();
+      unlistenTray?.();
     };
   });
 
