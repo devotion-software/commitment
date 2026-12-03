@@ -22,7 +22,9 @@
   import SubmodulesSection from './SubmodulesSection.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { newPullRequestUrl, plural, remoteLabel, thisComputer } from '$lib/util/wording';
-  import { openExternal } from '$lib/util/os';
+  import { copyText, openExternal } from '$lib/util/os';
+  import { displayChord } from '$lib/keybindings/keymap';
+  import CopyIcon from '$lib/components/icons/CopyIcon.svelte';
   import { relTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -48,6 +50,10 @@
   /** How a branch is shown: remote-only ones without their `origin/`. */
   const display = (b: BranchStats) =>
     b.remoteOnly ? b.name.slice(b.name.indexOf('/') + 1) : b.name;
+
+  function copyName(b: BranchStats) {
+    void copyText(display(b), `Copied ${display(b)}`);
+  }
 
   const isBase = (b: BranchStats) => !b.remoteOnly && b.base === b.name;
   const isMerged = (b: BranchStats) =>
@@ -337,6 +343,9 @@
       const b = selected;
       if (a.kind === 'merge') {
         if (b && !b.isHead && currentName && !isMerged(b)) confirmMerge = b.name;
+      } else if (a.kind === 'copy-name') {
+        const target = b ?? ordered.find((x) => x.isHead);
+        if (target) copyName(target);
       } else if (a.kind === 'push') {
         if (b && !b.isHead && localOnly(b) && repo.remotes.length) void publish(b);
         else void push();
@@ -514,7 +523,20 @@
             onblur={() => void finishRename()}
           />
         {:else}
-          <div class="detail-name mono">{display(b)}</div>
+          <div class="detail-name-row">
+            <div class="detail-name mono">{display(b)}</div>
+            <button
+              class="copy-name"
+              type="button"
+              aria-label="Copy branch name"
+              title="Copy branch name{kb.chordFor('copy-branch-name')
+                ? ` (${displayChord(kb.chordFor('copy-branch-name'))})`
+                : ''}"
+              onclick={() => copyName(b)}
+            >
+              <CopyIcon width={13} height={13} />
+            </button>
+          </div>
         {/if}
         <p class="sentence">{sentence(b)}</p>
       </div>
@@ -1079,6 +1101,27 @@
     gap: var(--spacing-2);
     padding: 20px 20px 14px;
     border-bottom: 1px solid var(--color-border);
+  }
+  .detail-name-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-2);
+  }
+  .copy-name {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    transition: background var(--transition-fast);
+  }
+  .copy-name:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
   }
   .detail-name {
     font-size: var(--font-size-lg);

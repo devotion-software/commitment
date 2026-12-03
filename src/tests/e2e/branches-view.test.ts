@@ -189,6 +189,21 @@ describe('BranchesView', () => {
     expect(screen.queryByText('main', { selector: '.name' })).toBeNull();
   });
 
+  it("copies a branch's name: its button, or ⌘⇧C for the selected branch", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const repo = setup();
+    vi.spyOn(repo, 'loadBranchStats').mockResolvedValue();
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Copy branch name' }));
+    expect(writeText).toHaveBeenLastCalledWith('spike/apple-pay');
+    // A teammate's branch copies the name to check out, without "origin/".
+    await fireEvent.click(row('feature/gift-cards'));
+    repo.branchAction = { kind: 'copy-name', n: 99 };
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/gift-cards'));
+  });
+
   it('the details panel explains the branch and offers the right actions', async () => {
     const repo = setup();
     const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();

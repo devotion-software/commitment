@@ -158,6 +158,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+h',
   },
   {
+    id: 'copy-branch-name',
+    label: 'Copy Branch Name (the selected one in Branches, else the current one)',
+    category: 'Repository',
+    defaultChord: 'Mod+Shift+c',
+  },
+  {
     id: 'copy-sha',
     label: 'Copy Commit SHA',
     category: 'History',

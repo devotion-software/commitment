@@ -42,6 +42,7 @@
   import { trackInputMode } from '$lib/keyboard/inputMode';
   import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
   import { tick } from 'svelte';
+  import { copyText } from '$lib/util/os';
   import { useToast } from '$lib/stores/toast.svelte';
   import type { AppError } from '$lib/types';
 
@@ -496,6 +497,7 @@
       if (repo && !showHome && repo.view === 'stashes') repo.stashBranchRequest++;
     },
     'open-pull-request': () => branchAction('open-pr'),
+    'copy-branch-name': () => branchAction('copy-name'),
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
     fetch: () => {
@@ -638,11 +640,15 @@
 
   /** Hand a commit action to the History view (it acts on the selected
    *  commit); only while History is showing. */
-  function branchAction(kind: 'merge' | 'push' | 'open-pr') {
+  function branchAction(kind: 'merge' | 'push' | 'open-pr' | 'copy-name') {
     const repo = activeRepo();
     if (!repo || showHome) return;
     if (repo.view !== 'branches') {
       if (kind === 'push') void remoteAction('push');
+      // Elsewhere: the branch you're on.
+      if (kind === 'copy-name' && repo.status?.branch && !repo.status.detached) {
+        void copyText(repo.status.branch, `Copied ${repo.status.branch}`);
+      }
       return;
     }
     repo.branchAction = { kind, n: (repo.branchAction?.n ?? 0) + 1 };
