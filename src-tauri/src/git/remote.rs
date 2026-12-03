@@ -8,6 +8,8 @@ use git2::{
     AnnotatedCommit, AutotagOption, Cred, CredentialType, FetchOptions, PushOptions,
     RemoteCallbacks, Repository,
 };
+use std::path::PathBuf;
+
 use serde::Serialize;
 
 use super::dto::RemoteInfo;
@@ -125,6 +127,8 @@ struct Offered {
     account: bool,
     helper: bool,
     agent: bool,
+    /// Key files in ~/.ssh offered so far.
+    key_files: usize,
     default: bool,
     username: bool,
 }
@@ -135,6 +139,8 @@ enum Offer {
     Account,
     Helper,
     Agent,
+    /// The n-th usable key file in ~/.ssh.
+    KeyFile(usize),
     Default,
     Username,
     /// Everything was turned down.
@@ -145,7 +151,7 @@ fn next_offer(
     offered: &mut Offered,
     allowed: CredentialType,
     has_account: bool,
-    has_username: bool,
+    key_files: usize,
 ) -> Offer {
     let userpass = allowed.contains(CredentialType::USER_PASS_PLAINTEXT);
     if userpass && has_account && !offered.account {
@@ -156,9 +162,17 @@ fn next_offer(
         offered.helper = true;
         return Offer::Helper;
     }
-    if allowed.contains(CredentialType::SSH_KEY) && has_username && !offered.agent {
-        offered.agent = true;
-        return Offer::Agent;
+    // SSH: the agent's keys, then the key files themselves (a key that was
+    // never added to the agent still works).
+    if allowed.contains(CredentialType::SSH_KEY) {
+        if !offered.agent {
+            offered.agent = true;
+            return Offer::Agent;
+        }
+        if offered.key_files < key_files {
+            offered.key_files += 1;
+            return Offer::KeyFile(offered.key_files - 1);
+        }
     }
     if allowed.contains(CredentialType::DEFAULT) && !offered.default {
         offered.default = true;
@@ -176,7 +190,7 @@ fn sign_in_refused(url: &str, offered: Offered) -> String {
     let host = crate::credentials::accounts::parse_host(url).unwrap_or_else(|| url.to_string());
     if offered.agent {
         return format!(
-            "{host} didn't accept your SSH key. Check that your key is loaded (ssh-add -l) and added to your account on {host}."
+            "{host} didn't accept any of your SSH keys. Check that your key is added to your account on {host}; a key with a passphrase needs adding to the agent first (ssh-add)."
         );
     }
     if offered.account {
@@ -187,14 +201,36 @@ fn sign_in_refused(url: &str, offered: Offered) -> String {
     format!("{host} needs you to sign in. Link your account in Settings › Accounts.")
 }
 
+/// Key pairs in ~/.ssh (private, public) usable without a passphrase — one
+/// with a passphrase has to come through the agent.
+fn ssh_key_files() -> Vec<(PathBuf, PathBuf)> {
+    crate::credentials::ssh::detect_keys()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|k| {
+            let private = PathBuf::from(&k.path);
+            let text = std::fs::read_to_string(&private).ok()?;
+            let key = ssh_key::PrivateKey::from_openssh(&text).ok()?;
+            (!key.is_encrypted()).then(|| (private, PathBuf::from(&k.public_key_path)))
+        })
+        .collect()
+}
+
 /// Build remote callbacks with credential resolution: a linked account's token
 /// (`creds`) for HTTPS, then git's own credential helper, the SSH agent and the
 /// defaults — each offered once (see [`Offered`]).
 fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
     let mut cb = RemoteCallbacks::new();
     let mut offered = Offered::default();
+    // Read once, when SSH first asks for a key.
+    let mut keys: Option<Vec<(PathBuf, PathBuf)>> = None;
     cb.credentials(move |url, username, allowed| loop {
-        match next_offer(&mut offered, allowed, creds.is_some(), username.is_some()) {
+        let key_count = if allowed.contains(CredentialType::SSH_KEY) {
+            keys.get_or_insert_with(ssh_key_files).len()
+        } else {
+            0
+        };
+        match next_offer(&mut offered, allowed, creds.is_some(), key_count) {
             Offer::Account => {
                 let (user, token) = creds.as_ref().expect("has_account");
                 return Cred::userpass_plaintext(user, token);
@@ -207,7 +243,18 @@ fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
                 }
                 // No saved credential: on to the next source.
             }
-            Offer::Agent => return Cred::ssh_key_from_agent(username.unwrap_or("git")),
+            // libgit2 doesn't pass back the name it was given for a URL
+            // without one: git hosts all use "git".
+            Offer::Agent => {
+                if let Ok(cred) = Cred::ssh_key_from_agent(username.unwrap_or("git")) {
+                    return Ok(cred);
+                }
+                // No agent running: on to the key files.
+            }
+            Offer::KeyFile(i) => {
+                let (private, public) = &keys.as_ref().expect("counted")[i];
+                return Cred::ssh_key(username.unwrap_or("git"), Some(public), private, None);
+            }
             Offer::Default => return Cred::default(),
             Offer::Username => return Cred::username(username.unwrap_or("git")),
             Offer::GiveUp => {
@@ -636,20 +683,24 @@ mod tests {
     fn each_credential_is_offered_once_then_it_gives_up() {
         let up = CredentialType::USER_PASS_PLAINTEXT;
         let mut o = Offered::default();
-        assert_eq!(next_offer(&mut o, up, true, false), Offer::Account);
+        assert_eq!(next_offer(&mut o, up, true, 0), Offer::Account);
         // The server turned the token down: not offered again.
-        assert_eq!(next_offer(&mut o, up, true, false), Offer::Helper);
-        assert_eq!(next_offer(&mut o, up, true, false), Offer::GiveUp);
+        assert_eq!(next_offer(&mut o, up, true, 0), Offer::Helper);
+        assert_eq!(next_offer(&mut o, up, true, 0), Offer::GiveUp);
         assert!(sign_in_refused("https://github.com/me/r.git", o).contains("Settings › Accounts"));
 
+        // SSH to a URL without a user name: git asks for the name first,
+        // then for a key — still without the name.
         let mut o = Offered::default();
         let ssh = CredentialType::SSH_KEY;
         assert_eq!(
-            next_offer(&mut o, CredentialType::USERNAME, false, false),
+            next_offer(&mut o, CredentialType::USERNAME, false, 0),
             Offer::Username
         );
-        assert_eq!(next_offer(&mut o, ssh, false, true), Offer::Agent);
-        assert_eq!(next_offer(&mut o, ssh, false, true), Offer::GiveUp);
-        assert!(sign_in_refused("git@github.com:me/r.git", o).contains("SSH key"));
+        assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::Agent);
+        assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::KeyFile(0));
+        assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::KeyFile(1));
+        assert_eq!(next_offer(&mut o, ssh, false, 2), Offer::GiveUp);
+        assert!(sign_in_refused("git@github.com:me/r.git", o).contains("SSH keys"));
     }
 }
