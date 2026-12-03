@@ -286,17 +286,46 @@
       : { label: `On ${remote}`, kind: 'pushed' };
   });
 
+  /** Open the commit's next / previous file. With the keyboard in the
+   *  details panel, it follows to that file's row: the previous file's diff
+   *  closes, and focus inside it would otherwise be lost. */
   function stepFile(dir: 1 | -1) {
     const files = detail?.files ?? [];
     if (!files.length) return;
     const i = files.findIndex((f) => f.path === openFile);
     const next = files[Math.min(files.length - 1, Math.max(0, i < 0 ? 0 : i + dir))];
+    const active = document.activeElement;
+    const follow =
+      !active || active === document.body || !!active.closest('[data-focus-region="detail"]');
     openFile = next.path;
-    void tick().then(() =>
-      document
-        .querySelector<HTMLElement>(`[data-file-row="${CSS.escape(next.path)}"]`)
-        ?.scrollIntoView({ block: 'nearest' }),
+    void tick().then(() => {
+      const row = document.querySelector<HTMLElement>(`[data-file-row="${CSS.escape(next.path)}"]`);
+      if (follow) row?.focus({ preventScroll: true });
+      row?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
+
+  /** ↑ / ↓ (Home / End) between the commit's file rows, without opening them. */
+  function moveFileFocus(from: HTMLElement, key: string): boolean {
+    const rows = Array.from(
+      from.closest('.files')?.querySelectorAll<HTMLElement>('.file-row') ?? [],
     );
+    const i = rows.indexOf(from);
+    if (i < 0) return false;
+    const to =
+      key === 'ArrowDown'
+        ? rows[i + 1]
+        : key === 'ArrowUp'
+          ? rows[i - 1]
+          : key === 'Home'
+            ? rows[0]
+            : key === 'End'
+              ? rows[rows.length - 1]
+              : undefined;
+    if (!to) return false;
+    to.focus();
+    to.scrollIntoView?.({ block: 'nearest' });
+    return true;
   }
 
   /** "Open full diff": the file in a large dialog. */
@@ -345,8 +374,27 @@
       openFullDiff(targetFile());
       return;
     }
-    // Other keys inside the diff itself are the diff's own.
-    if ((e.target as Element).closest('.diff-viewer')) return;
+    // Other keys inside the diff itself are the diff's own — except [ / ]
+    // past its first / last hunk, which go on to the previous / next file.
+    if ((e.target as Element).closest('.diff-viewer')) {
+      if (plain && !e.defaultPrevented && (e.key === '[' || e.key === ']')) {
+        e.preventDefault();
+        stepFile(e.key === ']' ? 1 : -1);
+      }
+      return;
+    }
+    const fileRow = (e.target as Element).closest<HTMLElement>('.file-row');
+    if (
+      plain &&
+      !e.shiftKey &&
+      fileRow &&
+      ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) &&
+      moveFileFocus(fileRow, e.key)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (plain && (e.key === '[' || e.key === ']')) {
       e.preventDefault();
       stepFile(e.key === ']' ? 1 : -1);
@@ -795,7 +843,8 @@
             <span class="label">{plural(detail.files.length, 'file')} changed</span>
             <span class="hint">
               <Kbd single chord="[" />
-              <Kbd single chord="]" /> prev / next file
+              <Kbd single chord="]" /> prev / next file · <Kbd single chord="ArrowUp" />
+              <Kbd single chord="ArrowDown" /> move
             </span>
           </div>
           <div class="files">

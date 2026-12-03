@@ -306,6 +306,26 @@ describe('HistoryView', () => {
     expect(await screen.findByRole('dialog', { name: 'Diff for src/b.ts' })).toBeInTheDocument();
   });
 
+  it('the keyboard moves between the commit’s files: ↑ ↓ on the rows, ] [ opens and follows', async () => {
+    setup(1, true);
+    await tick();
+    const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    const a = panel.querySelector<HTMLElement>('[data-file-row="src/a.ts"]')!;
+    const b = panel.querySelector<HTMLElement>('[data-file-row="src/b.ts"]')!;
+    a.focus();
+    await fireEvent.keyDown(a, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(b);
+    await fireEvent.keyDown(b, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(a);
+    // ] opens the next file and focus goes with it.
+    await fireEvent.keyDown(a, { key: ']' });
+    await tick();
+    await tick();
+    const b2 = panel.querySelector<HTMLElement>('[data-file-row="src/b.ts"]')!;
+    expect(b2).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(b2);
+  });
+
   it('⌥↓ / ⌥↑ jump to the oldest and newest commit', async () => {
     const repo = setup(1);
     const pick = vi.spyOn(repo, 'selectCommit').mockResolvedValue();

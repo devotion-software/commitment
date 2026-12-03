@@ -368,14 +368,16 @@
     applyStaged((hi, li, shown) => (keys.has(key(hi, li)) ? !allStaged : shown));
   }
 
-  function jumpHunk(dir: 1 | -1) {
+  /** Move to the next / previous hunk; false when there isn't one. */
+  function jumpHunk(dir: 1 | -1): boolean {
     const cur = navItems[cursorIndex];
-    if (!cur || !diff) return;
+    if (!cur || !diff) return false;
     const target = cur.hi + dir;
-    if (target < 0 || target >= diff.hunks.length) return;
+    if (target < 0 || target >= diff.hunks.length) return false;
     const start = navItems.findIndex((n) => n.hi === target);
     const change = firstChangeFrom(start, target);
     moveTo(change >= 0 ? change : start);
+    return true;
   }
 
   /** Esc out of the diff: back to the panel on the left (file / commit list). */
@@ -408,9 +410,10 @@
       }
       return;
     }
+    // Past the first / last hunk the key is left to the page (History moves
+    // on to the commit's previous / next file).
     if (!mod && (e.key === ']' || e.key === '[')) {
-      e.preventDefault();
-      jumpHunk(e.key === ']' ? 1 : -1);
+      if (jumpHunk(e.key === ']' ? 1 : -1)) e.preventDefault();
       return;
     }
     // ⇧Space stages / unstages the whole hunk (plain Space does the line). With
