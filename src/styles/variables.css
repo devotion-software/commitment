@@ -88,7 +88,7 @@
 
   /* ── Redesign tokens (design/SPEC.md §11) ─────────────────────────────────
      The flat themes (graphite/espresso/daylight) set these explicitly. These
-     fallbacks map each one onto an existing token so the classic light, dark
+     fallbacks map each one onto an existing token so the Glassmorphism light, dark
      and high-contrast themes keep working wherever the redesign uses them. */
   --color-bg-chrome: var(--color-bg-secondary); /* title bar + sidebar */
   --color-bg-card: var(--color-bg-primary); /* section cards, panels */

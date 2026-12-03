@@ -14,7 +14,7 @@ import { ALL_THEME_VARS } from '$lib/components/settings/theme-variables';
 const STORAGE_KEY = 'commitment_theme';
 /** Built-in themes that always exist. All but `match-system` back a
  *  `data-theme` CSS rule; `match-system` resolves to Graphite or Daylight from
- *  the OS appearance. `system` is the classic glassy light/dark pair. */
+ *  the OS appearance. `system` is the Glassmorphism light/dark pair. */
 export const BUILTIN_THEMES = [
   'graphite',
   'espresso',
@@ -44,9 +44,9 @@ export const THEME_LABELS: Record<string, string> = {
   espresso: 'Espresso',
   daylight: 'Daylight',
   'match-system': 'Match system',
-  system: 'Classic (match system)',
-  light: 'Classic light',
-  dark: 'Classic dark',
+  system: 'Glassmorphism (match system)',
+  light: 'Glassmorphism light',
+  dark: 'Glassmorphism dark',
   'high-contrast': 'High contrast',
 };
 

@@ -9,7 +9,7 @@
  *   data-density    compact | cozy | roomy
  *   data-corners    sharp | soft | round
  *
- * The accent only drives --color-accent on the flat themes; the classic
+ * The accent only drives --color-accent on the flat themes; the Glassmorphism
  * light/dark/high-contrast themes keep their own accent. A custom accent sets
  * --accent-dark / --accent-light inline.
  */

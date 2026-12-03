@@ -38,7 +38,7 @@
     'high-contrast': ['#000000', '#0a0a0a', '#ffffff'],
   };
   const MAIN_THEMES = ['graphite', 'espresso', 'daylight', 'match-system'];
-  const CLASSIC_THEMES = ['dark', 'light', 'high-contrast', 'system'];
+  const GLASS_THEMES = ['dark', 'light', 'high-contrast', 'system'];
   const isCustom = $derived(!theme.isBuiltin(theme.current));
 
   // ── Accent ─────────────────────────────────────────────────────────────────
@@ -241,7 +241,7 @@
         {/each}
       </div>
       <div class="tiles small" role="radiogroup" aria-label="More themes">
-        {#each CLASSIC_THEMES as t (t)}
+        {#each GLASS_THEMES as t (t)}
           {@render themeTile(t)}
         {/each}
         {#each theme.customThemes as c (c.name)}

@@ -915,7 +915,7 @@
     padding: 6px;
     border: 1px solid var(--color-border-kbd);
     border-radius: var(--radius-lg);
-    /* Opaque even where the control colour is translucent (classic themes). */
+    /* Opaque even where the control colour is translucent (Glassmorphism themes). */
     background:
       linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
     box-shadow: var(--shadow-overlay);

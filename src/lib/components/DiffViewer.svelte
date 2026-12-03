@@ -872,7 +872,7 @@
     flex-shrink: 0;
     min-height: 46px;
     padding: 0 14px;
-    /* Opaque even where the card colour is translucent (classic themes):
+    /* Opaque even where the card colour is translucent (Glassmorphism themes):
        lines scroll beneath it. */
     background: linear-gradient(var(--color-bg-card), var(--color-bg-card)), var(--color-bg-opaque);
     border-bottom: 1px solid var(--color-border);
