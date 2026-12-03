@@ -205,6 +205,39 @@
     if (j >= 0) await selectAndFocus(other, j);
   }
 
+  /** Stage all (Changed) or unstage all (Staged), then keep the keyboard on
+   *  the files: on the selected one in its new list, else the first there. */
+  async function moveAll(side: Side) {
+    const files = entries(side);
+    if (!files.length || repo.busy) return;
+    const active = document.activeElement;
+    // Only take focus back if it was on these lists (or already lost), never
+    // from the message box or another panel.
+    const hadFocus =
+      !active || active === document.body || (!!rootEl?.contains(active) && !isTextEntry(active));
+    const selectedPath = files[selectedIndex(side)]?.path ?? null;
+    if (side === 'changed') await repo.stageAll(files.map((e) => e.path));
+    else await repo.unstageAll(files.map((e) => e.path));
+    await tick();
+    const active2 = document.activeElement;
+    if (!hadFocus && active2 && active2 !== document.body) return;
+    const other: Side = side === 'changed' ? 'staged' : 'changed';
+    const j = selectedPath ? entries(other).findIndex((x) => x.path === selectedPath) : -1;
+    if (j >= 0) await selectAndFocus(other, j);
+    else if (entries(other).length) await focusRow(other, 0);
+    else focusFileList();
+  }
+
+  // ⌘⇧S / ⌘⇧U from the keymap.
+  let lastChangesAction = 0;
+  $effect(() => {
+    const a = repo.changesAction;
+    if (!a || a.n === lastChangesAction) return;
+    lastChangesAction = a.n;
+    repo.changesAction = null;
+    untrack(() => void moveAll(a.kind === 'stage-all' ? 'changed' : 'staged'));
+  });
+
   function moveSelected(side: Side) {
     if (rangeFiles(side)) return void moveRange(side);
     const i = selectedIndex(side);
@@ -574,7 +607,7 @@
         <ActionButton
           chord={kb.chordFor('stage-all')}
           disabled={!changed.length || repo.busy}
-          onclick={() => repo.stageAll(changed.map((e) => e.path))}>Stage all</ActionButton
+          onclick={() => moveAll('changed')}>Stage all</ActionButton
         >
         <ActionButton
           chord={kb.chordFor('stash')}
@@ -619,7 +652,7 @@
         <ActionButton
           chord={kb.chordFor('unstage-all')}
           disabled={!staged.length || repo.busy}
-          onclick={() => repo.unstageAll(staged.map((e) => e.path))}>Unstage all</ActionButton
+          onclick={() => moveAll('staged')}>Unstage all</ActionButton
         >
       {/snippet}
       {#if staged.length}

@@ -522,19 +522,33 @@
       const repo = activeRepo();
       if (repo && !repo.inConflict) void repo.stashSave(null, true);
     },
-    'stage-all': () => {
+    'stage-all': async () => {
       const repo = activeRepo();
       const files = repo?.status?.unstaged ?? [];
       if (!repo || !files.length || repo.busy) return;
-      void repo.setView('changes');
-      void repo.stageAll(files.map((e) => e.path));
+      await repo.setView('changes');
+      await tick();
+      // The Changes list does it, keeping the keyboard on the files; with
+      // the list hidden (the diff filling the window), do it directly.
+      if (workspaceEl?.querySelector('[data-focus-region="changes"]')) {
+        repo.changesAction = { kind: 'stage-all', n: ++changesActionSeq };
+      } else {
+        void repo.stageAll(files.map((e) => e.path));
+      }
     },
-    'unstage-all': () => {
+    'unstage-all': async () => {
       const repo = activeRepo();
       const files = repo?.status?.staged ?? [];
       if (!repo || !files.length || repo.busy) return;
-      void repo.setView('changes');
-      void repo.unstageAll(files.map((e) => e.path));
+      await repo.setView('changes');
+      await tick();
+      // The Changes list does it, keeping the keyboard on the files; with
+      // the list hidden (the diff filling the window), do it directly.
+      if (workspaceEl?.querySelector('[data-focus-region="changes"]')) {
+        repo.changesAction = { kind: 'unstage-all', n: ++changesActionSeq };
+      } else {
+        void repo.unstageAll(files.map((e) => e.path));
+      }
     },
   };
 
@@ -731,6 +745,9 @@
   // nothing. Two fixes: clicking a list row focuses it, and an arrow key
   // pressed with nothing focused returns focus to the last-used panel.
 
+  /** Numbers each stage all / unstage all request to the Changes list. */
+  let changesActionSeq = 0;
+
   /** The panel (`data-focus-region`) that most recently held focus. */
   let lastRegion: HTMLElement | null = null;
 
@@ -812,16 +829,20 @@
   function onWorkspaceFocusout(e: FocusEvent) {
     if (e.relatedTarget) return;
     const lost = e.target as HTMLElement;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (active && active !== document.body) return;
-      if (lost.isConnected || overlayOpen() || !workspaceEl) return;
-      const region =
-        lastRegion && workspaceEl.contains(lastRegion)
-          ? lastRegion
-          : workspaceEl.querySelector<HTMLElement>('[data-focus-region]');
-      if (region) focusRegionEntry(region);
-    });
+    requestAnimationFrame(() => recoverFocus(lost));
+  }
+
+  /** If `lost` (what had focus) is gone and nothing has focus now, focus the
+   *  last-used panel. */
+  function recoverFocus(lost: Element) {
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    if (lost.isConnected || overlayOpen() || !workspaceEl) return;
+    const region =
+      lastRegion && workspaceEl.contains(lastRegion)
+        ? lastRegion
+        : workspaceEl.querySelector<HTMLElement>('[data-focus-region]');
+    if (region) focusRegionEntry(region);
   }
 
   // ── Tab / ⇧Tab: panel to panel ──────────────────────────────────────────────

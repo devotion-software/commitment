@@ -175,6 +175,26 @@ describe('changes view keys', () => {
     expect(select).toHaveBeenCalledWith('a.ts', false);
   });
 
+  it('stage all (⌘⇧S) keeps the keyboard on the selected file in Staged', async () => {
+    const { repo } = setup({ unstaged: [entry('a.ts', false), entry('c.ts', false)] });
+    vi.spyOn(repo, 'stageAll').mockImplementation(async () => {
+      repo.status = {
+        ...repo.status!,
+        staged: [entry('a.ts', true), entry('b.ts', true), entry('c.ts', true)],
+        unstaged: [],
+      };
+    });
+    screen.getByRole('option', { name: /a\.ts/ }).focus();
+    repo.changesAction = { kind: 'stage-all', n: 1 };
+    await vi.waitFor(() => {
+      const row = screen.getByRole('option', { name: /a\.ts/ });
+      expect(row.closest('[data-file-list]')).toHaveAttribute('data-file-list', 'staged');
+      expect(document.activeElement).toBe(row);
+    });
+    expect(repo.selection).toEqual({ file: 'a.ts', staged: true });
+    expect(repo.changesAction).toBeNull();
+  });
+
   it('s and d are left for the panel-jump keys', async () => {
     const { list, stage, discard } = setup();
     await fireEvent.keyDown(list, { key: 's' });
