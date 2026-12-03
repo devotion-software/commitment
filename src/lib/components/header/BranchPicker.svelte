@@ -20,6 +20,7 @@
   let cursor = $state(0);
   let popEl = $state<HTMLDivElement>();
   let listEl = $state<HTMLUListElement>();
+  let inputEl = $state<HTMLInputElement>();
   let top = $state(0);
   let left = $state(0);
 
@@ -67,6 +68,20 @@
     return () => document.removeEventListener('mousedown', onMousedown, true);
   });
 
+  // Focus the filter whenever the picker opens. `autofocus` alone isn't
+  // enough: the popover is portalled (moved after it's created) and the key
+  // that opened it can leave focus to the page, so focus once it's in place,
+  // and again next frame in case something took it back.
+  $effect(() => {
+    if (!open || !inputEl) return;
+    const input = inputEl;
+    input.focus();
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== input) input.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
   // Keep the highlighted row in view while arrowing through a long list.
   $effect(() => {
     const el = listEl?.children[cursorClamped] as HTMLElement | undefined;
@@ -107,10 +122,9 @@
     use:portal
     use:restoreFocus
   >
-    <!-- svelte-ignore a11y_autofocus -->
     <input
+      bind:this={inputEl}
       class="search"
-      autofocus
       placeholder="Switch or create branch…"
       aria-label="Filter branches"
       aria-controls="branch-picker-list"

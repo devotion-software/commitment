@@ -130,6 +130,25 @@ describe('BranchPicker', () => {
     return { checkout, create, onclose, input };
   }
 
+  it('focuses the filter when it opens, even if focus was elsewhere', async () => {
+    const repo = repoWith(status());
+    repo.branches = [branch('main', true)];
+    const other = document.createElement('button');
+    document.body.appendChild(other);
+    other.focus();
+    const { rerender } = render(BranchPicker, {
+      props: { repo, anchor: undefined, open: false, onclose: vi.fn() },
+    });
+    await rerender({ repo, anchor: undefined, open: true, onclose: vi.fn() });
+    const input = screen.getByRole('textbox', { name: 'Filter branches' });
+    expect(document.activeElement).toBe(input);
+    // Something taking focus back straight after is undone next frame.
+    other.focus();
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(document.activeElement).toBe(input);
+    other.remove();
+  });
+
   it('filters branches and checks out the highlighted one on Enter', async () => {
     const { checkout, onclose, input } = setup();
     await fireEvent.input(input, { target: { value: 'dev' } });
