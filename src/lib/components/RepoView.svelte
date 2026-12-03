@@ -155,8 +155,10 @@
     flex: 1;
     min-width: 0;
     /* No panel around the view (SPEC §2): the cards sit straight on the
-       window background and the details panel runs the full height. */
-    background: var(--color-bg-opaque);
+       window background and the details panel runs the full height. Left
+       unpainted, so the Glassmorphism themes' aurora shows through (the flat
+       themes' window background is their solid colour anyway). */
+    background: transparent;
     overflow: hidden;
   }
 
