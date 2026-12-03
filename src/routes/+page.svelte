@@ -684,8 +684,33 @@
     if (!active || isTextEntry(active)) return false;
     if (!active.matches('[data-nav-index], [data-focus-target]')) return false;
     const dir = e.key === 'ArrowRight' ? 1 : -1;
+    if (dir === 1 && openDetailsFrom(active)) {
+      e.preventDefault();
+      return true;
+    }
     if (!moveRegionFocus(workspaceEl, active, dir)) return false;
     e.preventDefault();
+    return true;
+  }
+
+  /** The views' main lists, whose details panel (⌘I) sits to their right. */
+  const LIST_REGIONS = new Set(['changes', 'commits', 'sidebar']);
+
+  /** → from a view's main list (a branch, commit, stash, PR or file) with the
+   *  details panel closed: open it, then move into it where it has somewhere
+   *  to land. */
+  function openDetailsFrom(active: Element): boolean {
+    if (panels.details || !tabs.active || showHome) return false;
+    const region = active.closest<HTMLElement>('[data-focus-region]')?.dataset.focusRegion;
+    if (!region || !LIST_REGIONS.has(region)) return false;
+    const repo = useRepo(tabs.active.path);
+    if (repo.inConflict || (repo.view === 'changes' && repo.nothingToDiff)) return false;
+    panels.setDetails(true);
+    void tick().then(() => {
+      if (workspaceEl && document.activeElement === active) {
+        moveRegionFocus(workspaceEl, active, 1);
+      }
+    });
     return true;
   }
 
