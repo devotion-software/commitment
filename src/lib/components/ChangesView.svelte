@@ -620,6 +620,14 @@
       behind === 0,
   );
 
+  /** When it was last checked, in the all-clear message. */
+  const allClearNote = $derived.by(() => {
+    const at = repo.remoteOverview?.lastFetched;
+    return `Nothing changed, staged or to push, and nothing new on ${remote}.${
+      at ? ` Last checked ${relTime(at)}.` : ''
+    }`;
+  });
+
   const remoteStatus = $derived(
     repo.remotes.length === 0
       ? 'no remote yet'
@@ -643,12 +651,15 @@
   onkeydown={onRootKeydown}
   onfocus={onRootFocus}
 >
-  <div class="column">
+  <div class="column" class:all-clear-column={upToDate}>
     {#if upToDate}
-      <div class="up-to-date" role="status">
+      <!-- Nothing changed, staged, committed or to pull: no empty cards, just
+           that, and a way to check for anything new. -->
+      <div class="all-clear" role="status">
         <svg
-          width="14"
-          height="14"
+          class="all-clear-icon"
+          width="28"
+          height="28"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -659,230 +670,238 @@
         >
           <path d="M5 12.5 10 17.5 19 7" />
         </svg>
-        <span>All up to date</span>
-        <span class="up-to-date-with">with {status?.upstream}</span>
-      </div>
-    {/if}
-    <SectionCard
-      {repo}
-      id="changed"
-      title="Changed"
-      description="edited, not staged yet"
-      count={changed.length}
-      tone="warning"
-      hasAction={changed.length > 0}
-      fade={!allEmpty}
-    >
-      {#snippet actions()}
-        {#if selectedIndex('changed') >= 0}
-          {@const n = rangeFiles('changed')?.length}
-          <ActionButton
-            chord="Space"
-            disabled={repo.busy}
-            title={n ? `Stage the ${n} selected files` : 'Stage the selected file'}
-            onclick={() => moveSelected('changed')}>{n ? `Stage ${n}` : 'Stage'}</ActionButton
-          >
-        {/if}
+        <h2 class="all-clear-title">All up to date</h2>
+        <p class="all-clear-with">with <span class="mono">{status?.upstream}</span></p>
+        <p class="all-clear-note">{allClearNote}</p>
         <ActionButton
-          chord={kb.chordFor('stage-all')}
-          disabled={!changed.length || repo.busy}
-          onclick={() => moveAll('changed')}>Stage all</ActionButton
-        >
-        {#if rangeFiles('changed')}
-          {@const n = rangeFiles('changed')?.length}
-          <ActionButton
-            chord="Backspace"
-            disabled={repo.busy}
-            title="Throw away the unstaged changes in the {n} selected files"
-            onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
-          >
-        {/if}
-        <ActionButton
-          chord={kb.chordFor('stash')}
-          disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
-          title="Put all uncommitted changes aside for later"
-          onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
-        >
-      {/snippet}
-      {#if changed.length}
-        {@render fileList('changed', 'Changed files')}
-      {:else}
-        <p class="empty">
-          {staged.length
-            ? 'Nothing left to stage. Every change is in Staged.'
-            : 'No changes. Edit a file and it shows up here.'}
-        </p>
-      {/if}
-    </SectionCard>
-
-    {@render arrow()}
-
-    <SectionCard
-      {repo}
-      id="staged"
-      title="Staged"
-      description="going in the next commit"
-      count={staged.length}
-      tone="accent"
-      hasAction={staged.length > 0}
-      fade={!allEmpty}
-    >
-      {#snippet actions()}
-        {#if selectedIndex('staged') >= 0}
-          {@const n = rangeFiles('staged')?.length}
-          <ActionButton
-            chord="Space"
-            disabled={repo.busy}
-            title={n ? `Unstage the ${n} selected files` : 'Unstage the selected file'}
-            onclick={() => moveSelected('staged')}>{n ? `Unstage ${n}` : 'Unstage'}</ActionButton
-          >
-        {/if}
-        <ActionButton
-          chord={kb.chordFor('unstage-all')}
-          disabled={!staged.length || repo.busy}
-          onclick={() => moveAll('staged')}>Unstage all</ActionButton
-        >
-      {/snippet}
-      {#if staged.length}
-        {@render fileList('staged', 'Staged files')}
-      {:else}
-        <p class="empty">
-          Nothing staged yet. Pick files in Changed and press Space, or Stage all.
-        </p>
-      {/if}
-      <CommitComposer {repo} {onManageAccounts} onBackToFiles={focusFileList} />
-    </SectionCard>
-
-    {@render arrow()}
-
-    <SectionCard
-      {repo}
-      id="committed"
-      title="Committed"
-      description="not on {remote} yet"
-      count={pushCount}
-      hasAction={pushCount > 0}
-      fade={!allEmpty}
-    >
-      {#snippet actions()}
-        <ActionButton
-          chord={kb.chordFor('push')}
+          chord={kb.chordFor('fetch')}
           disabled={repo.busy}
-          title={unpublished
-            ? `Publish ${status?.branch} to ${remote} and push its commits`
-            : `Push to ${status?.upstream}`}
-          onclick={() => repo.push(repo.syncRemote)}
-          >↑ {unpublished ? 'Publish' : 'Push'} {pushCount}</ActionButton
+          title="Check {remote} for new commits"
+          onclick={() => repo.fetch(repo.syncRemote)}>↻ Fetch</ActionButton
         >
-      {/snippet}
-      {#if repo.remotes.length === 0}
-        <p class="empty">This repository has no remote yet.</p>
-      {:else if repo.unpushed.length}
-        <ScrollRows noun="commit">
-          <ul
-            class="rows"
-            role="listbox"
-            aria-label="Commits not on {remote} yet"
-            data-commit-list
-            onkeydown={onCommitsKeydown}
-          >
-            {#each repo.unpushed as c, i (c.oid)}
-              <li class="row-item">
-                <button
-                  class="row commit-row"
-                  role="option"
-                  aria-selected={commitCursor === i}
-                  data-nav-index={i}
-                  tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
-                  title="{c.summary} — open in History"
-                  onclick={() => openCommit(i)}
-                >
-                  <span class="summary">{c.summary}</span>
-                  <span class="sha mono">{c.shortOid}</span>
-                  <span class="when" title={fullTime(c.timestamp)}>{shortTime(c.timestamp)}</span>
-                  <span class="stat wide">
-                    {#if c.additions}<span class="add">+{c.additions}</span>{/if}
-                    {#if c.deletions}<span class="del">−{c.deletions}</span>{/if}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </ScrollRows>
-        {#if pushCount > repo.unpushed.length}
-          <p class="empty">and {plural(pushCount - repo.unpushed.length, 'more commit')}</p>
-        {/if}
-      {:else}
-        <p class="empty">Every commit is on {remote}.</p>
-      {/if}
-    </SectionCard>
-
-    {@render arrow()}
-
-    <SectionCard
-      {repo}
-      id="remote"
-      title="On {remote}"
-      description={remoteStatus}
-      tone={unpublished ? 'muted' : 'success'}
-      hasAction={behind > 0}
-      fade={!allEmpty}
-      keepActions={repo.remotes.length > 0}
-    >
-      {#snippet actions()}
-        {#if behind > 0}
+      </div>
+    {:else}
+      <SectionCard
+        {repo}
+        id="changed"
+        title="Changed"
+        description="edited, not staged yet"
+        count={changed.length}
+        tone="warning"
+        hasAction={changed.length > 0}
+        fade={!allEmpty}
+      >
+        {#snippet actions()}
+          {#if selectedIndex('changed') >= 0}
+            {@const n = rangeFiles('changed')?.length}
+            <ActionButton
+              chord="Space"
+              disabled={repo.busy}
+              title={n ? `Stage the ${n} selected files` : 'Stage the selected file'}
+              onclick={() => moveSelected('changed')}>{n ? `Stage ${n}` : 'Stage'}</ActionButton
+            >
+          {/if}
           <ActionButton
-            chord={kb.chordFor('pull')}
-            disabled={repo.busy}
-            title="Bring {status?.upstream}'s new commits into {status?.branch}"
-            onclick={() => repo.pull(repo.syncRemote)}>↓ Pull {behind}</ActionButton
+            chord={kb.chordFor('stage-all')}
+            disabled={!changed.length || repo.busy}
+            onclick={() => moveAll('changed')}>Stage all</ActionButton
           >
+          {#if rangeFiles('changed')}
+            {@const n = rangeFiles('changed')?.length}
+            <ActionButton
+              chord="Backspace"
+              disabled={repo.busy}
+              title="Throw away the unstaged changes in the {n} selected files"
+              onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
+            >
+          {/if}
+          <ActionButton
+            chord={kb.chordFor('stash')}
+            disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
+            title="Put all uncommitted changes aside for later"
+            onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
+          >
+        {/snippet}
+        {#if changed.length}
+          {@render fileList('changed', 'Changed files')}
         {:else}
+          <p class="empty">
+            {staged.length
+              ? 'Nothing left to stage. Every change is in Staged.'
+              : 'No changes. Edit a file and it shows up here.'}
+          </p>
+        {/if}
+      </SectionCard>
+
+      {@render arrow()}
+
+      <SectionCard
+        {repo}
+        id="staged"
+        title="Staged"
+        description="going in the next commit"
+        count={staged.length}
+        tone="accent"
+        hasAction={staged.length > 0}
+        fade={!allEmpty}
+      >
+        {#snippet actions()}
+          {#if selectedIndex('staged') >= 0}
+            {@const n = rangeFiles('staged')?.length}
+            <ActionButton
+              chord="Space"
+              disabled={repo.busy}
+              title={n ? `Unstage the ${n} selected files` : 'Unstage the selected file'}
+              onclick={() => moveSelected('staged')}>{n ? `Unstage ${n}` : 'Unstage'}</ActionButton
+            >
+          {/if}
           <ActionButton
-            chord={kb.chordFor('fetch')}
-            disabled={repo.busy}
-            title="Check {remote} for new commits"
-            onclick={() => repo.fetch(repo.syncRemote)}>↻ Fetch</ActionButton
+            chord={kb.chordFor('unstage-all')}
+            disabled={!staged.length || repo.busy}
+            onclick={() => moveAll('staged')}>Unstage all</ActionButton
           >
+        {/snippet}
+        {#if staged.length}
+          {@render fileList('staged', 'Staged files')}
+        {:else}
+          <p class="empty">
+            Nothing staged yet. Pick files in Changed and press Space, or Stage all.
+          </p>
         {/if}
-      {/snippet}
-      {@const ov = repo.remoteOverview}
-      <dl class="facts">
-        <div class="fact">
-          <dt>Branch on {remote}</dt>
-          <dd class="mono">{status?.upstream ?? 'Not published yet'}</dd>
-        </div>
-        {#if ov?.latest}
+        <CommitComposer {repo} {onManageAccounts} onBackToFiles={focusFileList} />
+      </SectionCard>
+
+      {@render arrow()}
+
+      <SectionCard
+        {repo}
+        id="committed"
+        title="Committed"
+        description="not on {remote} yet"
+        count={pushCount}
+        hasAction={pushCount > 0}
+        fade={!allEmpty}
+      >
+        {#snippet actions()}
+          <ActionButton
+            chord={kb.chordFor('push')}
+            disabled={repo.busy}
+            title={unpublished
+              ? `Publish ${status?.branch} to ${remote} and push its commits`
+              : `Push to ${status?.upstream}`}
+            onclick={() => repo.push(repo.syncRemote)}
+            >↑ {unpublished ? 'Publish' : 'Push'} {pushCount}</ActionButton
+          >
+        {/snippet}
+        {#if repo.remotes.length === 0}
+          <p class="empty">This repository has no remote yet.</p>
+        {:else if repo.unpushed.length}
+          <ScrollRows noun="commit">
+            <ul
+              class="rows"
+              role="listbox"
+              aria-label="Commits not on {remote} yet"
+              data-commit-list
+              onkeydown={onCommitsKeydown}
+            >
+              {#each repo.unpushed as c, i (c.oid)}
+                <li class="row-item">
+                  <button
+                    class="row commit-row"
+                    role="option"
+                    aria-selected={commitCursor === i}
+                    data-nav-index={i}
+                    tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
+                    title="{c.summary} — open in History"
+                    onclick={() => openCommit(i)}
+                  >
+                    <span class="summary">{c.summary}</span>
+                    <span class="sha mono">{c.shortOid}</span>
+                    <span class="when" title={fullTime(c.timestamp)}>{shortTime(c.timestamp)}</span>
+                    <span class="stat wide">
+                      {#if c.additions}<span class="add">+{c.additions}</span>{/if}
+                      {#if c.deletions}<span class="del">−{c.deletions}</span>{/if}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </ScrollRows>
+          {#if pushCount > repo.unpushed.length}
+            <p class="empty">and {plural(pushCount - repo.unpushed.length, 'more commit')}</p>
+          {/if}
+        {:else}
+          <p class="empty">Every commit is on {remote}.</p>
+        {/if}
+      </SectionCard>
+
+      {@render arrow()}
+
+      <SectionCard
+        {repo}
+        id="remote"
+        title="On {remote}"
+        description={remoteStatus}
+        tone={unpublished ? 'muted' : 'success'}
+        hasAction={behind > 0}
+        fade={!allEmpty}
+        keepActions={repo.remotes.length > 0}
+      >
+        {#snippet actions()}
+          {#if behind > 0}
+            <ActionButton
+              chord={kb.chordFor('pull')}
+              disabled={repo.busy}
+              title="Bring {status?.upstream}'s new commits into {status?.branch}"
+              onclick={() => repo.pull(repo.syncRemote)}>↓ Pull {behind}</ActionButton
+            >
+          {:else}
+            <ActionButton
+              chord={kb.chordFor('fetch')}
+              disabled={repo.busy}
+              title="Check {remote} for new commits"
+              onclick={() => repo.fetch(repo.syncRemote)}>↻ Fetch</ActionButton
+            >
+          {/if}
+        {/snippet}
+        {@const ov = repo.remoteOverview}
+        <dl class="facts">
           <div class="fact">
-            <dt>Latest commit there</dt>
-            <dd title={fullTime(ov.latest.timestamp)}>
-              <span class="ellipsis">{ov.latest.summary}</span>
-              <span class="faint">· {relTime(ov.latest.timestamp)}</span>
+            <dt>Branch on {remote}</dt>
+            <dd class="mono">{status?.upstream ?? 'Not published yet'}</dd>
+          </div>
+          {#if ov?.latest}
+            <div class="fact">
+              <dt>Latest commit there</dt>
+              <dd title={fullTime(ov.latest.timestamp)}>
+                <span class="ellipsis">{ov.latest.summary}</span>
+                <span class="faint">· {relTime(ov.latest.timestamp)}</span>
+              </dd>
+            </div>
+          {/if}
+          {#if ov?.base}
+            <div class="fact">
+              <dt>Compared with {ov.base}</dt>
+              <dd>
+                {#if ov.onBase}
+                  This is {ov.base}
+                {:else if ov.baseBehind === 0}
+                  Up to date · 0 new commits on {ov.base}
+                {:else if ov.baseBehind}
+                  <span class="behind">{ov.baseBehind} behind {ov.base}</span>
+                {/if}
+              </dd>
+            </div>
+          {/if}
+          <div class="fact">
+            <dt>Last checked</dt>
+            <dd title={ov?.lastFetched ? fullTime(ov.lastFetched) : undefined}>
+              {ov?.lastFetched ? relTime(ov.lastFetched) : 'Never'}
             </dd>
           </div>
-        {/if}
-        {#if ov?.base}
-          <div class="fact">
-            <dt>Compared with {ov.base}</dt>
-            <dd>
-              {#if ov.onBase}
-                This is {ov.base}
-              {:else if ov.baseBehind === 0}
-                Up to date · 0 new commits on {ov.base}
-              {:else if ov.baseBehind}
-                <span class="behind">{ov.baseBehind} behind {ov.base}</span>
-              {/if}
-            </dd>
-          </div>
-        {/if}
-        <div class="fact">
-          <dt>Last checked</dt>
-          <dd title={ov?.lastFetched ? fullTime(ov.lastFetched) : undefined}>
-            {ov?.lastFetched ? relTime(ov.lastFetched) : 'Never'}
-          </dd>
-        </div>
-      </dl>
-    </SectionCard>
+        </dl>
+      </SectionCard>
+    {/if}
   </div>
 </div>
 
@@ -1095,24 +1114,43 @@
     margin: 0 auto;
   }
 
-  /* "All up to date": a green banner above the sections, as wide as they
-     are, when there's nothing to stage, commit, push or pull. */
-  .up-to-date {
+  /* "All up to date": in place of the four (empty) sections, a message in
+     the middle of the page with Fetch. */
+  .all-clear-column {
+    min-height: 100%;
+    justify-content: center;
+  }
+  .all-clear {
     display: flex;
+    flex-direction: column;
     align-items: center;
     gap: var(--spacing-2);
-    margin-bottom: var(--spacing-3);
-    padding: var(--spacing-4) 18px;
-    border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
-    border-radius: var(--radius-xl);
+    padding: var(--spacing-6) var(--spacing-4) 10vh;
+    text-align: center;
+  }
+  .all-clear-icon {
+    box-sizing: content-box;
+    padding: 14px;
+    margin-bottom: var(--spacing-2);
+    border-radius: 999px;
     background: var(--color-success-subtle);
     color: var(--color-success-text);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
-  .up-to-date-with {
+  .all-clear-title {
+    margin: 0;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+  .all-clear-with {
+    margin: 0;
+    color: var(--color-text-secondary);
+  }
+  .all-clear-note {
+    margin: 0 0 var(--spacing-3);
+    max-width: 380px;
     color: var(--color-text-muted);
-    font-weight: var(--font-weight-normal);
+    font-size: var(--font-size-sm);
   }
 
   .arrow {

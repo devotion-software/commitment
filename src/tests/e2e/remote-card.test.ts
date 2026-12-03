@@ -46,7 +46,10 @@ function setup(behind: number, unstaged: StatusEntry[] = []) {
   const fetch = vi.spyOn(repo, 'fetch').mockResolvedValue();
   const pull = vi.spyOn(repo, 'pull').mockResolvedValue('fastForwarded');
   render(ChangesView, { props: { repo } });
-  const card = screen.getByRole('button', { name: 'Show or hide On GitHub' }).closest('section')!;
+  // Absent when everything is up to date (the sections give way to a message).
+  const card = screen
+    .queryByRole('button', { name: 'Show or hide On GitHub' })
+    ?.closest('section') as HTMLElement;
   return { repo, card, fetch, pull };
 }
 
@@ -87,20 +90,20 @@ describe('On GitHub card', () => {
     expect(pull).toHaveBeenCalledWith('origin');
   });
 
-  it('says "All up to date" only when nothing is changed, staged, committed or to pull', () => {
-    setup(0);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'All up to date with origin/feature/checkout',
-    );
+  it('with nothing changed, staged, committed or to pull, the sections give way to a message with Fetch', async () => {
+    const { fetch } = setup(0);
+    const msg = screen.getByRole('status');
+    expect(msg).toHaveTextContent('All up to date');
+    expect(msg).toHaveTextContent('with origin/feature/checkout');
+    expect(msg).toHaveTextContent('nothing new on GitHub. Last checked 2m ago.');
+    expect(document.querySelectorAll('section')).toHaveLength(0);
+    await fireEvent.click(within(msg).getByRole('button', { name: /Fetch/ }));
+    expect(fetch).toHaveBeenCalledWith('origin');
   });
 
-  it('fades no card when all four are empty', () => {
-    setup(0);
-    expect(document.querySelectorAll('section.faded')).toHaveLength(0);
-  });
-
-  it('has no "All up to date" badge with commits to pull', () => {
+  it('keeps the sections, and has no "All up to date", with commits to pull', () => {
     setup(2);
     expect(screen.queryByText('All up to date')).toBeNull();
+    expect(document.querySelectorAll('section').length).toBeGreaterThan(0);
   });
 });
