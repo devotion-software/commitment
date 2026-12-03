@@ -43,27 +43,49 @@ enum Change {
     Refs,
 }
 
-/// Classify one changed path inside the repository at `root`. `ignored` says
-/// whether a working-tree path is ignored: matched by the repo's .gitignore
-/// rules and not tracked (a tracked file stays in the status, ignored or not).
-fn classify(root: &Path, path: &Path, mut ignored: impl FnMut(&Path) -> bool) -> Change {
-    let Ok(rel) = path.strip_prefix(root) else {
-        return Change::None;
-    };
-    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
-    let Some(first) = parts.next() else {
-        // The root folder itself: something in it was added or removed, or
-        // the system lost track of what changed beneath it (an FSEvents
-        // "rescan this folder"). Re-read the status either way.
-        return Change::Files;
-    };
-    if first != ".git" {
-        return if ignored(rel) {
-            Change::None
-        } else {
-            Change::Files
+/// Where a repository keeps its git files, when that's outside its working
+/// tree: a linked worktree (`.git` is a file pointing into the main repo's
+/// `.git/worktrees/<name>`, with branches in the main repo's `.git`), or a
+/// submodule opened on its own (`.git/modules/<name>` of its parent).
+#[derive(Clone, Debug, Default)]
+struct GitDirs {
+    /// This checkout's own git folder (HEAD, index, its operation state).
+    git_dir: Option<PathBuf>,
+    /// The folder shared with the main repo (branches, packed-refs, stash,
+    /// config), when it's a different one; watched, and holds `git_dir`.
+    common_dir: Option<PathBuf>,
+}
+
+impl GitDirs {
+    /// The git folders of the repo at `root` that lie outside it.
+    fn of(repo: &git2::Repository, root: &Path) -> Self {
+        let outside = |p: &Path| {
+            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            (!p.starts_with(root)).then_some(p)
         };
+        let git_dir = outside(repo.path());
+        // A linked worktree's git folder names the shared one in `commondir`
+        // (relative to itself); otherwise they're the same folder.
+        let common = std::fs::read_to_string(repo.path().join("commondir"))
+            .ok()
+            .map(|c| repo.path().join(c.trim()));
+        let common_dir = common
+            .and_then(|c| outside(&c))
+            .filter(|c| Some(c) != git_dir.as_ref());
+        Self {
+            git_dir,
+            common_dir,
+        }
     }
+
+    /// The folders to watch beside the working tree.
+    fn watched(&self) -> Option<&Path> {
+        self.common_dir.as_deref().or(self.git_dir.as_deref())
+    }
+}
+
+/// Classify a changed path inside a git folder, given its parts below it.
+fn classify_git<'a>(mut parts: impl Iterator<Item = std::borrow::Cow<'a, str>>) -> Change {
     let Some(second) = parts.next() else {
         return Change::None;
     };
@@ -87,6 +109,66 @@ fn classify(root: &Path, path: &Path, mut ignored: impl FnMut(&Path) -> bool) ->
         }
         _ => Change::Refs,
     }
+}
+
+/// Classify one changed path of the repository at `root` (its working tree,
+/// or a git folder of it outside the tree: see [`GitDirs`]). `ignored` says
+/// whether a working-tree path is ignored: matched by the repo's .gitignore
+/// rules and not tracked (a tracked file stays in the status, ignored or not).
+fn classify(
+    root: &Path,
+    dirs: &GitDirs,
+    path: &Path,
+    mut ignored: impl FnMut(&Path) -> bool,
+) -> Change {
+    let parts_of = |rel: &'_ Path| {
+        rel.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    if let Some(rel) = dirs
+        .git_dir
+        .as_deref()
+        .and_then(|g| path.strip_prefix(g).ok())
+    {
+        return classify_git(parts_of(rel).into_iter().map(std::borrow::Cow::Owned));
+    }
+    if let Some(rel) = dirs
+        .common_dir
+        .as_deref()
+        .and_then(|c| path.strip_prefix(c).ok())
+    {
+        // Shared with the main repo and its other worktrees: only branches,
+        // tags, the stash and config concern this checkout.
+        let parts = parts_of(rel);
+        return match parts.first().map(String::as_str) {
+            Some("refs" | "packed-refs" | "config") => {
+                classify_git(parts.into_iter().map(std::borrow::Cow::Owned))
+            }
+            Some("logs") if parts.get(1).map(String::as_str) == Some("refs") => {
+                classify_git(parts.into_iter().map(std::borrow::Cow::Owned))
+            }
+            _ => Change::None,
+        };
+    }
+    let Ok(rel) = path.strip_prefix(root) else {
+        return Change::None;
+    };
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+    let Some(first) = parts.next() else {
+        // The root folder itself: something in it was added or removed, or
+        // the system lost track of what changed beneath it (an FSEvents
+        // "rescan this folder"). Re-read the status either way.
+        return Change::Files;
+    };
+    if first != ".git" {
+        return if ignored(rel) {
+            Change::None
+        } else {
+            Change::Files
+        };
+    }
+    classify_git(parts)
 }
 
 /// Whether the file `rel` is in the index (a lookup, cheap even for the
@@ -129,6 +211,11 @@ impl WatcherManager {
         let root = canonical.clone();
         // Its own handle, for the ignore rules (kept for the watcher's life).
         let repo = git2::Repository::open(&canonical).ok();
+        let dirs = repo
+            .as_ref()
+            .map(|r| GitDirs::of(r, &canonical))
+            .unwrap_or_default();
+        let extra = dirs.watched().map(Path::to_path_buf);
         let mut debouncer = new_debouncer(DEBOUNCE, move |res| {
             let events: Vec<notify_debouncer_mini::DebouncedEvent> = match res {
                 Ok(events) => events,
@@ -164,7 +251,7 @@ impl WatcherManager {
             let mut files = false;
             let mut refs = false;
             for e in &events {
-                match classify(&root, &e.path, &mut ignored) {
+                match classify(&root, &dirs, &e.path, &mut ignored) {
                     Change::Refs => {
                         refs = true;
                         break;
@@ -187,6 +274,15 @@ impl WatcherManager {
             .watcher()
             .watch(&canonical, RecursiveMode::Recursive)
             .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?;
+        // A worktree's (or a lone submodule's) git files live elsewhere:
+        // staging, committing or switching branch from a terminal only
+        // shows there.
+        if let Some(extra) = extra {
+            debouncer
+                .watcher()
+                .watch(&extra, RecursiveMode::Recursive)
+                .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?;
+        }
 
         guard.insert(canonical, debouncer);
         Ok(())
@@ -224,7 +320,8 @@ mod tests {
     fn classifies_changed_paths() {
         let root = Path::new("/r");
         let never = |_: &Path| false;
-        let c = |p: &str| classify(root, Path::new(p), never);
+        let none = GitDirs::default();
+        let c = |p: &str| classify(root, &none, Path::new(p), never);
         assert_eq!(c("/r/src/main.rs"), Change::Files);
         assert_eq!(c("/r/.git/index"), Change::Files);
         assert_eq!(c("/r/.git/index.lock"), Change::None);
@@ -241,7 +338,7 @@ mod tests {
         assert_eq!(c("/r"), Change::Files);
         let ignore_target = |p: &Path| p.starts_with("target");
         assert_eq!(
-            classify(root, Path::new("/r/target/debug/x"), ignore_target),
+            classify(root, &none, Path::new("/r/target/debug/x"), ignore_target),
             Change::None
         );
     }
@@ -269,6 +366,56 @@ mod tests {
         assert!(!ignored("build/out.txt"));
         assert!(ignored("other.log"));
         assert!(ignored("build/new.txt"));
+    }
+
+    #[test]
+    fn classifies_a_worktrees_git_files_outside_it() {
+        let root = Path::new("/wt");
+        let dirs = GitDirs {
+            git_dir: Some(PathBuf::from("/main/.git/worktrees/wt")),
+            common_dir: Some(PathBuf::from("/main/.git")),
+        };
+        let c = |p: &str| classify(root, &dirs, Path::new(p), |_: &Path| false);
+        assert_eq!(c("/wt/src/a.rs"), Change::Files);
+        assert_eq!(c("/main/.git/worktrees/wt/index"), Change::Files);
+        assert_eq!(c("/main/.git/worktrees/wt/HEAD"), Change::Refs);
+        assert_eq!(c("/main/.git/worktrees/wt/index.lock"), Change::None);
+        assert_eq!(c("/main/.git/refs/heads/feature"), Change::Refs);
+        assert_eq!(c("/main/.git/packed-refs"), Change::Refs);
+        assert_eq!(c("/main/.git/logs/refs/stash"), Change::Refs);
+        // The main checkout's and other worktrees' own files don't concern it.
+        assert_eq!(c("/main/.git/index"), Change::None);
+        assert_eq!(c("/main/.git/HEAD"), Change::None);
+        assert_eq!(c("/main/.git/worktrees/other/index"), Change::None);
+        assert_eq!(c("/main/.git/objects/ab/cd"), Change::None);
+    }
+
+    #[test]
+    fn finds_a_linked_worktrees_git_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        let repo = git2::Repository::init(&main).unwrap();
+        let sig = git2::Signature::now("t", "t@example.com").unwrap();
+        let tree = repo
+            .find_tree(repo.index().unwrap().write_tree().unwrap())
+            .unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+            .unwrap();
+        let wt_path = dir.path().join("wt");
+        repo.worktree("wt", &wt_path, None).unwrap();
+        let wt_root = std::fs::canonicalize(&wt_path).unwrap();
+        let wt = git2::Repository::open(&wt_root).unwrap();
+        let dirs = GitDirs::of(&wt, &wt_root);
+        let main_git = std::fs::canonicalize(main.join(".git")).unwrap();
+        assert_eq!(dirs.common_dir.as_deref(), Some(main_git.as_path()));
+        assert!(dirs
+            .git_dir
+            .unwrap()
+            .starts_with(main_git.join("worktrees")));
+        // A plain repo keeps its git files inside: nothing extra to watch.
+        let main_root = std::fs::canonicalize(&main).unwrap();
+        let plain = GitDirs::of(&repo, &main_root);
+        assert!(plain.watched().is_none());
     }
 
     #[test]
