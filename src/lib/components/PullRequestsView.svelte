@@ -9,6 +9,7 @@
 -->
 <script lang="ts">
   import { panelSlide } from '$lib/util/motion';
+  import Select from '$lib/components/ui/Select.svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type {
     CiStatus,
@@ -854,14 +855,14 @@
       <div class="actions">
         {#if isOpen}
           <div class="merge-row">
-            <select
+            <Select
               class="method"
               aria-label="How to merge"
+              size="md"
               value={method}
-              onchange={(e) => setMethod(e.currentTarget.value as MergeMethod)}
-            >
-              {#each allowedMethods as m (m)}<option value={m}>{METHOD_LABEL[m]}</option>{/each}
-            </select>
+              options={allowedMethods.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+              onchange={(v) => setMethod(v as MergeMethod)}
+            />
             <button
               class="act"
               class:primary={mergeable}
@@ -1365,15 +1366,6 @@
   .merge-row {
     display: flex;
     gap: 6px;
-  }
-  .method {
-    height: 34px;
-    padding: 0 6px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-control);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-sm);
   }
   .act {
     flex: 1;

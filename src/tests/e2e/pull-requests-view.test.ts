@@ -155,8 +155,14 @@ describe('PullRequestsView', () => {
     expect(screen.getByText('1 unresolved · 1 resolved')).toBeTruthy();
     expect(screen.getByText('4 commits')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Request review…' })).toBeTruthy();
-    const method = screen.getByRole('combobox', { name: 'How to merge' }) as HTMLSelectElement;
-    expect([...method.options].map((o) => o.value)).toEqual(['squash', 'merge']);
+    const method = screen.getByRole('combobox', { name: 'How to merge' });
+    await fireEvent.click(method);
+    expect(
+      within(screen.getByRole('listbox', { name: 'How to merge' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent?.trim()),
+    ).toEqual(['Squash and merge', 'Merge']);
+    await fireEvent.keyDown(method, { key: 'Escape' });
     const merge = screen.getByRole('button', { name: 'Merge (blocked)' }) as HTMLButtonElement;
     expect(merge.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Open on GitHub' })).toBeTruthy();

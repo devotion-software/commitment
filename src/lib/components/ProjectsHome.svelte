@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { fuzzyMatches } from '$lib/util/fuzzy';
+  import Select from '$lib/components/ui/Select.svelte';
   import { reveal } from '$lib/util/motion';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
@@ -472,14 +473,22 @@
         >
       {/each}
     </div>
-    <label class="sort">
+    <div class="sort">
       <span>Sort</span>
-      <select aria-label="Sort" bind:value={sortBy} onchange={() => remember('repos.sort', sortBy)}>
-        <option value="recent">Recently opened</option>
-        <option value="name">Name</option>
-        <option value="custom">Custom order</option>
-      </select>
-    </label>
+      <Select
+        aria-label="Sort"
+        value={sortBy}
+        options={[
+          { value: 'recent', label: 'Recently opened' },
+          { value: 'name', label: 'Name' },
+          { value: 'custom', label: 'Custom order' },
+        ]}
+        onchange={(v) => {
+          sortBy = v as SortBy;
+          remember('repos.sort', sortBy);
+        }}
+      />
+    </div>
     <span class="grow"></span>
     <button class="btn" onclick={newGroup}>New group</button>
     <button class="btn" onclick={onClone}>Clone…</button>
@@ -924,15 +933,6 @@
   .sort {
     display: inline-flex;
     align-items: center;
-  }
-  .sort select {
-    height: var(--control-height);
-    padding: 0 6px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-control);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-sm);
   }
   .btn {
     display: inline-flex;
