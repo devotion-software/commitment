@@ -31,6 +31,12 @@ export async function initRepo(path: string): Promise<string> {
   return invoke<string>('init_repo', { path });
 }
 
+/** Why the open repo at `path` isn't watched for file changes (so the app
+ *  checks it itself), or null when it is. */
+export async function watchFailure(path: string): Promise<string | null> {
+  return (await invoke<string | null>('watch_failure', { path })) ?? null;
+}
+
 /** Release backend resources for a repo when its tab closes. */
 export async function closeRepo(path: string): Promise<void> {
   await invoke('close_repo', { path });

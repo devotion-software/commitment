@@ -559,6 +559,30 @@
     return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
   }
 
+  // ── Repos the file watcher couldn't watch ───────────────────────────────────
+  // (an inotify limit on Linux, an unusual file system): say so once, and
+  // check the open repo's files every few seconds while the window is in use.
+  const POLL_MS = 4000;
+  const warnedUnwatched = new Set<string>();
+  $effect(() => {
+    const repo = tabs.active ? useRepo(tabs.active.path) : null;
+    const reason = repo?.watchFailure;
+    if (!repo || !reason) return;
+    if (!warnedUnwatched.has(repo.path)) {
+      warnedUnwatched.add(repo.path);
+      toast.addToast(
+        `Live updates are off for ${tabs.active?.name ?? 'this repository'}, so Commitment checks for changes every few seconds instead (${reason}).`,
+        'info',
+        10000,
+      );
+    }
+    const timer = setInterval(() => {
+      if (document.hidden || !document.hasFocus()) return;
+      repo.requestRefresh('files');
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  });
+
   /** Each view's main list, focused when you reach the view by its key. */
   const VIEW_REGION: Record<ViewMode, string> = {
     changes: 'changes',

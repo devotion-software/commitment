@@ -185,6 +185,9 @@ fn is_tracked(index: Option<&git2::Index>, rel: &Path) -> bool {
 #[derive(Default)]
 pub struct WatcherManager {
     watchers: Mutex<HashMap<PathBuf, Debouncer<RecommendedWatcher>>>,
+    /// Repos that couldn't be watched (or only partly), and why: the app
+    /// falls back to checking them itself.
+    failed: Mutex<HashMap<PathBuf, String>>,
 }
 
 impl WatcherManager {
@@ -194,16 +197,41 @@ impl WatcherManager {
 
     /// Begin watching `path`'s working tree (idempotent). Emits
     /// [`REPO_CHANGED_EVENT`] with the canonical path on each debounced batch.
+    /// A failure is remembered for [`Self::failure`].
     pub fn watch(&self, app: &AppHandle, path: &str) -> Result<(), CommitmentError> {
         let canonical = std::fs::canonicalize(path)
             .map_err(|_| CommitmentError::InvalidPath(path.to_string()))?;
+        let result = self.try_watch(app, &canonical);
+        if let Ok(mut failed) = self.failed.lock() {
+            match &result {
+                Ok(true) => {
+                    failed.remove(&canonical);
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    failed.insert(canonical.clone(), e.to_string());
+                }
+            }
+        }
+        result.map(|_| ())
+    }
+
+    /// Why `path` isn't (fully) watched, or None when it is (or isn't open).
+    pub fn failure(&self, path: &str) -> Option<String> {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+        self.failed.lock().ok()?.get(&canonical).cloned()
+    }
+
+    /// Watch `canonical`; Ok(false) when it already was.
+    fn try_watch(&self, app: &AppHandle, canonical: &Path) -> Result<bool, CommitmentError> {
+        let canonical = canonical.to_path_buf();
 
         let mut guard = self
             .watchers
             .lock()
             .map_err(|_| CommitmentError::Db("watcher lock poisoned".into()))?;
         if guard.contains_key(&canonical) {
-            return Ok(());
+            return Ok(false);
         }
 
         let app_handle = app.clone();
@@ -277,15 +305,20 @@ impl WatcherManager {
         // A worktree's (or a lone submodule's) git files live elsewhere:
         // staging, committing or switching branch from a terminal only
         // shows there.
-        if let Some(extra) = extra {
+        // If that fails, the working tree is still watched; the failure is
+        // reported all the same, so the app checks the rest itself.
+        let extra_failed = extra.and_then(|extra| {
             debouncer
                 .watcher()
                 .watch(&extra, RecursiveMode::Recursive)
-                .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?;
-        }
+                .err()
+        });
 
         guard.insert(canonical, debouncer);
-        Ok(())
+        match extra_failed {
+            Some(e) => Err(CommitmentError::Io(std::io::Error::other(e.to_string()))),
+            None => Ok(true),
+        }
     }
 
     /// Stop watching `path` (idempotent). Dropping the debouncer stops its thread.
@@ -299,8 +332,13 @@ impl WatcherManager {
             out
         };
         if let Ok(mut guard) = self.watchers.lock() {
-            for key in keys {
-                guard.remove(&key);
+            for key in &keys {
+                guard.remove(key);
+            }
+        }
+        if let Ok(mut failed) = self.failed.lock() {
+            for key in &keys {
+                failed.remove(key);
             }
         }
     }

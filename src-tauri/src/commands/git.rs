@@ -91,6 +91,13 @@ pub async fn init_repo(
     Ok(canonical)
 }
 
+/// Why the open repository at `path` isn't watched for changes (the app then
+/// checks it itself), or null when it is.
+#[tauri::command(async)]
+pub fn watch_failure(watcher: State<WatcherManager>, path: String) -> Option<String> {
+    watcher.failure(&path)
+}
+
 #[tauri::command(async)]
 pub fn close_repo(
     registry: State<RepoRegistry>,

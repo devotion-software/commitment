@@ -57,6 +57,7 @@ pub fn run() {
             commands::git::clone_repo,
             commands::git::init_repo,
             commands::git::close_repo,
+            commands::git::watch_failure,
             // Status & staging
             commands::git::get_status,
             commands::git::stage_file,

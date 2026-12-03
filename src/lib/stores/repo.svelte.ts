@@ -31,6 +31,7 @@ import * as notify from '$lib/commands/notifications';
 import { usePreferences } from '$lib/stores/preferences.svelte';
 import { useOpenWith } from '$lib/stores/openWith.svelte';
 import { getSetting, setSetting } from '$lib/commands/config';
+import { watchFailure } from '$lib/commands/repo';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -525,6 +526,7 @@ export class RepoStore {
     } finally {
       if (current()) {
         this.loading = false;
+        if (!this.loadedOnce) void this.loadWatchFailure();
         this.loadedOnce = true;
         this.runPendingRefresh();
       }
@@ -555,6 +557,18 @@ export class RepoStore {
   // refreshed once it ends (never dropped). An action refreshes everything
   // itself, so the watcher's echo of the action's own writes only needs the
   // cheap kind.
+
+  /** Why this repo's files aren't watched (the app then checks them every
+   *  few seconds itself), or null when they are. */
+  watchFailure = $state<string | null>(null);
+
+  async loadWatchFailure(): Promise<void> {
+    try {
+      this.watchFailure = await watchFailure(this.path);
+    } catch {
+      this.watchFailure = null;
+    }
+  }
 
   private pendingRefresh: RefreshScope | null = null;
   private settledAt = 0;
