@@ -1355,11 +1355,12 @@
     border-top: 1px solid var(--color-border);
     position: sticky;
     bottom: 0;
-    /* Opaque over what scrolls beneath, painted over the window's own
-       background so the theme's gradient shows rather than a flat colour. */
-    background:
-      linear-gradient(var(--color-bg-secondary), var(--color-bg-secondary)), var(--app-background);
-    background-attachment: fixed;
+    /* No background of its own: it shows whatever is behind the panel (the
+       window's, see-through or not), and what scrolls beneath is blurred
+       away rather than covered. */
+    background: transparent;
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
   }
   .merge-row {
     display: flex;
