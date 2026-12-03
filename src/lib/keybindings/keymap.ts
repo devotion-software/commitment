@@ -14,6 +14,19 @@ export interface CommandDef {
 const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph', 'OS']);
 
 /**
+ * The key part of a chord. With ⌥ held, macOS types a different character
+ * (⌥S is `ß`, ⌥2 is `€`), so a letter or digit is read from the physical key
+ * instead: ⌘⌥S is `Mod+Alt+s`, as written in the keymap.
+ */
+function keyOf(e: { key: string; altKey: boolean; code?: string }): string {
+  if (e.altKey && e.code) {
+    const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+    if (m) return (m[1] ?? m[2]).toLowerCase();
+  }
+  return e.key.length === 1 ? e.key.toLowerCase() : e.key;
+}
+
+/**
  * Normalise a keyboard event into a canonical chord string, e.g. `Mod+K`,
  * `Mod+Alt+ArrowRight`, `Mod+Shift+P`. `Mod` is Cmd on macOS / Ctrl elsewhere
  * (we treat metaKey and ctrlKey identically). Returns null for a bare modifier
@@ -25,14 +38,14 @@ export function chordFromEvent(e: {
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  code?: string;
 }): string | null {
   if (MODIFIER_KEYS.has(e.key)) return null;
   const parts: string[] = [];
   if (e.metaKey || e.ctrlKey) parts.push('Mod');
   if (e.altKey) parts.push('Alt');
   if (e.shiftKey) parts.push('Shift');
-  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  parts.push(key);
+  parts.push(keyOf(e));
   return parts.join('+');
 }
 

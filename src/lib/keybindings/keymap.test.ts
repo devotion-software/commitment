@@ -34,6 +34,14 @@ describe('chordFromEvent', () => {
     expect(chordFromEvent(ev('p', { ctrl: true, shift: true }))).toBe('Mod+Shift+p');
   });
 
+  it('reads the physical key under ⌥, which types another character on macOS', () => {
+    const e = { ...ev('ß', { meta: true, alt: true }), code: 'KeyS' };
+    expect(chordFromEvent(e)).toBe('Mod+Alt+s');
+    expect(chordFromEvent({ ...ev('€', { alt: true }), code: 'Digit2' })).toBe('Alt+2');
+    // Without ⌥ the typed character still wins (other layouts).
+    expect(chordFromEvent({ ...ev('z', { meta: true }), code: 'KeyY' })).toBe('Mod+z');
+  });
+
   it('keeps named keys verbatim', () => {
     expect(chordFromEvent(ev('Enter', { meta: true }))).toBe('Mod+Enter');
     expect(chordFromEvent(ev('Escape'))).toBe('Escape');
