@@ -195,6 +195,13 @@ describe('changes view keys', () => {
     expect(repo.changesAction).toBeNull();
   });
 
+  it('focus on the empty part of the page goes on to the selected file', async () => {
+    const { list } = setup();
+    const root = list.closest<HTMLElement>('.changes')!;
+    root.focus();
+    expect(document.activeElement).toBe(screen.getByRole('option', { name: /a\.ts/ }));
+  });
+
   it('s and d are left for the panel-jump keys', async () => {
     const { list, stage, discard } = setup();
     await fireEvent.keyDown(list, { key: 's' });

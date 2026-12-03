@@ -845,6 +845,32 @@
     if (region) focusRegionEntry(region);
   }
 
+  // WebKit (the macOS app) doesn't fire focusout when the focused element is
+  // removed — a staged file's row, a deleted branch — so focus fell silently
+  // to <body>. Watch for the focused element leaving the page instead.
+  let lastFocused: Element | null = null;
+  $effect(() => {
+    const el = workspaceEl;
+    if (!el) return;
+    const track = (e: FocusEvent) => (lastFocused = e.target as Element);
+    el.addEventListener('focusin', track);
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      const lost = lastFocused;
+      if (!lost || lost.isConnected || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        recoverFocus(lost);
+      });
+    });
+    observer.observe(el, { childList: true, subtree: true });
+    return () => {
+      el.removeEventListener('focusin', track);
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
+
   // ── Tab / ⇧Tab: panel to panel ──────────────────────────────────────────────
   // Inside the workspace, Tab moves between panels (wrapping), not through
   // every button. Text fields keep native Tab (e.g. out of the commit box).

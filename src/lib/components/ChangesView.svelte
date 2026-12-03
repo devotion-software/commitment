@@ -416,6 +416,21 @@
     else if (repo.selection) repo.clearSelection();
   }
 
+  /** Focus landing on the container itself (a click on empty space, or a
+   *  panel jump with no row to take it) goes on to the selected file's row,
+   *  so the keyboard is never parked on the container. With no file
+   *  selected it stays here, where ↑/↓ picks the first one. */
+  function onRootFocus(e: FocusEvent) {
+    if (e.target !== rootEl) return;
+    for (const side of ['changed', 'staged'] as Side[]) {
+      const i = selectedIndex(side);
+      if (i >= 0 && listEl(side)?.querySelector(`[data-nav-index="${i}"]`)) {
+        focusListItem(listEl(side), i);
+        return;
+      }
+    }
+  }
+
   /** ↑/↓ with no file selected: the first file, opening its section. */
   async function onRootKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || repo.selection) return;
@@ -563,6 +578,7 @@
   data-focus-target
   data-arrow-entry
   onkeydown={onRootKeydown}
+  onfocus={onRootFocus}
 >
   <div class="column">
     {#if upToDate}
@@ -967,6 +983,12 @@
 
 <style>
   /* The centre column scrolls; cards sit in a centred column up to 860px. */
+  /* The container takes focus only as a stand-in (no file selected yet, or
+     a click on empty space). base.css's [data-focus-target] bar on it drew a
+     stray line down the edge beside the views sidebar, so it gets none. */
+  .changes:focus-visible {
+    box-shadow: none;
+  }
   .changes {
     height: 100%;
     overflow-y: auto;
