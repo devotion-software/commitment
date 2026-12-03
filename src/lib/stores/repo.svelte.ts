@@ -1342,6 +1342,19 @@ export class RepoStore {
     }
   }
 
+  /** Refresh everything on the Pull requests screen: the list, every row's
+   *  checks and size, and the selected one's checks, reviews, comments and
+   *  files (which stay showing while they're fetched again). */
+  async refreshPullRequests(): Promise<void> {
+    this.prRowAt.clear();
+    for (const c of this.prCache.values()) c.at = 0;
+    await this.loadPullRequests();
+    const sel = this.selectedPr;
+    if (!sel) return;
+    const fresh = this.pullRequests.find((p) => p.number === sel.number) ?? sel;
+    await this.selectPr(fresh);
+  }
+
   /** Merged or closed PRs (fetched once per sync). */
   async loadPrState(state: 'merged' | 'closed'): Promise<void> {
     if (this.prOther[state]) return;

@@ -148,6 +148,17 @@
   let jobsError = $state<string | null>(null);
   let jobsFor = $state<string | null>(null);
 
+  /** Refresh: the runs, the selected run's jobs and the open log. */
+  async function refreshAll() {
+    const run = selected;
+    const open = log?.job;
+    await Promise.all([load(), run && panels.details ? loadJobs(run, true) : null]);
+    if (open && log?.job.id === open.id) {
+      const job = jobs?.find((j) => j.id === open.id) ?? open;
+      await openLog(job);
+    }
+  }
+
   async function loadJobs(run: CiRun, quiet = false) {
     if (!quiet) {
       jobs = null;
@@ -289,8 +300,11 @@
             Synced with {forge} {relTime(syncedAt)}{anyActive ? ' · watching' : ''}
           {/if}
         </span>
-        <button class="link" disabled={loading} onclick={() => load()} title="Fetch the runs again"
-          >Refresh</button
+        <button
+          class="link"
+          disabled={loading}
+          onclick={refreshAll}
+          title="Fetch the runs, jobs and log again">Refresh</button
         >
       </div>
 
@@ -433,7 +447,11 @@
         <div class="label label-row">
           <span>Jobs</span>
           {#if failedJobs.length}
-            <span class="label-meta">{failedJobs.length} failed</span>
+            <span class="label-meta"
+              >{failedJobs.length === (jobs ?? []).length && failedJobs.length > 1
+                ? 'All failed'
+                : `${failedJobs.length} failed`}</span
+            >
           {/if}
         </div>
         {#if jobsError}

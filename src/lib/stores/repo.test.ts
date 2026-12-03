@@ -586,6 +586,40 @@ describe('RepoStore', () => {
     expect(store.prCurrentDiff?.path).toBe('a.txt');
   });
 
+  it('Refresh fetches the list and the selected pull request again, keeping it shown meanwhile', async () => {
+    const pr = {
+      number: 3,
+      title: 'T',
+      state: 'open',
+      author: 'me',
+      sourceBranch: 'b3',
+      targetBranch: 'main',
+      webUrl: 'u',
+      draft: false,
+      body: '',
+      createdAt: '',
+      updatedAt: '',
+      labels: [],
+      requestedReviewers: [],
+      commentCount: null,
+      hasConflicts: null,
+    } as PullRequest;
+    mockedForge.getPrComments.mockResolvedValue([]);
+    mockedForge.getPrDiff.mockResolvedValue([]);
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'pending', checks: [] });
+    mockedForge.listPullRequests.mockResolvedValue([pr]);
+    const store = new RepoStore('/repo');
+    store.hasForge = true;
+    await store.selectPr(pr);
+    mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [] });
+    const done = store.refreshPullRequests();
+    // Still showing what it had while the fresh copy loads.
+    expect(store.prCiStatus?.state).toBe('pending');
+    await done;
+    expect(mockedForge.listPullRequests).toHaveBeenCalled();
+    expect(store.prCiStatus?.state).toBe('success');
+  });
+
   it('fetches checks again only for pull requests whose checks are still running', async () => {
     const pr = (number: number) =>
       ({ number, sourceBranch: `b${number}`, state: 'open' }) as unknown as PullRequest;

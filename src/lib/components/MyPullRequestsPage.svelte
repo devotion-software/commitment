@@ -239,20 +239,24 @@
               >
                 <span class="line1">
                   <span class="pill {p.tone}">{p.label}</span>
-                  <span class="title">{item.pr.title}</span>
+                  <span class="title" title={item.pr.title}>{item.pr.title}</span>
                   <span class="when">{since(item.pr.updatedAt)}</span>
                 </span>
                 <span class="line2">
                   <span class="repo">{item.repoName}</span>
                   <span class="meta">#{item.pr.number}</span>
-                  <span class="branch mono">{item.pr.sourceBranch} → {item.pr.targetBranch}</span>
-                  {#if cs}
-                    <span class="checks {cs.tone}">{cs.text}</span>
-                  {:else if item.role === 'author'}
-                    <span class="meta">No checks</span>
-                  {:else}
-                    <span class="meta">by {item.pr.author}</span>
-                  {/if}
+                  <span class="branch mono" title="{item.pr.sourceBranch} → {item.pr.targetBranch}"
+                    >{item.pr.sourceBranch} → {item.pr.targetBranch}</span
+                  >
+                  <span class="row-meta">
+                    {#if cs}
+                      <span class="checks {cs.tone}">{cs.text}</span>
+                    {:else if item.role === 'author'}
+                      <span class="meta">No checks</span>
+                    {:else}
+                      <span class="meta">by {item.pr.author}</span>
+                    {/if}
+                  </span>
                 </span>
               </div>
             {/each}
@@ -336,7 +340,9 @@
             <span class="grow"
               >{failing.length || running.length
                 ? `+ ${passed.length} more`
-                : plural(passed.length, 'check')}
+                : passed.length === 1
+                  ? '1 check'
+                  : 'All checks'}
               passed: {passed.map((c) => c.name).join(', ')}</span
             >
           </div>
@@ -495,6 +501,9 @@
     padding: var(--spacing-2) var(--spacing-3);
     cursor: default;
     text-align: left;
+    min-width: 0;
+    /* Never wider than its card. */
+    overflow: hidden;
   }
   .row + .row {
     border-top: 1px solid var(--color-border);
@@ -514,9 +523,35 @@
     flex: 1;
     min-width: 0;
     font-weight: var(--font-weight-medium);
+  }
+  /* A long title wraps to a second line rather than being cut off. */
+  .row .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+  .row .line1 {
+    align-items: flex-start;
+  }
+  .row .line1 > .pill,
+  .row .line1 > .when {
+    margin-top: 1px;
+  }
+  /* Checks keep to the right, dropping to a line of their own when there
+     isn't room, so the branch isn't squeezed to nothing. */
+  .row .line2 {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .row-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    margin-left: auto;
+    flex-shrink: 0;
   }
   .when,
   .meta {
@@ -532,7 +567,9 @@
     font-weight: var(--font-weight-semibold);
   }
   .branch {
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

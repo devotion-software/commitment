@@ -139,7 +139,7 @@ describe('My pull requests page', () => {
       expect(row).toHaveTextContent('1 running');
       answer = withCi('success');
       await vi.advanceTimersByTimeAsync(20_000);
-      await vi.waitFor(() => expect(row).toHaveTextContent('✓ 1 check passed'));
+      await vi.waitFor(() => expect(row).toHaveTextContent('✓ Check passed'));
       // Nothing running any more: no more looking.
       const calls = mockInvoke.mock.calls.filter(([c]) => c === 'my_pull_requests').length;
       await vi.advanceTimersByTimeAsync(60_000);

@@ -126,6 +126,11 @@
   /** Each PR's position in `ordered`, for its row's keyboard index. */
   const orderIndex = $derived(new Map(ordered.map((p, i) => [p.number, i])));
 
+  async function refresh() {
+    await repo.refreshPullRequests();
+    if (chip !== 'open') void repo.loadPrState(chip);
+  }
+
   // ── Selection ──────────────────────────────────────────────────────────────
   let selectedNumber = $state<number | null>(null);
   const selected = $derived(ordered.find((p) => p.number === selectedNumber) ?? null);
@@ -509,8 +514,8 @@
         <button
           class="link"
           disabled={repo.prLoading}
-          onclick={() => repo.loadPullRequests()}
-          title="Fetch the list again">Refresh</button
+          onclick={refresh}
+          title="Fetch everything again: the list, checks, reviews and comments">Refresh</button
         >
         <span class="grow"></span>
         <ActionButton size="md" onclick={newPullRequest}>New pull request</ActionButton>
@@ -558,7 +563,7 @@
                 >
                   <span class="line1">
                     <span class="pill {p.tone}">{p.label}</span>
-                    <span class="title">{pr.title}</span>
+                    <span class="title" title={pr.title}>{pr.title}</span>
                     <span class="when">{when(pr.updatedAt)}</span>
                   </span>
                   <span class="line2">
@@ -566,21 +571,22 @@
                     <span class="meta mono branch-text" title={pr.sourceBranch}
                       >{pr.sourceBranch}</span
                     >
-                    <span class="grow"></span>
-                    {#if cs?.tone === 'ok'}<span class="checks ok">{cs.text}</span>{/if}
-                    {#if pr.commentCount}
-                      <span
-                        class="meta"
-                        aria-label={plural(pr.commentCount, 'comment')}
-                        title={plural(pr.commentCount, 'comment')}>💬 {pr.commentCount}</span
-                      >
-                    {/if}
-                    {#if d?.additions != null}
-                      <span class="meta"
-                        ><span class="add">+{d.additions}</span>
-                        <span class="del">−{d.deletions ?? 0}</span></span
-                      >
-                    {/if}
+                    <span class="row-meta">
+                      {#if cs?.tone === 'ok'}<span class="checks ok">{cs.text}</span>{/if}
+                      {#if pr.commentCount}
+                        <span
+                          class="meta"
+                          aria-label={plural(pr.commentCount, 'comment')}
+                          title={plural(pr.commentCount, 'comment')}>💬 {pr.commentCount}</span
+                        >
+                      {/if}
+                      {#if d?.additions != null}
+                        <span class="meta"
+                          ><span class="add">+{d.additions}</span>
+                          <span class="del">−{d.deletions ?? 0}</span></span
+                        >
+                      {/if}
+                    </span>
                   </span>
                 </button>
               {/each}
@@ -680,7 +686,9 @@
               <span class="grow"
                 >{failing.length || running.length
                   ? `+ ${passed.length} more`
-                  : plural(passed.length, 'check')}
+                  : passed.length === 1
+                    ? '1 check'
+                    : 'All checks'}
                 passed: {passed.map((c) => c.name).join(', ')}</span
               >
             </div>
@@ -1088,6 +1096,9 @@
     flex-direction: column;
     gap: 6px;
     width: 100%;
+    min-width: 0;
+    /* Never wider than its card, whatever the engine makes of a flex button. */
+    overflow: hidden;
     padding: 11px 14px;
     text-align: left;
     transition: background-color var(--duration-state) var(--ease-out);
@@ -1112,10 +1123,38 @@
   .title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-weight: var(--font-weight-semibold);
+  }
+  /* In a row a long title wraps to a second line rather than being cut off
+     (the details panel has it in full). */
+  .row .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .row .line1 {
+    align-items: flex-start;
+  }
+  .row .line1 > .pill,
+  .row .line1 > .when {
+    margin-top: 1px;
+  }
+  /* #, author and branch first; checks, comments and size keep to the right,
+     dropping to a line of their own when there isn't room, so the branch
+     isn't squeezed to nothing. */
+  .row .line2 {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .row-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    margin-left: auto;
+    flex-shrink: 0;
   }
   .when,
   .meta {
@@ -1263,11 +1302,12 @@
     color: var(--color-text-muted);
   }
   .branch-text {
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex-shrink: 1;
   }
   .checklist li {
     display: flex;
