@@ -23,7 +23,7 @@
   import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, isTextEntry, mayGrabFocus } from '$lib/util/listNav';
-  import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
+  import { fileParts, plural, remoteLabel, statusWord } from '$lib/util/wording';
   import { fullTime, relTime, shortTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -699,17 +699,13 @@
           title={unpublished
             ? `Publish ${status?.branch} to ${remote} and push its commits`
             : `Push to ${status?.upstream}`}
-          onclick={() => repo.push(repo.syncRemote)}>↑ Push {pushCount}</ActionButton
+          onclick={() => repo.push(repo.syncRemote)}
+          >↑ {unpublished ? 'Publish' : 'Push'} {pushCount}</ActionButton
         >
       {/snippet}
       {#if repo.remotes.length === 0}
         <p class="empty">This repository has no remote yet.</p>
       {:else if repo.unpushed.length}
-        {#if unpublished}
-          <p class="note">
-            This branch is only on {thisComputer()}. Pushing publishes it to {remote}.
-          </p>
-        {/if}
         <ScrollRows noun="commit">
           <ul
             class="rows"
@@ -1158,20 +1154,11 @@
     color: var(--color-danger);
   }
 
-  .empty,
-  .note {
+  .empty {
     margin: 0;
     padding: var(--spacing-3) 18px;
     font-size: var(--font-size-sm);
-  }
-  .empty {
     color: var(--color-text-faint);
-  }
-  .note {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    color: var(--color-text-secondary);
   }
 
   .facts {

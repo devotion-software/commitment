@@ -396,6 +396,46 @@ describe('changes view keys', () => {
     expect(push).toHaveBeenCalledWith('origin');
   });
 
+  it('a branch only on this computer: Publish, and a grey "local only" remote card', async () => {
+    const repo = new RepoStore('/repo');
+    repo.status = {
+      branch: 'feature/x',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    repo.remotes = [{ name: 'origin', url: 'git@gitlab.com:acme/web.git' }];
+    repo.unpushed = [
+      {
+        oid: 'a41c9e2aaaa',
+        shortOid: 'a41c9e2',
+        summary: 'Start the sidebar',
+        body: '',
+        author: 'Priya',
+        authorEmail: 'p@example.com',
+        timestamp: Math.floor(Date.now() / 1000),
+        parents: [],
+        additions: 1,
+        deletions: 0,
+      },
+    ];
+    const push = vi.spyOn(repo, 'push').mockResolvedValue();
+    render(ChangesView, { props: { repo } });
+
+    expect(screen.queryByText(/Pushing publishes it/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Push 1/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /Publish 1/ }));
+    expect(push).toHaveBeenCalled();
+
+    expect(screen.getByText(/branch is local only/)).toBeInTheDocument();
+    const title = screen.getByRole('heading', { name: /On GitLab/ });
+    expect(title).toHaveClass('muted');
+    expect(title).not.toHaveClass('success');
+  });
+
   it('collapsing a section clears its selection and hides its Stage button', async () => {
     const { repo } = setup();
     expect(screen.getByRole('button', { name: /^Stage Space/ })).toBeInTheDocument();
