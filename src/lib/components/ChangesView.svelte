@@ -20,6 +20,7 @@
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, isTextEntry, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord, thisComputer } from '$lib/util/wording';
@@ -38,6 +39,10 @@
   const prefs = usePreferences();
   const panels = usePanels();
   const kb = useKeybindings();
+  const openWith = useOpenWith();
+  onMount(() => {
+    if (!openWith.loaded) void openWith.load();
+  });
 
   let pendingDiscard = $state<string | null>(null);
   let fileMenu = $state<{
@@ -897,10 +902,11 @@
     {/if}
     <CtxSep />
     <CtxItem
+      shortcut={kb.chordFor('open-file')}
       onclick={() => {
-        repo.openInExternalEditor(m.path);
+        void repo.openInExternalEditor(m.path);
         fileMenu = null;
-      }}>Open in editor</CtxItem
+      }}>{openWith.label(m.path)}</CtxItem
     >
     <CtxItem
       onclick={() => {

@@ -362,12 +362,20 @@ pub fn abort_operation(registry: State<RepoRegistry>, path: String) -> AppResult
     Ok(registry.with_repo(&path, conflict::abort_operation)?)
 }
 
-/// Open a working-tree file in the OS-default editor (the external-editor escape
-/// hatch for conflict resolution).
+/// Open a working-tree file in an app: `app` (a name or path, e.g.
+/// `/Applications/Visual Studio Code.app`, from Settings › Open files), or the
+/// OS default for its type when none is set.
 #[tauri::command(async)]
-pub fn open_in_external_editor(path: String, file: String) -> AppResult<()> {
+pub fn open_in_external_editor(path: String, file: String, app: Option<String>) -> AppResult<()> {
     let full = std::path::Path::new(&path).join(&file);
-    tauri_plugin_opener::open_path(full.to_string_lossy().to_string(), None::<&str>)
+    if !full.exists() {
+        return Err(crate::error::AppError::new(
+            "OPEN_FAILED",
+            format!("{file} isn't in your folder (it may have been deleted or renamed)"),
+        ));
+    }
+    let app = app.filter(|a| !a.trim().is_empty());
+    tauri_plugin_opener::open_path(full.to_string_lossy().to_string(), app.as_deref())
         .map_err(|e| crate::error::AppError::new("OPEN_FAILED", e.to_string()))?;
     Ok(())
 }

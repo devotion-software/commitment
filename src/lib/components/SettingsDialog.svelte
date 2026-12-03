@@ -13,6 +13,7 @@
   import { displayChord } from '$lib/keybindings/keymap';
   import KeybindingsPanel from '$lib/components/settings/KeybindingsPanel.svelte';
   import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
+  import OpenWithPanel from '$lib/components/settings/OpenWithPanel.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
@@ -311,9 +312,11 @@
                 />
               </div>
             </div>
+            <h4 class="subsection-title">Open Files With</h4>
+            <OpenWithPanel />
             <p class="section-note">
-              “Open in editor” uses your system's default app for each file type. The code font and
-              ligatures are under Appearance.
+              Open a file from Changes or History with {displayChord(kb.chordFor('open-file'))}, its
+              menu, or Open on its diff. The code font and ligatures are under Appearance.
             </p>
           {:else if section === 'notifications'}
             <div class="section-header">

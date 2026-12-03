@@ -17,6 +17,7 @@
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
@@ -43,6 +44,10 @@
   const prefs = usePreferences();
   const accounts = useAccounts();
   const kb = useKeybindings();
+  const openWith = useOpenWith();
+  $effect(() => {
+    if (!openWith.loaded) void openWith.load();
+  });
   const toast = useToast();
 
   let rebaseBase = $state<string | null>(null);
@@ -435,6 +440,9 @@
       else if (a.kind === 'file-history') {
         const path = targetFile();
         if (path) void repo.showFileHistory(path);
+      } else if (a.kind === 'open-file') {
+        const path = targetFile();
+        if (path) void repo.openInExternalEditor(path);
       } else {
         branchFilter = '';
         branchPicker = true;
@@ -846,6 +854,13 @@
                         chord={kb.chordFor('file-history')}
                         onclick={() => repo.showFileHistory(d.path)}>File history</ActionButton
                       >
+                      {#if d.status !== 'deleted'}
+                        <ActionButton
+                          chord={kb.chordFor('open-file')}
+                          title={`${openWith.label(d.path)} (the copy in your folder)`}
+                          onclick={() => repo.openInExternalEditor(d.path)}>Open</ActionButton
+                        >
+                      {/if}
                     </div>
                   </div>
                 {/if}

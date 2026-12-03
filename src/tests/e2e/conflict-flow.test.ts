@@ -79,7 +79,10 @@ describe('E2E: conflict resolution via the merge editor', () => {
     render(MergeEditor, { props: { repo, file: conflictFile() } });
 
     await fireEvent.click(screen.getByRole('button', { name: 'Open externally' }));
-    expect(mocked.openInExternalEditor).toHaveBeenCalledWith('/repo', 'src/app.ts');
+    // Loads the Open files with setting first, then opens.
+    await vi.waitFor(() =>
+      expect(mocked.openInExternalEditor).toHaveBeenCalledWith('/repo', 'src/app.ts', null),
+    );
 
     await fireEvent.click(screen.getByRole('button', { name: 'Use file on disk' }));
     expect(mocked.markResolved).toHaveBeenCalledWith('/repo', 'src/app.ts');

@@ -47,6 +47,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+b',
   },
   {
+    id: 'open-file',
+    label: 'Open File in Its App',
+    category: 'Repository',
+    defaultChord: 'e',
+  },
+  {
     id: 'switch-to-main',
     label: 'Switch to Main Branch',
     category: 'Repository',

@@ -467,6 +467,13 @@
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
     'switch-to-main': () => void switchToMain(),
+    'open-file': () => {
+      if (!tabs.active || showHome) return;
+      const repo = useRepo(tabs.active.path);
+      if (repo.view === 'changes' && repo.selection)
+        void repo.openInExternalEditor(repo.selection.file);
+      else if (repo.view === 'history') historyAction('open-file');
+    },
     'toggle-projects': toggleRepositories,
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-diff-layout': () => {
@@ -592,7 +599,9 @@
     else if (result === 'already') toast.addToast(`Already on ${main}.`, 'info');
   }
 
-  function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history') {
+  function historyAction(
+    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history' | 'open-file',
+  ) {
     const repo = activeRepo();
     if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;
     repo.historyAction = { kind, n: (repo.historyAction?.n ?? 0) + 1 };

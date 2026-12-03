@@ -217,6 +217,12 @@ export function abortOperation(path: string): Promise<void> {
   return invoke('abort_operation', { path });
 }
 
-export function openInExternalEditor(path: string, file: string): Promise<void> {
-  return invoke('open_in_external_editor', { path, file });
+/** Open a working-tree file in `app` (a name or path), or the OS default for
+ *  its type when `app` is omitted. */
+export function openInExternalEditor(
+  path: string,
+  file: string,
+  app: string | null = null,
+): Promise<void> {
+  return invoke('open_in_external_editor', { path, file, app });
 }

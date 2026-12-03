@@ -18,6 +18,8 @@
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import { useOpenWith } from '$lib/stores/openWith.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
 
   let {
     tab,
@@ -29,6 +31,8 @@
   } = $props();
 
   const panels = usePanels();
+  const openWith = useOpenWith();
+  const kb = useKeybindings();
 
   // One store per repo path; re-derives when the active tab changes.
   const repo = $derived(useRepo(tab.path));
@@ -101,6 +105,11 @@
                 actions={diffActions}
                 busy={repo.busy}
                 onClose={() => panels.setDetails(false)}
+                onOpen={repo.selection
+                  ? () => void repo.openInExternalEditor(repo.selection!.file)
+                  : undefined}
+                openLabel={repo.selection ? openWith.label(repo.selection.file) : 'Open'}
+                openChord={kb.chordFor('open-file')}
               />
             </div>
           </div>

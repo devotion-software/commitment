@@ -29,6 +29,7 @@ import * as secrets from '$lib/commands/secrets';
 import * as forge from '$lib/commands/forge';
 import * as notify from '$lib/commands/notifications';
 import { usePreferences } from '$lib/stores/preferences.svelte';
+import { useOpenWith } from '$lib/stores/openWith.svelte';
 import { getSetting, setSetting } from '$lib/commands/config';
 
 const NO_BISECT: BisectState = {
@@ -349,7 +350,7 @@ export class RepoStore {
   /** History's commit-action requests (from the keymap / palette), handled
    *  by the History view, which owns the toasts and the branch picker. */
   historyAction = $state<{
-    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history';
+    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history' | 'open-file';
     n: number;
   } | null>(null);
   /** Branches' action requests (merge / push-or-publish / open PR), handled
@@ -669,8 +670,14 @@ export class RepoStore {
     return this.mutate(() => adv.markResolved(this.path, file));
   }
 
-  openInExternalEditor(file: string): Promise<void> {
-    return adv.openInExternalEditor(this.path, file);
+  /** Open a working-tree file in its app (Settings › Open files with, else
+   *  the OS default). A failure (say, the file is gone) shows as the error. */
+  async openInExternalEditor(file: string): Promise<void> {
+    try {
+      await useOpenWith().open(this.path, file);
+    } catch (e) {
+      this.error = errorMessage(e);
+    }
   }
 
   /** Finish the in-progress operation (create the merge/pick/revert commit). */

@@ -22,6 +22,9 @@
     busy = false,
     showHeader = true,
     onClose,
+    onOpen,
+    openLabel = 'Open',
+    openChord = null,
   }: {
     diff: FileDiff | null;
     view?: 'unified' | 'split';
@@ -34,6 +37,11 @@
      *  becomes the panel header (path, staged-lines count, Close) and Esc
      *  closes the panel. Unified / split is a setting (⌘⇧D). */
     onClose?: () => void;
+    /** The panel header's Open button: the file in its app. */
+    onOpen?: () => void;
+    /** Its tooltip ("Open in Visual Studio Code"). */
+    openLabel?: string;
+    openChord?: string | null;
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
@@ -522,6 +530,9 @@
         </span>
       {/if}
       <span class="panel-spacer"></span>
+      {#if diff && onOpen && diff.status !== 'deleted'}
+        <ActionButton chord={openChord} title={openLabel} onclick={onOpen}>Open</ActionButton>
+      {/if}
       <ActionButton chord="Escape" title="Close the diff panel" onclick={onClose}
         >Close</ActionButton
       >
