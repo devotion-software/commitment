@@ -4,7 +4,7 @@
  * creates a branch from the keyboard.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/svelte';
 import type { BranchInfo, RepoStatus, StatusEntry } from '$lib/types';
 
 vi.mock('$lib/commands/advanced', () => ({
@@ -164,6 +164,25 @@ describe('BranchPicker', () => {
     expect(screen.getByRole('option', { name: /Create branch “fix\/typo”/ })).toBeInTheDocument();
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(create).toHaveBeenCalledWith('fix/typo', true);
+  });
+
+  it('pinned branches come first, under Pinned; ⌘P pins the highlighted one', async () => {
+    const { input } = setup();
+    // main is pinned out of the box.
+    expect(screen.getByText('Pinned')).toBeInTheDocument();
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('main');
+    expect(screen.getByRole('button', { name: 'Unpin main' })).toBeInTheDocument();
+    // Highlight feature/login and pin it: it joins main at the top.
+    const names = () => screen.getAllByRole('option').map((o) => o.textContent?.trim());
+    const at = names().findIndex((n) => n?.startsWith('feature/login'));
+    for (let i = 0; i < at; i++) await fireEvent.keyDown(input, { key: 'ArrowDown' });
+    await fireEvent.keyDown(input, { key: 'p', metaKey: true });
+    await waitFor(() => expect(names()[1]).toMatch(/^feature\/login/));
+    expect(screen.getByRole('button', { name: 'Unpin feature/login' })).toBeInTheDocument();
+    // The highlight followed it.
+    await waitFor(() =>
+      expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true'),
+    );
   });
 
   it('arrows move the highlight', async () => {

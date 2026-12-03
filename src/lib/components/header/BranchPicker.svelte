@@ -3,6 +3,10 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import CheckIcon from '$lib/components/icons/CheckIcon.svelte';
   import PlusIcon from '$lib/components/icons/PlusIcon.svelte';
+  import PinIcon from '$lib/components/icons/PinIcon.svelte';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
+  import type { BranchInfo } from '$lib/types';
+  import { tick } from 'svelte';
   import { portal } from '$lib/actions/portal';
   import { restoreFocus } from '$lib/actions/restoreFocus';
 
@@ -24,7 +28,9 @@
   let top = $state(0);
   let left = $state(0);
 
-  type Row = { kind: 'branch'; name: string; isHead: boolean } | { kind: 'create'; name: string };
+  type Row =
+    | { kind: 'branch'; name: string; isHead: boolean; pinned: boolean; branch: BranchInfo }
+    | { kind: 'create'; name: string };
 
   // Local branches, pinned first (matching the sidebar), filtered by the query.
   // When the query names a branch that doesn't exist, offer to create it — the
@@ -40,6 +46,8 @@
       kind: 'branch',
       name: b.shorthand,
       isHead: b.isHead,
+      pinned: repo.isPinned(b),
+      branch: b,
     }));
     const typed = query.trim();
     if (typed && !branches.some((b) => b.shorthand === typed)) {
@@ -49,6 +57,24 @@
   });
 
   const cursorClamped = $derived(Math.min(cursor, Math.max(0, rows.length - 1)));
+
+  // Unfiltered, pinned branches are a group of their own above the rest.
+  const grouped = $derived(
+    !query.trim() &&
+      rows.some((r) => r.kind === 'branch' && r.pinned) &&
+      rows.some((r) => r.kind === 'branch' && !r.pinned),
+  );
+  const firstUnpinned = $derived(rows.findIndex((r) => r.kind === 'branch' && !r.pinned));
+
+  /** Pin or unpin a row's branch, keeping the highlight on it as it moves. */
+  async function togglePin(row: Row) {
+    if (row.kind !== 'branch') return;
+    await repo.togglePin(row.branch);
+    await tick();
+    const at = rows.findIndex((r) => r.kind === 'branch' && r.name === row.name);
+    if (at >= 0) cursor = at;
+    inputEl?.focus();
+  }
 
   // Reset and position each time the picker opens.
   $effect(() => {
@@ -84,7 +110,7 @@
 
   // Keep the highlighted row in view while arrowing through a long list.
   $effect(() => {
-    const el = listEl?.children[cursorClamped] as HTMLElement | undefined;
+    const el = listEl?.querySelector<HTMLElement>(`#branch-picker-${cursorClamped}`);
     el?.scrollIntoView?.({ block: 'nearest' });
   });
 
@@ -105,6 +131,10 @@
       e.preventDefault();
       const row = rows[cursorClamped];
       if (row) activate(row);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      const row = rows[cursorClamped];
+      if (row) void togglePin(row);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -135,6 +165,11 @@
     />
     <ul id="branch-picker-list" class="list" role="listbox" bind:this={listEl}>
       {#each rows as row, i (row.kind + row.name)}
+        {#if grouped && i === 0}
+          <li class="group" role="presentation">Pinned</li>
+        {:else if grouped && i === firstUnpinned}
+          <li class="group" role="presentation">Branches</li>
+        {/if}
         <li
           id="branch-picker-{i}"
           class="row"
@@ -156,12 +191,25 @@
               {#if row.isHead}<CheckIcon width={12} height={12} />{/if}
             </span>
             <span class="name" class:head={row.isHead}>{row.name}</span>
+            <button
+              class="pin"
+              class:pinned={row.pinned}
+              tabindex="-1"
+              aria-label={row.pinned ? `Unpin ${row.name}` : `Pin ${row.name}`}
+              title={row.pinned ? 'Unpin (⌘P)' : 'Pin to the top (⌘P)'}
+              onmousedown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void togglePin(row);
+              }}><PinIcon filled={row.pinned} /></button
+            >
           {/if}
         </li>
       {:else}
         <li class="empty">No branches</li>
       {/each}
     </ul>
+    <div class="foot"><Kbd chord="Mod+p" /> pin or unpin the highlighted branch</div>
   </div>
 {/if}
 
@@ -234,6 +282,47 @@
   }
   .name.head {
     font-weight: var(--font-weight-semibold);
+  }
+
+  .group {
+    padding: var(--spacing-2) var(--spacing-2) 2px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .pin {
+    margin-left: auto;
+    flex-shrink: 0;
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-tertiary);
+    opacity: 0;
+  }
+  .row:hover .pin,
+  .row.active .pin,
+  .pin.pinned {
+    opacity: 1;
+  }
+  .pin.pinned {
+    color: var(--color-accent);
+  }
+  .pin:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: var(--spacing-1) var(--spacing-3);
+    border-top: 1px solid var(--color-border);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-tertiary);
   }
 
   .empty {
