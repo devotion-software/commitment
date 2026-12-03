@@ -873,6 +873,24 @@ export class RepoStore {
     await secrets.setDisabledSecretRules(this.path, [...next]);
   }
 
+  /** The repository's main branch: the base the app compares with (usually
+   *  `main`) when it's a local branch, else a local main or master. */
+  get mainBranch(): string | null {
+    const local = new Set(this.branches.filter((b) => !b.isRemote).map((b) => b.shorthand));
+    const base = this.remoteOverview?.base;
+    if (base && local.has(base)) return base;
+    return local.has('main') ? 'main' : local.has('master') ? 'master' : null;
+  }
+
+  /** Check out the main branch (⌘0). Returns what happened, for a toast. */
+  async switchToMain(): Promise<'switched' | 'already' | 'none'> {
+    const main = this.mainBranch;
+    if (!main) return 'none';
+    if (this.status?.branch === main) return 'already';
+    await this.checkout(main);
+    return 'switched';
+  }
+
   async checkout(name: string): Promise<void> {
     this.resetSections();
     await this.mutate(async () => {

@@ -466,6 +466,7 @@
       const repo = useRepo(tabs.active.path);
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
+    'switch-to-main': () => void switchToMain(),
     'toggle-projects': toggleRepositories,
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-diff-layout': () => {
@@ -578,6 +579,17 @@
       return;
     }
     repo.branchAction = { kind, n: (repo.branchAction?.n ?? 0) + 1 };
+  }
+
+  /** ⌘0: check out the main branch. */
+  async function switchToMain() {
+    if (!tabs.active || showHome) return;
+    const repo = useRepo(tabs.active.path);
+    if (repo.busy) return;
+    const main = repo.mainBranch;
+    const result = await repo.switchToMain();
+    if (result === 'none') toast.addToast('This repository has no main or master branch.', 'info');
+    else if (result === 'already') toast.addToast(`Already on ${main}.`, 'info');
   }
 
   function historyAction(kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history') {

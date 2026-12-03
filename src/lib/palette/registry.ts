@@ -191,6 +191,17 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         repo.branchPickerOpen = true;
       },
     });
+    if (repo.mainBranch && repo.status?.branch !== repo.mainBranch) {
+      const main = repo.mainBranch;
+      items.push({
+        id: 'action:switch-to-main',
+        title: `Switch to ${main}`,
+        group: 'Actions',
+        shortcut: chord('switch-to-main'),
+        keywords: ['main', 'master', 'checkout', 'branch', 'default'],
+        run: () => void repo.checkout(main),
+      });
+    }
     items.push({
       id: 'action:refresh',
       title: 'Refresh',

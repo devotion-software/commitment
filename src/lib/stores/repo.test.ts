@@ -553,3 +553,53 @@ describe('RepoStore', () => {
     expect(a).not.toBe(b);
   });
 });
+
+describe('switch to main', () => {
+  function local(shorthand: string) {
+    return {
+      name: `refs/heads/${shorthand}`,
+      shorthand,
+      isHead: false,
+      isRemote: false,
+      upstream: null,
+      targetOid: null,
+    };
+  }
+
+  it('finds the base branch, else main or master', () => {
+    const repo = new RepoStore('/r');
+    expect(repo.mainBranch).toBeNull();
+    repo.branches = [local('master'), local('dev')];
+    expect(repo.mainBranch).toBe('master');
+    repo.branches = [local('master'), local('trunk')];
+    repo.remoteOverview = {
+      latest: null,
+      base: 'trunk',
+      onBase: false,
+      baseBehind: 0,
+      baseAhead: 0,
+      lastFetched: null,
+    };
+    expect(repo.mainBranch).toBe('trunk');
+  });
+
+  it('checks it out unless already there', async () => {
+    const repo = new RepoStore('/r');
+    repo.branches = [local('main'), local('dev')];
+    const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+    repo.status = {
+      branch: 'dev',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    };
+    expect(await repo.switchToMain()).toBe('switched');
+    expect(checkout).toHaveBeenCalledWith('main');
+    repo.status = { ...repo.status, branch: 'main' };
+    expect(await repo.switchToMain()).toBe('already');
+    expect(checkout).toHaveBeenCalledTimes(1);
+  });
+});
