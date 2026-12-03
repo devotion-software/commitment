@@ -121,6 +121,57 @@ describe('Repositories page', () => {
     expect(onActivate).toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it('arriving, the keyboard is on the open repository, not the filter', async () => {
+    setup();
+    await new Promise((r) => setTimeout(r, 0));
+    const active = document.activeElement as HTMLElement;
+    expect(active.closest('[data-nav-index]')?.getAttribute('data-nav-index')).toBe('0');
+    expect(active).not.toBe(screen.getByLabelText('Filter repositories'));
+  });
+
+  it('↑ / ↓ move like a grid: to the card below, not the next one along', async () => {
+    vi.useFakeTimers();
+    const projects = useProjects();
+    projects.groups = [];
+    projects.projects = [
+      { path: '/a', name: 'alpha', lastOpened: 0, groupId: null, sortOrder: 0 },
+      { path: '/b', name: 'beta', lastOpened: 0, groupId: null, sortOrder: 1 },
+      { path: '/c', name: 'gamma', lastOpened: 0, groupId: null, sortOrder: 2 },
+    ];
+    const onOpen = vi.fn();
+    render(ProjectsHome, {
+      props: {
+        activePath: '/a',
+        onOpen,
+        onAddRepo: vi.fn(),
+        onNewRepo: vi.fn(),
+        onClone: vi.fn(),
+      },
+    });
+    // Two across: alpha beta / gamma.
+    const at: Record<string, [number, number]> = { 0: [0, 0], 1: [500, 0], 2: [0, 400] };
+    for (const el of document.querySelectorAll<HTMLElement>('[data-nav-index]')) {
+      const [x, y] = at[el.dataset.navIndex!];
+      el.getBoundingClientRect = () =>
+        ({ left: x, top: y, right: x + 480, bottom: y + 380, width: 480, height: 380 }) as DOMRect;
+    }
+    const list = screen.getByRole('region', { name: 'Repos' });
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    vi.advanceTimersByTime(200);
+    expect(onOpen).toHaveBeenLastCalledWith('/c');
+    await fireEvent.keyDown(list, { key: 'ArrowUp' });
+    vi.advanceTimersByTime(200);
+    // Back up to alpha (the open one, so nothing to open); from beta, ↓ is
+    // gamma too (the nearest in the row below).
+    await fireEvent.keyDown(list, { key: 'ArrowRight' });
+    vi.advanceTimersByTime(200);
+    expect(onOpen).toHaveBeenLastCalledWith('/b');
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    vi.advanceTimersByTime(200);
+    expect(onOpen).toHaveBeenLastCalledWith('/c');
+    vi.useRealTimers();
+  });
 });
 
 describe('Repositories filter and settings', () => {

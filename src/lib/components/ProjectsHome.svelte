@@ -237,9 +237,51 @@
   }
 
   onMount(() => {
-    // The filter is focused on open: type to filter, ↓ into the cards.
-    void tick().then(() => searchEl?.focus());
+    // Arriving here, the keyboard is on the repository you're working in
+    // (typing a letter still goes to the filter); with none open, on the
+    // filter: type to filter, ↓ into the cards.
+    void tick().then(() => {
+      const at = activePath ? navIndexOf(activePath) : -1;
+      const card =
+        at >= 0 ? sectionsEl?.querySelector<HTMLElement>(`[data-nav-index="${at}"]`) : null;
+      if (card) card.focus();
+      else searchEl?.focus();
+    });
   });
+
+  /** ↑ / ↓ move like a grid: to the card above or below (the nearest across
+   *  in the next row, groups included), not the previous / next one in
+   *  reading order. Up from the top row goes to the filter. */
+  function moveVertically(dir: 1 | -1) {
+    const cards = Array.from(
+      sectionsEl?.querySelectorAll<HTMLElement>('[data-nav-index]') ?? [],
+    ).map((el) => ({ i: Number(el.dataset.navIndex), r: el.getBoundingClientRect() }));
+    const from = cards.find((c) => c.i === navIndex);
+    if (!from) return;
+    // No layout to go by (cards not drawn yet): reading order.
+    if (!from.r.height) {
+      if (navProjects[navIndex + dir]) moveTo(navIndex + dir);
+      else if (dir === -1) searchEl?.focus();
+      return;
+    }
+    const mid = (r: DOMRect) => r.left + r.width / 2;
+    // Cards in the nearest row in that direction.
+    const beyond = cards.filter(
+      (c) =>
+        c.i !== from.i && (dir === 1 ? c.r.top >= from.r.bottom - 1 : c.r.bottom <= from.r.top + 1),
+    );
+    if (!beyond.length) {
+      if (dir === -1) searchEl?.focus();
+      return;
+    }
+    const rowTop =
+      dir === 1 ? Math.min(...beyond.map((c) => c.r.top)) : Math.max(...beyond.map((c) => c.r.top));
+    const row = beyond.filter((c) => Math.abs(c.r.top - rowTop) < 2);
+    const best = row.reduce((a, b) =>
+      Math.abs(mid(b.r) - mid(from.r)) < Math.abs(mid(a.r) - mid(from.r)) ? b : a,
+    );
+    moveTo(best.i);
+  }
 
   function onCardsKeydown(e: KeyboardEvent) {
     if (renamingId != null || (e.target as HTMLElement).closest('input, select')) return;
@@ -270,6 +312,11 @@
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       moveTo(navIndex + (e.key === 'ArrowRight' ? 1 : -1));
+      return;
+    }
+    if (plain && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      moveVertically(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
     // Typing a letter goes to the filter.
