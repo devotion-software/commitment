@@ -106,7 +106,8 @@
       select: selectAt,
       activate: (i) => {
         const t = shown[i];
-        if (canSwitch(t) && t.conflicts.length) void switchAndRestore(t);
+        if (canSwitch(t)) void switchAndRestore(t);
+        else if (branchGone(t)) void recreate(t);
         else void restore(t, false);
       },
     });
@@ -116,6 +117,9 @@
    *  remote to make it again from. */
   const canSwitch = (s: StashInfo) =>
     !!s.branch && s.branch !== current && (s.branchCommitsSince !== null || !!s.remoteBranch);
+  /** Made on another branch that has since been deleted, here and on the
+   *  remote: it can be made again where the stash was made. */
+  const branchGone = (s: StashInfo) => !!s.branch && s.branch !== current && !canSwitch(s);
 
   // ── Words ──────────────────────────────────────────────────────────────────
   type Tag = { label: string; tone: 'success' | 'danger' | 'muted' | 'warning' };
@@ -235,6 +239,18 @@
         'success',
         3500,
       );
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  /** Make the stash's deleted branch again, where the stash was made, and
+   *  restore the stash there. */
+  async function recreate(s: StashInfo) {
+    if (!s.branch) return;
+    try {
+      await repo.stashToBranch(s.oid, s.branch);
+      toast.addToast(`Made ${s.branch} again and restored the stash there.`, 'success', 3500);
     } catch {
       // Shown by the store.
     }
@@ -487,60 +503,54 @@
             }}
           />
         {/if}
-        {#if s.conflicts.length && canSwitch(s)}
-          <!-- It would conflict here: offer the ways that restore cleanly. -->
+        {#if canSwitch(s)}
+          <!-- Made on another branch: putting it back there comes first. -->
           {@render action(
             `Switch to ${s.branch} and restore`,
             changedCount
               ? `Your ${plural(changedCount, 'changed file')} are stashed first`
-              : 'Puts the changes back where they were made',
+              : 'Puts the changes back on the branch they were made on',
             'Enter',
             true,
             () => switchAndRestore(s),
           )}
+        {:else if branchGone(s)}
           {@render action(
-            'Make a new branch from it…',
-            'Starts where the stash was made, so no conflicts',
-            kb.chordFor('stash-to-branch'),
-            false,
-            () => startBranch(s),
+            `Make ${s.branch} again and restore`,
+            `${s.branch} has been deleted; this makes it again where the stash was made`,
+            'Enter',
+            true,
+            () => recreate(s),
           )}
-        {:else}
+        {/if}
+        <!-- Restoring here too, unless it would conflict when there's a clean way. -->
+        {#if !(s.conflicts.length && (canSwitch(s) || branchGone(s)))}
           {@render action(
-            'Restore and delete stash',
+            canSwitch(s) || branchGone(s)
+              ? 'Restore here and delete stash'
+              : 'Restore and delete stash',
             s.conflicts.length
               ? 'Conflicts are left for you to resolve; the stash is kept until then'
               : 'Put the changes back in your folder, then remove the stash',
             'Mod+Enter',
-            !s.conflicts.length,
+            !s.conflicts.length && !canSwitch(s) && !branchGone(s),
             () => restore(s, true),
           )}
           {@render action(
-            'Restore, keep stash',
+            canSwitch(s) || branchGone(s) ? 'Restore here, keep stash' : 'Restore, keep stash',
             'Put the changes back and keep the stash for later',
-            'Enter',
+            canSwitch(s) || branchGone(s) ? null : 'Enter',
             false,
             () => restore(s, false),
           )}
-          {#if canSwitch(s)}
-            {@render action(
-              `Switch to ${s.branch} and restore`,
-              changedCount
-                ? `Your ${plural(changedCount, 'changed file')} are stashed first`
-                : 'Puts the changes back where they were made',
-              null,
-              false,
-              () => switchAndRestore(s),
-            )}
-          {/if}
-          {@render action(
-            'Make a new branch from it…',
-            'Starts where the stash was made, so no conflicts',
-            kb.chordFor('stash-to-branch'),
-            false,
-            () => startBranch(s),
-          )}
         {/if}
+        {@render action(
+          'Make a new branch from it…',
+          'Starts where the stash was made, so no conflicts',
+          kb.chordFor('stash-to-branch'),
+          false,
+          () => startBranch(s),
+        )}
         {@render action('Rename…', '', 'F2', false, () => startRename(s))}
         {@render action(
           'Delete stash…',

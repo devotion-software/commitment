@@ -161,13 +161,45 @@ describe('StashesView', () => {
     expect(sw).toHaveBeenCalledWith('ccc', 'feature/12195-list-rule');
   });
 
+  it('a stash made on another branch puts Switch to <branch> and restore first, on Enter', async () => {
+    const repo = setup();
+    repo.status = { ...repo.status!, branch: 'main' };
+    const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();
+    await fireEvent.click(rows()[0]);
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    const actions = within(panel)
+      .getAllByRole('button')
+      .map((b) => b.textContent ?? '');
+    const first = actions.findIndex((t) => /Switch to feature\/checkout and restore/.test(t));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(first).toBeLessThan(actions.findIndex((t) => /Restore here, keep stash/.test(t)));
+    await fireEvent.keyDown(screen.getByRole('listbox', { name: 'Stashes' }), { key: 'Enter' });
+    expect(sw).toHaveBeenCalledWith('aaa', 'feature/checkout');
+  });
+
+  it('a stash whose branch was deleted offers to make it again and restore there', async () => {
+    const repo = setup();
+    repo.stashInfo = [
+      stash({ oid: 'ddd', index: 0, branch: 'feature/gone', branchCommitsSince: null }),
+    ];
+    const make = vi.spyOn(repo, 'stashToBranch').mockResolvedValue();
+    await fireEvent.click(rows()[0]);
+    const panel = screen.getByRole('complementary', { name: 'Stash details' });
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: /Make feature\/gone again and restore/ }),
+    );
+    expect(make).toHaveBeenCalledWith('ddd', 'feature/gone');
+  });
+
   it('a stash that would conflict here only offers the clean ways back', async () => {
     const repo = setup();
     const sw = vi.spyOn(repo, 'stashSwitchAndRestore').mockResolvedValue();
     await fireEvent.click(rows()[1]);
     const panel = screen.getByRole('complementary', { name: 'Stash details' });
-    expect(within(panel).queryByRole('button', { name: /Restore and delete stash/ })).toBeNull();
-    expect(within(panel).queryByRole('button', { name: /Restore, keep stash/ })).toBeNull();
+    expect(
+      within(panel).queryByRole('button', { name: /Restore( here)? and delete stash/ }),
+    ).toBeNull();
+    expect(within(panel).queryByRole('button', { name: /Restore( here)?, keep stash/ })).toBeNull();
     expect(
       within(panel).getByRole('button', { name: /Make a new branch from it/ }),
     ).toBeInTheDocument();
