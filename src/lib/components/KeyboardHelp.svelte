@@ -3,6 +3,7 @@
   import Kbd from './ui/Kbd.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { FOCUS_PANELS } from '$lib/stores/panels.svelte';
+  import { COMMANDS } from '$lib/keybindings/defaults';
 
   /**
    * The `?` overlay: every key, with the section for the panel you're in shown
@@ -25,7 +26,12 @@
   type Row = { keys: (string | null)[]; label: string };
   type Section = { id: string; title: string; regions: string[]; rows: Row[] };
 
-  const bound = (id: string) => kb.chordFor(id);
+  /** Commands the sections below describe in their own words. */
+  const described = new Set<string>();
+  const bound = (id: string) => {
+    described.add(id);
+    return kb.chordFor(id);
+  };
 
   const sections = $derived<Section[]>([
     {
@@ -127,10 +133,30 @@
     },
   ]);
 
+  /** Every other shortcut that has a key, by its category in Customise
+   *  shortcuts — so a new one shows up here without being added by hand. */
+  const more = $derived.by<Section[]>(() => {
+    const byCategory = new Map<string, Row[]>();
+    for (const c of COMMANDS) {
+      const chord = kb.chordFor(c.id);
+      if (!chord || described.has(c.id)) continue;
+      const rows = byCategory.get(c.category) ?? [];
+      rows.push({ keys: [chord], label: c.label });
+      byCategory.set(c.category, rows);
+    }
+    return [...byCategory].map(([category, rows]) => ({
+      id: `more-${category}`,
+      title: category === 'General' ? 'More shortcuts' : `More: ${category}`,
+      regions: [],
+      rows,
+    }));
+  });
+
   // The current panel's section first, marked; the rest in their usual order.
   const ordered = $derived.by(() => {
-    const here = sections.filter((s) => region && s.regions.includes(region));
-    return [...here, ...sections.filter((s) => !here.includes(s))];
+    const all = [...sections, ...more];
+    const here = all.filter((s) => region && s.regions.includes(region));
+    return [...here, ...all.filter((s) => !here.includes(s))];
   });
 
   function close() {

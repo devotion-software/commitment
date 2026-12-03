@@ -75,6 +75,16 @@ describe('keyboard help', () => {
     expect(screen.getByText(/^Discard changes/)).toBeInTheDocument();
   });
 
+  it('lists every shortcut that has a key, each once — Switch to Main Branch included', () => {
+    render(KeyboardHelp, { props: { open: true } });
+    expect(screen.getByText('Switch to Main Branch')).toBeInTheDocument();
+    expect(screen.getByText('Copy Commit SHA')).toBeInTheDocument();
+    // Ones the sections already describe in their own words aren't repeated.
+    expect(screen.getAllByText('Push')).toHaveLength(1);
+    expect(screen.getAllByText('Command palette')).toHaveLength(1);
+    expect(screen.queryByText('Command Palette')).not.toBeInTheDocument();
+  });
+
   it('scrolls with the arrow, page and Home / End keys', async () => {
     render(KeyboardHelp, { props: { open: true, region: 'changes' } });
     const help = screen.getByRole('document');
