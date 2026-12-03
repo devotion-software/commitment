@@ -932,19 +932,19 @@
     margin: 0 auto;
   }
 
-  /* "All up to date": a green badge above the sections when there's nothing
-     to stage, commit, push or pull. */
+  /* "All up to date": a green banner above the sections, as wide as they
+     are, when there's nothing to stage, commit, push or pull. */
   .up-to-date {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    align-self: flex-start;
     gap: var(--spacing-2);
     margin-bottom: var(--spacing-3);
-    padding: 5px 12px;
-    border-radius: 999px;
+    padding: var(--spacing-4) 18px;
+    border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
+    border-radius: var(--radius-xl);
     background: var(--color-success-subtle);
     color: var(--color-success-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
   }
   .up-to-date-with {
