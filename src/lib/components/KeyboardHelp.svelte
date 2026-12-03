@@ -59,6 +59,11 @@
         { keys: ['Enter'], label: 'Show the start of its diff (with details hidden)' },
         { keys: ['Shift+Enter'], label: 'Open the full diff' },
         { keys: ['Tab'], label: 'Into the commit message (⇧Tab back to the files)' },
+        {
+          keys: [bound('show-changes')],
+          label: 'Into the commit message, from anywhere in Changes',
+        },
+        { keys: [bound('undo-last-commit')], label: 'Undo the last commit, if not pushed' },
         { keys: ['u'], label: 'Unstage' },
         { keys: ['Backspace'], label: 'Discard changes (in Staged: staged ones too)' },
         { keys: [bound('stage-all')], label: 'Stage everything' },

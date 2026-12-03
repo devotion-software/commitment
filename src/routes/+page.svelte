@@ -542,7 +542,7 @@
     'open-settings': () => openSettings('appearance'),
     'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
-    'show-changes': () => void showViewByKey('changes'),
+    'show-changes': () => void showChangesOrSummary(),
     'show-history': () => void showViewByKey('history'),
     'show-branches': () => void showViewByKey('branches'),
     'show-stashes': () => void showViewByKey('stashes'),
@@ -739,6 +739,22 @@
     await focusRegion(VIEW_REGION[view]);
   }
 
+  /** C: the Changes view — or, when it's already showing, into its commit
+   *  message's Summary (revealing the file list if it's collapsed). */
+  async function showChangesOrSummary() {
+    const repo = activeRepo();
+    if (repo?.view === 'changes' && !repo.inConflict) {
+      if (panels.collapsed.changes) panels.setCollapsed('changes', false);
+      await tick();
+      const summary = document.querySelector<HTMLInputElement>('input[data-commit-message]');
+      if (summary) {
+        summary.focus();
+        return;
+      }
+    }
+    await showViewByKey('changes');
+  }
+
   /** f / d: the Changes view's file list or diff (revealing the diff if
    *  details are hidden), focused. */
   async function jumpToPanel(panel: FocusPanel) {
@@ -859,7 +875,16 @@
    *  move the caret) or have text selected (⌘C copies it). */
   // ⌘C copies as usual when there's text to copy; ⌘⏎ in the commit box is
   // the box's own.
-  const TEXT_SAFE = new Set(['commit', 'commit-all', 'push', 'force-push', 'pull', 'copy-sha']);
+  // ⌘Z undoes typing in a text field, not the last commit.
+  const TEXT_SAFE = new Set([
+    'commit',
+    'commit-all',
+    'push',
+    'force-push',
+    'pull',
+    'copy-sha',
+    'undo-last-commit',
+  ]);
   function yieldToText(commandId: string): boolean {
     if (!TEXT_SAFE.has(commandId)) return false;
     if (isTextEntry(document.activeElement) || overlayOpen()) return true;

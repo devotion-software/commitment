@@ -141,4 +141,8 @@ describe('default keymap', () => {
       ].map(chord),
     ).toEqual(['r', 'c', 'h', 'b', 's', 'p']);
   });
+
+  it('undoes the last commit with ⌘Z', () => {
+    expect(COMMANDS.find((c) => c.id === 'undo-last-commit')?.defaultChord).toBe('Mod+z');
+  });
 });

@@ -137,7 +137,7 @@ export const COMMANDS: CommandDef[] = [
     id: 'undo-last-commit',
     label: 'Undo Last Commit (if not pushed: its changes come back)',
     category: 'History',
-    defaultChord: null,
+    defaultChord: 'Mod+z',
   },
   {
     id: 'copy-to-branch',
