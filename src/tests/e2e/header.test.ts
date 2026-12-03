@@ -166,6 +166,37 @@ describe('BranchPicker', () => {
     expect(create).toHaveBeenCalledWith('fix/typo', true);
   });
 
+  it('lists branches only on a remote below yours, and switches to one via a local copy', async () => {
+    const repo = repoWith(status());
+    const remote = (short: string) => ({
+      ...branch(short),
+      name: `refs/remotes/${short}`,
+      isRemote: true,
+    });
+    repo.branches = [
+      branch('main', true),
+      remote('origin/HEAD'),
+      remote('origin/main'),
+      remote('origin/feature/gift-cards'),
+    ];
+    const switchTo = vi.spyOn(repo, 'switchToRemoteBranch').mockResolvedValue('feature/gift-cards');
+    render(BranchPicker, { props: { repo, anchor: undefined, open: true, onclose: vi.fn() } });
+    const options = screen.getAllByRole('option');
+    // main (yours), then only the remote branch with no local copy.
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      'main',
+      'origin/feature/gift-cards',
+    ]);
+    expect(screen.getByText('Remote only')).toBeInTheDocument();
+    const input = screen.getByRole('textbox', { name: 'Filter branches' });
+    // Its full name matches it alone: nothing to create.
+    await fireEvent.input(input, { target: { value: 'feature/gift-cards' } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await fireEvent.input(input, { target: { value: 'gift' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(switchTo).toHaveBeenCalledWith('origin/feature/gift-cards');
+  });
+
   it('pinned branches come first, under Pinned; ⌘P pins the highlighted one', async () => {
     const { input } = setup();
     // main is pinned out of the box.

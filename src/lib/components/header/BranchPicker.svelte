@@ -30,6 +30,7 @@
 
   type Row =
     | { kind: 'branch'; name: string; isHead: boolean; pinned: boolean; branch: BranchInfo }
+    | { kind: 'remote'; name: string; remote: string; local: string }
     | { kind: 'create'; name: string };
 
   // Local branches, pinned first (matching the sidebar), filtered by the query.
@@ -49,8 +50,28 @@
       pinned: repo.isPinned(b),
       branch: b,
     }));
+    // Then branches only on a remote (no local copy yet), below yours.
+    const locals = new Set(repo.branches.filter((b) => !b.isRemote).map((b) => b.shorthand));
+    const remoteOnly = repo.branches
+      .filter((b) => b.isRemote && !b.shorthand.endsWith('/HEAD'))
+      .map((b) => {
+        const slash = b.shorthand.indexOf('/');
+        return {
+          name: b.shorthand,
+          remote: b.shorthand.slice(0, slash + 1),
+          local: b.shorthand.slice(slash + 1),
+        };
+      })
+      .filter((r) => r.local && !locals.has(r.local))
+      .sort((a, b) => a.local.localeCompare(b.local));
+    const remotes = fuzzyFilter(remoteOnly, q, (r) => r.name);
+    for (const r of remotes) out.push({ kind: 'remote', ...r });
     const typed = query.trim();
-    if (typed && !branches.some((b) => b.shorthand === typed)) {
+    if (
+      typed &&
+      !branches.some((b) => b.shorthand === typed) &&
+      !remotes.some((r) => r.local === typed || r.name === typed)
+    ) {
       out.push({ kind: 'create', name: typed });
     }
     return out;
@@ -65,6 +86,9 @@
       rows.some((r) => r.kind === 'branch' && !r.pinned),
   );
   const firstUnpinned = $derived(rows.findIndex((r) => r.kind === 'branch' && !r.pinned));
+  /** Where the remote-only branches start (headed when yours are above). */
+  const firstRemote = $derived(rows.findIndex((r) => r.kind === 'remote'));
+  const remoteHeaded = $derived(firstRemote > 0 && rows[0].kind === 'branch');
 
   /** Pin or unpin a row's branch, keeping the highlight on it as it moves. */
   async function togglePin(row: Row) {
@@ -117,6 +141,7 @@
   async function activate(row: Row) {
     onclose();
     if (row.kind === 'create') await repo.createBranch(row.name, true);
+    else if (row.kind === 'remote') await repo.switchToRemoteBranch(row.name);
     else if (!row.isHead) await repo.checkout(row.name);
   }
 
@@ -169,6 +194,8 @@
           <li class="group" role="presentation">Pinned</li>
         {:else if grouped && i === firstUnpinned}
           <li class="group" role="presentation">Branches</li>
+        {:else if remoteHeaded && i === firstRemote}
+          <li class="group" role="presentation">Remote only</li>
         {/if}
         <li
           id="branch-picker-{i}"
@@ -186,6 +213,11 @@
           {#if row.kind === 'create'}
             <span class="icon"><PlusIcon width={12} height={12} /></span>
             <span class="name">Create branch “{row.name}”</span>
+          {:else if row.kind === 'remote'}
+            <span class="icon"></span>
+            <span class="name" title="Make a local copy of {row.name} and switch to it"
+              ><span class="remote-prefix">{row.remote}</span>{row.local}</span
+            >
           {:else}
             <span class="icon">
               {#if row.isHead}<CheckIcon width={12} height={12} />{/if}
@@ -279,6 +311,9 @@
   .name {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .remote-prefix {
+    color: var(--color-text-faint);
   }
   .name.head {
     font-weight: var(--font-weight-semibold);
