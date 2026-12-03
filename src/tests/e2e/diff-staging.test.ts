@@ -286,4 +286,44 @@ describe('Diff viewer gutter staging', () => {
       prefs.current.diffLongLines = 'wrap';
     });
   });
+
+  describe('Diff viewer line numbers', () => {
+    it('a new or deleted file has one line-number column, not an empty one beside it', () => {
+      const lines = (kind: 'addition' | 'deletion') => ({
+        path: 'src/x.ts',
+        oldPath: null,
+        status: kind === 'addition' ? ('new' as const) : ('deleted' as const),
+        binary: false,
+        hunks: [
+          {
+            header: '@@ @@',
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: 1,
+            lines: [
+              {
+                kind,
+                oldLineno: kind === 'deletion' ? 1 : null,
+                newLineno: kind === 'addition' ? 1 : null,
+                content: 'x\n',
+                staged: false,
+              },
+            ],
+          },
+        ],
+      });
+      const added = render(DiffViewer, { props: { diff: lines('addition') } });
+      let row = added.container.querySelector('.line-row .gutter')!;
+      expect(row).toHaveClass('gutter--new');
+      expect(row.querySelectorAll('.no')).toHaveLength(1);
+      added.unmount();
+      const removed = render(DiffViewer, { props: { diff: lines('deletion') } });
+      row = removed.container.querySelector('.line-row .gutter')!;
+      expect(row).toHaveClass('gutter--old');
+      removed.unmount();
+      const changed = render(DiffViewer, { props: { diff: fileDiff() } });
+      expect(changed.container.querySelector('.line-row .gutter')).toHaveClass('gutter--both');
+    });
+  });
 });

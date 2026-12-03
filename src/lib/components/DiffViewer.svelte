@@ -54,6 +54,13 @@
 
   // Line-number columns are sized to the widest number in this file (digits in
   // the monospace font), not a fixed width, so the gutter stays compact.
+  /** The unified view's line-number columns: a new file has only new line
+   *  numbers and a deleted one only old ones, so it gets the one column
+   *  instead of an empty one beside it. */
+  const unifiedNumbers = $derived<'old' | 'new' | 'both'>(
+    diff?.status === 'new' ? 'new' : diff?.status === 'deleted' ? 'old' : 'both',
+  );
+
   const numberDigits = $derived.by(() => {
     let max = 0;
     for (const h of diff?.hunks ?? []) {
@@ -759,7 +766,7 @@
                     }`}
                     oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                   >
-                    {@render gutter(hi, { line, index: li }, 'both', nk)}
+                    {@render gutter(hi, { line, index: li }, unifiedNumbers, nk)}
                     <td class="line"
                       >{@html highlightLine(line.content.replace(/\n$/, ''), language)}</td
                     >
@@ -780,7 +787,7 @@
             <tr>
               <!-- The same (empty) gutter cells as the rows above, so the
                  column lines continue exactly in line with them. -->
-              {@render gutter(-1, null, view === 'split' ? 'old' : 'both', '')}
+              {@render gutter(-1, null, view === 'split' ? 'old' : unifiedNumbers, '')}
               <td class="line"></td>
               {#if view === 'split'}
                 {@render gutter(-1, null, 'new', '')}
