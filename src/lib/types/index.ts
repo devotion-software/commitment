@@ -93,6 +93,9 @@ export interface BranchStats {
    *  rebase merges; `new`: nothing ever committed on it yet (just created).
    *  Null for the base itself / no base. */
   mergeState: 'merged' | 'squashed' | 'notMerged' | 'new' | null;
+  /** Whether it was squash- or rebase-merged is still being worked out (in
+   *  the background — `checkBranchMerges`); `mergeState` is null until then. */
+  mergeChecking?: boolean;
   /** The ref it was found merged into (`main` or `origin/main`). */
   mergedInto: string | null;
   upstream: string | null;

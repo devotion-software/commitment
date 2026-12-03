@@ -649,10 +649,34 @@ export class RepoStore {
     }
   }
 
-  /** Load per-branch stats (best-effort: a failure leaves the old ones). */
+  /** Load per-branch stats (best-effort: a failure leaves the old ones).
+   *  What's quick comes first; whether branches were squash- or rebase-merged
+   *  (slow on a big repository) is then worked out in the background and the
+   *  stats loaded again. Calls while one is running share it, plus one more
+   *  afterwards so nothing that changed meanwhile is missed. */
   async loadBranchStats(): Promise<void> {
+    if (this.#branchStatsRun) {
+      this.#branchStatsAgain = true;
+      return this.#branchStatsRun;
+    }
+    this.#branchStatsRun = (async () => {
+      do {
+        this.#branchStatsAgain = false;
+        await this.#loadBranchStatsOnce();
+      } while (this.#branchStatsAgain);
+    })().finally(() => (this.#branchStatsRun = null));
+    return this.#branchStatsRun;
+  }
+
+  #branchStatsRun: Promise<void> | null = null;
+  #branchStatsAgain = false;
+
+  async #loadBranchStatsOnce(): Promise<void> {
     try {
-      this.branchStats = await git.branchStats(this.path);
+      this.branchStats = await git.branchStatsQuick(this.path);
+      if (!this.branchStats.some((b) => b.mergeChecking)) return;
+      await git.checkBranchMerges(this.path);
+      this.branchStats = await git.branchStatsQuick(this.path);
     } catch {
       this.branchStats ??= [];
     }

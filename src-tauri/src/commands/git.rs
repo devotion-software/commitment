@@ -372,6 +372,38 @@ pub async fn branch_stats(
     Ok(registry.detached(&path, branch_stats::branch_stats).await?)
 }
 
+/// [`branch_stats`] without waiting on the slow squash / rebase-merge checks:
+/// branches still to check come back with `mergeChecking` set. Call
+/// [`check_branch_merges`] to do them, then this again.
+#[tauri::command]
+pub async fn branch_stats_quick(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+) -> AppResult<Vec<branch_stats::BranchStats>> {
+    Ok(registry
+        .detached(&path, |repo| Ok(branch_stats::branch_stats_quick(repo)?.0))
+        .await?)
+}
+
+/// Do the squash / rebase-merge checks a quick stats call left, a few at a
+/// time; returns how many there were.
+#[tauri::command]
+pub async fn check_branch_merges(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+) -> AppResult<usize> {
+    let pending = registry
+        .detached(&path, |repo| Ok(branch_stats::branch_stats_quick(repo)?.1))
+        .await?;
+    let n = pending.len();
+    if n > 0 {
+        tokio::task::spawn_blocking(move || branch_stats::check_merges(&path, pending))
+            .await
+            .map_err(|e| crate::error::AppError::new("INTERNAL", e.to_string()))?;
+    }
+    Ok(n)
+}
+
 #[tauri::command(async)]
 pub fn create_branch(
     registry: State<RepoRegistry>,

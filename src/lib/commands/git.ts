@@ -184,6 +184,18 @@ export function branchStats(path: string): Promise<BranchStats[]> {
   return invoke<BranchStats[]>('branch_stats', { path });
 }
 
+/** Branch stats from what's already known: branches whose squash / rebase
+ *  merge check hasn't been done yet come back with `mergeChecking`. */
+export function branchStatsQuick(path: string): Promise<BranchStats[]> {
+  return invoke<BranchStats[]>('branch_stats_quick', { path });
+}
+
+/** Do the merge checks `branchStatsQuick` left pending (a few threads, in the
+ *  background); resolves with how many were done. */
+export function checkBranchMerges(path: string): Promise<number> {
+  return invoke<number>('check_branch_merges', { path });
+}
+
 // ── Project overview ──────────────────────────────────────────────────────────
 
 export function projectInfo(path: string): Promise<ProjectInfo> {

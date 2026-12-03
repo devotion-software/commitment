@@ -42,6 +42,9 @@ pub enum MergeState {
     /// (which, being part of the base's history, would otherwise read as
     /// merged).
     New,
+    /// Not known yet (internal: the content check is still to do).
+    #[serde(skip)]
+    Checking,
 }
 /// Authors reported per branch.
 const TOP_AUTHORS: usize = 5;
@@ -75,6 +78,9 @@ pub struct BranchStats {
     pub merge_state: Option<MergeState>,
     /// The ref it was found merged into (`main` or `origin/main`).
     pub merged_into: Option<String>,
+    /// Whether it's squash- or rebase-merged is still being worked out (a
+    /// quick call; `merge_state` is null until then).
+    pub merge_checking: bool,
     /// Tracking branch (e.g. `origin/feature`), when it exists.
     pub upstream: Option<String>,
     /// An upstream is configured but the remote branch no longer exists.
@@ -97,6 +103,51 @@ pub struct BranchStats {
 
 /// Stats for every local branch.
 pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentError> {
+    stats(repo, &mut None)
+}
+
+/// The stats, and the (branch tip, target) content checks still to do.
+pub type QuickStats = (Vec<BranchStats>, Vec<(Oid, Oid)>);
+
+/// [`branch_stats`] without the slow content checks (squash / rebase merges):
+/// a branch whose check hasn't been done yet comes back with `merge_checking`
+/// set and the pairs to check in `pending` — see [`check_merges`].
+pub fn branch_stats_quick(repo: &Repository) -> Result<QuickStats, CommitmentError> {
+    let mut pending = Some(Vec::new());
+    let out = stats(repo, &mut pending)?;
+    Ok((out, pending.unwrap_or_default()))
+}
+
+/// Do the content checks [`branch_stats_quick`] left, a few at a time on
+/// their own threads (each with its own handle on the repository at `path`);
+/// the results are remembered, so the next quick call has them.
+pub fn check_merges(path: &str, pending: Vec<(Oid, Oid)>) {
+    let threads = std::thread::available_parallelism()
+        .map(|n| (n.get() / 2).clamp(1, 4))
+        .unwrap_or(2);
+    let queue = std::sync::Mutex::new(pending);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let Ok(repo) = Repository::open(path) else {
+                    return;
+                };
+                while let Some((tip, target)) = queue.lock().ok().and_then(|mut q| q.pop()) {
+                    CONTENT_MERGED.get_or((tip, target), || {
+                        content_merged(&repo, tip, target).unwrap_or(false)
+                    });
+                }
+            });
+        }
+    });
+}
+
+/// The stats; with `pending`, content checks not yet done are skipped and
+/// collected there instead.
+fn stats(
+    repo: &Repository,
+    pending: &mut Option<Vec<(Oid, Oid)>>,
+) -> Result<Vec<BranchStats>, CommitmentError> {
     let base = base_branch(repo);
     let base_oid = base
         .as_deref()
@@ -166,16 +217,19 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
 
         let (merge_state, merged_into) = match tip {
             Some(t) if !is_base && !merge_targets.is_empty() => {
-                match merge_state(repo, t, &merge_targets) {
+                match merge_state(repo, t, &merge_targets, pending) {
                     Some((MergeState::Merged, _)) if never_committed(repo, &name, t, &upstream) => {
                         (Some(MergeState::New), None)
                     }
+                    Some((MergeState::Checking, _)) => (None, None),
                     Some((state, into)) => (Some(state), Some(into)),
                     None => (Some(MergeState::NotMerged), None),
                 }
             }
             _ => (None, None),
         };
+        let merge_checking =
+            merge_state.is_none() && tip.is_some() && !is_base && !merge_targets.is_empty();
 
         let checkout = checkouts.get(&name);
         out.push(BranchStats {
@@ -193,6 +247,7 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             base_behind,
             merge_state,
             merged_into,
+            merge_checking,
             upstream,
             upstream_gone,
             ahead,
@@ -223,19 +278,23 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
         let tip = branch.get().target();
         let tip_commit = tip.and_then(|oid| repo.find_commit(oid).ok());
         let (base_ahead, base_behind) = match (tip, base_oid) {
-            (Some(a), Some(b)) => match repo.graph_ahead_behind(a, b) {
-                Ok((x, y)) => (Some(x), Some(y)),
-                Err(_) => (None, None),
+            (Some(a), Some(b)) => match ahead_behind(repo, a, b) {
+                Some((x, y)) => (Some(x), Some(y)),
+                None => (None, None),
             },
             _ => (None, None),
         };
         let (merge_state, merged_into) = match tip {
-            Some(t) if !merge_targets.is_empty() => match merge_state(repo, t, &merge_targets) {
-                Some((state, into)) => (Some(state), Some(into)),
-                None => (Some(MergeState::NotMerged), None),
-            },
+            Some(t) if !merge_targets.is_empty() => {
+                match merge_state(repo, t, &merge_targets, pending) {
+                    Some((MergeState::Checking, _)) => (None, None),
+                    Some((state, into)) => (Some(state), Some(into)),
+                    None => (Some(MergeState::NotMerged), None),
+                }
+            }
             _ => (None, None),
         };
+        let merge_checking = merge_state.is_none() && tip.is_some() && !merge_targets.is_empty();
         out.push(BranchStats {
             is_head: false,
             last_commit_time: tip_commit.as_ref().map(|c| c.time().seconds()),
@@ -253,6 +312,7 @@ pub fn branch_stats(repo: &Repository) -> Result<Vec<BranchStats>, CommitmentErr
             base_behind,
             merge_state,
             merged_into,
+            merge_checking,
             upstream: Some(name.clone()),
             upstream_gone: false,
             ahead: None,
@@ -348,25 +408,39 @@ fn never_committed(repo: &Repository, name: &str, tip: Oid, upstream: &Option<St
 /// Tries, per target: ancestry (normal merge), then two content checks that
 /// also catch squash and rebase merges — merging the branch in would change
 /// nothing, or its changes match commits on the target by patch id.
+/// With `pending`, content checks not yet done aren't done here: they're
+/// added to it and the answer is `Checking`.
 fn merge_state(
     repo: &Repository,
     tip: Oid,
     targets: &[(String, Oid)],
+    pending: &mut Option<Vec<(Oid, Oid)>>,
 ) -> Option<(MergeState, String)> {
     for (name, target) in targets {
         if tip == *target || repo.graph_descendant_of(*target, tip).unwrap_or(false) {
             return Some((MergeState::Merged, name.clone()));
         }
     }
+    let mut unknown = false;
     for (name, target) in targets {
-        let merged = CONTENT_MERGED.get_or((tip, *target), || {
-            content_merged(repo, tip, *target).unwrap_or(false)
-        });
+        let merged = match pending {
+            Some(list) => match CONTENT_MERGED.get(&(tip, *target)) {
+                Some(m) => m,
+                None => {
+                    list.push((tip, *target));
+                    unknown = true;
+                    continue;
+                }
+            },
+            None => CONTENT_MERGED.get_or((tip, *target), || {
+                content_merged(repo, tip, *target).unwrap_or(false)
+            }),
+        };
         if merged {
             return Some((MergeState::Squashed, name.clone()));
         }
     }
-    None
+    unknown.then(|| (MergeState::Checking, String::new()))
 }
 
 fn content_merged(repo: &Repository, tip: Oid, target: Oid) -> Result<bool, git2::Error> {
@@ -531,7 +605,7 @@ mod tests {
 
     fn state_of(repo: &Repository, branch: Oid, base: Oid) -> MergeState {
         let targets = vec![("main".to_string(), base)];
-        merge_state(repo, branch, &targets)
+        merge_state(repo, branch, &targets, &mut None)
             .map(|s| s.0)
             .unwrap_or(MergeState::NotMerged)
     }

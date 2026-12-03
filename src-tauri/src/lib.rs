@@ -95,6 +95,8 @@ pub fn run() {
             // Branches
             commands::git::list_branches,
             commands::git::branch_stats,
+            commands::git::branch_stats_quick,
+            commands::git::check_branch_merges,
             commands::git::project_info,
             commands::git::project_line_counts,
             commands::git::project_readme,

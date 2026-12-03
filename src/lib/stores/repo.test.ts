@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { BranchInfo, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
+import type { BranchInfo, BranchStats, FileDiff, RemoteInfo, RepoStatus } from '$lib/types';
 
 // Mock the git command layer so no real IPC happens.
 vi.mock('$lib/commands/git', () => ({
@@ -31,6 +31,8 @@ vi.mock('$lib/commands/git', () => ({
   push: vi.fn(),
   deleteBranch: vi.fn(),
   deleteRemoteBranch: vi.fn(),
+  branchStatsQuick: vi.fn(),
+  checkBranchMerges: vi.fn(),
 }));
 
 vi.mock('$lib/commands/advanced', () => ({
@@ -697,5 +699,37 @@ describe('switch to main', () => {
     repo.status = { ...repo.status, branch: 'main' };
     expect(await repo.switchToMain()).toBe('already');
     expect(checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('branch stats come quickly, then again once the merge checks are done', async () => {
+    vi.clearAllMocks();
+    const repo = new RepoStore('/code/web');
+    const quick = { name: 'feature/x', mergeState: null, mergeChecking: true } as BranchStats;
+    const done = { name: 'feature/x', mergeState: 'squashed', mergeChecking: false } as BranchStats;
+    let finishChecks!: (n: number) => void;
+    mocked.branchStatsQuick.mockResolvedValueOnce([quick]).mockResolvedValueOnce([done]);
+    mocked.checkBranchMerges.mockReturnValue(new Promise((r) => (finishChecks = r)));
+    const load = repo.loadBranchStats();
+    await vi.waitFor(() => expect(repo.branchStats).toEqual([quick]));
+    // A second call while it runs shares it rather than starting its own.
+    const again = repo.loadBranchStats();
+    finishChecks(1);
+    mocked.branchStatsQuick.mockResolvedValue([done]);
+    mocked.checkBranchMerges.mockResolvedValue(0);
+    await Promise.all([load, again]);
+    expect(repo.branchStats).toEqual([done]);
+    // The first check, then one more pass for the call made meanwhile
+    // (nothing left to check, so no second check).
+    expect(mocked.checkBranchMerges).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the merge checks when none are pending', async () => {
+    vi.clearAllMocks();
+    const repo = new RepoStore('/code/web');
+    mocked.branchStatsQuick.mockResolvedValue([
+      { name: 'main', mergeState: null, mergeChecking: false } as BranchStats,
+    ]);
+    await repo.loadBranchStats();
+    expect(mocked.checkBranchMerges).not.toHaveBeenCalled();
   });
 });

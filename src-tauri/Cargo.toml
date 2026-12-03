@@ -45,3 +45,13 @@ fontdb = "0.23"
 
 [dev-dependencies]
 tempfile = "3"
+
+# libgit2 (C) and the crates doing the heavy git / diff work run optimised even
+# in dev builds: unoptimised, reading a big repository's history is several
+# times slower.
+[profile.dev.package.libgit2-sys]
+opt-level = 3
+[profile.dev.package.libz-sys]
+opt-level = 3
+[profile.dev.package.git2]
+opt-level = 3

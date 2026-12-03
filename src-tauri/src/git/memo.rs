@@ -22,6 +22,11 @@ impl<K: Eq + Hash, V: Clone> Memo<K, V> {
         }
     }
 
+    /// The memoised value for `key`, if it has been worked out.
+    pub fn get(&self, key: &K) -> Option<V> {
+        self.map.lock().ok().and_then(|m| m.get(key).cloned())
+    }
+
     /// The memoised value for `key`, computing it with `f` the first time.
     /// (`f` runs without the lock held, so memos can nest.)
     pub fn get_or(&self, key: K, f: impl FnOnce() -> V) -> V {

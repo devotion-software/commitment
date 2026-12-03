@@ -121,6 +121,16 @@ describe('BranchesView', () => {
     expect(names.at(-1)).toBe('feature/gift-cards');
   });
 
+  it('says a branch is being checked while its squash-merge check runs', async () => {
+    const repo = setup();
+    repo.branchStats = repo.branchStats!.map((b) =>
+      b.name === 'spike/apple-pay' ? { ...b, mergeState: null, mergeChecking: true } : b,
+    );
+    await tick();
+    expect(within(row('spike/apple-pay')).getByText('Checking…')).toBeInTheDocument();
+    expect(within(row('fix/cart')).queryByText('Checking…')).toBeNull();
+  });
+
   it('shows the first 50 remote-only branches, the rest on request', async () => {
     const repo = setup();
     repo.branchStats = [

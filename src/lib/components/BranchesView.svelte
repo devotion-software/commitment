@@ -204,12 +204,22 @@
   }
 
   // ── Words ──────────────────────────────────────────────────────────────────
-  type Badge = { label: string; kind: 'current' | 'new' | 'merged' | 'stale' | 'gone' };
+  type Badge = {
+    label: string;
+    kind: 'current' | 'new' | 'merged' | 'checking' | 'stale' | 'gone';
+    title?: string;
+  };
   function badges(b: BranchStats): Badge[] {
     const out: Badge[] = [];
     if (b.isHead) out.push({ label: 'Current', kind: 'current' });
     if (isNew(b)) out.push({ label: 'New', kind: 'new' });
     if (isMerged(b)) out.push({ label: 'Merged', kind: 'merged' });
+    else if (b.mergeChecking)
+      out.push({
+        label: 'Checking…',
+        kind: 'checking',
+        title: 'Checking whether it was squash- or rebase-merged',
+      });
     if (b.upstreamGone) out.push({ label: 'Remote deleted', kind: 'gone' });
     if (isStale(b)) out.push({ label: 'Stale', kind: 'stale' });
     return out;
@@ -884,7 +894,7 @@
           <span class="name-line">
             <span class="name mono">{display(b)}</span>
             {#each badges(b) as badge (badge.kind)}
-              <span class="badge {badge.kind}">{badge.label}</span>
+              <span class="badge {badge.kind}" title={badge.title}>{badge.label}</span>
             {/each}
           </span>
           <span class="last">
@@ -1160,6 +1170,10 @@
   .badge.merged {
     background: var(--color-success-subtle);
     color: var(--color-success-text);
+  }
+  .badge.checking {
+    color: var(--color-text-tertiary);
+    font-weight: var(--font-weight-normal);
   }
   .badge.stale {
     background: var(--color-bg-active);
