@@ -141,13 +141,13 @@
   // ── Selection ──────────────────────────────────────────────────────────────
   const detail = $derived(repo.commitDetail);
   const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.selectedCommit));
-  /** The file whose diff is unfolded (the first, when a commit is chosen). */
+  /** The file whose diff is unfolded. A commit opens with every file folded:
+   *  the list reads as an overview, and a file opens on a click or ] / [. */
   let openFile = $state<string | null>(null);
 
   async function pick(oid: string) {
     openFile = null;
     await repo.selectCommit(oid);
-    openFile = repo.commitDetail?.files[0]?.path ?? null;
   }
 
   // Opening History with nothing chosen (or a commit no longer listed, e.g.
@@ -160,16 +160,14 @@
     untrack(() => void pick(list[0].oid));
   });
 
-  // A commit selected from elsewhere (the Committed card, the palette) opens
-  // its first file too.
+  // Another commit (chosen here or from elsewhere: the Committed card, the
+  // palette) starts with its files folded.
+  let shownOid: string | null = null;
   $effect(() => {
-    const d = detail;
-    if (!d) return;
-    untrack(() => {
-      if (!openFile || !d.files.some((f) => f.path === openFile)) {
-        openFile = d.files[0]?.path ?? null;
-      }
-    });
+    const oid = detail?.info.oid ?? null;
+    if (oid === shownOid) return;
+    shownOid = oid;
+    untrack(() => (openFile = null));
   });
 
   // The open file's diff is fetched when it's opened (a commit can change

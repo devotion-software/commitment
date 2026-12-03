@@ -256,7 +256,7 @@ describe('HistoryView', () => {
     expect(screen.getByText('Uncommitted changes · 1 file')).toBeInTheDocument();
   });
 
-  it('details: status pill, the first file open, and the action grid', async () => {
+  it('details: status pill, every file folded, and the action grid', async () => {
     const repo = setup(1, true);
     repo.unpushed = [{ ...repo.commitDetail!.info, additions: 1, deletions: 0 }];
     await tick();
@@ -265,13 +265,15 @@ describe('HistoryView', () => {
     expect(within(panel).getByText('2 files changed')).toBeInTheDocument();
     // Each file's +/− comes with the list; its lines load when it's opened.
     expect(within(panel).getByText('+3')).toBeInTheDocument();
+    expect(repo.loadCommitFileDiff).not.toHaveBeenCalled();
+    const rows = Array.from(panel.querySelectorAll<HTMLElement>('.file-row'));
+    expect(rows.map((r) => r.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    expect(rows[0]).toHaveTextContent('a.ts');
+    expect(rows[1]).toHaveTextContent('b.ts');
+    // Opening one loads its lines.
+    await fireEvent.click(rows[0]);
     expect(repo.loadCommitFileDiff).toHaveBeenCalledWith('src/a.ts');
     expect(repo.loadCommitFileDiff).not.toHaveBeenCalledWith('src/b.ts');
-    const [first, second] = within(panel)
-      .getAllByRole('button', { expanded: true })
-      .concat(within(panel).getAllByRole('button', { expanded: false }));
-    expect(first).toHaveTextContent('a.ts');
-    expect(second).toHaveTextContent('b.ts');
     for (const name of ['Check out', 'Undo commit', 'Copy to branch…', 'Copy SHA']) {
       expect(within(panel).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
     }
@@ -284,6 +286,7 @@ describe('HistoryView', () => {
     });
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
+    await fireEvent.click(panel.querySelector<HTMLElement>('[data-file-row="src/a.ts"]')!);
     await fireEvent.click(within(panel).getByRole('button', { name: /^File history/ }));
     expect(show).toHaveBeenCalledWith('src/a.ts');
     expect(await screen.findByText('a.ts', { selector: 'b' })).toBeInTheDocument();
@@ -317,8 +320,12 @@ describe('HistoryView', () => {
     expect(document.activeElement).toBe(b);
     await fireEvent.keyDown(b, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(a);
-    // ] opens the next file and focus goes with it.
+    // ] opens the next file (with none open, the first) and focus goes with it.
     await fireEvent.keyDown(a, { key: ']' });
+    await tick();
+    await tick();
+    expect(a).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.keyDown(document.activeElement!, { key: ']' });
     await tick();
     await tick();
     const b2 = panel.querySelector<HTMLElement>('[data-file-row="src/b.ts"]')!;
