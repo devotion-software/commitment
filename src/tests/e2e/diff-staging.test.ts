@@ -3,10 +3,12 @@
  * gutter is the staging control (click, drag, hunk handle), lines carry no
  * separate click-to-select, and discard lives in the right-click menu.
  */
+import { tick } from 'svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import type { DiffViewerActions, FileDiff } from '$lib/types';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
+import { usePreferences } from '$lib/stores/preferences.svelte';
 
 function fileDiff(staged: boolean[] = [false, false, false]): FileDiff {
   return {
@@ -224,5 +226,18 @@ describe('Diff viewer gutter staging', () => {
     const bar = document.querySelector('.hunk-bar') as HTMLElement;
     expect(bar.firstElementChild).toHaveClass('hunk-title');
     expect(bar).toHaveTextContent('@@ -1,3 +1,4 @@');
+  });
+
+  describe('long lines', () => {
+    it('wrap by default, or stay on one line to scroll sideways', async () => {
+      const prefs = usePreferences();
+      const { container } = render(DiffViewer, { props: { diff: fileDiff() } });
+      const viewer = container.querySelector('.diff-viewer')!;
+      expect(viewer).not.toHaveClass('no-wrap');
+      prefs.current.diffLongLines = 'scroll';
+      await tick();
+      expect(viewer).toHaveClass('no-wrap');
+      prefs.current.diffLongLines = 'wrap';
+    });
   });
 });

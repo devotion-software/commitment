@@ -503,6 +503,7 @@
 <div
   class="diff-viewer selectable"
   class:stageable={!!actions}
+  class:no-wrap={prefs.current.diffLongLines === 'scroll'}
   style:--digits={numberDigits}
   role="region"
   aria-label={diff ? `Diff for ${diff.path}` : 'Diff viewer'}
@@ -1111,6 +1112,18 @@
 
   .split .line {
     width: 50%;
+  }
+
+  /* Settings › Diff & editor › Long lines › Scroll sideways: each line stays
+     on one line, and the diff scrolls sideways (the table grows to fit the
+     longest line). */
+  .no-wrap .line {
+    white-space: pre;
+    word-break: normal;
+  }
+  .no-wrap .diff-table {
+    width: max-content;
+    min-width: 100%;
   }
   .split .gutter--new {
     border-left: 1px solid var(--color-border);

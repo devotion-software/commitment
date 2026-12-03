@@ -190,6 +190,7 @@
       prefs.isDefault('autoUpdateCheck') &&
       prefs.isDefault('defaultView') &&
       prefs.isDefault('defaultDiffView') &&
+      prefs.isDefault('diffLongLines') &&
       prefs.isDefault('showCommitGraph') &&
       prefs.isDefault('hideSidebar'),
   );
@@ -201,6 +202,7 @@
     await prefs.reset('autoUpdateCheck');
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
+    await prefs.reset('diffLongLines');
     await prefs.reset('showCommitGraph');
     await prefs.reset('hideSidebar');
   }
@@ -402,6 +404,23 @@
                     { value: 'split', label: 'Split' },
                   ]}
                   onchange={(v) => prefs.set('defaultDiffView', v as 'unified' | 'split')}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Long Lines</span>
+                  <span class="label-hint"
+                    >Wrap them onto further lines, or keep each on one line and scroll sideways</span
+                  >
+                </div>
+                <Select
+                  value={prefs.current.diffLongLines}
+                  aria-label="Long lines"
+                  options={[
+                    { value: 'wrap', label: 'Wrap' },
+                    { value: 'scroll', label: 'Scroll sideways' },
+                  ]}
+                  onchange={(v) => prefs.set('diffLongLines', v as 'wrap' | 'scroll')}
                 />
               </div>
             </div>

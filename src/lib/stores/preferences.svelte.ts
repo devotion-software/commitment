@@ -9,6 +9,8 @@ export interface AppPreferences {
   defaultView: 'changes' | 'history';
   /** How diffs render by default in a freshly opened repository. */
   defaultDiffView: 'unified' | 'split';
+  /** Long diff lines: wrap onto further lines, or run on and scroll sideways. */
+  diffLongLines: 'wrap' | 'scroll';
   /** Reopen the previous workspace on startup. */
   restoreSession: boolean;
   /** Check for a newer signed build automatically at startup. */
@@ -52,6 +54,7 @@ export interface AppPreferences {
 export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultView: 'changes',
   defaultDiffView: 'unified',
+  diffLongLines: 'wrap',
   restoreSession: true,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
