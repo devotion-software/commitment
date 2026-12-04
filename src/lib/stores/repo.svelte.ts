@@ -361,6 +361,9 @@ export class RepoStore {
     kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history' | 'open-file';
     n: number;
   } | null>(null);
+  /** New pull request asked for from the keymap (n), handled by the Pull
+   *  Requests view. Bumped per request. */
+  newPrRequest = $state(0);
   /** Branches' action requests (merge / push-or-publish / open PR), handled
    *  by the Branches view for its selected branch. */
   branchAction = $state<{

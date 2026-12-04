@@ -103,6 +103,12 @@
       rows: [{ keys: ['ArrowUp', 'ArrowDown'], label: 'Browse commits' }],
     },
     {
+      id: 'prs',
+      title: 'Pull requests',
+      regions: [],
+      rows: [{ keys: [bound('new-pull-request')], label: 'New pull request (on its page)' }],
+    },
+    {
       id: 'panels',
       title: 'Jump to a panel',
       regions: [],

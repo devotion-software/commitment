@@ -25,6 +25,7 @@
   import { openInExternalEditor } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
   import { checksSummary } from '$lib/util/checks';
@@ -57,6 +58,7 @@
   const panels = usePanels();
   const accounts = useAccounts();
   const toast = useToast();
+  const kb = useKeybindings();
 
   onMount(() => {
     void accounts.load();
@@ -388,6 +390,15 @@
     else toast.addToast(`Couldn't work out where to open a pull request.`, 'info');
   }
 
+  // n from the keymap — only requests made while this view shows.
+  let lastNewPr = untrack(() => repo.newPrRequest);
+  $effect(() => {
+    const n = repo.newPrRequest;
+    if (n === lastNewPr) return;
+    lastNewPr = n;
+    untrack(newPullRequest);
+  });
+
   // ── Checks ─────────────────────────────────────────────────────────────────
   let rerunning = $state(false);
   async function rerun() {
@@ -511,14 +522,17 @@
             Synced with {forge} {relTime(repo.prSyncedAt)}
           {/if}
         </span>
-        <button
-          class="link"
+        <ActionButton
+          size="md"
           disabled={repo.prLoading}
           onclick={refresh}
-          title="Fetch everything again: the list, checks, reviews and comments">Refresh</button
+          title="Fetch everything again: the list, checks, reviews and comments"
+          >Refresh</ActionButton
         >
         <span class="grow"></span>
-        <ActionButton size="md" onclick={newPullRequest}>New pull request</ActionButton>
+        <ActionButton size="md" chord={kb.chordFor('new-pull-request')} onclick={newPullRequest}
+          >New pull request</ActionButton
+        >
       </div>
 
       {#if repo.prNeedsAccount}

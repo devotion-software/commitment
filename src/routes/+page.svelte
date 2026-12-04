@@ -587,6 +587,10 @@
       if (repo && !showHome && repo.view === 'stashes') repo.stashBranchRequest++;
     },
     'open-pull-request': () => branchAction('open-pr'),
+    'new-pull-request': () => {
+      const repo = activeRepo();
+      if (repo?.view === 'prs') repo.newPrRequest++;
+    },
     'copy-branch-name': () => branchAction('copy-name'),
     'clean-up-branches': async () => {
       const repo = activeRepo();

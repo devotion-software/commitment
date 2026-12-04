@@ -142,6 +142,10 @@ describe('default keymap', () => {
     ).toEqual(['r', 'c', 'h', 'b', 's', 'p']);
   });
 
+  it('starts a new pull request with n', () => {
+    expect(COMMANDS.find((c) => c.id === 'new-pull-request')?.defaultChord).toBe('n');
+  });
+
   it('undoes the last commit with ⌘Z', () => {
     expect(COMMANDS.find((c) => c.id === 'undo-last-commit')?.defaultChord).toBe('Mod+z');
   });

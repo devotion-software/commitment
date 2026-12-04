@@ -300,11 +300,11 @@
             Synced with {forge} {relTime(syncedAt)}{anyActive ? ' · watching' : ''}
           {/if}
         </span>
-        <button
-          class="link"
+        <ActionButton
+          size="md"
           disabled={loading}
           onclick={refreshAll}
-          title="Fetch the runs, jobs and log again">Refresh</button
+          title="Fetch the runs, jobs and log again">Refresh</ActionButton
         >
       </div>
 

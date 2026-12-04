@@ -170,6 +170,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+o',
   },
   {
+    id: 'new-pull-request',
+    label: 'New Pull Request (on the Pull Requests page)',
+    category: 'Pull Requests',
+    defaultChord: 'n',
+  },
+  {
     id: 'new-group',
     label: 'New Repository Group',
     category: 'Repos',
