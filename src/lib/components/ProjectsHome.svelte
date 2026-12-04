@@ -517,19 +517,21 @@
         }
       }}
     />
-    <div class="segmented" role="radiogroup" aria-label="Group by">
-      <span class="seg-label">Group by</span>
-      {#each [{ id: 'groups', label: 'My groups' }, { id: 'folder', label: 'Folder' }, { id: 'none', label: 'None' }] as g (g.id)}
-        <button
-          role="radio"
-          aria-checked={groupBy === g.id}
-          class:on={groupBy === g.id}
-          onclick={() => {
-            groupBy = g.id as GroupBy;
-            remember('repos.groupBy', groupBy);
-          }}>{g.label}</button
-        >
-      {/each}
+    <div class="sort">
+      <span>Group by</span>
+      <div class="segmented" role="radiogroup" aria-label="Group by">
+        {#each [{ id: 'groups', label: 'My groups' }, { id: 'folder', label: 'Folder' }, { id: 'none', label: 'None' }] as g (g.id)}
+          <button
+            role="radio"
+            aria-checked={groupBy === g.id}
+            class:on={groupBy === g.id}
+            onclick={() => {
+              groupBy = g.id as GroupBy;
+              remember('repos.groupBy', groupBy);
+            }}>{g.label}</button
+          >
+        {/each}
+      </div>
     </div>
     <div class="sort">
       <span>Sort</span>
@@ -967,8 +969,7 @@
     border-radius: var(--radius-md);
     background: var(--color-bg-control);
   }
-  .seg-label,
-  .sort span {
+  .sort > span {
     padding: 0 8px;
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
