@@ -1444,12 +1444,19 @@
     -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
   }
+  /* A button too wide to share the row (a narrow panel) drops onto its own
+     line at full width rather than wrapping its words. */
   .merge-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
   }
+  .merge-row > :global(*) {
+    flex: 1 1 auto;
+  }
   .act {
-    flex: 1;
+    flex: 1 1 auto;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     justify-content: center;
