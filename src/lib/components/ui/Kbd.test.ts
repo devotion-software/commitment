@@ -17,4 +17,9 @@ describe('Kbd', () => {
     const o = render(Kbd, { props: { chord: 'Mod+o' } });
     expect(o.container.querySelectorAll('.zero')).toHaveLength(0);
   });
+
+  it('lowers the return arrow so it sits centred', () => {
+    const { container } = render(Kbd, { props: { chord: 'Mod+Enter', single: true } });
+    expect(container.querySelector('.enter')?.textContent).toBe('↵');
+  });
 });

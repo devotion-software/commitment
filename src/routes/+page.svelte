@@ -603,7 +603,15 @@
     },
     'force-push': () => void remoteAction('force-push'),
     pull: () => void remoteAction('pull'),
+    'clone-repo': () => (cloneOpen = true),
+    'fetch-all-repos': () => {
+      if (showHome || !tabs.active) projectsHome?.fetchAll();
+    },
     fetch: () => {
+      if ((showHome && homePage === 'repos') || !tabs.active) {
+        projectsHome?.fetchSelected();
+        return;
+      }
       const repo = activeRepo();
       if (repo && repo.remotes.length) void repo.fetch(repo.syncRemote);
     },

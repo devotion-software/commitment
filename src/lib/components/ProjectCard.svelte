@@ -21,6 +21,9 @@
     onOpen,
     onMenu,
     onReadme,
+    fetching = false,
+    fetchChord = null,
+    onFetch,
   }: {
     project: RecentRepo;
     /** The repository open behind the page. */
@@ -31,6 +34,11 @@
     onOpen: () => void;
     onMenu: (_e: MouseEvent) => void;
     onReadme: () => void;
+    /** Its remotes are being fetched. */
+    fetching?: boolean;
+    /** Fetch's shortcut, shown while the card is selected. */
+    fetchChord?: string | null;
+    onFetch?: () => void;
   } = $props();
 
   const store = useProjectInfo();
@@ -196,6 +204,17 @@
     >
       README <Kbd single chord="Space" />
     </button>
+    {#if onFetch && (!i || i.remotes.length)}
+      <button
+        class="btn"
+        disabled={fetching}
+        title="Fetch its remotes, to see what's new"
+        onclick={(e) => (stop(e), onFetch())}
+      >
+        {fetching ? 'Fetching…' : 'Fetch'}
+        {#if selected && fetchChord}<Kbd single chord={fetchChord} />{/if}
+      </button>
+    {/if}
     <button class="btn" onclick={(e) => (stop(e), revealPath(project.path))}>Show in Finder</button>
     <span class="grow"></span>
     <button
@@ -436,6 +455,11 @@
     transition:
       background-color var(--duration-state) var(--ease-out),
       transform var(--duration-state) var(--ease-out);
+  }
+  /* The selected card's accent tint is close to the buttons' own colour:
+     outline them in the accent so they still read as buttons. */
+  .card[aria-current='true'] .btn:not(.primary) {
+    border-color: var(--color-accent-border);
   }
   .btn:hover:not(:disabled) {
     background: var(--color-bg-hover);

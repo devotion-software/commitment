@@ -1,4 +1,4 @@
-import { projectInfo, projectLineCounts } from '$lib/commands/git';
+import { fetch as gitFetch, projectInfo, projectLineCounts } from '$lib/commands/git';
 import type { LineCounts, ProjectInfo } from '$lib/types';
 
 /** One cached fetch: the last value, the last error, and whether one is running. */
@@ -23,6 +23,8 @@ function errorText(e: unknown): string {
 export class ProjectInfoStore {
   info = $state<Record<string, Loadable<ProjectInfo>>>({});
   lines = $state<Record<string, Loadable<LineCounts>>>({});
+  /** Repositories being fetched from the Repos page. */
+  fetching = $state<Record<string, boolean>>({});
   /** What the line counts were taken at (HEAD + uncommitted file count). */
   private linesKey: Record<string, string> = {};
 
@@ -60,6 +62,45 @@ export class ProjectInfoStore {
       }
     };
     for (let i = 0; i < Math.min(3, queue.length); i += 1) void worker();
+  }
+
+  /** Fetch every remote of the repository at `path` (without opening it),
+   *  then refresh its overview. Resolves to an error message, or null. A
+   *  repository with no remotes has nothing to fetch: null. */
+  async fetchRepo(path: string): Promise<string | null> {
+    if (this.fetching[path]) return null;
+    this.fetching[path] = true;
+    try {
+      if (!this.info[path]?.value) await this.loadInfo(path);
+      const remotes = this.info[path]?.value?.remotes ?? [];
+      let failed: string | null = null;
+      for (const r of remotes) {
+        try {
+          await gitFetch(path, r.name);
+        } catch (e) {
+          failed ??= `${r.name}: ${errorText(e)}`;
+        }
+      }
+      await this.loadInfo(path);
+      return failed;
+    } finally {
+      this.fetching[path] = false;
+    }
+  }
+
+  /** Fetch several repositories, a few at a time. Resolves to the ones that
+   *  failed, with why. */
+  async fetchRepos(paths: string[]): Promise<{ path: string; message: string }[]> {
+    const queue = [...paths];
+    const failed: { path: string; message: string }[] = [];
+    const worker = async () => {
+      for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+        const message = await this.fetchRepo(p);
+        if (message) failed.push({ path: p, message });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+    return failed;
   }
 
   private async fetch<T>(

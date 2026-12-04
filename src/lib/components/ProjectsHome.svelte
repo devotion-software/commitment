@@ -26,6 +26,7 @@
   import ProjectCard from '$lib/components/ProjectCard.svelte';
   import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
   import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -58,6 +59,7 @@
   const projects = useProjects();
   const kb = useKeybindings();
   const projectInfo = useProjectInfo();
+  const toast = useToast();
 
   // ── Remembered choices ─────────────────────────────────────────────────────
   type GroupBy = 'groups' | 'folder' | 'none';
@@ -446,6 +448,42 @@
     cardMenu = null;
     groupMenu = { x: e.clientX, y: e.clientY, section };
   }
+  // ── Fetch ──────────────────────────────────────────────────────────────────
+  const fetchingAny = $derived(Object.values(projectInfo.fetching).some(Boolean));
+
+  /** Fetch these repositories' remotes, then say how it went. */
+  async function fetchPaths(paths: string[], what: string) {
+    if (!paths.length) return;
+    const failed = await projectInfo.fetchRepos(paths);
+    if (!failed.length) {
+      toast.addToast(`Fetched ${what}.`, 'success', 2500);
+      return;
+    }
+    const name = (p: string) => projects.projects.find((x) => x.path === p)?.name ?? p;
+    const first = `${name(failed[0].path)} (${failed[0].message})`;
+    const more = failed.length > 1 ? ` and ${plural(failed.length - 1, 'other')}` : '';
+    toast.addToast(`Couldn't fetch ${first}${more}.`, 'error', 6000);
+  }
+  /** Fetch every repository (⌘⌥⇧↓). */
+  export function fetchAll() {
+    void fetchPaths(
+      projects.projects.map((p) => p.path),
+      plural(projects.projects.length, 'repository', 'repositories'),
+    );
+  }
+  /** Fetch the selected repository (⌘⌥↓, as in a repository). */
+  export function fetchSelected() {
+    if (current) void fetchPaths([current.path], current.name);
+  }
+  function fetchSection(s: Section) {
+    void fetchPaths(
+      s.projects.map((p) => p.path),
+      s.title
+        ? `everything in ${s.title}`
+        : plural(s.projects.length, 'repository', 'repositories'),
+    );
+  }
+
   /** Move to group (⌘G): the card's menu, opened at the selected card. */
   export function moveSelectedToGroup() {
     if (!current) return;
@@ -481,13 +519,13 @@
     <span class="count">{projects.projects.length}</span>
     <span class="grow"></span>
     {#if onMyPullRequests}
-      <button class="btn ghost" onclick={onMyPullRequests}>
+      <button class="btn" onclick={onMyPullRequests}>
         My pull requests
         <Kbd single chord={kb.chordFor('my-pull-requests')} />
       </button>
     {/if}
     {#if onBack && backName}
-      <button class="btn ghost" onclick={onBack}>
+      <button class="btn" onclick={onBack}>
         Back to {backName}
         <Kbd single chord="Escape" />
       </button>
@@ -550,9 +588,23 @@
       />
     </div>
     <span class="grow"></span>
-    <button class="btn" onclick={newGroup}>New group</button>
-    <button class="btn" onclick={onClone}>Clone…</button>
-    <button class="btn primary" onclick={onAddRepo}>Add local folder…</button>
+    <button
+      class="btn"
+      disabled={fetchingAny || !projects.projects.length}
+      title="Fetch every repository's remotes, to see what's new"
+      onclick={fetchAll}
+      >{fetchingAny ? 'Fetching…' : 'Fetch all'}
+      <Kbd single chord={kb.chordFor('fetch-all-repos')} /></button
+    >
+    <button class="btn" onclick={newGroup}
+      >New group <Kbd single chord={kb.chordFor('new-group')} /></button
+    >
+    <button class="btn" onclick={onClone}
+      >Clone… <Kbd single chord={kb.chordFor('clone-repo')} /></button
+    >
+    <button class="btn primary" onclick={onAddRepo}
+      >Add local folder… <Kbd single chord={kb.chordFor('open-repo')} /></button
+    >
     <button
       class="btn icon"
       aria-label="More ways to add a repository"
@@ -649,6 +701,15 @@
               {summary(section.projects)}
             </span>
             <span class="rule"></span>
+            {#if section.projects.length}
+              {@const busy = section.projects.some((p) => projectInfo.fetching[p.path])}
+              <button
+                class="more fetch"
+                disabled={busy}
+                title={`Fetch the ${plural(section.projects.length, 'repo')} in ${section.title}`}
+                onclick={() => fetchSection(section)}>{busy ? 'Fetching…' : 'Fetch'}</button
+              >
+            {/if}
             <button
               class="more"
               aria-label={`Options for ${section.title}`}
@@ -695,6 +756,9 @@
                   onOpen={() => activate(project.path)}
                   onMenu={(e) => openCardMenu(e, project)}
                   onReadme={() => (readmeFor = project)}
+                  fetching={!!projectInfo.fetching[project.path]}
+                  fetchChord={kb.chordFor('fetch')}
+                  onFetch={() => void fetchPaths([project.path], project.name)}
                 />
               </div>
             {:else}
@@ -715,6 +779,7 @@
       <span><Kbd single chord="Enter" /> Open</span>
       <span><Kbd single chord="Space" /> README</span>
       <span><Kbd single chord="Mod+g" /> Move to group</span>
+      <span><Kbd single chord={kb.chordFor('fetch')} /> Fetch</span>
       <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
       {#if groupBy === 'groups'}
         <span
@@ -760,6 +825,13 @@
         void projectInfo.loadLines(p.path, true);
         cardMenu = null;
       }}>Refresh details and line counts</CtxItem
+    >
+    <CtxItem
+      disabled={!!projectInfo.fetching[p.path]}
+      onclick={() => {
+        void fetchPaths([p.path], p.name);
+        cardMenu = null;
+      }}>Fetch</CtxItem
     >
     <CtxSep />
     <CtxItem
@@ -848,6 +920,13 @@
         {/each}
       </CtxSubmenuItem>
     {/if}
+    <CtxItem
+      disabled={!s.projects.length}
+      onclick={() => {
+        fetchSection(s);
+        groupMenu = null;
+      }}>Fetch these repos</CtxItem
+    >
     <CtxItem
       onclick={() => {
         setCollapsed(s.key, isOpen(s));
@@ -1020,14 +1099,6 @@
     padding: 0 10px;
     color: var(--color-text-secondary);
   }
-  .btn.ghost {
-    border-color: transparent;
-    background: transparent;
-    color: var(--color-text-secondary);
-  }
-  .btn.ghost:hover {
-    background: var(--color-bg-hover);
-  }
   .btn.primary {
     border-color: var(--color-accent);
     background: var(--color-accent);
@@ -1036,6 +1107,15 @@
   }
   .btn.primary:hover {
     background: var(--color-accent-hover);
+  }
+  .btn.primary :global(kbd) {
+    background: var(--color-accent-press);
+    border-color: var(--color-accent-press);
+    color: var(--color-text-on-accent);
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   .empty {
     padding: var(--spacing-6) 0;
@@ -1085,8 +1165,15 @@
     border-radius: var(--radius-sm);
     color: var(--color-text-muted);
   }
+  .more.fetch {
+    padding: 0 8px;
+    font-size: var(--font-size-xs);
+  }
+  .more:disabled {
+    opacity: 0.6;
+  }
   .collapse:hover,
-  .more:hover {
+  .more:hover:not(:disabled) {
     background: var(--color-bg-hover);
     color: var(--color-text-primary);
   }

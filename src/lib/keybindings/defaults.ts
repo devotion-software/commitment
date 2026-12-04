@@ -176,6 +176,18 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'n',
   },
   {
+    id: 'clone-repo',
+    label: 'Clone Repository…',
+    category: 'General',
+    defaultChord: 'Mod+Alt+o',
+  },
+  {
+    id: 'fetch-all-repos',
+    label: 'Fetch Every Repository (Repos page)',
+    category: 'Repos',
+    defaultChord: 'Mod+Alt+Shift+ArrowDown',
+  },
+  {
     id: 'new-group',
     label: 'New Repository Group',
     category: 'Repos',

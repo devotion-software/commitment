@@ -142,6 +142,12 @@ describe('default keymap', () => {
     ).toEqual(['r', 'c', 'h', 'b', 's', 'p']);
   });
 
+  it('clones with ⌘⌥O and fetches every repo with ⌘⌥⇧↓', () => {
+    const chord = (id: string) => COMMANDS.find((c) => c.id === id)?.defaultChord;
+    expect(chord('clone-repo')).toBe('Mod+Alt+o');
+    expect(chord('fetch-all-repos')).toBe('Mod+Alt+Shift+ArrowDown');
+  });
+
   it('starts a new pull request with n', () => {
     expect(COMMANDS.find((c) => c.id === 'new-pull-request')?.defaultChord).toBe('n');
   });

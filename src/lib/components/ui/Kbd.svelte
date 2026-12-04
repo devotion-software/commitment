@@ -19,10 +19,12 @@
   const keys = $derived(chordKeys(chord));
 </script>
 
-<!-- A key's label, with every 0 slashed so it can't be read as O. -->
+<!-- A key's label, with every 0 slashed so it can't be read as O, and ↵
+     (which fonts draw up near the cap height) lowered to sit centred. -->
 {#snippet label(text: string)}
-  {#each text.split(/(0)/) as part, i (i)}
-    {#if part === '0'}<span class="zero">0</span>{:else}{part}{/if}
+  {#each text.split(/(0|↵)/) as part, i (i)}
+    {#if part === '0'}<span class="zero">0</span>{:else if part === '↵'}<span class="enter">↵</span
+      >{:else}{part}{/if}
   {/each}
 {/snippet}
 
@@ -79,6 +81,11 @@
     width: 1px;
     background: currentColor;
     transform: translateX(-50%) rotate(28deg);
+  }
+
+  .enter {
+    position: relative;
+    top: 0.14em;
   }
 
   .kbd--md kbd {
