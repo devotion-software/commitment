@@ -216,6 +216,22 @@ describe('BranchPicker', () => {
     );
   });
 
+  it('unpinned branches are ordered by when you last checked them out', () => {
+    const repo = repoWith(status());
+    repo.branches = [
+      branch('main', true),
+      { ...branch('alpha'), lastCheckout: 100 },
+      { ...branch('beta'), lastCheckout: 300 },
+      branch('aaa-never'),
+      { ...branch('gamma'), lastCheckout: 200 },
+    ];
+    render(BranchPicker, {
+      props: { repo, anchor: undefined, open: true, onclose: vi.fn() },
+    });
+    const names = screen.getAllByRole('option').map((o) => o.textContent?.trim().split(/\s/)[0]);
+    expect(names.slice(0, 5)).toEqual(['main', 'beta', 'gamma', 'alpha', 'aaa-never']);
+  });
+
   it('arrows move the highlight', async () => {
     const { checkout, input } = setup();
     await fireEvent.keyDown(input, { key: 'ArrowDown' });

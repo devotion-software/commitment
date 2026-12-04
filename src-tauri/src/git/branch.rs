@@ -1,13 +1,38 @@
 //! Branch listing and lifecycle: create, checkout, delete, rename.
 
+use std::collections::HashMap;
+
 use git2::build::CheckoutBuilder;
 use git2::{BranchType, Repository};
 
 use super::dto::BranchInfo;
 use crate::error::CommitmentError;
 
+/// When each branch was last checked out (unix seconds), read from HEAD's
+/// reflog ("checkout: moving from a to b"). Newest entry per branch wins.
+pub fn last_checkouts(repo: &Repository) -> HashMap<String, i64> {
+    let mut out = HashMap::new();
+    let Ok(reflog) = repo.reflog("HEAD") else {
+        return out;
+    };
+    // Entries run newest first.
+    for entry in reflog.iter() {
+        let Some(msg) = entry.message() else { continue };
+        let Some(rest) = msg.strip_prefix("checkout: moving from ") else {
+            continue;
+        };
+        let Some((_, to)) = rest.rsplit_once(" to ") else {
+            continue;
+        };
+        out.entry(to.trim().to_string())
+            .or_insert_with(|| entry.committer().when().seconds());
+    }
+    out
+}
+
 /// List local and remote-tracking branches.
 pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, CommitmentError> {
+    let checkouts = last_checkouts(repo);
     let mut out = Vec::new();
     for kind in [BranchType::Local, BranchType::Remote] {
         for item in repo.branches(Some(kind))? {
@@ -33,6 +58,11 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>, CommitmentErr
                 is_remote,
                 upstream,
                 target_oid: branch.get().target().map(|o| o.to_string()),
+                last_checkout: if is_remote {
+                    None
+                } else {
+                    checkouts.get(&name).copied()
+                },
             });
         }
     }
@@ -63,6 +93,7 @@ pub fn create_branch(
         is_remote: false,
         upstream: None,
         target_oid: branch.get().target().map(|o| o.to_string()),
+        last_checkout: None,
     })
 }
 
@@ -138,6 +169,44 @@ mod tests {
         checkout_branch(&repo, "feature").unwrap();
         let (branch, _) = current_branch(&repo).unwrap();
         assert_eq!(branch.as_deref(), Some("feature"));
+    }
+
+    #[test]
+    fn branches_know_when_they_were_last_checked_out() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a", "x", "init");
+        create_branch(&repo, "feature", None).unwrap();
+        create_branch(&repo, "untouched", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+
+        let branches = list_branches(&repo).unwrap();
+        let at = |n: &str| branches.iter().find(|b| b.name == n).unwrap().last_checkout;
+        assert!(at("feature").is_some());
+        assert_eq!(at("untouched"), None);
+    }
+
+    #[test]
+    fn the_newest_checkout_of_a_branch_wins() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oid = git2::Oid::from_str(&commit_file(&repo, "a", "x", "init")).unwrap();
+        let mut reflog = repo.reflog("HEAD").unwrap();
+        for (secs, msg) in [
+            (100, "checkout: moving from main to a"),
+            (200, "checkout: moving from a to b"),
+            (300, "checkout: moving from b to a"),
+            (400, "commit: not a checkout"),
+        ] {
+            let sig = git2::Signature::new("t", "t@t", &git2::Time::new(secs, 0)).unwrap();
+            reflog.append(oid, &sig, Some(msg)).unwrap();
+        }
+        reflog.write().unwrap();
+
+        let map = last_checkouts(&repo);
+        assert_eq!(map.get("a"), Some(&300));
+        assert_eq!(map.get("b"), Some(&200));
+        assert_eq!(map.get("main"), None);
     }
 
     #[test]

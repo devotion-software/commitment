@@ -74,6 +74,10 @@ export interface BranchInfo {
   isRemote: boolean;
   upstream: string | null;
   targetOid: string | null;
+  /** When you last checked it out here (unix seconds, from HEAD's reflog);
+   *  null for remote branches and ones never checked out. Optional so older
+   *  fixtures still type-check. */
+  lastCheckout?: number | null;
 }
 
 /** Per-branch stats for the Branches view. */

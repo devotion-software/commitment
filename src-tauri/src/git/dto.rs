@@ -52,6 +52,10 @@ pub struct BranchInfo {
     pub is_remote: bool,
     pub upstream: Option<String>,
     pub target_oid: Option<String>,
+    /// When you last checked the branch out here (unix seconds), from HEAD's
+    /// reflog. None for remote branches and ones never checked out (or whose
+    /// checkout has aged out of the reflog).
+    pub last_checkout: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

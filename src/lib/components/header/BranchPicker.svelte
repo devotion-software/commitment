@@ -33,14 +33,22 @@
     | { kind: 'remote'; name: string; remote: string; local: string }
     | { kind: 'create'; name: string };
 
-  // Local branches, pinned first (matching the sidebar), filtered by the query.
+  // Local branches, pinned first (matching the sidebar), the rest by when you
+  // last checked them out (never-checked-out ones after, by name), filtered
+  // by the query.
   // When the query names a branch that doesn't exist, offer to create it — the
   // GitHub Desktop flow of "type a name, press Enter".
   const rows = $derived.by<Row[]>(() => {
     const q = query.trim().toLowerCase();
     const pinnedFirst = repo.branches
       .filter((b) => !b.isRemote)
-      .sort((a, b) => Number(repo.isPinned(b)) - Number(repo.isPinned(a)));
+      .sort((a, b) => {
+        const pinned = Number(repo.isPinned(b)) - Number(repo.isPinned(a));
+        if (pinned || repo.isPinned(a)) return pinned;
+        return (
+          (b.lastCheckout ?? 0) - (a.lastCheckout ?? 0) || a.shorthand.localeCompare(b.shorthand)
+        );
+      });
     // Fuzzy: best matches first while typing.
     const branches = fuzzyFilter(pinnedFirst, q, (b) => b.shorthand);
     const out: Row[] = branches.map((b) => ({
