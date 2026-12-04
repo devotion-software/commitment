@@ -10,6 +10,7 @@ pub mod bitbucket;
 pub mod diff;
 pub mod github;
 pub mod gitlab;
+pub mod repos;
 
 use async_trait::async_trait;
 use serde::Serialize;

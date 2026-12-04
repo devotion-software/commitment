@@ -109,3 +109,23 @@ export function createPr(
 export function myPullRequests(): Promise<MyPullRequests> {
   return invoke<MyPullRequests>('my_pull_requests');
 }
+
+/** A repository on a forge that one of your accounts can reach. */
+export interface RemoteRepo {
+  /** User, organisation, group (`group/sub`) or workspace. */
+  owner: string;
+  name: string;
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  httpsUrl: string;
+  sshUrl: string;
+  webUrl: string;
+  /** ISO-8601 time of its last push / activity. */
+  updatedAt: string | null;
+}
+
+/** Every repository the account can reach, most recently active first. */
+export function listAccountRepos(accountId: string): Promise<RemoteRepo[]> {
+  return invoke<RemoteRepo[]>('list_account_repos', { accountId });
+}

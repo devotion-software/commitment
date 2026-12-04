@@ -466,3 +466,22 @@ mod my_prs_tests {
         assert!(!is_me("", ""));
     }
 }
+
+/// The repositories a linked account can reach on its forge, most recently
+/// active first — for picking one to clone.
+#[tauri::command]
+pub async fn list_account_repos(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    account_id: String,
+) -> AppResult<Vec<crate::forge::repos::RemoteRepo>> {
+    let list = config.list_accounts().await?;
+    let account = list
+        .iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| AppError::new("NO_ACCOUNT", "that account isn't linked any more"))?;
+    let token = crate::credentials::tokens::access_token(keychain.inner(), account)
+        .await?
+        .ok_or_else(|| AppError::new("NO_TOKEN", "no sign-in stored for this account"))?;
+    Ok(crate::forge::repos::list_repos(account.provider, &account.host, &token).await?)
+}

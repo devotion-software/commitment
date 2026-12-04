@@ -10,6 +10,8 @@
   import AppearancePanel from '$lib/components/settings/AppearancePanel.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
+  import ActionButton from '$lib/components/ui/ActionButton.svelte';
+  import { open as openDirDialog } from '@tauri-apps/plugin-dialog';
   import { displayChord } from '$lib/keybindings/keymap';
   import KeybindingsPanel from '$lib/components/settings/KeybindingsPanel.svelte';
   import AccountsPanel from '$lib/components/settings/AccountsPanel.svelte';
@@ -192,7 +194,9 @@
       prefs.isDefault('defaultDiffView') &&
       prefs.isDefault('diffLongLines') &&
       prefs.isDefault('showCommitGraph') &&
-      prefs.isDefault('hideSidebar'),
+      prefs.isDefault('hideSidebar') &&
+      prefs.isDefault('cloneLocation') &&
+      prefs.isDefault('cloneProtocol'),
   );
   const keyboardIsDefault = $derived(Object.keys(kb.overrides).length === 0);
 
@@ -205,6 +209,17 @@
     await prefs.reset('diffLongLines');
     await prefs.reset('showCommitGraph');
     await prefs.reset('hideSidebar');
+    await prefs.reset('cloneLocation');
+    await prefs.reset('cloneProtocol');
+  }
+
+  async function pickCloneLocation() {
+    const picked = await openDirDialog({
+      directory: true,
+      multiple: false,
+      title: 'Default Location for Clones',
+    });
+    if (typeof picked === 'string') await prefs.set('cloneLocation', picked);
   }
 
   function close() {
@@ -380,6 +395,43 @@
                   aria-label="Show Commit Graph"
                   checked={prefs.current.showCommitGraph}
                   onchange={(c) => prefs.set('showCommitGraph', c)}
+                />
+              </div>
+            </div>
+            <h4 class="subsection-title">Cloning</h4>
+            <div class="setting-group">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Default Location</span>
+                  <span class="label-hint" title={prefs.current.cloneLocation || undefined}
+                    >{prefs.current.cloneLocation
+                      ? `New clones go into ${prefs.current.cloneLocation}`
+                      : 'The folder new clones go into; until it’s set you choose each time'}</span
+                  >
+                </div>
+                <div class="inline-actions">
+                  {#if prefs.current.cloneLocation}
+                    <ActionButton onclick={() => prefs.reset('cloneLocation')}>Clear</ActionButton>
+                  {/if}
+                  <ActionButton onclick={pickCloneLocation}>Choose…</ActionButton>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Clone With</span>
+                  <span class="label-hint"
+                    >The URL used for a repository you pick from your accounts: HTTPS signs in with
+                    the account, SSH with your SSH key</span
+                  >
+                </div>
+                <Select
+                  value={prefs.current.cloneProtocol}
+                  aria-label="Clone with"
+                  options={[
+                    { value: 'https', label: 'HTTPS' },
+                    { value: 'ssh', label: 'SSH' },
+                  ]}
+                  onchange={(v) => prefs.set('cloneProtocol', v as 'https' | 'ssh')}
                 />
               </div>
             </div>
@@ -709,6 +761,7 @@
   .label-hint {
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .action-btn {
@@ -749,5 +802,10 @@
     color: var(--color-text-secondary);
     margin-bottom: var(--spacing-2);
     font-family: var(--font-family-mono);
+  }
+  .inline-actions {
+    display: flex;
+    gap: var(--spacing-2);
+    flex-shrink: 0;
   }
 </style>

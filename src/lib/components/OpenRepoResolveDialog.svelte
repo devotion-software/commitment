@@ -87,10 +87,12 @@
     width: min(520px, 92vw);
     display: flex;
     flex-direction: column;
-    background: var(--color-bg-primary);
-    border: 1px solid var(--color-border);
+    background: var(--color-bg-overlay);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-overlay);
   }
 
   .dialog-header {

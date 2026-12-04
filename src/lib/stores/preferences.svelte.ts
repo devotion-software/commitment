@@ -21,6 +21,10 @@ export interface AppPreferences {
   showCommitGraph: boolean;
   /** Hide the views sidebar altogether (views stay on ⌘1–5 and the palette). */
   hideSidebar: boolean;
+  /** Folder new clones go into (empty: ask each time). */
+  cloneLocation: string;
+  /** Which URL a repository picked from your accounts is cloned with. */
+  cloneProtocol: 'https' | 'ssh';
 
   // ── Appearance (SPEC §9) — applied as data-* attributes on <html> by
   //    src/lib/appearance.ts; the theme itself lives in the theme store.
@@ -64,6 +68,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   confirmBeforeDiscard: true,
   showCommitGraph: true,
   hideSidebar: false,
+  cloneLocation: '',
+  cloneProtocol: 'https',
   accent: 'blue',
   customAccent: '#6ea8fe',
   uiFont: 'inter',
