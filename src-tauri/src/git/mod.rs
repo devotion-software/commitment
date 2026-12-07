@@ -178,6 +178,7 @@ impl RepoRegistry {
         let repo = handle
             .lock()
             .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
+        reload_index(&repo);
         f(&repo)
     }
 
@@ -228,7 +229,19 @@ impl RepoRegistry {
         let mut repo = handle
             .lock()
             .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
+        reload_index(&repo);
         f(&mut repo)
+    }
+}
+
+/// libgit2 caches a handle's index in memory and doesn't re-read it when
+/// another handle (a `detached` pull, checkout, stash…) or the git CLI rewrites
+/// `.git/index`, so status would diff the new HEAD against the old index and
+/// show every pulled file as half-staged. Re-read it if it changed on disk
+/// (a cheap stat when it hasn't).
+fn reload_index(repo: &Repository) {
+    if let Ok(mut index) = repo.index() {
+        let _ = index.read(false);
     }
 }
 
@@ -245,6 +258,25 @@ mod tests {
         let key2 = reg.open(&path).unwrap();
         assert_eq!(key1, key2);
         assert_eq!(reg.len(), 1);
+    }
+
+    #[test]
+    fn status_sees_an_index_rewritten_by_another_handle() {
+        use crate::git::test_support::commit_file;
+        let (_tmp, path) = init_repo();
+        let reg = RepoRegistry::new();
+        reg.open(&path).unwrap();
+        let other = Repository::open(&path).unwrap();
+        commit_file(&other, "a.txt", "one\n", "first");
+        // Prime the registry's cached index, then move HEAD on in another handle.
+        reg.with_repo(&path, crate::git::status::get_status)
+            .unwrap();
+        commit_file(&other, "b.txt", "two\n", "second");
+        let status = reg
+            .with_repo(&path, crate::git::status::get_status)
+            .unwrap();
+        assert!(status.staged.is_empty(), "{:?}", status.staged);
+        assert!(status.unstaged.is_empty(), "{:?}", status.unstaged);
     }
 
     #[test]

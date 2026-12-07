@@ -160,10 +160,14 @@ pub fn run_rebase(
 
     // Move the branch to the rebased tip and update the working tree.
     let new_tip = tip.id();
+    // Safe checkout first: uncommitted edits to files the rebase doesn't touch
+    // stay, and if one would be overwritten nothing moves.
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_tree(tip.as_object(), Some(&mut opts))
+        .map_err(super::branch_actions::refuse_on_conflict)?;
     let mut reference = repo.find_reference(&branch_ref)?;
     reference.set_target(new_tip, "rebase")?;
-    repo.set_head(&branch_ref)?;
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))?;
 
     Ok(RebaseResult {
         new_tip: new_tip.to_string(),
@@ -239,6 +243,58 @@ mod tests {
         assert_eq!(count_since(&repo, &c1), 2);
         assert!(repo.workdir().unwrap().join("b.txt").exists());
         assert!(repo.workdir().unwrap().join("c.txt").exists());
+    }
+
+    #[test]
+    fn rebase_keeps_uncommitted_changes() {
+        let (_tmp, repo, c1, c2, c3) = setup();
+        let root = repo.workdir().unwrap().to_path_buf();
+        std::fs::write(root.join("a.txt"), "my edit\n").unwrap();
+        let todos = vec![
+            RebaseTodo {
+                oid: c2,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Pick,
+                message: None,
+            },
+        ];
+        run_rebase(&repo, &c1, &todos).unwrap();
+        assert!(!root.join("b.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "my edit\n"
+        );
+    }
+
+    #[test]
+    fn rebase_refuses_to_overwrite_an_edited_file() {
+        let (_tmp, repo, c1, c2, c3) = setup();
+        let root = repo.workdir().unwrap().to_path_buf();
+        let before = repo.head().unwrap().target().unwrap();
+        std::fs::write(root.join("b.txt"), "my edit\n").unwrap();
+        let todos = vec![
+            RebaseTodo {
+                oid: c2,
+                action: RebaseAction::Drop,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Pick,
+                message: None,
+            },
+        ];
+        let err = run_rebase(&repo, &c1, &todos).unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)));
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.txt")).unwrap(),
+            "my edit\n"
+        );
     }
 
     #[test]

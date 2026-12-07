@@ -99,7 +99,7 @@ pub fn merge_into_head(repo: &Repository, branch: &str) -> Result<PullOutcome, C
     Ok(PullOutcome::Merged)
 }
 
-fn refuse_on_conflict(e: git2::Error) -> CommitmentError {
+pub(crate) fn refuse_on_conflict(e: git2::Error) -> CommitmentError {
     if e.code() == git2::ErrorCode::Conflict {
         CommitmentError::Refused(
             "Your uncommitted changes would be overwritten. Commit or stash them first.".into(),

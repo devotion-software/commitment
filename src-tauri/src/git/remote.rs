@@ -453,11 +453,17 @@ fn fast_forward(
     branch_name: &str,
     target: &AnnotatedCommit,
 ) -> Result<(), CommitmentError> {
+    // Update the working tree first, safely: files the pull doesn't touch keep
+    // their uncommitted edits, and if an edited file would be overwritten the
+    // checkout fails before anything moves (like `git merge --ff-only`).
+    let commit = repo.find_commit(target.id())?;
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_tree(commit.as_object(), Some(&mut opts))
+        .map_err(super::branch_actions::refuse_on_conflict)?;
     let ref_name = format!("refs/heads/{branch_name}");
     let mut reference = repo.find_reference(&ref_name)?;
     reference.set_target(target.id(), "pull: fast-forward")?;
-    repo.set_head(&ref_name)?;
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))?;
     Ok(())
 }
 
@@ -465,7 +471,18 @@ fn normal_merge(
     repo: &Repository,
     fetch_commit: &AnnotatedCommit,
 ) -> Result<PullOutcome, CommitmentError> {
-    repo.merge(&[fetch_commit], None, None)?;
+    // Staged changes would be swept into the merge commit: refuse, as git does.
+    let head_tree = repo.head()?.peel_to_tree()?;
+    let staged = repo.diff_tree_to_index(Some(&head_tree), None, None)?;
+    if staged.deltas().len() > 0 {
+        return Err(CommitmentError::Refused(
+            "You have staged changes. Commit or stash them before pulling.".into(),
+        ));
+    }
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.safe();
+    repo.merge(&[fetch_commit], None, Some(&mut opts))
+        .map_err(super::branch_actions::refuse_on_conflict)?;
     let index = repo.index()?;
     if index.has_conflicts() {
         // Leave the merge in progress for the conflict resolver (M5).
@@ -695,6 +712,59 @@ mod tests {
         assert_eq!(
             feature.upstream().unwrap().name().unwrap(),
             Some("backup/feature")
+        );
+    }
+
+    /// Upstream with a.txt, plus a clone of it; then one more upstream commit
+    /// changing b.txt, so the clone's pull is a fast-forward.
+    fn clone_one_behind() -> (tempfile::TempDir, tempfile::TempDir, Repository, String) {
+        let (up_tmp, up_path) = init_repo();
+        let up = Repository::open(&up_path).unwrap();
+        commit_file(&up, "a.txt", "one\n", "first");
+        commit_file(&up, "b.txt", "b\n", "second");
+        let clone_tmp = tempfile::tempdir().unwrap();
+        let repo = Repository::clone(&format!("file://{up_path}"), clone_tmp.path()).unwrap();
+        let tip = commit_file(&up, "b.txt", "b2\n", "third");
+        (up_tmp, clone_tmp, repo, tip)
+    }
+
+    #[test]
+    fn fast_forward_pull_keeps_uncommitted_changes() {
+        let (_up, _clone, repo, tip) = clone_one_behind();
+        let root = repo.workdir().unwrap().to_path_buf();
+        std::fs::write(root.join("a.txt"), "my edit\n").unwrap();
+        std::fs::write(root.join("new.txt"), "untracked\n").unwrap();
+
+        assert_eq!(
+            pull(&repo, "origin", None).unwrap(),
+            PullOutcome::FastForwarded
+        );
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), tip);
+        assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), "b2\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "my edit\n"
+        );
+        assert!(root.join("new.txt").exists());
+        // Nothing reads as staged: the index matches the new HEAD.
+        let status = crate::git::status::get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
+        assert_eq!(status.unstaged.len(), 2);
+    }
+
+    #[test]
+    fn fast_forward_pull_refuses_to_overwrite_an_edited_file() {
+        let (_up, _clone, repo, _tip) = clone_one_behind();
+        let root = repo.workdir().unwrap().to_path_buf();
+        let before = repo.head().unwrap().target().unwrap();
+        std::fs::write(root.join("b.txt"), "my edit\n").unwrap();
+
+        let err = pull(&repo, "origin", None).unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)));
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.txt")).unwrap(),
+            "my edit\n"
         );
     }
 
