@@ -77,6 +77,10 @@ pub struct RepoSummary {
     pub branch: Option<String>,
     pub detached: bool,
     pub has_upstream: bool,
+    /// Its remote branch is gone (usually deleted after its pull request).
+    pub upstream_gone: bool,
+    /// …and everything on it is already in the main branch.
+    pub merged: bool,
     pub ahead: usize,
     pub behind: usize,
     pub changes: usize,
@@ -93,6 +97,8 @@ impl RepoSummary {
             branch: line.and_then(|l| l.branch.clone()),
             detached: line.is_some_and(|l| l.detached),
             has_upstream: line.is_some_and(|l| l.has_upstream),
+            upstream_gone: line.is_some_and(|l| l.upstream_gone),
+            merged: line.is_some_and(|l| l.merged),
             ahead: line.map_or(0, |l| l.ahead),
             behind: line.map_or(0, |l| l.behind),
             changes: line.map_or(0, |l| l.changes),
@@ -107,6 +113,10 @@ pub struct RepoLine {
     pub branch: Option<String>,
     pub detached: bool,
     pub has_upstream: bool,
+    /// Its remote branch is gone (usually deleted after its pull request).
+    pub upstream_gone: bool,
+    /// …and everything on it is already in the main branch.
+    pub merged: bool,
     pub ahead: usize,
     pub behind: usize,
     /// Files with uncommitted changes (untracked folders count once).
@@ -122,10 +132,13 @@ pub fn repo_line(path: &str) -> Option<RepoLine> {
     let mut opts = StatusOptions::new();
     opts.include_untracked(true).recurse_untracked_dirs(false);
     let changes = repo.statuses(Some(&mut opts)).map(|s| s.len()).unwrap_or(0);
+    let gone = crate::git::branch_stats::gone_upstream(&repo);
     Some(RepoLine {
         branch,
         detached,
         has_upstream: upstream.is_some(),
+        upstream_gone: gone.gone,
+        merged: gone.merged_into.is_some(),
         ahead,
         behind,
         changes,
@@ -160,6 +173,10 @@ pub fn line_label(name: &str, line: Option<&RepoLine>) -> String {
         facts.push(sync);
     } else if l.has_upstream {
         facts.push("✓ up to date".to_string());
+    } else if l.merged {
+        facts.push("✓ merged".to_string());
+    } else if l.upstream_gone {
+        facts.push("deleted on remote".to_string());
     } else if l.branch.is_some() {
         facts.push("not published".to_string());
     }
@@ -604,6 +621,8 @@ mod tests {
             branch: branch.map(str::to_string),
             detached: branch.is_none(),
             has_upstream: up,
+            upstream_gone: false,
+            merged: false,
             ahead: a,
             behind: b,
             changes: c,
@@ -619,6 +638,19 @@ mod tests {
         assert_eq!(
             line_label("web", Some(&line(Some("spike"), false, 0, 0, 0))),
             "web — spike   not published"
+        );
+        let gone = |merged| RepoLine {
+            upstream_gone: true,
+            merged,
+            ..line(Some("feature"), false, 0, 0, 0)
+        };
+        assert_eq!(
+            line_label("web", Some(&gone(true))),
+            "web — feature   ✓ merged"
+        );
+        assert_eq!(
+            line_label("web", Some(&gone(false))),
+            "web — feature   deleted on remote"
         );
         assert_eq!(
             line_label("web", Some(&line(None, false, 0, 0, 1))),
@@ -687,6 +719,8 @@ mod tests {
             branch: Some("main".into()),
             detached: false,
             has_upstream: true,
+            upstream_gone: false,
+            merged: false,
             ahead: 2,
             behind: 0,
             changes: 3,

@@ -26,6 +26,8 @@
     const s = repo.status;
     if (repo.remotes.length === 0) return 'link';
     if (!s || s.detached || !s.branch) return 'fetch';
+    // Merged, and the remote deleted it: nothing to publish.
+    if (s.upstreamGone && s.mergedInto) return 'fetch';
     if (!s.upstream) return 'publish';
     if (s.behind > 0) return 'pull';
     if (s.ahead > 0) return 'push';
@@ -38,7 +40,7 @@
   const label = $derived(
     {
       link: 'Publish repository',
-      publish: 'Publish branch',
+      publish: repo.status?.upstreamGone ? 'Push again' : 'Publish branch',
       pull: 'Pull',
       push: 'Push',
       fetch: 'Fetch',
@@ -54,7 +56,9 @@
   const hint = $derived(
     {
       link: 'Link this repository to a remote on GitHub, GitLab, etc.',
-      publish: `Push ${repo.status?.branch ?? 'this branch'} to ${remote} and track it`,
+      publish: repo.status?.upstreamGone
+        ? `${remote} deleted ${repo.status?.branch}; push it there again and track it`
+        : `Push ${repo.status?.branch ?? 'this branch'} to ${remote} and track it`,
       pull: `Pull ${behind} commit${behind === 1 ? '' : 's'} from ${repo.status?.upstream}`,
       push: `Push ${ahead} commit${ahead === 1 ? '' : 's'} to ${repo.status?.upstream}`,
       fetch: `Fetch ${remote}`,

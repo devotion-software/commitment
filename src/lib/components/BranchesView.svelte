@@ -273,6 +273,10 @@
   /** One plain sentence for where the branch stands (SPEC §5). */
   function sentence(b: BranchStats): string {
     if (b.isHead) {
+      if (leavable(b))
+        return `You are working on this branch. Everything on it is already in ${b.mergedInto ?? b.base}, and ${forge} deleted it after merging, so you can switch to ${b.base} and delete it.`;
+      if (b.upstreamGone)
+        return `You are working on this branch. ${forge} deleted it, but it has changes ${b.base ?? 'the main branch'} doesn't.`;
       if (localOnly(b)) return `You are working on this branch. It isn't on ${forge} yet.`;
       if (b.ahead)
         return `You are working on this branch. It has ${plural(b.ahead, 'commit')} that aren't on ${forge} yet.`;
@@ -324,6 +328,21 @@
   );
   const cleanupReason = (b: BranchStats) =>
     isMerged(b) ? `Merged into ${b.mergedInto ?? b.base ?? 'main'}` : `Deleted on ${forge}`;
+
+  /** The current branch, merged and deleted on the remote: done with. */
+  const leavable = (b: BranchStats) =>
+    b.isHead && isMerged(b) && b.upstreamGone && !!repo.status?.mergedInto;
+
+  async function leaveMerged() {
+    try {
+      const { branch, base, pulled } = await repo.leaveMergedBranch();
+      selectedName = base;
+      const brought = pulled ? `, brought ${plural(pulled, 'new commit')} into ${base}` : '';
+      toast.addToast(`Switched to ${base}${brought} and deleted ${branch}.`, 'success', 4000);
+    } catch {
+      // Shown by the store (repo.error).
+    }
+  }
 
   async function switchTo(b: BranchStats) {
     try {
@@ -779,6 +798,15 @@
             kb.chordFor('merge-branch'),
             false,
             () => (confirmMerge = b.name),
+          )}
+        {/if}
+        {#if leavable(b)}
+          {@render action(
+            `Switch to ${b.base} and delete branch`,
+            `Its changes are already in ${b.mergedInto ?? b.base}`,
+            null,
+            true,
+            leaveMerged,
           )}
         {/if}
         {#if b.isHead && !b.behind && (b.ahead || localOnly(b)) && repo.remotes.length}

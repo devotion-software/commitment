@@ -995,6 +995,36 @@ export class RepoStore {
   }
 
   /**
+   * Done with the current branch: its work is already in the base (merged,
+   * squashed or rebased) and its remote branch is gone. Brings the base up
+   * to date from its remote branch when that's a fast-forward (the merge
+   * usually lands there first), switches to it — uncommitted changes come
+   * along — and deletes the branch. Resolves with what was done.
+   */
+  async leaveMergedBranch(): Promise<{ branch: string; base: string; pulled: number }> {
+    const branch = this.status?.branch;
+    const base = this.status?.baseBranch;
+    if (!branch || !base || !this.status?.mergedInto) {
+      throw new Error("This branch isn't known to be merged.");
+    }
+    let pulled = 0;
+    this.resetSections();
+    await this.mutate(async () => {
+      try {
+        const out = await git.pullBranch(this.path, base);
+        if (out.kind === 'fastForwarded') pulled = out.commits;
+      } catch {
+        // Offline or refused: switch anyway; the base can be pulled later.
+      }
+      await git.checkoutBranch(this.path, base);
+      this.clearSelection();
+      await git.deleteBranch(this.path, branch);
+    });
+    this.detachedFrom = null;
+    return { branch, base, pulled };
+  }
+
+  /**
    * Delete several branches in one go, refreshing once. Each target is a
    * local branch (`local`), its copy on a remote (`remote`, as
    * `<remote>/<branch>`), or both. Carries on past a failure; resolves with

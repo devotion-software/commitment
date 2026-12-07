@@ -63,6 +63,14 @@ export interface RepoStatus {
   detached: boolean;
   staged: StatusEntry[];
   unstaged: StatusEntry[];
+  /** It tracked a remote branch that is now gone (usually deleted after its
+   *  pull request was merged); `upstream` is null then. */
+  upstreamGone?: boolean;
+  /** With `upstreamGone`: where its changes already are (`main` or
+   *  `origin/main`), when they all are — merged, squashed or rebased. */
+  mergedInto?: string | null;
+  /** With `mergedInto`: the local base branch to go back to. */
+  baseBranch?: string | null;
 }
 
 /** A branch (local or remote-tracking). */
@@ -122,6 +130,10 @@ export interface ProjectInfo {
   branch: string | null;
   detached: boolean;
   upstream: string | null;
+  /** Its remote branch is gone (see RepoStatus). */
+  upstreamGone: boolean;
+  /** With `upstreamGone`: where its changes already are, when they all are. */
+  mergedInto: string | null;
   ahead: number;
   behind: number;
   /** Files with staged changes. */

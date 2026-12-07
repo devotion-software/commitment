@@ -110,6 +110,8 @@
   /** The current repository's state in words. */
   function syncSentence(r: TrayRepoSummary): string {
     if (!r.branch) return r.detached ? 'Not on a branch' : 'No commits yet';
+    if (r.merged) return 'Merged · deleted on the remote';
+    if (r.upstreamGone) return 'Deleted on the remote';
     if (!r.hasUpstream) return 'Not published yet';
     const parts: string[] = [];
     if (r.ahead) parts.push(`${r.ahead} to push`);
@@ -196,6 +198,12 @@
                   {#if !r.ahead && !r.behind && !r.changes}
                     {#if r.hasUpstream}
                       <span class="pill ok" title="Up to date">✓</span>
+                    {:else if r.merged}
+                      <span class="pill ok" title="Merged; its remote branch was deleted"
+                        >merged</span
+                      >
+                    {:else if r.upstreamGone}
+                      <span class="pill muted" title="Its remote branch was deleted">gone</span>
                     {:else if r.branch}
                       <span class="pill muted">local</span>
                     {/if}

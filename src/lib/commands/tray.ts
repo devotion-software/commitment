@@ -25,6 +25,10 @@ export interface TrayRepoSummary {
   branch: string | null;
   detached: boolean;
   hasUpstream: boolean;
+  /** Its remote branch is gone (usually deleted after its pull request). */
+  upstreamGone: boolean;
+  /** …and everything on it is already in the main branch. */
+  merged: boolean;
   ahead: number;
   behind: number;
   changes: number;

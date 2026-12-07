@@ -41,6 +41,14 @@ pub struct RepoStatus {
     pub detached: bool,
     pub staged: Vec<StatusEntry>,
     pub unstaged: Vec<StatusEntry>,
+    /// The branch tracked a remote branch that is now gone (usually deleted
+    /// after its pull request was merged). `upstream` is null then.
+    pub upstream_gone: bool,
+    /// With `upstream_gone`: where its changes already are (`main` or
+    /// `origin/main`), when they all are — merged, squashed or rebased.
+    pub merged_into: Option<String>,
+    /// With `merged_into`: the local base branch to go back to.
+    pub base_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

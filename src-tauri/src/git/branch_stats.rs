@@ -153,26 +153,7 @@ fn stats(
         .as_deref()
         .and_then(|b| repo.find_branch(b, BranchType::Local).ok())
         .and_then(|b| b.get().target());
-    // Merges usually land on the remote first, so check its copy of the base
-    // too (`origin/main`), not just the local one.
-    let merge_targets: Vec<(String, Oid)> = base
-        .as_deref()
-        .and_then(|b| repo.find_branch(b, BranchType::Local).ok())
-        .map(|b| {
-            let mut targets = Vec::new();
-            if let (Some(name), Some(oid)) = (b.name().ok().flatten(), b.get().target()) {
-                targets.push((name.to_string(), oid));
-            }
-            if let Ok(up) = b.upstream() {
-                if let (Some(name), Some(oid)) = (up.name().ok().flatten(), up.get().target()) {
-                    if !targets.iter().any(|t| t.1 == oid) {
-                        targets.push((name.to_string(), oid));
-                    }
-                }
-            }
-            targets
-        })
-        .unwrap_or_default();
+    let merge_targets = merge_targets(repo, base.as_deref());
     let stashes = stash_branches(repo);
     let checkouts = checkouts(repo);
 
@@ -328,6 +309,79 @@ fn stats(
     // Most recently committed first.
     out.sort_by_key(|s| std::cmp::Reverse(s.last_commit_time));
     Ok(out)
+}
+
+/// The refs a branch counts as merged into: the base and, since merges
+/// usually land on the remote first, its copy there too (`origin/main`).
+fn merge_targets(repo: &Repository, base: Option<&str>) -> Vec<(String, Oid)> {
+    base.and_then(|b| repo.find_branch(b, BranchType::Local).ok())
+        .map(|b| {
+            let mut targets = Vec::new();
+            if let (Some(name), Some(oid)) = (b.name().ok().flatten(), b.get().target()) {
+                targets.push((name.to_string(), oid));
+            }
+            if let Ok(up) = b.upstream() {
+                if let (Some(name), Some(oid)) = (up.name().ok().flatten(), up.get().target()) {
+                    if !targets.iter().any(|t| t.1 == oid) {
+                        targets.push((name.to_string(), oid));
+                    }
+                }
+            }
+            targets
+        })
+        .unwrap_or_default()
+}
+
+/// The current branch once its remote branch is gone (an upstream is set,
+/// but the remote no longer has it — usually deleted after its pull request
+/// was merged).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GoneUpstream {
+    /// The remote branch it tracked is gone.
+    pub gone: bool,
+    /// Where its changes were found, when they're all in the base already
+    /// (`main` or `origin/main`), by a merge, squash or rebase.
+    pub merged_into: Option<String>,
+    /// The base branch (local), when `merged_into` is set.
+    pub base: Option<String>,
+}
+
+/// Whether the current branch's remote branch is gone and, if it is, whether
+/// its work is already in the base. The content check runs only then (and
+/// is remembered), so ordinary status reads stay quick.
+pub(crate) fn gone_upstream(repo: &Repository) -> GoneUpstream {
+    let none = GoneUpstream::default();
+    let Ok(head) = repo.head() else { return none };
+    if !head.is_branch() {
+        return none;
+    }
+    let (Some(name), Some(tip)) = (head.shorthand().map(str::to_string), head.target()) else {
+        return none;
+    };
+    let Ok(branch) = repo.find_branch(&name, BranchType::Local) else {
+        return none;
+    };
+    if branch.upstream().is_ok() {
+        return none;
+    }
+    let configured = repo
+        .config()
+        .and_then(|c| c.get_string(&format!("branch.{name}.merge")))
+        .is_ok();
+    if !configured {
+        return none;
+    }
+    let base = base_branch(repo).filter(|b| *b != name);
+    let targets = merge_targets(repo, base.as_deref());
+    let merged_into = match merge_state(repo, tip, &targets, &mut None) {
+        Some((MergeState::Merged | MergeState::Squashed, into)) => Some(into),
+        _ => None,
+    };
+    GoneUpstream {
+        gone: true,
+        base: merged_into.as_ref().and(base),
+        merged_into,
+    }
 }
 
 /// The branch others are measured against: the remote's default branch when
@@ -691,6 +745,66 @@ mod tests {
         assert_eq!(gift.last_commit_summary.as_deref(), Some("gift cards"));
         assert!(!stats.iter().any(|s| s.name == "origin/release"));
         assert!(!find(&stats, "release").remote_only);
+    }
+
+    #[test]
+    fn a_squash_merged_branch_deleted_on_the_remote_is_done_with() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+        let base = repo.head().unwrap().shorthand().unwrap().to_string();
+        let base_ref = format!("refs/heads/{base}");
+
+        // A feature branch with two commits, pushed and tracking origin.
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "b", "feature\n", "f1");
+        let tip: Oid = commit_file(&repo, "c", "more\n", "f2").parse().unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.reference("refs/remotes/origin/feature", tip, true, "push")
+            .unwrap();
+        repo.find_branch("feature", BranchType::Local)
+            .unwrap()
+            .set_upstream(Some("origin/feature"))
+            .unwrap();
+        assert_eq!(gone_upstream(&repo), GoneUpstream::default());
+
+        // The remote deletes it before its work is merged: gone, not merged.
+        repo.find_reference("refs/remotes/origin/feature")
+            .unwrap()
+            .delete()
+            .unwrap();
+        assert_eq!(
+            gone_upstream(&repo),
+            GoneUpstream {
+                gone: true,
+                merged_into: None,
+                base: None,
+            }
+        );
+
+        // Squash-merged into the base (as one new commit), then the base
+        // moves on: gone, and done with.
+        let squashed = commit_on(
+            &repo,
+            root,
+            &[("b", "feature\n"), ("c", "more\n")],
+            "squash",
+        );
+        let later = commit_on(&repo, squashed, &[("z", "later\n")], "later");
+        repo.reference(&base_ref, later, true, "merge").unwrap();
+        assert_eq!(
+            gone_upstream(&repo),
+            GoneUpstream {
+                gone: true,
+                merged_into: Some(base.clone()),
+                base: Some(base.clone()),
+            }
+        );
+
+        // A branch that never tracked a remote is not "gone".
+        checkout_branch(&repo, &base).unwrap();
+        assert_eq!(gone_upstream(&repo), GoneUpstream::default());
     }
 
     #[test]

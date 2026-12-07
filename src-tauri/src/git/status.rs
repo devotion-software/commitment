@@ -139,6 +139,7 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
 
     let (branch, detached) = current_branch(repo)?;
     let (upstream, ahead, behind) = upstream_divergence(repo)?;
+    let gone = crate::git::branch_stats::gone_upstream(repo);
 
     Ok(RepoStatus {
         branch,
@@ -148,6 +149,9 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
         detached,
         staged,
         unstaged,
+        upstream_gone: gone.gone,
+        merged_into: gone.merged_into,
+        base_branch: gone.base,
     })
 }
 

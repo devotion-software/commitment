@@ -564,13 +564,25 @@
   const remote = $derived(remoteLabel(repo.remotes, status?.upstream));
   const ahead = $derived(status?.ahead ?? 0);
   const behind = $derived(status?.behind ?? 0);
+  /** Its remote branch was deleted (usually after its pull request). */
+  const gone = $derived(!!status?.branch && !!status?.upstreamGone);
+  /** …and everything on it is already in the base: nothing to push, it's done
+   *  with. */
+  const mergedGone = $derived(gone && !!status?.mergedInto && !!status?.baseBranch);
   /** A branch with somewhere to push it, but no upstream yet. */
-  const unpublished = $derived(!!status?.branch && !status?.upstream && repo.remotes.length > 0);
+  const unpublished = $derived(
+    !!status?.branch && !status?.upstream && !gone && repo.remotes.length > 0,
+  );
 
-  /** Commits to push: ahead of the upstream, or — unpublished — every commit
-   *  not on any remote branch. None without a remote to push to. */
+  /** Commits to push: ahead of the upstream, or — unpublished, or its remote
+   *  branch deleted before its work was merged — every commit not on any
+   *  remote branch. None without a remote to push to, or once merged. */
   const pushCount = $derived(
-    repo.remotes.length === 0 ? 0 : unpublished ? repo.unpushed.length : ahead,
+    repo.remotes.length === 0 || mergedGone
+      ? 0
+      : unpublished || gone
+        ? repo.unpushed.length
+        : ahead,
   );
 
   // Committed rows share the page's one keyboard focus with the file lists:
@@ -578,7 +590,10 @@
   // opens the commit in History; ↑ off the top goes back to the files.
   let commitCursor = $state<number | null>(null);
   const commitsOpen = $derived(
-    repo.remotes.length > 0 && repo.unpushed.length > 0 && isOpen('committed', pushCount > 0),
+    repo.remotes.length > 0 &&
+      !mergedGone &&
+      repo.unpushed.length > 0 &&
+      isOpen('committed', pushCount > 0),
   );
   $effect(() => {
     if (repo.selection) untrack(() => (commitCursor = null));
@@ -647,6 +662,23 @@
       behind === 0,
   );
 
+  /** Merged, deleted on the remote, and nothing uncommitted: the top of the
+   *  page says so, with the way back to the base. */
+  const mergedDone = $derived(mergedGone && changed.length === 0 && staged.length === 0);
+
+  async function leaveMerged() {
+    try {
+      const { branch, base, pulled } = await repo.leaveMergedBranch();
+      const brought = pulled ? `, brought ${plural(pulled, 'new commit')} into ${base}` : '';
+      toast.addToast(`Switched to ${base}${brought} and deleted ${branch}.`, 'success', 4000);
+    } catch {
+      // Shown by the store (repo.error).
+    }
+  }
+  const leaveTitle = $derived(
+    `Switch to ${status?.baseBranch}, bring it up to date from ${remote}, and delete ${status?.branch} here. Its changes are already in ${status?.mergedInto}.`,
+  );
+
   /** When it was last checked, in the all-clear message. */
   const allClearNote = $derived.by(() => {
     const at = repo.remoteOverview?.lastFetched;
@@ -658,11 +690,15 @@
   const remoteStatus = $derived(
     repo.remotes.length === 0
       ? 'no remote yet'
-      : unpublished
-        ? 'branch is local only'
-        : behind > 0
-          ? `↓ ${behind} to pull`
-          : 'nothing new to pull',
+      : mergedGone
+        ? `merged into ${status?.baseBranch}, branch deleted`
+        : gone
+          ? 'branch deleted there'
+          : unpublished
+            ? 'branch is local only'
+            : behind > 0
+              ? `↓ ${behind} to pull`
+              : 'nothing new to pull',
   );
 </script>
 
@@ -678,7 +714,7 @@
   onkeydown={onRootKeydown}
   onfocus={onRootFocus}
 >
-  <div class="column" class:all-clear-column={upToDate}>
+  <div class="column" class:all-clear-column={upToDate || mergedDone}>
     {#if upToDate}
       <!-- Nothing changed, staged, committed or to pull: no empty cards, just
            that, and a way to check for anything new. -->
@@ -705,6 +741,39 @@
           disabled={repo.busy}
           title="Check {remote} for new commits"
           onclick={() => repo.fetch(repo.syncRemote)}>↻ Fetch</ActionButton
+        >
+      </div>
+    {:else if mergedDone}
+      <!-- Its work is in the base and the remote deleted it (a merged pull
+           request): not "local only" with commits to push, but done with. -->
+      <div class="all-clear" role="status">
+        <svg
+          class="all-clear-icon"
+          width="28"
+          height="28"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12.5 10 17.5 19 7" />
+        </svg>
+        <h2 class="all-clear-title">Merged into {status?.baseBranch}</h2>
+        <p class="all-clear-with">
+          Everything on <span class="mono">{status?.branch}</span> is in
+          <span class="mono">{status?.mergedInto}</span>
+        </p>
+        <p class="all-clear-note">
+          {remote} deleted the branch after merging it. Nothing is lost by deleting it here too.
+        </p>
+        <ActionButton
+          variant="primary"
+          disabled={repo.busy}
+          title={leaveTitle}
+          onclick={leaveMerged}>Switch to {status?.baseBranch} and delete branch</ActionButton
         >
       </div>
     {:else}
@@ -810,13 +879,13 @@
         {repo}
         id="committed"
         title="Committed"
-        description="not on {remote} yet"
+        description={mergedGone ? `already in ${status?.mergedInto}` : `not on ${remote} yet`}
         count={pushCount}
         hasAction={pushCount > 0}
         fade={!allEmpty}
       >
         {#snippet actions()}
-          {#if repo.undoableCommit}
+          {#if repo.undoableCommit && !mergedGone}
             <ActionButton
               chord={kb.chordFor('undo-last-commit')}
               disabled={repo.busy}
@@ -825,18 +894,26 @@
               onclick={undoLast}>Undo last</ActionButton
             >
           {/if}
-          <ActionButton
-            chord={kb.chordFor('push')}
-            disabled={repo.busy}
-            title={unpublished
-              ? `Publish ${status?.branch} to ${remote} and push its commits`
-              : `Push to ${status?.upstream}`}
-            onclick={() => repo.push(repo.syncRemote)}
-            >↑ {unpublished ? 'Publish' : 'Push'} {pushCount}</ActionButton
-          >
+          {#if !mergedGone}
+            <ActionButton
+              chord={kb.chordFor('push')}
+              disabled={repo.busy}
+              title={unpublished
+                ? `Publish ${status?.branch} to ${remote} and push its commits`
+                : gone
+                  ? `${remote} deleted ${status?.branch}; push it there again with its commits`
+                  : `Push to ${status?.upstream}`}
+              onclick={() => repo.push(repo.syncRemote)}
+              >↑ {unpublished ? 'Publish' : gone ? 'Push again' : 'Push'} {pushCount}</ActionButton
+            >
+          {/if}
         {/snippet}
         {#if repo.remotes.length === 0}
           <p class="empty">This repository has no remote yet.</p>
+        {:else if mergedGone}
+          <p class="empty">
+            Every commit is already in {status?.mergedInto}, merged as part of its pull request.
+          </p>
         {:else if repo.unpushed.length}
           <ScrollRows noun="commit">
             <ul
@@ -884,13 +961,17 @@
         id="remote"
         title="On {remote}"
         description={remoteStatus}
-        tone={unpublished ? 'muted' : 'success'}
-        hasAction={behind > 0}
+        tone={unpublished || (gone && !mergedGone) ? 'muted' : 'success'}
+        hasAction={behind > 0 || mergedGone}
         fade={!allEmpty}
         keepActions={repo.remotes.length > 0}
       >
         {#snippet actions()}
-          {#if behind > 0}
+          {#if mergedGone}
+            <ActionButton disabled={repo.busy} title={leaveTitle} onclick={leaveMerged}
+              >Switch to {status?.baseBranch} and delete branch</ActionButton
+            >
+          {:else if behind > 0}
             <ActionButton
               chord={kb.chordFor('pull')}
               disabled={repo.busy}
@@ -910,7 +991,14 @@
         <dl class="facts">
           <div class="fact">
             <dt>Branch on {remote}</dt>
-            <dd class="mono">{status?.upstream ?? 'Not published yet'}</dd>
+            <dd class={status?.upstream ? 'mono' : ''}>
+              {status?.upstream ??
+                (mergedGone
+                  ? 'Deleted after it was merged'
+                  : gone
+                    ? 'Deleted'
+                    : 'Not published yet')}
+            </dd>
           </div>
           {#if ov?.latest}
             <div class="fact">

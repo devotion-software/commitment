@@ -36,6 +36,10 @@ pub struct ProjectInfo {
     pub branch: Option<String>,
     pub detached: bool,
     pub upstream: Option<String>,
+    /// The remote branch it tracked is gone (see `RepoStatus`).
+    pub upstream_gone: bool,
+    /// With `upstream_gone`: where its changes already are, when they all are.
+    pub merged_into: Option<String>,
     pub ahead: usize,
     pub behind: usize,
     /// Files with staged changes.
@@ -107,6 +111,7 @@ pub fn open(path: &str) -> Result<Repository, CommitmentError> {
 pub fn project_info(repo: &Repository) -> Result<ProjectInfo, CommitmentError> {
     let (branch, detached) = status::current_branch(repo)?;
     let (upstream, ahead, behind) = status::upstream_divergence(repo)?;
+    let gone = crate::git::branch_stats::gone_upstream(repo);
 
     let (mut staged, mut modified, mut untracked, mut conflicted) = (0, 0, 0, 0);
     let mut opts = StatusOptions::new();
@@ -167,6 +172,8 @@ pub fn project_info(repo: &Repository) -> Result<ProjectInfo, CommitmentError> {
         branch,
         detached,
         upstream,
+        upstream_gone: gone.gone,
+        merged_into: gone.merged_into,
         ahead,
         behind,
         staged,

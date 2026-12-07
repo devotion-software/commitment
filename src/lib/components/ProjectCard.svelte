@@ -58,11 +58,15 @@
     if (i.ahead && i.behind) out.push({ label: 'Both sides changed', tone: 'danger' });
     if (i.ahead) out.push({ label: `↑ ${i.ahead} to push`, tone: 'accent' });
     if (i.behind) out.push({ label: `↓ ${i.behind} to pull`, tone: 'info' });
+    const forge = i.remotes.length
+      ? (forgeFromUrl(i.remotes[0].url) ?? i.remotes[0].name)
+      : 'the remote';
     if (i.detached) out.push({ label: 'Not on a branch', tone: 'muted' });
-    else if (!i.upstream && i.remotes.length) {
-      const forge = forgeFromUrl(i.remotes[0].url) ?? i.remotes[0].name;
+    else if (i.upstreamGone && i.mergedInto)
+      out.push({ label: `Merged · deleted on ${forge}`, tone: 'success' });
+    else if (i.upstreamGone) out.push({ label: `Branch deleted on ${forge}`, tone: 'warning' });
+    else if (!i.upstream && i.remotes.length)
       out.push({ label: `Branch not on ${forge} yet`, tone: 'danger' });
-    }
     if (!out.length) out.push({ label: 'Clean · up to date', tone: 'success' });
     return out;
   });
