@@ -292,6 +292,75 @@ describe('TitleBar', () => {
     expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
   });
 
+  describe('branch right-click menu', () => {
+    function openMenu(over: Partial<RepoStatus> = {}) {
+      const repo = new RepoStore('/repo');
+      repo.status = status({ branch: 'feature/x', upstream: 'origin/feature/x', ...over });
+      repo.branches = [branch('main'), branch('feature/x', true)];
+      repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
+      repo.hasForge = true;
+      render(TitleBar, {
+        props: { repo, repoName: 'repo', onRepositories: vi.fn(), onPalette: vi.fn() },
+      });
+      const name = repo.status.branch as string;
+      const btn = screen.getByRole('button', { name: new RegExp(`^${name}`) });
+      return { repo, btn };
+    }
+
+    it('copies the branch name', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const { btn } = openMenu();
+      await fireEvent.contextMenu(btn);
+      await fireEvent.click(screen.getByRole('menuitem', { name: /Copy branch name/ }));
+      expect(writeText).toHaveBeenCalledWith('feature/x');
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    });
+
+    it('switches to main, and offers the branch picker, sync and a pull request', async () => {
+      const { repo, btn } = openMenu({ ahead: 2 });
+      const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+      await fireEvent.contextMenu(btn);
+      const menu = screen.getByRole('menu');
+      for (const name of [
+        /Switch branch/,
+        /Fetch origin/,
+        /^Pull/,
+        /Push \(2\)/,
+        /Open pull request/,
+        /Show in Branches/,
+      ])
+        expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
+      await fireEvent.click(within(menu).getByRole('menuitem', { name: /Switch to main/ }));
+      await waitFor(() => expect(checkout).toHaveBeenCalledWith('main'));
+    });
+
+    it('on main: Switch to main is disabled and there is no pull request to open', async () => {
+      const { btn } = openMenu({ branch: 'main', upstream: 'origin/main' });
+      await fireEvent.contextMenu(btn);
+      expect(screen.getByRole('menuitem', { name: /Switch to main/ })).toBeDisabled();
+      expect(screen.queryByRole('menuitem', { name: /pull request/ })).toBeNull();
+    });
+
+    it('a merged branch gone from the remote offers to go back to its base and delete it', async () => {
+      const { repo, btn } = openMenu({
+        upstream: null,
+        upstreamGone: true,
+        mergedInto: 'origin/main',
+        baseBranch: 'main',
+      });
+      const leave = vi
+        .spyOn(repo, 'leaveMergedBranch')
+        .mockResolvedValue({ branch: 'feature/x', base: 'main', pulled: 0 });
+      await fireEvent.contextMenu(btn);
+      expect(screen.getByRole('menuitem', { name: /^Push again/ })).toBeInTheDocument();
+      await fireEvent.click(
+        screen.getByRole('menuitem', { name: /Switch to main and delete branch/ }),
+      );
+      await waitFor(() => expect(leave).toHaveBeenCalled());
+    });
+  });
+
   it('on the Repositories page there is no repo or branch, just the command bar', () => {
     render(TitleBar, {
       props: { repo: null, onRepositories: vi.fn(), onPalette: vi.fn() },

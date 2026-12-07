@@ -93,7 +93,10 @@
   bind:this={triggerEl}
   class="ctx-submenu-trigger"
   role="menuitem"
-  onmouseenter={handleEnter}
+  onmouseenter={() => {
+    triggerEl?.focus({ preventScroll: true });
+    handleEnter();
+  }}
   onmouseleave={handleLeave}
 >
   <span>{label}</span>
@@ -135,6 +138,7 @@
     gap: var(--spacing-4);
   }
 
+  .ctx-submenu-trigger:focus,
   .ctx-submenu-trigger:hover {
     background: var(--color-bg-active);
   }

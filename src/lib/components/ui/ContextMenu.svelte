@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  /** Whether the last input was the keyboard: a menu opened from the keyboard
+   *  highlights its first item (so Enter picks it), one opened with the
+   *  pointer starts with nothing highlighted, like a native menu. */
+  let keyboardLast = false;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', () => (keyboardLast = true), true);
+    document.addEventListener('pointerdown', () => (keyboardLast = false), true);
+  }
+</script>
+
 <script lang="ts">
   import { pop } from '$lib/util/motion';
   import { portal } from '$lib/actions/portal';
@@ -57,7 +68,10 @@
         maxHeight = null;
       }
       origin = `${top < cy - 1 ? 'bottom' : 'top'} ${left < cx - 1 ? 'right' : 'left'}`;
-      menuEl.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+      const first = keyboardLast
+        ? menuEl.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+        : null;
+      (first ?? menuEl).focus();
     });
 
     function onMousedown(e: MouseEvent) {
@@ -132,5 +146,15 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
     overflow-y: auto;
+  }
+  .ctx-menu:focus,
+  .ctx-menu:focus-visible {
+    outline: none;
+  }
+  /* One highlighted row, native-style: the item under the pointer or the one
+     the arrows reached (hovering moves focus there), as a tint, not a ring. */
+  .ctx-menu :global([role='menuitem']:focus),
+  .ctx-menu :global([role='menuitem']:focus-visible) {
+    outline: none;
   }
 </style>

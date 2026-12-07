@@ -15,6 +15,7 @@
   import { displayChord } from '$lib/keybindings/keymap';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import BranchPicker from './BranchPicker.svelte';
+  import BranchMenu from './BranchMenu.svelte';
   import SidebarRightIcon from '$lib/components/icons/SidebarRightIcon.svelte';
   import LoadingBar from './LoadingBar.svelte';
 
@@ -51,6 +52,19 @@
   );
 
   let branchBtn = $state<HTMLButtonElement>();
+  /** The branch's right-click menu, where it was opened. */
+  let branchMenu = $state<{ x: number; y: number } | null>(null);
+  function openBranchMenu(e: MouseEvent) {
+    e.preventDefault();
+    if (!repo) return;
+    repo.branchPickerOpen = false;
+    // From the keyboard (the context-menu key) there's no pointer: open
+    // under the button.
+    if (e.clientX === 0 && e.clientY === 0 && branchBtn) {
+      const r = branchBtn.getBoundingClientRect();
+      branchMenu = { x: r.left, y: r.bottom + 4 };
+    } else branchMenu = { x: e.clientX, y: e.clientY };
+  }
   let branchText = $state<HTMLSpanElement>();
 
   /** The branch name has had to be cut short: make room by dropping the
@@ -156,11 +170,12 @@
       <button
         bind:this={branchBtn}
         class="btn ghost branch"
-        title={`${branchLabel} — switch branch${keyHint('switch-branch')}`}
+        title={`${branchLabel} — switch branch${keyHint('switch-branch')}; right-click for more`}
         aria-haspopup="listbox"
         aria-expanded={repo.branchPickerOpen}
         disabled={repo.busy && !repo.branchPickerOpen}
         onclick={() => (repo.branchPickerOpen = !repo.branchPickerOpen)}
+        oncontextmenu={openBranchMenu}
       >
         <span class="branch-text" bind:this={branchText}>{branchLabel}</span>
         <Kbd single chord={kb.chordFor('switch-branch')} />
@@ -200,6 +215,9 @@
     open={repo.branchPickerOpen}
     onclose={() => (repo.branchPickerOpen = false)}
   />
+  {#if branchMenu}
+    <BranchMenu {repo} x={branchMenu.x} y={branchMenu.y} onclose={() => (branchMenu = null)} />
+  {/if}
 {/if}
 
 <style>

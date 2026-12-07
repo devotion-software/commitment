@@ -14,7 +14,21 @@
   let { onclick, disabled = false, danger = false, shortcut = null, children }: Props = $props();
 </script>
 
-<button class="ctx-item" class:ctx-item--danger={danger} role="menuitem" {disabled} {onclick}>
+<button
+  class="ctx-item"
+  class:ctx-item--danger={danger}
+  role="menuitem"
+  {disabled}
+  {onclick}
+  onmouseenter={(e) => {
+    if (!disabled) e.currentTarget.focus({ preventScroll: true });
+  }}
+  onmouseleave={(e) => {
+    // Leaving the item clears its highlight; the menu keeps the keyboard.
+    const el = e.currentTarget;
+    if (document.activeElement === el) el.closest<HTMLElement>('[role="menu"]')?.focus();
+  }}
+>
   <span class="ctx-label">{@render children()}</span>
   {#if shortcut}<span class="ctx-shortcut"><Kbd chord={shortcut} /></span>{/if}
 </button>
@@ -44,6 +58,7 @@
     opacity: 0.8;
   }
 
+  .ctx-item:focus,
   .ctx-item:hover:not(:disabled) {
     background: var(--color-bg-active);
   }
