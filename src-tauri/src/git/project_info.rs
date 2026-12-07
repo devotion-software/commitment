@@ -197,7 +197,8 @@ pub fn project_info(repo: &Repository) -> Result<ProjectInfo, CommitmentError> {
 }
 
 /// Count commits from `head` and who made them, keyed by email so one person
-/// with several spellings of their name counts once (under their latest name).
+/// with several spellings of their name counts once, then by name so one
+/// person with several addresses counts once too.
 fn walk_committers(
     repo: &Repository,
     head: git2::Oid,
@@ -229,9 +230,16 @@ fn walk_committers(
         by_email.entry(key).or_insert((name, 0)).1 += 1;
     }
 
-    let distinct = by_email.len();
-    let mut committers: Vec<AuthorCount> = by_email
-        .into_values()
+    // Then by name: the same person committing from several addresses (work
+    // and personal, say) is one committer, not two faces with the same name.
+    let mut by_name: HashMap<String, usize> = HashMap::new();
+    for (name, commits) in by_email.into_values() {
+        *by_name.entry(name).or_insert(0) += commits;
+    }
+
+    let distinct = by_name.len();
+    let mut committers: Vec<AuthorCount> = by_name
+        .into_iter()
         .map(|(name, commits)| AuthorCount { name, commits })
         .collect();
     committers.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.name.cmp(&b.name)));

@@ -180,7 +180,7 @@
 
     <div class="section committers">
       <span class="faces" aria-hidden="true">
-        {#each i.committers.slice(0, 4) as c (c.name)}
+        {#each i.committers.slice(0, 4) as c, ci (ci)}
           <span class="face" title={c.name}>{initials(c.name)}</span>
         {/each}
       </span>
