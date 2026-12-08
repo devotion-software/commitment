@@ -124,8 +124,8 @@
 
 <div class="pop" class:mac bind:this={popEl} role="dialog" aria-label="Commitment">
   <header class="head">
-    <img class="logo logo-light" src="/logo.png" alt="" width="18" height="18" />
-    <img class="logo logo-dark" src="/logo-dark.png" alt="" width="18" height="18" />
+    <img class="logo logo-light" src="/logo.svg" alt="" width="18" height="18" />
+    <img class="logo logo-dark" src="/logo-dark.svg" alt="" width="18" height="18" />
     <span class="title">Commitment</span>
     <button
       class="icon-btn"
@@ -258,9 +258,6 @@
     padding: 12px 12px 8px 14px;
     -webkit-user-select: none;
     user-select: none;
-  }
-  .logo {
-    border-radius: 5px;
   }
   /* The light or dark mark, by the applied theme (custom themes resolve to
      their built-in base in data-theme). */
