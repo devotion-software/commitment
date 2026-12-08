@@ -124,7 +124,8 @@
 
 <div class="pop" class:mac bind:this={popEl} role="dialog" aria-label="Commitment">
   <header class="head">
-    <img class="logo" src="/logo.png" alt="" width="18" height="18" />
+    <img class="logo logo-light" src="/logo.png" alt="" width="18" height="18" />
+    <img class="logo logo-dark" src="/logo-dark.png" alt="" width="18" height="18" />
     <span class="title">Commitment</span>
     <button
       class="icon-btn"
@@ -260,6 +261,31 @@
   }
   .logo {
     border-radius: 5px;
+  }
+  /* The light or dark mark, by the applied theme (custom themes resolve to
+     their built-in base in data-theme). */
+  .logo-dark {
+    display: none;
+  }
+  :global(:root[data-theme='graphite']) .logo-light,
+  :global(:root[data-theme='espresso']) .logo-light,
+  :global(:root[data-theme='dark']) .logo-light,
+  :global(:root[data-theme='high-contrast']) .logo-light {
+    display: none;
+  }
+  :global(:root[data-theme='graphite']) .logo-dark,
+  :global(:root[data-theme='espresso']) .logo-dark,
+  :global(:root[data-theme='dark']) .logo-dark,
+  :global(:root[data-theme='high-contrast']) .logo-dark {
+    display: inline;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root[data-theme='system']) .logo-light {
+      display: none;
+    }
+    :global(:root[data-theme='system']) .logo-dark {
+      display: inline;
+    }
   }
   .title {
     flex: 1;

@@ -257,6 +257,17 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
             TrayIconEvent::Click { .. } => schedule_rebuild(tray.app_handle()),
             _ => {}
         });
+    // macOS: a monochrome template image, so the menu bar tints it to match
+    // light/dark. Elsewhere: the full-colour app icon.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .icon(tauri::image::Image::from_bytes(include_bytes!(
+                "../icons/tray-template.png"
+            ))?)
+            .icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
