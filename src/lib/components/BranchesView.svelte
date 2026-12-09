@@ -23,11 +23,16 @@
   import AddWorktreeDialog from './AddWorktreeDialog.svelte';
   import { useOpenRepo } from '$lib/stores/openRepoContext';
   import SubmodulesSection from './SubmodulesSection.svelte';
+  import RebaseDialog from './RebaseDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { newPullRequestUrl, plural, remoteLabel, thisComputer } from '$lib/util/wording';
   import { copyText, openExternal } from '$lib/util/os';
   import { displayChord } from '$lib/keybindings/keymap';
   import CopyIcon from '$lib/components/icons/CopyIcon.svelte';
+  import PinIcon from '$lib/components/icons/PinIcon.svelte';
   import { relTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -41,6 +46,7 @@
 
   onMount(() => {
     accounts.load();
+    void repo.loadPinnedBranches();
     if (repo.branchStats === null) void repo.loadBranchStats();
   });
 
@@ -57,6 +63,26 @@
 
   function copyName(b: BranchStats) {
     void copyText(display(b), `Copied ${display(b)}`);
+  }
+
+  // ── Pins (shared with the branch picker) ───────────────────────────────────
+  const pinInfo = (b: BranchStats) => ({
+    name: b.name,
+    shorthand: display(b),
+    isHead: b.isHead,
+    isRemote: b.remoteOnly,
+    upstream: b.upstream,
+    targetOid: null,
+  });
+  const isPinned = (b: BranchStats) => !b.remoteOnly && repo.isPinned(pinInfo(b));
+  async function togglePin(b: BranchStats) {
+    if (b.remoteOnly) return;
+    const was = isPinned(b);
+    await repo.togglePin(pinInfo(b));
+    selectedName = b.name;
+    await tick();
+    rowEl(selectedIndex)?.focus();
+    toast.addToast(was ? `Unpinned ${b.name}.` : `Pinned ${b.name} to the top.`, 'info', 2000);
   }
 
   const isBase = (b: BranchStats) => !b.remoteOnly && b.base === b.name;
@@ -111,8 +137,8 @@
     }
   };
 
-  // The filter is fuzzy: best matches first while searching; otherwise the
-  // current branch first.
+  // The filter is fuzzy: best matches first while searching; otherwise pinned
+  // branches first (main and master until unpinned), then the current one.
   const local = $derived(
     searching
       ? fuzzyFilter(
@@ -122,7 +148,10 @@
         )
       : stats
           .filter((b) => !b.remoteOnly && passes(b))
-          .sort((a, b) => Number(b.isHead) - Number(a.isHead)),
+          .sort(
+            (a, b) =>
+              Number(isPinned(b)) - Number(isPinned(a)) || Number(b.isHead) - Number(a.isHead),
+          ),
   );
   const remoteOnlyAll = $derived(
     fuzzyFilter(
@@ -175,6 +204,13 @@
     if (plain && !e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       filterEl?.focus();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+      if (selected && !selected.remoteOnly) {
+        e.preventDefault();
+        void togglePin(selected);
+      }
       return;
     }
     if (e.key === 'F2' && selected && !selected.remoteOnly) {
@@ -411,6 +447,64 @@
     }
   }
 
+  // ── Rebase ─────────────────────────────────────────────────────────────────
+  /** The rebase dialog's target: a ref, and the name it's shown by. */
+  let rebaseRef = $state<string | null>(null);
+  let rebaseName = $state<string | null>(null);
+  $effect(() => {
+    if (rebaseRef === null) untrack(() => (rebaseName = null));
+  });
+  /** You can rebase the branch you're on onto any other branch. */
+  const canRebaseOnto = (b: BranchStats) => !b.isHead && !!currentName && !repo.status?.detached;
+  const baseStat = $derived(stats.find((b) => !b.remoteOnly && isBase(b)) ?? null);
+  function askRebase(b: BranchStats) {
+    if (!canRebaseOnto(b)) return;
+    rebaseName = b.name;
+    rebaseRef = b.remoteOnly ? `refs/remotes/${b.name}` : `refs/heads/${b.name}`;
+  }
+  /** ⌘⌥R: onto the selected branch, else (or from the title bar) the base. */
+  function rebaseRequest(onBase: boolean) {
+    const target = !onBase && selected && canRebaseOnto(selected) ? selected : baseStat;
+    if (target && canRebaseOnto(target)) askRebase(target);
+    else if (!currentName || repo.status?.detached)
+      toast.addToast('Switch to a branch first: only a branch can be rebased.', 'info', 3500);
+    else
+      toast.addToast(
+        `Select the branch to rebase ${currentName} onto, then press ${displayChord(kb.chordFor('rebase-onto') ?? '')}.`,
+        'info',
+        4000,
+      );
+  }
+
+  // ── Right-click menu on a row ──────────────────────────────────────────────
+  let rowMenu = $state<{ x: number; y: number; name: string } | null>(null);
+  const menuBranch = $derived(
+    rowMenu ? (ordered.find((b) => b.name === rowMenu?.name) ?? null) : null,
+  );
+  function openRowMenu(e: MouseEvent, b: BranchStats) {
+    e.preventDefault();
+    selectedName = b.name;
+    rowMenu = { x: e.clientX, y: e.clientY, name: b.name };
+  }
+  /** The menu key or ⇧F10 on a row: the menu, at the row. */
+  function openRowMenuFromKeyboard(e: KeyboardEvent, b: BranchStats) {
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    selectedName = b.name;
+    rowMenu = { x: r.left + 40, y: r.top + r.height - 4, name: b.name };
+  }
+  /** Run, then close the menu. (Run first: the menu's branch is read through
+   *  the menu's state, which closing clears.) */
+  function fromMenu(fn: () => unknown) {
+    return () => {
+      const result = fn();
+      rowMenu = null;
+      void result;
+    };
+  }
+
   async function push() {
     try {
       await repo.push(repo.syncRemote);
@@ -426,6 +520,14 @@
   let lastAction = untrack(() => repo.branchAction?.n ?? 0);
   /** Clean up… asked for before the branches have loaded. */
   let pendingCleanup = $state(false);
+  /** A rebase asked for before the branches have loaded (true: onto the base). */
+  let pendingRebase = $state<boolean | null>(null);
+  $effect(() => {
+    if (pendingRebase === null || repo.branchStats === null) return;
+    const onBase = pendingRebase;
+    pendingRebase = null;
+    untrack(() => rebaseRequest(onBase));
+  });
   $effect(() => {
     if (!pendingCleanup || repo.branchStats === null) return;
     pendingCleanup = false;
@@ -442,6 +544,9 @@
       const b = selected;
       if (a.kind === 'merge') {
         if (b && !b.isHead && currentName && !isMerged(b)) confirmMerge = b.name;
+      } else if (a.kind === 'rebase' || a.kind === 'rebase-base') {
+        if (repo.branchStats === null) pendingRebase = a.kind === 'rebase-base';
+        else rebaseRequest(a.kind === 'rebase-base');
       } else if (a.kind === 'clean-up') {
         pendingCleanup = true;
       } else if (a.kind === 'copy-name') {
@@ -800,6 +905,24 @@
             () => (confirmMerge = b.name),
           )}
         {/if}
+        {#if canRebaseOnto(b)}
+          {@render action(
+            `Rebase ${currentName} onto this…`,
+            `Moves ${currentName}'s own commits on top of ${display(b)}`,
+            kb.chordFor('rebase-onto'),
+            false,
+            () => askRebase(b),
+          )}
+        {/if}
+        {#if b.isHead && baseStat && canRebaseOnto(baseStat)}
+          {@render action(
+            `Rebase onto ${baseStat.name}…`,
+            `Brings in what's new on ${baseStat.name}, with your commits on top`,
+            kb.chordFor('rebase-onto'),
+            false,
+            () => baseStat && askRebase(baseStat),
+          )}
+        {/if}
         {#if leavable(b)}
           {@render action(
             `Switch to ${b.base} and delete branch`,
@@ -835,6 +958,13 @@
           () => copyName(b),
         )}
         {#if !b.remoteOnly}
+          {@render action(
+            isPinned(b) ? 'Unpin' : 'Pin to the top',
+            isPinned(b) ? '' : 'Here and in the branch picker',
+            'Mod+p',
+            false,
+            () => togglePin(b),
+          )}
           {@render action('Rename…', '', 'F2', false, startRename)}
         {/if}
         {#if canDelete(b)}
@@ -871,6 +1001,103 @@
     onconfirm={() => merge(name)}
     oncancel={() => (confirmMerge = null)}
   />
+{/if}
+
+<RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
+
+{#if rowMenu && menuBranch}
+  {@const b = menuBranch}
+  <ContextMenu x={rowMenu.x} y={rowMenu.y} open minWidth={230} onclose={() => (rowMenu = null)}>
+    {#if elsewhere(b) && openRepo}
+      {@const at = elsewhere(b) ?? ''}
+      <CtxItem shortcut="Enter" onclick={fromMenu(() => openRepo(at))}>Open its worktree</CtxItem>
+    {:else if !b.isHead}
+      <CtxItem disabled={repo.busy} shortcut="Enter" onclick={fromMenu(() => switchTo(b))}
+        >Switch to this branch</CtxItem
+      >
+    {/if}
+    {#if !b.isHead && !elsewhere(b)}
+      <CtxItem disabled={repo.busy} onclick={fromMenu(() => (addingWorktree = { branch: b.name }))}
+        >Check out in a new worktree…</CtxItem
+      >
+    {/if}
+    {#if canRebaseOnto(b) || (!b.isHead && currentName && !isMerged(b)) || (b.isHead && baseStat && canRebaseOnto(baseStat))}
+      <CtxSep />
+    {/if}
+    {#if canRebaseOnto(b)}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('rebase-onto')}
+        onclick={fromMenu(() => askRebase(b))}>Rebase {currentName} onto {display(b)}…</CtxItem
+      >
+    {/if}
+    {#if b.isHead && baseStat && canRebaseOnto(baseStat)}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('rebase-onto')}
+        onclick={fromMenu(() => baseStat && askRebase(baseStat))}
+        >Rebase onto {baseStat.name}…</CtxItem
+      >
+    {/if}
+    {#if !b.isHead && currentName && !isMerged(b)}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('merge-branch')}
+        onclick={fromMenu(() => (confirmMerge = b.name))}
+        >Merge {display(b)} into {currentName}…</CtxItem
+      >
+    {/if}
+    {#if (localOnly(b) && repo.remotes.length) || (!b.isHead && !b.remoteOnly && b.upstream && !b.upstreamGone) || (b.isHead && b.upstream && b.base && !isBase(b))}
+      <CtxSep />
+    {/if}
+    {#if localOnly(b) && repo.remotes.length}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('push')}
+        onclick={fromMenu(() => publish(b))}>Publish to {forge}</CtxItem
+      >
+    {/if}
+    {#if !b.isHead && !b.remoteOnly && b.upstream && !b.upstreamGone}
+      <CtxItem disabled={repo.busy} onclick={fromMenu(() => pullOther(b))}
+        >Pull from {forge}{b.behind ? ` (${b.behind})` : ''}</CtxItem
+      >
+    {/if}
+    {#if b.isHead && b.upstream && b.base && !isBase(b)}
+      <CtxItem
+        shortcut={kb.chordFor('open-pull-request')}
+        onclick={fromMenu(() => openPullRequest(b))}>Open pull request…</CtxItem
+      >
+    {/if}
+    <CtxSep />
+    <CtxItem shortcut={kb.chordFor('copy-branch-name')} onclick={fromMenu(() => copyName(b))}
+      >Copy branch name</CtxItem
+    >
+    {#if !b.remoteOnly}
+      <CtxItem shortcut="Mod+p" onclick={fromMenu(() => togglePin(b))}
+        >{isPinned(b) ? 'Unpin' : 'Pin to the top'}</CtxItem
+      >
+    {/if}
+    {#if !b.remoteOnly}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut="F2"
+        onclick={fromMenu(() => {
+          panels.setDetails(true);
+          return startRename();
+        })}>Rename…</CtxItem
+      >
+    {/if}
+    {#if canDelete(b) || canDeleteRemote(b)}
+      <CtxSep />
+      <CtxItem
+        danger
+        disabled={repo.busy}
+        shortcut="Mod+Backspace"
+        onclick={fromMenu(() => askDelete([b]))}
+        >{canDelete(b) ? 'Delete branch…' : `Delete on ${forge}…`}</CtxItem
+      >
+    {/if}
+  </ContextMenu>
 {/if}
 
 {#if addingWorktree}
@@ -920,9 +1147,14 @@
         tabindex={selectedName === b.name || (selectedIndex < 0 && offset + i === 0) ? 0 : -1}
         onclick={() => (selectedName = b.name)}
         ondblclick={() => !b.isHead && switchTo(b)}
+        oncontextmenu={(e) => openRowMenu(e, b)}
+        onkeydown={(e) => openRowMenuFromKeyboard(e, b)}
       >
         <span class="name-col">
           <span class="name-line">
+            {#if isPinned(b)}<span class="pin" title="Pinned to the top"
+                ><PinIcon filled width={10} height={10} /></span
+              >{/if}
             <span class="name mono">{display(b)}</span>
             {#each badges(b) as badge (badge.kind)}
               <span class="badge {badge.kind}" title={badge.title}>{badge.label}</span>
@@ -1178,6 +1410,11 @@
     color: var(--color-text-primary);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .pin {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--color-text-muted);
   }
   .row.current .name {
     font-weight: var(--font-weight-semibold);

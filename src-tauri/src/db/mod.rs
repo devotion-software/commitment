@@ -396,13 +396,13 @@ impl ConfigStore {
         format!("notify:{repo_path}")
     }
 
-    /// Whether background monitoring is enabled for a repo (default off).
+    /// Whether a repo sends notifications. On unless turned off for it.
     pub async fn notification_optin(&self, repo_path: &str) -> Result<bool, CommitmentError> {
         Ok(self
             .get_setting(&Self::notify_key(repo_path))
             .await?
-            .map(|v| v == "true")
-            .unwrap_or(false))
+            .map(|v| v != "false")
+            .unwrap_or(true))
     }
 
     pub async fn set_notification_optin(
@@ -417,17 +417,43 @@ impl ConfigStore {
         .await
     }
 
-    /// Paths of all repos with background monitoring enabled.
+    /// Paths of the saved repos that send notifications: all of them but the
+    /// ones it's been turned off for.
     pub async fn notification_repos(&self) -> Result<Vec<String>, CommitmentError> {
-        let rows: Vec<(String,)> =
-            sqlx::query_as("SELECT key FROM settings WHERE key LIKE 'notify:%' AND value = 'true'")
-                .fetch_all(&self.pool)
-                .await
-                .map_err(map_sqlx)?;
-        Ok(rows
+        let off: Vec<(String,)> = sqlx::query_as(
+            "SELECT key FROM settings WHERE key LIKE 'notify:%' AND value = 'false'",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        let off: std::collections::HashSet<String> = off
             .into_iter()
             .filter_map(|(k,)| k.strip_prefix("notify:").map(str::to_string))
+            .collect();
+        Ok(self
+            .list_recent_repos(i64::MAX)
+            .await?
+            .into_iter()
+            .map(|r| r.path)
+            .filter(|p| !off.contains(p))
             .collect())
+    }
+
+    /// Which kinds of notification are on.
+    pub async fn notify_kinds(&self) -> Result<crate::notifications::NotifyKinds, CommitmentError> {
+        Ok(self
+            .get_setting("notify-kinds")
+            .await?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
+    pub async fn set_notify_kinds(
+        &self,
+        kinds: &crate::notifications::NotifyKinds,
+    ) -> Result<(), CommitmentError> {
+        self.set_setting("notify-kinds", &serde_json::to_string(kinds)?)
+            .await
     }
 
     // ── Generic settings ──────────────────────────────────────────────────────
@@ -641,5 +667,316 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(store.list_recent_repos(3).await.unwrap().len(), 3);
+    }
+    fn account(id: &str, provider: Provider, created_at: i64) -> Account {
+        Account {
+            id: id.into(),
+            provider,
+            host: "github.com".into(),
+            username: format!("user-{id}"),
+            display_name: Some(format!("User {id}")),
+            email: Some(format!("{id}@example.com")),
+            auth_type: AuthType::Oauth,
+            created_at,
+            label: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn accounts_roundtrip_in_link_order() {
+        let (_tmp, store) = temp_store().await;
+        assert!(store.list_accounts().await.unwrap().is_empty());
+        let later = Account {
+            host: "gitlab.example.com".into(),
+            display_name: None,
+            email: None,
+            auth_type: AuthType::Pat,
+            ..account("b", Provider::Gitlab, 200)
+        };
+        let earlier = Account {
+            auth_type: AuthType::Ssh,
+            ..account("a", Provider::Bitbucket, 100)
+        };
+        store.add_account(&later).await.unwrap();
+        store.add_account(&earlier).await.unwrap();
+        // Oldest first, every field (including the optional ones) intact.
+        assert_eq!(store.list_accounts().await.unwrap(), vec![earlier, later]);
+    }
+
+    #[tokio::test]
+    async fn relinking_an_account_updates_it_but_keeps_its_label_and_age() {
+        let (_tmp, store) = temp_store().await;
+        let a = account("a", Provider::Github, 100);
+        store.add_account(&a).await.unwrap();
+        store.set_account_label("a", Some("Work")).await.unwrap();
+
+        let relinked = Account {
+            username: "renamed".into(),
+            email: Some("new@example.com".into()),
+            auth_type: AuthType::Pat,
+            created_at: 999,
+            label: Some("ignored".into()),
+            ..a.clone()
+        };
+        store.add_account(&relinked).await.unwrap();
+        let list = store.list_accounts().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].username, "renamed");
+        assert_eq!(list[0].email.as_deref(), Some("new@example.com"));
+        assert_eq!(list[0].auth_type, AuthType::Pat);
+        // The user's label and the original link time survive a re-link.
+        assert_eq!(list[0].label.as_deref(), Some("Work"));
+        assert_eq!(list[0].created_at, 100);
+
+        // Clearing the label.
+        store.set_account_label("a", None).await.unwrap();
+        assert_eq!(store.list_accounts().await.unwrap()[0].label, None);
+    }
+
+    #[tokio::test]
+    async fn removing_an_account_leaves_the_others() {
+        let (_tmp, store) = temp_store().await;
+        store
+            .add_account(&account("a", Provider::Github, 1))
+            .await
+            .unwrap();
+        store
+            .add_account(&account("b", Provider::Github, 2))
+            .await
+            .unwrap();
+        store.remove_account("a").await.unwrap();
+        // Removing one that isn't there is harmless.
+        store.remove_account("nope").await.unwrap();
+        let ids: Vec<_> = store
+            .list_accounts()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(ids, vec!["b"]);
+    }
+
+    #[tokio::test]
+    async fn unknown_provider_and_auth_type_read_back_as_fallbacks() {
+        let (_tmp, store) = temp_store().await;
+        sqlx::query(
+            "INSERT INTO linked_accounts (id, provider, host, username, auth_type, created_at)
+             VALUES ('x', 'gitea', 'git.example.com', 'me', 'kerberos', 5)",
+        )
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        let a = &store.list_accounts().await.unwrap()[0];
+        assert_eq!(a.provider, Provider::Generic);
+        assert_eq!(a.auth_type, AuthType::Pat);
+        assert_eq!(
+            (a.display_name.as_deref(), a.email.as_deref()),
+            (None, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn secret_rules_are_per_repo() {
+        let (_tmp, store) = temp_store().await;
+        assert!(store.disabled_secret_rules("/a").await.unwrap().is_empty());
+        let rules = vec!["aws-key".to_string(), "jwt".to_string()];
+        store.set_disabled_secret_rules("/a", &rules).await.unwrap();
+        assert_eq!(store.disabled_secret_rules("/a").await.unwrap(), rules);
+        assert!(store.disabled_secret_rules("/b").await.unwrap().is_empty());
+        // Re-enabling everything.
+        store.set_disabled_secret_rules("/a", &[]).await.unwrap();
+        assert!(store.disabled_secret_rules("/a").await.unwrap().is_empty());
+        // A corrupt value reads as nothing disabled rather than an error.
+        store
+            .set_setting("secrets_disabled:/c", "not json")
+            .await
+            .unwrap();
+        assert!(store.disabled_secret_rules("/c").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn notifications_are_on_unless_turned_off() {
+        let (_tmp, store) = temp_store().await;
+        assert!(store.notification_optin("/a").await.unwrap());
+        store.set_notification_optin("/a", false).await.unwrap();
+        assert!(!store.notification_optin("/a").await.unwrap());
+        store.set_notification_optin("/a", true).await.unwrap();
+        assert!(store.notification_optin("/a").await.unwrap());
+        // Anything but "false" counts as on.
+        store.set_setting("notify:/b", "garbage").await.unwrap();
+        assert!(store.notification_optin("/b").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn notification_repos_are_the_saved_ones_not_turned_off() {
+        let (_tmp, store) = temp_store().await;
+        store.add_recent_repo("/a", "a", 1).await.unwrap();
+        store.add_recent_repo("/b", "b", 2).await.unwrap();
+        store.add_recent_repo("/c_d", "c", 3).await.unwrap();
+        store.set_notification_optin("/b", false).await.unwrap();
+        store.set_notification_optin("/a", true).await.unwrap();
+        // Turned off for a repo that isn't saved: no effect.
+        store.set_notification_optin("/gone", false).await.unwrap();
+        // Other settings that start alike don't count.
+        store.set_setting("notify-kinds", "false").await.unwrap();
+        assert_eq!(
+            store.notification_repos().await.unwrap(),
+            vec!["/c_d".to_string(), "/a".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn notify_kinds_default_roundtrip_and_survive_corruption() {
+        use crate::notifications::NotifyKinds;
+        let (_tmp, store) = temp_store().await;
+        assert_eq!(store.notify_kinds().await.unwrap(), NotifyKinds::default());
+        let kinds = NotifyKinds {
+            ci_failed: false,
+            ci_passed: true,
+            new_commits: false,
+            comments: false,
+            new_pr: true,
+            pr_closed: true,
+        };
+        store.set_notify_kinds(&kinds).await.unwrap();
+        assert_eq!(store.notify_kinds().await.unwrap(), kinds);
+        // A kind missing from what's saved takes its default.
+        store
+            .set_setting("notify-kinds", r#"{"ciPassed":true}"#)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.notify_kinds().await.unwrap(),
+            NotifyKinds {
+                ci_passed: true,
+                ..NotifyKinds::default()
+            }
+        );
+        store.set_setting("notify-kinds", "{oops").await.unwrap();
+        assert_eq!(store.notify_kinds().await.unwrap(), NotifyKinds::default());
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_session_restores_as_empty() {
+        let (_tmp, store) = temp_store().await;
+        store.set_setting(SESSION_KEY, "[1, 2").await.unwrap();
+        assert_eq!(store.load_session().await.unwrap(), SessionState::default());
+    }
+
+    #[tokio::test]
+    async fn new_groups_go_after_existing_ones() {
+        let (_tmp, store) = temp_store().await;
+        let a = store.create_group("A").await.unwrap();
+        store.set_group_order(a, 10).await.unwrap();
+        let b = store.create_group("B").await.unwrap();
+        let groups = store.list_groups().await.unwrap();
+        assert_eq!(
+            groups,
+            vec![
+                ProjectGroup {
+                    id: a,
+                    name: "A".into(),
+                    sort_order: 10
+                },
+                ProjectGroup {
+                    id: b,
+                    name: "B".into(),
+                    sort_order: 11
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn reopening_a_database_keeps_its_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            tmp.path().join("config.sqlite").display()
+        );
+        {
+            let store = ConfigStore::connect(&url).await.unwrap();
+            store.add_recent_repo("/a", "a", 1).await.unwrap();
+            let g = store.create_group("G").await.unwrap();
+            store.set_repo_group("/a", Some(g), 3).await.unwrap();
+            store.pool.close().await;
+        }
+        // The schema set-up runs again on an existing database.
+        let store = ConfigStore::connect(&url).await.unwrap();
+        let repo = &store.list_recent_repos(10).await.unwrap()[0];
+        assert_eq!((repo.path.as_str(), repo.sort_order), ("/a", 3));
+        assert!(repo.group_id.is_some());
+    }
+
+    #[tokio::test]
+    async fn migrates_a_database_from_before_folders_and_emails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            tmp.path().join("old.sqlite").display()
+        );
+        {
+            let pool = SqlitePoolOptions::new().connect(&url).await.unwrap();
+            for sql in [
+                "CREATE TABLE recent_repos (path TEXT PRIMARY KEY, name TEXT NOT NULL, last_opened INTEGER NOT NULL)",
+                "INSERT INTO recent_repos VALUES ('/old', 'old', 7)",
+                "CREATE TABLE linked_accounts (id TEXT PRIMARY KEY, provider TEXT NOT NULL, host TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT, auth_type TEXT NOT NULL, created_at INTEGER NOT NULL)",
+                "INSERT INTO linked_accounts VALUES ('acc', 'github', 'github.com', 'me', NULL, 'oauth', 1)",
+            ] {
+                sqlx::query(sql).execute(&pool).await.unwrap();
+            }
+            pool.close().await;
+        }
+        let store = ConfigStore::connect(&url).await.unwrap();
+        assert_eq!(
+            store.list_recent_repos(10).await.unwrap(),
+            vec![RecentRepo {
+                path: "/old".into(),
+                name: "old".into(),
+                last_opened: 7,
+                group_id: None,
+                sort_order: 0,
+            }]
+        );
+        let acc = &store.list_accounts().await.unwrap()[0];
+        assert_eq!((acc.email.as_deref(), acc.label.as_deref()), (None, None));
+        // The new columns are usable.
+        store
+            .set_account_label("acc", Some("Personal"))
+            .await
+            .unwrap();
+        store.set_repo_group("/old", None, 4).await.unwrap();
+        assert_eq!(store.list_recent_repos(1).await.unwrap()[0].sort_order, 4);
+    }
+
+    #[tokio::test]
+    async fn connecting_to_an_unopenable_database_is_a_db_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Read-only mode on a file that doesn't exist can't be opened.
+        let url = format!(
+            "sqlite://{}?mode=ro",
+            tmp.path().join("missing.sqlite").display()
+        );
+        assert!(matches!(
+            ConfigStore::connect(&url).await,
+            Err(CommitmentError::Db(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_in_memory_store_works() {
+        // One connection, so every query sees the same in-memory database.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let store = ConfigStore { pool };
+        store.init_schema().await.unwrap();
+        // Idempotent.
+        store.init_schema().await.unwrap();
+        store.add_recent_repo("/m", "m", 1).await.unwrap();
+        assert_eq!(store.list_recent_repos(5).await.unwrap().len(), 1);
     }
 }

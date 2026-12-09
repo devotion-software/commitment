@@ -106,4 +106,50 @@ mod tests {
         assert_eq!(fill("git@github.com:me/r.git"), None);
         assert_eq!(fill("file:///tmp/r"), None);
     }
+
+    #[test]
+    fn refuses_urls_that_could_inject_extra_credential_lines() {
+        // A newline would let the URL add its own `host=` / `username=`
+        // lines to what git reads; it's refused before git is run.
+        assert_eq!(
+            fill("https://good.example.com\nhost=evil.example.com"),
+            None
+        );
+        assert_eq!(fill("http://x\n"), None);
+        assert_eq!(fill("ssh://git@github.com/me/r.git"), None);
+        assert_eq!(fill(""), None);
+    }
+
+    #[test]
+    fn parse_takes_the_last_value_and_keeps_equals_signs() {
+        let out = "username=old\npassword=p1\nusername=new\npassword=a=b=c\n";
+        assert_eq!(parse(out), Some(("new".into(), "a=b=c".into())));
+    }
+
+    #[test]
+    fn parse_needs_both_keys_at_the_start_of_a_line() {
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("password=only\n"), None);
+        // Lines that merely contain the keys don't count.
+        assert_eq!(parse("xusername=me\nxpassword=p\n"), None);
+        // An empty username is still a username (some helpers use tokens).
+        assert_eq!(
+            parse("username=\npassword=tok\n"),
+            Some((String::new(), "tok".into()))
+        );
+        // No trailing newline.
+        assert_eq!(
+            parse("username=u\npassword=p"),
+            Some(("u".into(), "p".into()))
+        );
+    }
+
+    #[test]
+    fn git_binary_is_an_existing_git_file() {
+        // Only looks at the filesystem; nothing is run.
+        if let Some(p) = git_binary() {
+            assert!(p.is_file());
+            assert_eq!(p.file_name().and_then(|n| n.to_str()), Some("git"));
+        }
+    }
 }

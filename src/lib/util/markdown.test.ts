@@ -64,3 +64,40 @@ describe('renderMarkdown', () => {
     );
   });
 });
+
+describe('renderMarkdown for comments', () => {
+  const base = { origin: 'https://gitlab.com', project: 'https://gitlab.com/team/app' };
+  const opts = { images: true, base, breaks: true, highlight: true };
+
+  it('keeps images as placeholders the page loads, without their size note', () => {
+    const html = renderMarkdown('![Lion](/uploads/abc/lion.svg){width=233 height=297}', opts);
+    expect(html).toBe('<p><img data-src="/uploads/abc/lion.svg" alt="Lion" width="233"></p>');
+    expect(html).not.toContain(' src=');
+  });
+
+  it('resolves links relative to the forge', () => {
+    expect(renderMarkdown('[version 3](/team/app/-/merge_requests/1/diffs?x=1)', opts)).toContain(
+      'href="https://gitlab.com/team/app/-/merge_requests/1/diffs?x=1"',
+    );
+  });
+
+  it('keeps single line breaks', () => {
+    expect(renderMarkdown('one\ntwo', opts)).toBe('<p>one<br>two</p>');
+    expect(renderMarkdown('one\ntwo')).toBe('<p>one two</p>');
+  });
+
+  it('labels suggestions and highlights code', () => {
+    const html = renderMarkdown('```suggestion:-0+0\nconst a = 1;\n```', opts);
+    expect(html).toContain('Suggested change');
+    expect(renderMarkdown('```ts\nconst a = 1;\n```', opts)).toContain('hljs-keyword');
+  });
+
+  it('never lets an image URL out of its attribute', () => {
+    const html = renderMarkdown('![x](https://a.dev/"onerror="alert(1))', opts);
+    expect(html).not.toContain('"onerror');
+  });
+
+  it('README rendering still shows alt text for images', () => {
+    expect(renderMarkdown('![Logo](logo.png)')).toBe('<p>Logo</p>');
+  });
+});

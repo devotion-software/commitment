@@ -168,6 +168,20 @@ pub async fn get_pr_comments(
     Ok(provider.list_comments(number).await?)
 }
 
+/// An image from a pull request's comments, signed in where the forge needs
+/// it, as a `data:` URL.
+#[tauri::command]
+pub async fn fetch_forge_image(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    url: String,
+) -> AppResult<crate::forge::FetchedImage> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider.fetch_image(&url).await?)
+}
+
 #[tauri::command]
 pub async fn get_pr_details(
     registry: State<'_, RepoRegistry>,

@@ -121,8 +121,13 @@ fn interpret_token_body(body: &str) -> Result<PollResult, CommitmentError> {
     match parsed.error.as_deref() {
         Some("authorization_pending") => Ok(PollResult::Pending),
         Some("slow_down") => Ok(PollResult::SlowDown),
+        // The provider's own explanation when it gives one ("The user has
+        // denied your application access."), not just its code.
         Some(other) => Ok(PollResult::Failed {
-            message: other.to_string(),
+            message: parsed
+                .error_description
+                .filter(|d| !d.trim().is_empty())
+                .unwrap_or_else(|| other.to_string()),
         }),
         None => Ok(PollResult::Failed {
             message: "no access token and no error in response".into(),
@@ -329,11 +334,190 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_error_uses_the_providers_description() {
+        let r = interpret_token_body(
+            r#"{"error":"access_denied","error_description":"The user has denied your application access."}"#,
+        )
+        .unwrap();
+        match r {
+            PollResult::Failed { message } => {
+                assert_eq!(message, "The user has denied your application access.")
+            }
+            _ => panic!("expected Failed"),
+        }
+        let blank = interpret_token_body(r#"{"error":"access_denied","error_description":" "}"#);
+        match blank.unwrap() {
+            PollResult::Failed { message } => assert_eq!(message, "access_denied"),
+            _ => panic!("expected Failed"),
+        }
+    }
+
+    #[test]
     fn interpret_terminal_error() {
         let r = interpret_token_body(r#"{"error":"expired_token"}"#).unwrap();
         match r {
             PollResult::Failed { message } => assert_eq!(message, "expired_token"),
             _ => panic!("expected Failed"),
         }
+    }
+
+    #[test]
+    fn gitlab_self_hosted_uses_base_url_and_trims_slashes() {
+        let ep = endpoints(Provider::Gitlab, Some("https://gl.corp.io//"));
+        assert_eq!(
+            ep.device_code_url,
+            "https://gl.corp.io/oauth/authorize_device"
+        );
+        assert_eq!(ep.token_url, "https://gl.corp.io/oauth/token");
+        let gh = endpoints(Provider::Github, Some("https://ghe.corp.com"));
+        assert_eq!(
+            gh.token_url,
+            "https://ghe.corp.com/login/oauth/access_token"
+        );
+    }
+
+    #[test]
+    fn generic_hosts_have_no_endpoints() {
+        let ep = endpoints(Provider::Generic, Some("https://git.example.com"));
+        assert!(ep.device_code_url.is_empty());
+        assert!(ep.token_url.is_empty());
+        assert!(endpoints(Provider::Bitbucket, None).token_url.is_empty());
+    }
+
+    #[test]
+    fn device_code_keeps_explicit_interval_and_complete_uri() {
+        let json = r#"{"device_code":"d","user_code":"ABCD","verification_uri":"https://gitlab.com/oauth/device",
+            "verification_uri_complete":"https://gitlab.com/oauth/device?user_code=ABCD","expires_in":300,"interval":10}"#;
+        let r: DeviceCodeResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(r.interval, 10);
+        assert_eq!(r.expires_in, 300);
+        assert_eq!(
+            r.verification_uri_complete.as_deref(),
+            Some("https://gitlab.com/oauth/device?user_code=ABCD")
+        );
+    }
+
+    #[test]
+    fn device_code_without_required_fields_is_rejected() {
+        let json = r#"{"user_code":"ABCD","verification_uri":"https://x","expires_in":300}"#;
+        assert!(serde_json::from_str::<DeviceCodeResponse>(json).is_err());
+        // GitHub answers an unknown client with an error body, not a code.
+        assert!(serde_json::from_str::<DeviceCodeResponse>(r#"{"error":"Not Found"}"#).is_err());
+    }
+
+    #[test]
+    fn device_code_serializes_camel_case_for_the_frontend() {
+        let r = DeviceCodeResponse {
+            device_code: "d".into(),
+            user_code: "U".into(),
+            verification_uri: "https://v".into(),
+            verification_uri_complete: None,
+            expires_in: 900,
+            interval: 5,
+        };
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["deviceCode"], "d");
+        assert_eq!(v["userCode"], "U");
+        assert_eq!(v["verificationUri"], "https://v");
+        assert!(v["verificationUriComplete"].is_null());
+        assert_eq!(v["expiresIn"], 900);
+        assert!(v.get("device_code").is_none());
+    }
+
+    #[test]
+    fn poll_result_serializes_with_a_status_tag() {
+        let v = serde_json::to_value(PollResult::Pending).unwrap();
+        assert_eq!(v, serde_json::json!({"status": "pending"}));
+        let v = serde_json::to_value(PollResult::SlowDown).unwrap();
+        assert_eq!(v["status"], "slowDown");
+        let v = serde_json::to_value(PollResult::Authorized {
+            access_token: "a".into(),
+            refresh_token: Some("r".into()),
+            expires_in: Some(7200),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"status": "authorized", "accessToken": "a", "refreshToken": "r", "expiresIn": 7200})
+        );
+        let v = serde_json::to_value(PollResult::Failed {
+            message: "access_denied".into(),
+        })
+        .unwrap();
+        assert_eq!(v["status"], "failed");
+        assert_eq!(v["message"], "access_denied");
+    }
+
+    #[test]
+    fn interpret_success_carries_expiry_and_wins_over_an_error_field() {
+        let r = interpret_token_body(
+            r#"{"access_token":"glo","expires_in":7200,"error":"authorization_pending"}"#,
+        )
+        .unwrap();
+        match r {
+            PollResult::Authorized {
+                access_token,
+                refresh_token,
+                expires_in,
+            } => {
+                assert_eq!(access_token, "glo");
+                assert_eq!(refresh_token, None);
+                assert_eq!(expires_in, Some(7200));
+            }
+            other => panic!("expected Authorized, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn interpret_empty_or_bad_bodies() {
+        match interpret_token_body("{}").unwrap() {
+            PollResult::Failed { message } => assert!(message.contains("no access token")),
+            other => panic!("expected Failed, got {other:?}"),
+        }
+        let err = interpret_token_body("<html>502</html>").unwrap_err();
+        assert!(matches!(err, CommitmentError::Auth(_)));
+        assert!(err.to_string().contains("bad token response"));
+    }
+
+    #[test]
+    fn refresh_body_error_fallbacks() {
+        // No description: the error code is the reason.
+        let err = interpret_refresh_body(r#"{"error":"invalid_client"}"#).unwrap_err();
+        assert!(err.to_string().contains("invalid_client"));
+        // Neither: a plain-words reason.
+        let err = interpret_refresh_body("{}").unwrap_err();
+        assert!(err.to_string().contains("didn't renew"));
+        // Not JSON at all.
+        let err = interpret_refresh_body("oops").unwrap_err();
+        assert!(err.to_string().contains("bad token response"));
+        // GitHub-style: no new refresh token or expiry.
+        assert_eq!(
+            interpret_refresh_body(r#"{"access_token":"a3"}"#).unwrap(),
+            ("a3".into(), None, None)
+        );
+    }
+
+    // These refuse before any request is made, so no network is touched.
+    #[tokio::test]
+    async fn start_refuses_without_a_client_id() {
+        let err = start(Provider::Github, None, "", "repo").await.unwrap_err();
+        assert!(err.to_string().contains("client_id"));
+    }
+
+    #[tokio::test]
+    async fn start_refuses_providers_without_a_device_flow() {
+        let err = start(Provider::Bitbucket, None, "cid", "repo")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("does not support the device flow"));
+        assert!(start(Provider::Generic, None, "cid", "").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn refresh_refuses_providers_without_a_token_endpoint() {
+        let err = refresh(Provider::Bitbucket, None, "cid", "r")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no token endpoint"));
     }
 }

@@ -19,7 +19,13 @@
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
-  import { getNotificationOptin, setNotificationOptin } from '$lib/commands/notifications';
+  import {
+    getNotificationOptin,
+    setNotificationOptin,
+    getNotifyKinds,
+    setNotifyKinds,
+    type NotifyKinds,
+  } from '$lib/commands/notifications';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
@@ -37,15 +43,48 @@
   const prefs = usePreferences();
   const projects = useProjects();
 
-  // Notifications are chosen per repository.
+  // Notifications: which kinds, then which repositories (all, unless turned off).
+  const NOTIFY_KINDS: { key: keyof NotifyKinds; label: string; hint: string }[] = [
+    {
+      key: 'ciFailed',
+      label: 'Pipeline failed',
+      hint: 'On the branch you have checked out, or a pull request you opened',
+    },
+    { key: 'ciPassed', label: 'Pipeline passed again', hint: 'After it had failed' },
+    {
+      key: 'newCommits',
+      label: 'New commits to pull',
+      hint: 'Someone pushed to your branch: Commitment fetches it in the background',
+    },
+    { key: 'comments', label: 'New comments', hint: 'On your pull requests' },
+    { key: 'newPr', label: 'New pull requests', hint: 'Anyone opening one' },
+    { key: 'prClosed', label: 'Pull request merged or closed', hint: 'Any pull request' },
+  ];
+  let notifyKinds = $state<NotifyKinds | null>(null);
   let notifyOptins = $state<Record<string, boolean>>({});
   async function loadNotify() {
+    try {
+      notifyKinds = await getNotifyKinds();
+    } catch {
+      notifyKinds = null;
+    }
     for (const p of projects.projects) {
       try {
         notifyOptins[p.path] = await getNotificationOptin(p.path);
       } catch {
-        notifyOptins[p.path] = false;
+        notifyOptins[p.path] = true;
       }
+    }
+  }
+  async function setKind(key: keyof NotifyKinds, on: boolean) {
+    if (!notifyKinds) return;
+    const before = notifyKinds;
+    notifyKinds = { ...notifyKinds, [key]: on };
+    try {
+      await setNotifyKinds(notifyKinds);
+    } catch (e) {
+      notifyKinds = before;
+      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
     }
   }
   async function setNotify(path: string, enabled: boolean) {
@@ -194,6 +233,7 @@
       prefs.isDefault('defaultDiffView') &&
       prefs.isDefault('diffLongLines') &&
       prefs.isDefault('showCommitGraph') &&
+      prefs.isDefault('combineChangeLists') &&
       prefs.isDefault('hideSidebar') &&
       prefs.isDefault('cloneLocation') &&
       prefs.isDefault('cloneProtocol'),
@@ -208,6 +248,7 @@
     await prefs.reset('defaultDiffView');
     await prefs.reset('diffLongLines');
     await prefs.reset('showCommitGraph');
+    await prefs.reset('combineChangeLists');
     await prefs.reset('hideSidebar');
     await prefs.reset('cloneLocation');
     await prefs.reset('cloneProtocol');
@@ -386,6 +427,20 @@
               </div>
               <div class="setting-row">
                 <div class="setting-label">
+                  <span class="label-text">One List for Changes</span>
+                  <span class="label-hint"
+                    >On the Changes page, show changed and staged files as one list, with a tickbox
+                    on each for whether it's staged</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="One List for Changes"
+                  checked={prefs.current.combineChangeLists}
+                  onchange={(c) => prefs.set('combineChangeLists', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
                   <span class="label-text">Show Commit Graph</span>
                   <span class="label-hint"
                     >Draw the branch graph beside the commits in history; off shows a plain list</span
@@ -492,9 +547,28 @@
               <h3 class="section-title">Notifications</h3>
             </div>
             <p class="section-note">
-              Get a notification for new pull requests, check results and comments, even when the
-              window is in the background.
+              Commitment checks every couple of minutes, even when its window is closed, and tells
+              you when something needs you.
             </p>
+            {#if notifyKinds}
+              {@const kinds = notifyKinds}
+              <div class="setting-group">
+                {#each NOTIFY_KINDS as k (k.key)}
+                  <div class="setting-row">
+                    <div class="setting-label">
+                      <label class="label-text" for="notify-{k.key}">{k.label}</label>
+                      <span class="label-hint">{k.hint}</span>
+                    </div>
+                    <Checkbox
+                      id="notify-{k.key}"
+                      checked={kinds[k.key]}
+                      onchange={(c) => setKind(k.key, c)}
+                    />
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <h4 class="subsection-title">Repositories</h4>
             <div class="setting-group">
               {#each projects.projects as p (p.path)}
                 <div class="setting-row">
@@ -504,7 +578,7 @@
                   </div>
                   <Checkbox
                     aria-label={`Notifications for ${p.name}`}
-                    checked={notifyOptins[p.path] ?? false}
+                    checked={notifyOptins[p.path] ?? true}
                     onchange={(c) => setNotify(p.path, c)}
                   />
                 </div>

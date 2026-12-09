@@ -152,7 +152,8 @@ pub fn add_worktree(
     base: Option<&str>,
 ) -> Result<WorktreeInfo, CommitmentError> {
     let target = Path::new(path);
-    if target.exists()
+    let existed = target.exists();
+    if existed
         && target
             .read_dir()
             .map(|mut d| d.next().is_some())
@@ -162,6 +163,9 @@ pub fn add_worktree(
             "{path} already exists and isn't empty. Pick a new folder for the worktree."
         )));
     }
+    // A branch made here (new, or the local copy of a remote one) is deleted
+    // again if the worktree can't be added, so a failure changes nothing.
+    let mut made_branch = create;
     let local = if create {
         let commit = match base {
             Some(b) => repo.revparse_single(b)?.peel_to_commit()?,
@@ -177,7 +181,11 @@ pub fn add_worktree(
                 let short = branch.split_once('/').map(|(_, b)| b).unwrap_or(branch);
                 let commit = remote.get().peel_to_commit()?;
                 let mut b = repo.branch(short, &commit, false)?;
-                b.set_upstream(Some(branch))?;
+                made_branch = true;
+                if let Err(e) = b.set_upstream(Some(branch)) {
+                    let _ = b.delete();
+                    return Err(e.into());
+                }
                 b
             }
         }
@@ -188,10 +196,32 @@ pub fn add_worktree(
             "{local_name} is checked out here. A worktree needs a branch that isn't checked out anywhere else."
         )));
     }
-    let name = name_for(repo, &local_name)?;
-    let mut opts = WorktreeAddOptions::new();
-    opts.reference(Some(local.get()));
-    let wt = repo.worktree(&name, target, Some(&opts))?;
+    let added = name_for(repo, &local_name).and_then(|name| {
+        // libgit2 makes the folder itself and refuses one that exists, even
+        // empty (checked above): take the empty one away first, and put it
+        // back if adding fails.
+        if existed {
+            std::fs::remove_dir(target)?;
+        }
+        let mut opts = WorktreeAddOptions::new();
+        opts.reference(Some(local.get()));
+        let added = repo.worktree(&name, target, Some(&opts));
+        if added.is_err() && existed && !target.exists() {
+            let _ = std::fs::create_dir(target);
+        }
+        Ok((name, added?))
+    });
+    let (name, wt) = match added {
+        Ok(ok) => ok,
+        Err(e) => {
+            if made_branch {
+                if let Ok(mut b) = repo.find_branch(&local_name, BranchType::Local) {
+                    let _ = b.delete();
+                }
+            }
+            return Err(e);
+        }
+    };
     let (branch, head, changes) = checkout_state(wt.path());
     Ok(WorktreeInfo {
         name,
@@ -338,5 +368,319 @@ mod tests {
         // Forget (what the app does for a missing one).
         remove_worktree(&repo, "side", true).unwrap();
         assert!(list_worktrees(&repo).unwrap().is_empty());
+    }
+
+    /// A repo with one commit, plus a separate temp dir to put worktrees in
+    /// (so they're cleaned up even when a test fails).
+    fn repo_and_wt_dir() -> (tempfile::TempDir, Repository, tempfile::TempDir) {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "hi\n", "init");
+        (tmp, repo, tempfile::tempdir().unwrap())
+    }
+
+    fn new_branch(repo: &Repository, name: &str) {
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch(name, &tip, false).unwrap();
+    }
+
+    #[test]
+    fn add_refuses_a_folder_that_isnt_empty() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        write_file(dir.path(), "occupied/keep.txt", "mine");
+        let target = dir.path().join("occupied");
+
+        let err = add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap_err();
+        assert!(matches!(err, CommitmentError::InvalidPath(_)));
+        assert!(err.to_string().contains("isn't empty"));
+        // Nothing was registered and the folder's contents are untouched.
+        assert!(repo.worktrees().unwrap().is_empty());
+        assert!(target.join("keep.txt").exists());
+    }
+
+    /// Documents current behaviour: add_worktree's own check lets an existing
+    /// empty folder through, but libgit2 then refuses it ("directory exists"),
+    /// so only a folder that doesn't exist yet works. Nothing is registered.
+    #[test]
+    fn add_into_an_existing_empty_folder_works() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        let target = dir.path().join("empty");
+        std::fs::create_dir(&target).unwrap();
+
+        let wt = add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap();
+        assert_eq!(wt.branch.as_deref(), Some("side"));
+        assert!(target.join(".git").exists());
+        assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_add_leaves_no_branch_behind() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        // Under a file, so libgit2 can't make the folder.
+        std::fs::write(dir.path().join("file"), "x").unwrap();
+        let target = dir.path().join("file").join("wt");
+        let target = target.to_str().unwrap();
+
+        assert!(add_worktree(&repo, target, "fresh", true, None).is_err());
+        assert!(repo.find_branch("fresh", BranchType::Local).is_err());
+
+        // The local copy made for a remote branch goes too.
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.reference("refs/remotes/origin/theirs", head.id(), false, "test")
+            .unwrap();
+        assert!(add_worktree(&repo, target, "origin/theirs", false, None).is_err());
+        assert!(repo.find_branch("theirs", BranchType::Local).is_err());
+        assert!(repo.worktrees().unwrap().is_empty());
+    }
+
+    #[test]
+    fn add_names_are_last_branch_part_made_unique_and_safe() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        let first = add_worktree(
+            &repo,
+            dir.path().join("one").to_str().unwrap(),
+            "alice/login",
+            true,
+            None,
+        )
+        .unwrap();
+        let second = add_worktree(
+            &repo,
+            dir.path().join("two").to_str().unwrap(),
+            "bob/login",
+            true,
+            None,
+        )
+        .unwrap();
+        let third = add_worktree(
+            &repo,
+            dir.path().join("three").to_str().unwrap(),
+            "carol/login",
+            true,
+            None,
+        )
+        .unwrap();
+        assert_eq!(first.name, "login");
+        assert_eq!(second.name, "login-2");
+        assert_eq!(third.name, "login-3");
+
+        // Characters other than letters, digits, '-' and '_' become '-'.
+        let dotted = add_worktree(
+            &repo,
+            dir.path().join("four").to_str().unwrap(),
+            "fix.v1@home",
+            true,
+            None,
+        )
+        .unwrap();
+        assert_eq!(dotted.name, "fix-v1-home");
+        assert_eq!(dotted.branch.as_deref(), Some("fix.v1@home"));
+    }
+
+    #[test]
+    fn add_with_create_starts_the_branch_at_base() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        let first = repo.head().unwrap().target().unwrap().to_string();
+        commit_file(&repo, "b.txt", "later\n", "second");
+
+        let target = dir.path().join("old");
+        let info =
+            add_worktree(&repo, target.to_str().unwrap(), "old", true, Some(&first)).unwrap();
+        assert_eq!(info.head.as_deref(), Some(&first[..7]));
+        assert_eq!(info.changes, Some(0));
+        let branch = repo.find_branch("old", BranchType::Local).unwrap();
+        assert_eq!(branch.get().target().unwrap().to_string(), first);
+        assert!(target.join("a.txt").exists());
+        assert!(!target.join("b.txt").exists());
+    }
+
+    #[test]
+    fn add_with_create_refuses_an_existing_branch_or_bad_base() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "taken");
+        let target = dir.path().join("wt");
+        assert!(add_worktree(&repo, target.to_str().unwrap(), "taken", true, None).is_err());
+        assert!(add_worktree(
+            &repo,
+            target.to_str().unwrap(),
+            "fresh",
+            true,
+            Some("no-such-rev")
+        )
+        .is_err());
+        // A bad base doesn't leave a branch behind.
+        assert!(repo.find_branch("fresh", BranchType::Local).is_err());
+        assert!(repo.worktrees().unwrap().is_empty());
+    }
+
+    #[test]
+    fn add_unknown_branch_without_create_is_an_error() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        let target = dir.path().join("wt");
+        assert!(add_worktree(&repo, target.to_str().unwrap(), "nope", false, None).is_err());
+        assert!(repo.worktrees().unwrap().is_empty());
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn add_from_a_remote_branch_makes_a_tracking_local_copy() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        let tip = repo.head().unwrap().target().unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.reference("refs/remotes/origin/team/topic", tip, true, "test")
+            .unwrap();
+
+        let target = dir.path().join("topic");
+        let info = add_worktree(
+            &repo,
+            target.to_str().unwrap(),
+            "origin/team/topic",
+            false,
+            None,
+        )
+        .unwrap();
+        // Only the remote name is stripped; the name comes from the last part.
+        assert_eq!(info.branch.as_deref(), Some("team/topic"));
+        assert_eq!(info.name, "topic");
+        let local = repo.find_branch("team/topic", BranchType::Local).unwrap();
+        assert_eq!(
+            local.upstream().unwrap().name().unwrap(),
+            Some("origin/team/topic")
+        );
+    }
+
+    #[test]
+    fn a_branch_in_one_worktree_cant_be_added_to_another() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        add_worktree(
+            &repo,
+            dir.path().join("one").to_str().unwrap(),
+            "side",
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(add_worktree(
+            &repo,
+            dir.path().join("two").to_str().unwrap(),
+            "side",
+            false,
+            None
+        )
+        .is_err());
+        assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn list_sorts_linked_worktrees_by_name_and_reports_their_state() {
+        let (tmp, repo, dir) = repo_and_wt_dir();
+        for b in ["zeta", "alpha", "mid"] {
+            new_branch(&repo, b);
+            add_worktree(&repo, dir.path().join(b).to_str().unwrap(), b, false, None).unwrap();
+        }
+        // Two uncommitted files in one of them (an edit and an untracked file).
+        write_file(&dir.path().join("mid"), "a.txt", "edited\n");
+        write_file(&dir.path().join("mid"), "new.txt", "new\n");
+        // An uncommitted file in the main checkout counts there.
+        write_file(tmp.path(), "scratch.txt", "x");
+
+        let list = list_worktrees(&repo).unwrap();
+        let names: Vec<&str> = list.iter().map(|w| w.name.as_str()).collect();
+        let main_name = tmp.path().file_name().unwrap().to_string_lossy();
+        assert_eq!(names, vec![main_name.as_ref(), "alpha", "mid", "zeta"]);
+        assert!(list[0].main);
+        assert_eq!(list[0].changes, Some(1));
+        assert!(list[1..].iter().all(|w| !w.main && !w.locked));
+        assert_eq!(list[2].changes, Some(2));
+        assert_eq!(list[1].changes, Some(0));
+        let head = repo.head().unwrap().target().unwrap().to_string();
+        assert!(list.iter().all(|w| w.head.as_deref() == Some(&head[..7])));
+        assert_eq!(list[3].branch.as_deref(), Some("zeta"));
+    }
+
+    #[test]
+    fn list_reports_no_branch_for_a_detached_worktree() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        let target = dir.path().join("side");
+        add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap();
+        let linked = Repository::open(&target).unwrap();
+        let tip = linked.head().unwrap().target().unwrap();
+        linked.set_head_detached(tip).unwrap();
+
+        let list = list_worktrees(&repo).unwrap();
+        assert_eq!(list[1].branch, None);
+        assert_eq!(list[1].head.as_deref(), Some(&tip.to_string()[..7]));
+    }
+
+    #[test]
+    fn remove_names_the_number_of_uncommitted_files() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        let target = dir.path().join("side");
+        add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap();
+
+        write_file(&target, "one.txt", "1");
+        let err = remove_worktree(&repo, "side", false).unwrap_err();
+        assert!(err.to_string().contains("in 1 file."), "{err}");
+
+        write_file(&target, "two.txt", "2");
+        let err = remove_worktree(&repo, "side", false).unwrap_err();
+        assert!(err.to_string().contains("in 2 files."), "{err}");
+        // Still there, files and all.
+        assert!(target.join("one.txt").exists());
+        assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn force_remove_unlocks_and_removes_a_locked_worktree() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        let target = dir.path().join("side");
+        add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap();
+        set_worktree_locked(&repo, "side", true, None).unwrap();
+
+        let err = remove_worktree(&repo, "side", false).unwrap_err();
+        assert!(err.to_string().contains("locked"));
+        assert!(target.exists());
+
+        remove_worktree(&repo, "side", true).unwrap();
+        assert!(!target.exists());
+        assert!(repo.worktrees().unwrap().is_empty());
+        assert!(repo.find_branch("side", BranchType::Local).is_ok());
+    }
+
+    #[test]
+    fn lock_with_a_blank_reason_stores_no_reason() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        add_worktree(
+            &repo,
+            dir.path().join("side").to_str().unwrap(),
+            "side",
+            false,
+            None,
+        )
+        .unwrap();
+
+        set_worktree_locked(&repo, "side", true, Some("   ")).unwrap();
+        let list = list_worktrees(&repo).unwrap();
+        assert!(list[1].locked);
+        assert_eq!(list[1].lock_reason, None);
+
+        set_worktree_locked(&repo, "side", false, None).unwrap();
+        let list = list_worktrees(&repo).unwrap();
+        assert!(!list[1].locked);
+    }
+
+    #[test]
+    fn unknown_worktree_names_are_errors() {
+        let (_tmp, repo, _dir) = repo_and_wt_dir();
+        assert!(remove_worktree(&repo, "ghost", true).is_err());
+        assert!(set_worktree_locked(&repo, "ghost", true, None).is_err());
+        assert!(set_worktree_locked(&repo, "ghost", false, None).is_err());
     }
 }

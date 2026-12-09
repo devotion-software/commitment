@@ -96,7 +96,7 @@ export interface BranchStats {
   lastCommitTime: number | null;
   lastCommitAuthor: string | null;
   lastCommitSummary: string | null;
-  /** Authors of the branch's own commits (vs `base`), most commits first. */
+  /** Authors of the branch's own commits (vs `base`; once merged, those it had before), most commits first. */
   authors: { name: string; commits: number }[];
   base: string | null;
   baseAhead: number | null;
@@ -414,6 +414,8 @@ export interface BisectState {
   current: string | null;
   remaining: number;
   firstBad: string | null;
+  /** Skipped commits that could be the first bad one instead, newest first. */
+  possiblyFirstBad: string[];
 }
 
 export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop';
@@ -427,6 +429,22 @@ export interface RebaseTodo {
 export interface RebaseResult {
   newTip: string;
   rewritten: number;
+  /** Stopped on a conflict, waiting for it to be resolved. */
+  paused?: RebaseProgress | null;
+}
+
+/** Where a rebase paused on a conflict stands. */
+export interface RebaseProgress {
+  /** The branch being rebased, e.g. `feature/x`. */
+  branch: string;
+  /** What it's going onto, e.g. `origin/main`. */
+  onto: string;
+  /** The step that stopped (1-based) of how many. */
+  step: number;
+  steps: number;
+  /** The conflicting commit: short id and summary. */
+  commit: string;
+  summary: string;
 }
 
 // ── Conflict resolution (M5) ──────────────────────────────────────────────────
@@ -450,12 +468,16 @@ export interface ConflictFile {
   trailingNewline: boolean;
   /** True when markers couldn't be parsed — fall back to the external editor. */
   unparseable: boolean;
+  /** A binary file: only one side's whole version can be kept. */
+  binary?: boolean;
 }
 
 export interface OperationState {
   /** 'clean' | 'merge' | 'cherrypick' | 'revert' | 'rebase' | 'bisect' | 'other' */
   kind: string;
   conflicted: string[];
+  /** A rebase paused on a conflict: how far it got. */
+  rebase?: RebaseProgress | null;
 }
 
 // ── Credentials, accounts & SSH (M6) ──────────────────────────────────────────
@@ -658,6 +680,8 @@ export interface ReviewComment {
   path: string | null;
   line: number | null;
   createdAt: string;
+  /** Written by the forge itself ("changed this line in version 3 of the diff"). */
+  system?: boolean;
 }
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';

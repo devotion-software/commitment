@@ -173,4 +173,173 @@ mod tests {
             format!("Merge branch 'topic' into {main}")
         );
     }
+
+    /// A repo with a.txt committed, an `origin` remote, and a remote-tracking
+    /// `origin/<name>` at a second commit (a.txt changed) that main lacks.
+    fn repo_with_remote_branch(name: &str) -> (tempfile::TempDir, Repository, String) {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        let second = commit_file(&repo, "a.txt", "two\n", "second");
+        // Move main back to the first commit; only origin/<name> has the second.
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        let first_oid = Oid::from_str(&first).unwrap();
+        repo.reference(
+            &format!("refs/remotes/origin/{name}"),
+            Oid::from_str(&second).unwrap(),
+            true,
+            "test",
+        )
+        .unwrap();
+        repo.reference(&format!("refs/heads/{main}"), first_oid, true, "test")
+            .unwrap();
+        repo.checkout_head(Some(CheckoutBuilder::new().force()))
+            .unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        (tmp, repo, second)
+    }
+
+    fn read(repo: &Repository, rel: &str) -> String {
+        std::fs::read_to_string(repo.workdir().unwrap().join(rel)).unwrap()
+    }
+
+    #[test]
+    fn checkout_remote_branch_unknown_remote_branch_is_an_error() {
+        let (_tmp, repo, _) = repo_with_remote_branch("x");
+        assert!(checkout_remote_branch(&repo, "origin/missing").is_err());
+        assert!(repo.find_branch("missing", BranchType::Local).is_err());
+    }
+
+    #[test]
+    fn checkout_remote_branch_refuses_when_a_local_branch_has_its_name() {
+        let (_tmp, repo, _) = repo_with_remote_branch("x");
+        create_branch(&repo, "x", None).unwrap();
+        let before = current_branch(&repo).unwrap().0;
+
+        let err = checkout_remote_branch(&repo, "origin/x").unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)));
+        assert!(err.to_string().contains("already a local branch called x"));
+        assert_eq!(current_branch(&repo).unwrap().0, before);
+    }
+
+    #[test]
+    fn checkout_remote_branch_keeps_nested_names_after_the_remote() {
+        let (_tmp, repo, second) = repo_with_remote_branch("team/feature");
+        let local = checkout_remote_branch(&repo, "origin/team/feature").unwrap();
+        assert_eq!(local, "team/feature");
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), second);
+        assert_eq!(read(&repo, "a.txt"), "two\n");
+    }
+
+    #[test]
+    fn checkout_remote_branch_that_would_overwrite_changes_leaves_no_local_copy() {
+        let (_tmp, repo, _) = repo_with_remote_branch("x");
+        let before = current_branch(&repo).unwrap().0;
+        std::fs::write(repo.workdir().unwrap().join("a.txt"), "my edit\n").unwrap();
+
+        assert!(checkout_remote_branch(&repo, "origin/x").is_err());
+        // The half-made local branch was cleaned up; nothing else moved.
+        assert!(repo.find_branch("x", BranchType::Local).is_err());
+        assert_eq!(current_branch(&repo).unwrap().0, before);
+        assert_eq!(read(&repo, "a.txt"), "my edit\n");
+    }
+
+    #[test]
+    fn merge_of_an_ancestor_is_up_to_date() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        create_branch(&repo, "old", None).unwrap();
+        commit_file(&repo, "a.txt", "two\n", "second");
+        let head = repo.head().unwrap().target().unwrap();
+
+        assert_eq!(
+            merge_into_head(&repo, "old").unwrap(),
+            PullOutcome::UpToDate
+        );
+        assert_eq!(repo.head().unwrap().target().unwrap(), head);
+    }
+
+    #[test]
+    fn merge_refuses_a_detached_head_and_unknown_branches() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        assert!(merge_into_head(&repo, "nope").is_err());
+
+        create_branch(&repo, "topic", None).unwrap();
+        let tip = repo.head().unwrap().target().unwrap();
+        repo.set_head_detached(tip).unwrap();
+        assert!(matches!(
+            merge_into_head(&repo, "topic").unwrap_err(),
+            CommitmentError::DetachedHead
+        ));
+    }
+
+    #[test]
+    fn merge_fast_forwards_to_a_remote_tracking_branch() {
+        let (_tmp, repo, second) = repo_with_remote_branch("x");
+        assert_eq!(
+            merge_into_head(&repo, "origin/x").unwrap(),
+            PullOutcome::FastForwarded
+        );
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), second);
+        assert!(!repo.head_detached().unwrap());
+        assert_eq!(read(&repo, "a.txt"), "two\n");
+    }
+
+    #[test]
+    fn fast_forward_merge_refuses_to_overwrite_an_edited_file() {
+        let (_tmp, repo, _) = repo_with_remote_branch("x");
+        let before = repo.head().unwrap().target().unwrap();
+        std::fs::write(repo.workdir().unwrap().join("a.txt"), "my edit\n").unwrap();
+
+        let err = merge_into_head(&repo, "origin/x").unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)), "{err}");
+        assert_eq!(repo.head().unwrap().target().unwrap(), before);
+        assert_eq!(read(&repo, "a.txt"), "my edit\n");
+    }
+
+    #[test]
+    fn conflicting_merge_is_left_in_the_working_tree() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "base\n", "first");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        create_branch(&repo, "topic", None).unwrap();
+        checkout_branch(&repo, "topic").unwrap();
+        commit_file(&repo, "a.txt", "theirs\n", "topic edit");
+        checkout_branch(&repo, &main).unwrap();
+        let ours = commit_file(&repo, "a.txt", "ours\n", "main edit");
+
+        assert_eq!(
+            merge_into_head(&repo, "topic").unwrap(),
+            PullOutcome::Conflicts
+        );
+        // No commit was made; the merge is in progress with conflict markers.
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), ours);
+        assert!(repo.index().unwrap().has_conflicts());
+        assert_eq!(repo.state(), git2::RepositoryState::Merge);
+        let text = read(&repo, "a.txt");
+        assert!(text.contains("<<<<<<<") && text.contains("ours") && text.contains("theirs"));
+    }
+
+    #[test]
+    fn refuse_on_conflict_only_rewords_checkout_conflicts() {
+        let conflict = git2::Error::new(
+            git2::ErrorCode::Conflict,
+            git2::ErrorClass::Checkout,
+            "1 conflict prevents checkout",
+        );
+        assert!(matches!(
+            refuse_on_conflict(conflict),
+            CommitmentError::Refused(_)
+        ));
+        let other = git2::Error::new(
+            git2::ErrorCode::NotFound,
+            git2::ErrorClass::Reference,
+            "missing",
+        );
+        assert!(matches!(refuse_on_conflict(other), CommitmentError::Git(_)));
+    }
 }

@@ -21,6 +21,12 @@ export function listPullRequests(path: string, state: PrState = 'open'): Promise
   return invoke<PullRequest[]>('list_pull_requests', { path, state });
 }
 
+/** An image from a pull request's comments, as a `data:` URL (signed in where
+ *  the forge needs it). */
+export function fetchForgeImage(path: string, url: string): Promise<{ dataUrl: string }> {
+  return invoke<{ dataUrl: string }>('fetch_forge_image', { path, url });
+}
+
 export function getPrDetails(path: string, number: number): Promise<PrDetails> {
   return invoke<PrDetails>('get_pr_details', { path, number });
 }

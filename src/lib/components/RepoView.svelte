@@ -76,7 +76,7 @@
 <div class="repo-view">
   <div class="center">
     <BisectBar {repo} />
-    {#if repo.inConflict}
+    {#if repo.resolving}
       <div class="split"><ConflictView {repo} /></div>
     {:else if repo.view === 'changes'}
       <!-- The cards fill the middle; the diff is the details panel on the

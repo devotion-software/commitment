@@ -53,9 +53,19 @@ fn conflicted_paths(repo: &Repository) -> Result<Vec<String>, CommitmentError> {
 
 /// Report the current operation state plus any conflicted files.
 pub fn operation_state(repo: &Repository) -> Result<OperationState, CommitmentError> {
+    // A rebase of ours paused on a conflict (git itself sees a detached HEAD
+    // with conflicts in the index).
+    if let Some(state) = super::rebase::paused(repo) {
+        return Ok(OperationState {
+            kind: "rebase".to_string(),
+            conflicted: conflicted_paths(repo)?,
+            rebase: super::rebase::progress(repo, &state).ok(),
+        });
+    }
     Ok(OperationState {
         kind: state_kind(repo.state()).to_string(),
         conflicted: conflicted_paths(repo)?,
+        rebase: None,
     })
 }
 
@@ -68,15 +78,31 @@ pub fn get_conflict(repo: &Repository, rel_path: &str) -> Result<ConflictFile, C
         .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
     let full = workdir.join(rel_path);
     let bytes = std::fs::read(&full).map_err(CommitmentError::Io)?;
+    let binary = bytes.contains(&0) || is_binary_in_index(repo, rel_path);
     match String::from_utf8(bytes) {
-        Ok(content) => Ok(parse_conflict(rel_path, &content)),
-        Err(_) => Ok(ConflictFile {
+        Ok(content) if !binary => Ok(parse_conflict(rel_path, &content)),
+        _ => Ok(ConflictFile {
             path: rel_path.to_string(),
             sections: Vec::new(),
             trailing_newline: false,
             unparseable: true,
+            binary: true,
         }),
     }
+}
+
+/// Whether either side of `rel_path`'s conflict is a binary blob (git leaves
+/// a binary file as one side's copy, with no markers to find).
+fn is_binary_in_index(repo: &Repository, rel_path: &str) -> bool {
+    let Ok(index) = repo.index() else {
+        return false;
+    };
+    [2, 3].iter().any(|stage| {
+        index
+            .get_path(Path::new(rel_path), *stage)
+            .and_then(|e| repo.find_blob(e.id).ok())
+            .is_some_and(|b| b.is_binary())
+    })
 }
 
 /// Parse a file's textual conflict markers into ordered sections.
@@ -142,6 +168,7 @@ fn parse_conflict(path: &str, content: &str) -> ConflictFile {
                     sections: Vec::new(),
                     trailing_newline,
                     unparseable: true,
+                    binary: false,
                 };
             }
             sections.push(ConflictSection {
@@ -163,6 +190,7 @@ fn parse_conflict(path: &str, content: &str) -> ConflictFile {
         sections,
         trailing_newline,
         unparseable: !saw_marker,
+        binary: false,
     }
 }
 
@@ -197,6 +225,49 @@ pub fn mark_resolved(repo: &Repository, rel_path: &str) -> Result<(), Commitment
     Ok(())
 }
 
+/// Resolve `rel_path` by keeping one side's whole file: `"ours"` (stage 2 —
+/// the current branch in a merge, the branch being rebased onto in a rebase)
+/// or `"theirs"` (stage 3 — the incoming commit). Works for any file, binary
+/// included. If that side deleted the file, it's deleted.
+pub fn take_side(repo: &Repository, rel_path: &str, side: &str) -> Result<(), CommitmentError> {
+    let stage = match side {
+        "ours" => 2,
+        "theirs" => 3,
+        _ => return Err(CommitmentError::InvalidPath(format!("unknown side {side}"))),
+    };
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
+    let full = workdir.join(rel_path);
+    let mut index = repo.index()?;
+    let entry = index.get_path(Path::new(rel_path), stage);
+    match entry {
+        Some(entry) => {
+            let blob = repo.find_blob(entry.id)?;
+            if let Some(dir) = full.parent() {
+                std::fs::create_dir_all(dir).map_err(CommitmentError::Io)?;
+            }
+            std::fs::write(&full, blob.content()).map_err(CommitmentError::Io)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = if entry.mode == 0o100755 { 0o755 } else { 0o644 };
+                let _ = std::fs::set_permissions(&full, std::fs::Permissions::from_mode(mode));
+            }
+            let _ = index.remove_path(Path::new(rel_path));
+            index.add_path(Path::new(rel_path))?;
+        }
+        None => {
+            if full.exists() {
+                std::fs::remove_file(&full).map_err(CommitmentError::Io)?;
+            }
+            let _ = index.remove_path(Path::new(rel_path));
+        }
+    }
+    index.write()?;
+    Ok(())
+}
+
 /// Read the pending merge heads from `.git/MERGE_HEAD` (one oid per line).
 fn read_merge_heads(repo: &Repository) -> Result<Vec<git2::Oid>, CommitmentError> {
     let path = repo.path().join("MERGE_HEAD");
@@ -226,6 +297,9 @@ fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentEr
 /// Finish the in-progress operation once conflicts are resolved: creates the
 /// merge/cherry-pick/revert commit from the staged index.
 pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> {
+    if super::rebase::paused(repo).is_some() {
+        return Ok(super::rebase::continue_rebase(repo)?.new_tip);
+    }
     let mut index = repo.index()?;
     if index.has_conflicts() {
         return Err(CommitmentError::InvalidPath(
@@ -282,6 +356,9 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
 
 /// Abort the in-progress operation: hard-reset to HEAD and clear the state.
 pub fn abort_operation(repo: &Repository) -> Result<(), CommitmentError> {
+    if super::rebase::paused(repo).is_some() {
+        return super::rebase::abort_rebase(repo);
+    }
     let head = repo.head()?.peel_to_commit()?;
     repo.reset(head.as_object(), ResetType::Hard, None)?;
     repo.cleanup_state()?;
@@ -326,13 +403,23 @@ mod tests {
 
     /// Build a repo with an active merge conflict on f.txt.
     fn conflicted_repo() -> (tempfile::TempDir, Repository) {
+        conflicted_with("base\n", "feature\n", "mainline\n")
+    }
+
+    /// `f.txt` as `base`, changed to `feature` on one branch and `mainline` on
+    /// the other, mid-merge of feature into mainline.
+    fn conflicted_with(
+        base: &str,
+        feature: &str,
+        mainline: &str,
+    ) -> (tempfile::TempDir, Repository) {
         let (tmp, path) = init_repo();
         let repo = Repository::open(&path).unwrap();
-        commit_file(&repo, "f.txt", "base\n", "base");
+        commit_file(&repo, "f.txt", base, "base");
 
         create_branch(&repo, "feature", None).unwrap();
         checkout_branch(&repo, "feature").unwrap();
-        commit_file(&repo, "f.txt", "feature\n", "feature edit");
+        commit_file(&repo, "f.txt", feature, "feature edit");
 
         // Back to a branch at base with a conflicting change.
         {
@@ -344,7 +431,7 @@ mod tests {
             repo.branch("main2", &base_commit, true).unwrap();
         }
         checkout_branch(&repo, "main2").unwrap();
-        commit_file(&repo, "f.txt", "mainline\n", "main edit");
+        commit_file(&repo, "f.txt", mainline, "main edit");
 
         // Resolve the feature tip oid, ending the branch borrow before merge().
         let their_oid = {
@@ -430,6 +517,26 @@ mod tests {
         std::fs::write(repo.workdir().unwrap().join("f.txt"), "merged by hand\n").unwrap();
 
         mark_resolved(&repo, "f.txt").unwrap();
+        assert!(!repo.index().unwrap().has_conflicts());
+    }
+
+    #[test]
+    fn take_side_keeps_one_whole_version() {
+        let (_tmp, repo) = conflicted_repo();
+        take_side(&repo, "f.txt", "theirs").unwrap();
+        let on_disk = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(on_disk, "feature\n");
+        assert!(!repo.index().unwrap().has_conflicts());
+    }
+
+    #[test]
+    fn a_binary_conflict_is_flagged_and_either_side_can_be_kept() {
+        let (_tmp, repo) = conflicted_with("\0png base", "\0png feature", "\0png main");
+        let cf = get_conflict(&repo, "f.txt").unwrap();
+        assert!(cf.binary && cf.unparseable);
+        take_side(&repo, "f.txt", "ours").unwrap();
+        let on_disk = std::fs::read(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(on_disk, b"\0png main");
         assert!(!repo.index().unwrap().has_conflicts());
     }
 }

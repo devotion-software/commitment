@@ -189,4 +189,29 @@ describe('E2E: settings page', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'About' }));
     expect(await screen.findByText('Version 0.1.0')).toBeInTheDocument();
   });
+
+  it('Notifications lets each kind be turned on and off', async () => {
+    const kinds = {
+      ciFailed: true,
+      ciPassed: false,
+      newCommits: true,
+      comments: true,
+      newPr: false,
+      prClosed: false,
+    };
+    mockInvoke.mockImplementation(async (cmd: string) =>
+      cmd === 'get_notify_kinds' ? kinds : null,
+    );
+    render(SettingsDialog, { props: { open: true, section: 'notifications' } });
+    const failed = await screen.findByLabelText('Pipeline failed');
+    expect(failed).toBeChecked();
+    expect(screen.getByLabelText('New commits to pull')).toBeChecked();
+    expect(screen.getByLabelText('New pull requests')).not.toBeChecked();
+    await fireEvent.click(failed);
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('set_notify_kinds', {
+        kinds: { ...kinds, ciFailed: false },
+      }),
+    );
+  });
 });

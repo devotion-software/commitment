@@ -9,7 +9,7 @@
 /** `changes` is the Changes view's centre column (collapsible, so the diff
  *  can fill the view); `diff` is its right-hand diff panel; `history` is the
  *  History view's right-hand commit details panel. */
-export type PanelKey = 'changes' | 'diff' | 'history' | 'stashes';
+export type PanelKey = 'changes' | 'diff' | 'history' | 'stashes' | 'prs' | 'checks' | 'conflicts';
 
 /**
  * The panels you can jump to with a single key: the Changes view's file list
@@ -52,9 +52,20 @@ export const PANEL_CONFIG: Record<PanelKey, PanelConfig> = {
   diff: { min: 360, max: 1400, default: 620 },
   history: { min: 360, max: 1200, default: 520 },
   stashes: { min: 300, max: 1000, default: 400 },
+  prs: { min: 340, max: 1100, default: 470 },
+  checks: { min: 300, max: 1000, default: 420 },
+  conflicts: { min: 160, max: 640, default: 260 },
 };
 
-const PANEL_KEYS: PanelKey[] = ['changes', 'diff', 'history', 'stashes'];
+const PANEL_KEYS: PanelKey[] = [
+  'changes',
+  'diff',
+  'history',
+  'stashes',
+  'prs',
+  'checks',
+  'conflicts',
+];
 
 const STORAGE_KEY = 'commitment_panels';
 const DETAILS_KEY = 'commitment_details';
@@ -74,11 +85,22 @@ function defaultWidths(): Widths {
     diff: PANEL_CONFIG.diff.default,
     history: PANEL_CONFIG.history.default,
     stashes: PANEL_CONFIG.stashes.default,
+    prs: PANEL_CONFIG.prs.default,
+    checks: PANEL_CONFIG.checks.default,
+    conflicts: PANEL_CONFIG.conflicts.default,
   };
 }
 
 function defaultCollapsed(): Collapsed {
-  return { changes: false, diff: false, history: false, stashes: false };
+  return {
+    changes: false,
+    diff: false,
+    history: false,
+    stashes: false,
+    prs: false,
+    checks: false,
+    conflicts: false,
+  };
 }
 
 function clamp(key: PanelKey, value: number): number {

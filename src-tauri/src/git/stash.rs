@@ -161,4 +161,145 @@ mod tests {
         stash_pop(&mut repo, 0).unwrap();
         assert!(repo.workdir().unwrap().join("new.txt").exists());
     }
+
+    fn read(repo: &Repository, rel: &str) -> String {
+        std::fs::read_to_string(repo.workdir().unwrap().join(rel)).unwrap()
+    }
+
+    #[test]
+    fn save_with_nothing_to_stash_is_an_error() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        assert!(stash_save(&mut repo, None, false).is_err());
+        assert!(stash_list(&mut repo).unwrap().is_empty());
+    }
+
+    #[test]
+    fn save_without_untracked_leaves_new_files_in_place() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "edited\n");
+        write_file(repo.workdir().unwrap(), "new.txt", "fresh\n");
+
+        stash_save(&mut repo, None, false).unwrap();
+        assert_eq!(read(&repo, "a.txt"), "one\n");
+        assert_eq!(read(&repo, "new.txt"), "fresh\n");
+    }
+
+    #[test]
+    fn list_is_newest_first_with_matching_oids() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "first\n");
+        let older = stash_save(&mut repo, Some("older"), false).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "second\n");
+        let newer = stash_save(&mut repo, Some("newer"), false).unwrap();
+
+        let list = stash_list(&mut repo).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].index, list[0].oid.as_str()), (0, newer.as_str()));
+        assert_eq!((list[1].index, list[1].oid.as_str()), (1, older.as_str()));
+        assert!(list[0].message.contains("newer"));
+        assert!(list[1].message.contains("older"));
+    }
+
+    #[test]
+    fn save_without_a_message_uses_gits_wip_message() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "edited\n");
+        stash_save(&mut repo, None, false).unwrap();
+        let list = stash_list(&mut repo).unwrap();
+        assert!(
+            list[0].message.starts_with("WIP on "),
+            "{}",
+            list[0].message
+        );
+    }
+
+    #[test]
+    fn pop_and_drop_by_index_leave_the_other_entries() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "first\n");
+        stash_save(&mut repo, Some("first"), false).unwrap();
+        write_file(repo.workdir().unwrap(), "b.txt", "untracked\n");
+        stash_save(&mut repo, Some("second"), true).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "third\n");
+        stash_save(&mut repo, Some("third"), false).unwrap();
+
+        // Pop the oldest (index 2): its change comes back; the others stay.
+        stash_pop(&mut repo, 2).unwrap();
+        assert_eq!(read(&repo, "a.txt"), "first\n");
+        let messages: Vec<String> = stash_list(&mut repo)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.message)
+            .collect();
+        assert_eq!(messages.len(), 2);
+        assert!(messages[0].contains("third") && messages[1].contains("second"));
+
+        stash_drop(&mut repo, 0).unwrap();
+        let list = stash_list(&mut repo).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].message.contains("second"));
+        assert_eq!(list[0].index, 0);
+    }
+
+    #[test]
+    fn out_of_range_indexes_are_errors() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "edited\n");
+        stash_save(&mut repo, None, false).unwrap();
+
+        assert!(stash_apply(&mut repo, 1).is_err());
+        assert!(stash_pop(&mut repo, 1).is_err());
+        assert!(stash_drop(&mut repo, 1).is_err());
+        assert_eq!(stash_list(&mut repo).unwrap().len(), 1);
+        assert_eq!(read(&repo, "a.txt"), "one\n");
+    }
+
+    #[test]
+    fn apply_over_a_conflicting_edit_is_refused_and_keeps_the_entry() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "stashed\n");
+        stash_save(&mut repo, None, false).unwrap();
+        // An uncommitted edit to the same file.
+        write_file(repo.workdir().unwrap(), "a.txt", "mine\n");
+
+        assert!(stash_apply(&mut repo, 0).is_err());
+        assert!(stash_pop(&mut repo, 0).is_err());
+        assert_eq!(read(&repo, "a.txt"), "mine\n");
+        assert_eq!(stash_list(&mut repo).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pop_onto_a_conflicting_commit_keeps_the_entry() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "base\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "stashed\n");
+        stash_save(&mut repo, None, false).unwrap();
+        // A committed change to the same line.
+        commit_file(&repo, "a.txt", "committed\n", "later");
+
+        let err = stash_pop(&mut repo, 0).unwrap_err();
+        assert!(err.to_string().contains("stash was kept"), "{err}");
+        assert_eq!(stash_list(&mut repo).unwrap().len(), 1);
+        assert!(repo.index().unwrap().has_conflicts());
+        let text = read(&repo, "a.txt");
+        assert!(
+            text.contains("stashed") && text.contains("committed"),
+            "{text}"
+        );
+    }
 }

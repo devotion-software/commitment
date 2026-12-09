@@ -32,6 +32,7 @@
   let focusedIndex = $state(-1);
   let inputEl = $state<HTMLInputElement | null>(null);
   let dropdownEl = $state<HTMLDivElement | null>(null);
+  let wrapEl = $state<HTMLDivElement | null>(null);
   let dropTop = $state(0);
   let dropLeft = $state(0);
   let dropWidth = $state(0);
@@ -120,7 +121,9 @@
 
     function onMousedown(e: MouseEvent) {
       const t = e.target as Node;
-      if (!inputEl?.contains(t) && !dropdownEl?.contains(t)) close();
+      // The chevron counts as inside: it toggles the list itself, so closing
+      // here first would have it reopen what it meant to close.
+      if (!wrapEl?.contains(t) && !dropdownEl?.contains(t)) close();
     }
     function onScroll() {
       positionDropdown();
@@ -141,7 +144,12 @@
   });
 </script>
 
-<div class="combo-wrap" class:combo-wrap--open={open} class:combo-wrap--disabled={disabled}>
+<div
+  bind:this={wrapEl}
+  class="combo-wrap"
+  class:combo-wrap--open={open}
+  class:combo-wrap--disabled={disabled}
+>
   <input
     bind:this={inputEl}
     {id}

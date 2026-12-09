@@ -41,7 +41,7 @@
       tabindex="-1"
       aria-label="Start bisect"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header><h2>Start Bisect</h2></header>
       <p class="hint">

@@ -27,7 +27,7 @@
       tabindex="-1"
       aria-label="Keyboard shortcuts"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header class="dialog-header">
         <h2>Keyboard Shortcuts</h2>

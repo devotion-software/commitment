@@ -184,6 +184,7 @@ pub fn run() {
             commands::advanced::get_conflict,
             commands::advanced::resolve_conflict,
             commands::advanced::mark_resolved,
+            commands::advanced::take_conflict_side,
             commands::advanced::continue_operation,
             commands::advanced::abort_operation,
             commands::advanced::open_in_external_editor,
@@ -224,6 +225,7 @@ pub fn run() {
             commands::forge::get_pr_comments,
             commands::forge::get_pr_reviews,
             commands::forge::get_pr_details,
+            commands::forge::fetch_forge_image,
             commands::forge::resolve_pr_thread,
             commands::forge::reply_pr_thread,
             commands::forge::request_pr_review,
@@ -234,6 +236,8 @@ pub fn run() {
             // Notifications
             commands::notifications::get_notification_optin,
             commands::notifications::set_notification_optin,
+            commands::notifications::get_notify_kinds,
+            commands::notifications::set_notify_kinds,
             commands::notifications::poll_now,
             // Fonts
             commands::fonts::list_fonts,

@@ -11,6 +11,14 @@ vi.mock('$lib/commands/credentials', () => ({
   listAccounts: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock('$lib/commands/advanced', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/commands/advanced')>()),
+  rebaseTodo: vi.fn().mockResolvedValue([
+    { oid: 'a'.repeat(40), shortOid: 'aaaaaaa', summary: 'Add checkout' },
+    { oid: 'b'.repeat(40), shortOid: 'bbbbbbb', summary: 'Fix totals' },
+  ]),
+}));
+
 import BranchesView from '$lib/components/BranchesView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { __resetPanelsStore } from '$lib/stores/panels.svelte';
@@ -112,13 +120,30 @@ describe('BranchesView', () => {
     __resetPanelsStore();
   });
 
-  it('groups local branches (current first) and those only on GitHub', () => {
+  it('groups local branches (pinned, then current, first) and those only on GitHub', () => {
     setup();
     expect(screen.getByText('Local branches')).toBeInTheDocument();
     expect(screen.getByText('Only on GitHub')).toBeInTheDocument();
     const names = screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent);
-    expect(names[0]).toBe('feature/checkout');
+    expect(names.slice(0, 2)).toEqual(['main', 'feature/checkout']);
     expect(names.at(-1)).toBe('feature/gift-cards');
+  });
+
+  it('pinned branches come first (main until unpinned); ⌘P pins the selected one', async () => {
+    const repo = setup();
+    vi.spyOn(repo, 'togglePin').mockImplementation(async (b) => {
+      repo.pinnedBranches = new Set([...repo.pinnedBranches, b.name]);
+    });
+    const names = () =>
+      within(screen.getByRole('listbox', { name: 'Branches' }))
+        .getAllByRole('option')
+        .map((o) => o.querySelector('.name')?.textContent);
+    expect(names().slice(0, 2)).toEqual(['main', 'feature/checkout']);
+    expect(row('main').querySelector('.pin')).not.toBeNull();
+    await fireEvent.click(row('spike/apple-pay'));
+    await fireEvent.keyDown(row('spike/apple-pay'), { key: 'p', metaKey: true });
+    await tick();
+    expect(names().slice(0, 3)).toEqual(['main', 'spike/apple-pay', 'feature/checkout']);
   });
 
   it('shows the Extras column only when some branch has something in it', async () => {
@@ -299,6 +324,54 @@ describe('BranchesView', () => {
     repo.branchAction = { kind: 'merge', n: 1 };
     expect(await screen.findByText(/Merge spike\/apple-pay into/)).toBeInTheDocument();
   });
+  it('rebases the current branch onto the selected one: its action, ⌘⌥R, and the base from anywhere', async () => {
+    const repo = setup();
+    const run = vi
+      .spyOn(repo, 'runRebase')
+      .mockResolvedValue({ newTip: 'x', rewritten: 2, paused: null });
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: /Rebase feature\/checkout onto this/ }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Rebase feature/checkout onto spike/apple-pay',
+    });
+    expect(await within(dialog).findByText('Add checkout')).toBeInTheDocument();
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Rebase' }));
+    expect(run).toHaveBeenCalledWith('refs/heads/spike/apple-pay', [
+      { oid: 'a'.repeat(40), action: 'pick', message: null },
+      { oid: 'b'.repeat(40), action: 'pick', message: null },
+    ]);
+    // From the title bar (or ⌘⌥R elsewhere): onto main, whatever is selected.
+    repo.branchAction = { kind: 'rebase-base', n: 1 };
+    expect(
+      await screen.findByRole('dialog', { name: 'Rebase feature/checkout onto main' }),
+    ).toBeInTheDocument();
+  });
+
+  it('right-clicking a branch opens its menu, with the same actions', async () => {
+    const repo = setup();
+    const checkout = vi.spyOn(repo, 'checkout').mockResolvedValue();
+    await fireEvent.contextMenu(row('spike/apple-pay'));
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu).getByText(/Rebase feature\/checkout onto spike\/apple-pay/),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByText(/Merge spike\/apple-pay into feature\/checkout/),
+    ).toBeInTheDocument();
+    expect(within(menu).getByText(/Delete branch/)).toBeInTheDocument();
+    const sw = within(menu).getByRole('menuitem', { name: /Switch to this branch/ });
+    await fireEvent.click(sw);
+    expect(checkout).toHaveBeenCalledWith('spike/apple-pay');
+    // The current branch's menu offers a rebase onto main instead.
+    await fireEvent.contextMenu(row('feature/checkout'));
+    const own = await screen.findByRole('menu');
+    expect(within(own).getByText('Rebase onto main…')).toBeInTheDocument();
+    expect(within(own).queryByText('Switch to this branch')).toBeNull();
+  });
+
   it('Clean up… lists merged and deleted-on-GitHub branches, all ticked, and deletes the ticked ones', async () => {
     const repo = setup();
     const del = vi.spyOn(repo, 'deleteBranches').mockResolvedValue([]);
@@ -324,8 +397,20 @@ describe('BranchesView', () => {
     await fireEvent.click(within(panel).getByRole('button', { name: /Delete branch/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete fix/cart?' });
     expect(dialog).toHaveTextContent('Also delete it on GitHub');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(del).toHaveBeenCalledWith([{ local: 'fix/cart', remote: undefined }]);
+  });
+
+  it("deleting a branch that isn't merged warns what would be lost", async () => {
+    setup();
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(within(panel).getByRole('button', { name: /Delete branch/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete spike/apple-pay?' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      "Not merged: 7 commits aren't in main yet. It isn't on GitHub either, so they'll only be reachable from the reflog.",
+    );
   });
 
   it("a teammate's branch can be deleted on GitHub", async () => {

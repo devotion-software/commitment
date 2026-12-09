@@ -805,4 +805,379 @@ mod tests {
         assert!(sign_in_refused("https://gitlab.example.com/g/r.git", saved)
             .contains("turned down the password"));
     }
+
+    #[test]
+    fn offers_follow_what_the_server_allows() {
+        // A linked account is only offered for user/password auth.
+        let mut o = Offered::default();
+        assert_eq!(
+            next_offer(&mut o, CredentialType::SSH_KEY, true, 0),
+            Offer::Agent
+        );
+        assert!(!o.account);
+        // No key files: straight on to giving up.
+        assert_eq!(
+            next_offer(&mut o, CredentialType::SSH_KEY, true, 0),
+            Offer::GiveUp
+        );
+
+        // DEFAULT (e.g. Negotiate) and USERNAME are each offered once.
+        let mut o = Offered::default();
+        let both = CredentialType::DEFAULT | CredentialType::USERNAME;
+        assert_eq!(next_offer(&mut o, both, false, 0), Offer::Default);
+        assert_eq!(next_offer(&mut o, both, false, 0), Offer::Username);
+        assert_eq!(next_offer(&mut o, both, false, 0), Offer::GiveUp);
+
+        // Without a linked account, user/password goes to the helper first.
+        let mut o = Offered::default();
+        assert_eq!(
+            next_offer(&mut o, CredentialType::USER_PASS_PLAINTEXT, false, 0),
+            Offer::Helper
+        );
+    }
+
+    #[test]
+    fn sign_in_refused_names_the_linked_account_or_the_host() {
+        let account = Offered {
+            account: true,
+            helper: true,
+            ..Offered::default()
+        };
+        let msg = sign_in_refused("https://github.com/me/r.git", account);
+        assert!(msg.starts_with("github.com "), "{msg}");
+        assert!(msg.contains("reconnect the account"));
+
+        // Not http and nothing offered: the plain sentence.
+        let msg = sign_in_refused("file:///tmp/r.git", Offered::default());
+        assert!(msg.ends_with("needs you to sign in. Link your account in Settings › Accounts."));
+    }
+
+    #[test]
+    fn remote_url_is_the_fetch_url_or_none() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        add_remote(&repo, "origin", "https://example.com/x.git").unwrap();
+        assert_eq!(
+            remote_url(&repo, "origin").as_deref(),
+            Some("https://example.com/x.git")
+        );
+        assert_eq!(remote_url(&repo, "upstream"), None);
+        assert!(list_remotes(&repo).unwrap()[0].url == "https://example.com/x.git");
+    }
+
+    #[test]
+    fn add_remote_rejects_a_duplicate_or_invalid_name() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        add_remote(&repo, "origin", "https://example.com/x.git").unwrap();
+        assert!(add_remote(&repo, "origin", "https://example.com/y.git").is_err());
+        assert!(add_remote(&repo, "bad name", "https://example.com/y.git").is_err());
+        // The original is untouched and nothing else was added.
+        let remotes = list_remotes(&repo).unwrap();
+        assert_eq!(remotes.len(), 1);
+        assert_eq!(remotes[0].url, "https://example.com/x.git");
+    }
+
+    #[test]
+    fn operations_on_an_unknown_remote_are_errors() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "first");
+        let main = repo.head().unwrap().shorthand().unwrap().to_string();
+        assert!(fetch(&repo, "nowhere", None).is_err());
+        assert!(pull(&repo, "nowhere", None).is_err());
+        assert!(push(&repo, "nowhere", None, false).is_err());
+        assert!(push_branch(&repo, "nowhere", &main, None, false).is_err());
+        assert!(delete_remote_branch(&repo, "nowhere", &main, None).is_err());
+    }
+
+    /// A bare "server" repo seeded (by pushing) from a working repo, and a
+    /// clone of the server. Commit in `seed` and push it to simulate
+    /// teammates; `main` is the default branch's name.
+    struct Server {
+        _dirs: Vec<tempfile::TempDir>,
+        bare: Repository,
+        seed: Repository,
+        clone: Repository,
+        main: String,
+    }
+
+    fn server() -> Server {
+        let (seed_tmp, seed_path) = init_repo();
+        let seed = Repository::open(&seed_path).unwrap();
+        commit_file(&seed, "a.txt", "one\n", "first");
+        let main = seed.head().unwrap().shorthand().unwrap().to_string();
+
+        let bare_tmp = tempfile::tempdir().unwrap();
+        let bare = Repository::init_bare(bare_tmp.path()).unwrap();
+        bare.set_head(&format!("refs/heads/{main}")).unwrap();
+        let url = format!("file://{}", bare_tmp.path().to_str().unwrap());
+        add_remote(&seed, "origin", &url).unwrap();
+        push(&seed, "origin", None, false).unwrap();
+
+        let clone_tmp = tempfile::tempdir().unwrap();
+        let clone = Repository::clone(&url, clone_tmp.path()).unwrap();
+        Server {
+            _dirs: vec![seed_tmp, bare_tmp, clone_tmp],
+            bare,
+            seed,
+            clone,
+            main,
+        }
+    }
+
+    fn read(repo: &Repository, rel: &str) -> String {
+        std::fs::read_to_string(repo.workdir().unwrap().join(rel)).unwrap()
+    }
+
+    #[test]
+    fn push_publishes_the_branch_and_sets_its_upstream() {
+        let s = server();
+        // The seed's push created the branch on the server and tracks it.
+        assert_eq!(
+            s.bare
+                .refname_to_id(&format!("refs/heads/{}", s.main))
+                .unwrap(),
+            s.seed.head().unwrap().target().unwrap()
+        );
+        let b = s
+            .seed
+            .find_branch(&s.main, git2::BranchType::Local)
+            .unwrap();
+        assert_eq!(
+            b.upstream().unwrap().name().unwrap().unwrap(),
+            format!("origin/{}", s.main)
+        );
+        assert_eq!(read(&s.clone, "a.txt"), "one\n");
+    }
+
+    #[test]
+    fn push_branch_publishes_a_branch_that_isnt_checked_out() {
+        let s = server();
+        let tip = s.clone.head().unwrap().peel_to_commit().unwrap();
+        s.clone.branch("side", &tip, false).unwrap();
+
+        push_branch(&s.clone, "origin", "side", None, false).unwrap();
+        assert_eq!(s.bare.refname_to_id("refs/heads/side").unwrap(), tip.id());
+        // HEAD didn't move.
+        assert_eq!(s.clone.head().unwrap().shorthand(), Some(s.main.as_str()));
+        let side = s
+            .clone
+            .find_branch("side", git2::BranchType::Local)
+            .unwrap();
+        assert_eq!(
+            side.upstream().unwrap().name().unwrap(),
+            Some("origin/side")
+        );
+    }
+
+    #[test]
+    fn push_branch_of_an_unknown_branch_is_an_error() {
+        let s = server();
+        assert!(push_branch(&s.clone, "origin", "ghost", None, false).is_err());
+        assert!(s.bare.find_reference("refs/heads/ghost").is_err());
+    }
+
+    #[test]
+    fn push_from_a_detached_head_is_refused() {
+        let s = server();
+        let tip = s.clone.head().unwrap().target().unwrap();
+        s.clone.set_head_detached(tip).unwrap();
+        assert!(matches!(
+            push(&s.clone, "origin", None, false).unwrap_err(),
+            CommitmentError::DetachedHead
+        ));
+    }
+
+    #[test]
+    fn non_fast_forward_push_needs_force() {
+        let s = server();
+        // A teammate pushes first.
+        commit_file(&s.seed, "a.txt", "theirs\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let theirs = s.seed.head().unwrap().target().unwrap();
+        // Our clone has its own commit on top of the old tip.
+        let ours = commit_file(&s.clone, "b.txt", "ours\n", "ours");
+        let server_ref = format!("refs/heads/{}", s.main);
+
+        assert!(push(&s.clone, "origin", None, false).is_err());
+        assert_eq!(s.bare.refname_to_id(&server_ref).unwrap(), theirs);
+
+        push(&s.clone, "origin", None, true).unwrap();
+        assert_eq!(s.bare.refname_to_id(&server_ref).unwrap().to_string(), ours);
+    }
+
+    #[test]
+    fn fetch_updates_remote_branches_and_tags_but_not_local_ones() {
+        let s = server();
+        let before = s.clone.head().unwrap().target().unwrap();
+        let new_tip = commit_file(&s.seed, "b.txt", "two\n", "second");
+        push(&s.seed, "origin", None, false).unwrap();
+        let tip = s.seed.head().unwrap().peel_to_commit().unwrap();
+        s.seed.branch("feature", &tip, false).unwrap();
+        push_branch(&s.seed, "origin", "feature", None, false).unwrap();
+        // A lightweight tag on the server.
+        s.bare
+            .reference("refs/tags/v1.0", tip.id(), false, "tag")
+            .unwrap();
+
+        fetch(&s.clone, "origin", None).unwrap();
+        let tracking = |name: &str| {
+            s.clone
+                .find_branch(name, git2::BranchType::Remote)
+                .unwrap()
+                .get()
+                .target()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(tracking(&format!("origin/{}", s.main)), new_tip);
+        assert_eq!(tracking("origin/feature"), new_tip);
+        assert_eq!(
+            s.clone.refname_to_id("refs/tags/v1.0").unwrap().to_string(),
+            new_tip
+        );
+        // The checked-out branch and its files haven't moved.
+        assert_eq!(s.clone.head().unwrap().target().unwrap(), before);
+        assert!(!s.clone.workdir().unwrap().join("b.txt").exists());
+    }
+
+    #[test]
+    fn pull_without_an_upstream_is_an_error() {
+        let s = server();
+        let tip = s.clone.head().unwrap().peel_to_commit().unwrap();
+        s.clone.branch("solo", &tip, false).unwrap();
+        s.clone.set_head("refs/heads/solo").unwrap();
+        let err = pull(&s.clone, "origin", None).unwrap_err();
+        assert!(
+            err.to_string().contains("solo has no upstream configured"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn pull_on_a_detached_head_is_refused() {
+        let s = server();
+        let tip = s.clone.head().unwrap().target().unwrap();
+        s.clone.set_head_detached(tip).unwrap();
+        assert!(matches!(
+            pull(&s.clone, "origin", None).unwrap_err(),
+            CommitmentError::DetachedHead
+        ));
+    }
+
+    #[test]
+    fn pull_with_local_only_commits_is_up_to_date() {
+        let s = server();
+        let ours = commit_file(&s.clone, "b.txt", "ours\n", "ours");
+        assert_eq!(
+            pull(&s.clone, "origin", None).unwrap(),
+            PullOutcome::UpToDate
+        );
+        assert_eq!(s.clone.head().unwrap().target().unwrap().to_string(), ours);
+    }
+
+    #[test]
+    fn diverged_pull_makes_a_merge_commit() {
+        let s = server();
+        commit_file(&s.seed, "theirs.txt", "t\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let theirs = s.seed.head().unwrap().target().unwrap();
+        let ours = commit_file(&s.clone, "ours.txt", "o\n", "ours");
+
+        assert_eq!(pull(&s.clone, "origin", None).unwrap(), PullOutcome::Merged);
+        let head = s.clone.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2);
+        assert_eq!(head.parent_id(0).unwrap().to_string(), ours);
+        assert_eq!(head.parent_id(1).unwrap(), theirs);
+        assert_eq!(head.summary(), Some("Merge remote-tracking branch"));
+        assert_eq!(read(&s.clone, "theirs.txt"), "t\n");
+        assert_eq!(read(&s.clone, "ours.txt"), "o\n");
+        assert_eq!(s.clone.state(), git2::RepositoryState::Clean);
+        // Still on the branch.
+        assert_eq!(s.clone.head().unwrap().shorthand(), Some(s.main.as_str()));
+    }
+
+    #[test]
+    fn diverged_pull_with_conflicts_leaves_the_merge_in_progress() {
+        let s = server();
+        commit_file(&s.seed, "a.txt", "theirs\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let ours = commit_file(&s.clone, "a.txt", "ours\n", "ours");
+
+        assert_eq!(
+            pull(&s.clone, "origin", None).unwrap(),
+            PullOutcome::Conflicts
+        );
+        assert_eq!(s.clone.head().unwrap().target().unwrap().to_string(), ours);
+        assert!(s.clone.index().unwrap().has_conflicts());
+        assert_eq!(s.clone.state(), git2::RepositoryState::Merge);
+        assert!(read(&s.clone, "a.txt").contains("<<<<<<<"));
+    }
+
+    #[test]
+    fn diverged_pull_refuses_while_changes_are_staged() {
+        let s = server();
+        commit_file(&s.seed, "theirs.txt", "t\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let ours = commit_file(&s.clone, "ours.txt", "o\n", "ours");
+        // Stage an edit without committing it.
+        crate::git::test_support::write_file(s.clone.workdir().unwrap(), "a.txt", "staged\n");
+        let mut index = s.clone.index().unwrap();
+        index.add_path(std::path::Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+
+        let err = pull(&s.clone, "origin", None).unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)), "{err}");
+        assert_eq!(s.clone.head().unwrap().target().unwrap().to_string(), ours);
+        assert_eq!(s.clone.state(), git2::RepositoryState::Clean);
+        assert!(!s.clone.workdir().unwrap().join("theirs.txt").exists());
+        assert_eq!(read(&s.clone, "a.txt"), "staged\n");
+    }
+
+    #[test]
+    fn pull_branch_with_only_local_commits_is_up_to_date() {
+        let s = server();
+        let tip = s.clone.head().unwrap().peel_to_commit().unwrap();
+        let mut side = s.clone.branch("side", &tip, false).unwrap();
+        push_branch(&s.clone, "origin", "side", None, false).unwrap();
+        side.set_upstream(Some("origin/side")).unwrap();
+        // A local commit on side (not checked out).
+        let sig = crate::git::test_support::sig();
+        let local = s
+            .clone
+            .commit(
+                Some("refs/heads/side"),
+                &sig,
+                &sig,
+                "local",
+                &tip.tree().unwrap(),
+                &[&tip],
+            )
+            .unwrap();
+
+        assert_eq!(
+            pull_branch(&s.clone, "side", None).unwrap(),
+            BranchPullOutcome::UpToDate
+        );
+        assert_eq!(s.clone.refname_to_id("refs/heads/side").unwrap(), local);
+    }
+
+    #[test]
+    fn pull_branch_whose_remote_branch_is_gone_has_no_upstream() {
+        let s = server();
+        let tip = s.clone.head().unwrap().peel_to_commit().unwrap();
+        s.clone.branch("side", &tip, false).unwrap();
+        push_branch(&s.clone, "origin", "side", None, false).unwrap();
+        fetch(&s.clone, "origin", None).unwrap();
+        // Deleted on the server (and its remote-tracking ref dropped).
+        delete_remote_branch(&s.clone, "origin", "side", None).unwrap();
+        assert!(s.bare.find_reference("refs/heads/side").is_err());
+
+        assert_eq!(
+            pull_branch(&s.clone, "side", None).unwrap(),
+            BranchPullOutcome::NoUpstream
+        );
+        assert!(s.clone.find_branch("side", git2::BranchType::Local).is_ok());
+    }
 }

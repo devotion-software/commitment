@@ -7,8 +7,28 @@
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ErrorMessage from '$lib/components/ErrorMessage.svelte';
   import ArrowIcon from '$lib/components/icons/ArrowIcon.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
+  import { plural } from '$lib/util/wording';
+  import { rebasedToast } from '$lib/util/afterRebase';
 
-  let { repo, base = $bindable(null) }: { repo: RepoStore; base: string | null } = $props();
+  let {
+    repo,
+    base = $bindable(null),
+    onto = null,
+    onrebased,
+  }: {
+    repo: RepoStore;
+    /** A commit id, or a branch ref (`refs/heads/main`) to rebase onto. */
+    base: string | null;
+    /** Rebasing onto a branch: its name, for the title and the toast. */
+    onto?: string | null;
+    /** After a rebase succeeds. */
+    onrebased?: () => void;
+  } = $props();
+
+  const toast = useToast();
+  const current = $derived(repo.status?.branch ?? 'this branch');
+  const title = $derived(onto ? `Rebase ${current} onto ${onto}` : 'Interactive rebase');
 
   interface Row {
     oid: string;
@@ -73,7 +93,26 @@
       message: r.action === 'reword' || r.action === 'squash' ? r.message : null,
     }));
     try {
-      await repo.runRebase(base, todos);
+      const result = await repo.runRebase(base, todos);
+      if (result.paused) {
+        const p = result.paused;
+        toast.addToast(
+          `Rebase paused on ${p.commit} “${p.summary}” (step ${p.step} of ${p.steps}): it conflicts. Resolve the files, then Continue — or Abort to put ${p.branch} back.`,
+          'warning',
+          9000,
+        );
+        close();
+        return;
+      }
+      const kept = rows.filter((r) => r.action !== 'drop').length;
+      rebasedToast(
+        toast,
+        repo,
+        onto
+          ? `Rebased ${current} onto ${onto}: ${plural(kept, 'commit')} replayed.`
+          : `Rebased ${current}.`,
+      );
+      onrebased?.();
       close();
     } catch (e) {
       error = (e as { message?: string })?.message ?? String(e);
@@ -89,21 +128,30 @@
       class="dialog"
       role="dialog"
       tabindex="-1"
-      aria-label="Interactive rebase"
+      aria-label={title}
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header class="dialog-header">
-        <h2>Interactive rebase</h2>
-        <span class="onto mono">onto {base.slice(0, 7)}</span>
+        <h2>{title}</h2>
+        {#if !onto}<span class="onto mono">onto {base.slice(0, 7)}</span>{/if}
       </header>
+      {#if onto && !loading && rows.length}
+        <p class="explain">
+          Replays the {plural(rows.length, 'commit')} on {current} that {onto} doesn't have on top of
+          {onto}, as if you'd started {current} from there. Reorder, reword, squash or drop them first
+          if you like. If a commit conflicts, the rebase pauses so you can resolve it.
+        </p>
+      {/if}
 
       {#if error}<div class="error-wrap"><ErrorMessage message={error} /></div>{/if}
 
       {#if loading}
         <div class="loading"><Spinner size={16} /> Loading commits…</div>
       {:else if rows.length === 0}
-        <div class="loading">No commits to rebase.</div>
+        <div class="loading">
+          {onto ? `${current} has no commits that ${onto} doesn't have.` : 'No commits to rebase.'}
+        </div>
       {:else}
         <ul class="todo">
           {#each rows as row, i (row.oid)}
@@ -141,7 +189,7 @@
       <footer class="dialog-footer">
         <button class="ghost" onclick={close}>Cancel</button>
         <button class="primary" disabled={rows.length === 0 || repo.busy} onclick={run}>
-          Start rebase
+          {onto ? 'Rebase' : 'Start rebase'}
         </button>
       </footer>
     </div>
@@ -169,6 +217,12 @@
   }
   .dialog-header h2 {
     font-size: var(--font-size-lg);
+  }
+  .explain {
+    margin: 0;
+    padding: var(--spacing-3) var(--spacing-4) 0;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
   }
   .onto {
     color: var(--color-text-muted);

@@ -386,6 +386,16 @@ pub fn mark_resolved(registry: State<RepoRegistry>, path: String, file: String) 
 }
 
 #[tauri::command(async)]
+pub fn take_conflict_side(
+    registry: State<RepoRegistry>,
+    path: String,
+    file: String,
+    side: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| conflict::take_side(repo, &file, &side))?)
+}
+
+#[tauri::command(async)]
 pub fn continue_operation(registry: State<RepoRegistry>, path: String) -> AppResult<String> {
     Ok(registry.with_repo(&path, conflict::continue_operation)?)
 }

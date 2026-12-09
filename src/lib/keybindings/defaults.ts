@@ -158,6 +158,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+m',
   },
   {
+    id: 'rebase-onto',
+    label: 'Rebase Current Branch onto… (the selected branch, else main)',
+    category: 'Branches',
+    defaultChord: 'Mod+Alt+r',
+  },
+  {
     id: 'clean-up-branches',
     label: 'Clean Up Branches (delete merged / deleted-on-remote ones)',
     category: 'Branches',

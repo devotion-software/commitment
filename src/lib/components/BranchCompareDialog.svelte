@@ -19,7 +19,7 @@
       tabindex="-1"
       aria-label="Branch comparison"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header class="dialog-header">
         <h2>Compare</h2>

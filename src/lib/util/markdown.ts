@@ -7,6 +7,28 @@
 //! paragraphs, lists (with nesting by indent), task items, block quotes, fenced
 //! and indented code, tables, rules, and inline code / bold / italic /
 //! strikethrough / links. Anything fancier degrades to plain text.
+//!
+//! Comments on pull requests pass options: images become `<img data-src>`
+//! placeholders the page loads itself (signed in, through the backend; the
+//! renderer never emits a `src`), links relative to the forge are resolved,
+//! single line breaks are kept, and code blocks are highlighted.
+
+import { highlightLine } from '$lib/highlight';
+
+export interface MarkdownOptions {
+  /** Show images (as `<img data-src>` for the page to load) instead of their alt text. */
+  images?: boolean;
+  /** Where links and images relative to the forge point: the site
+   *  ("https://gitlab.com") and the project ("https://gitlab.com/group/app"). */
+  base?: { origin: string; project: string };
+  /** Keep single line breaks, as comments on GitHub and GitLab do. */
+  breaks?: boolean;
+  /** Highlight fenced code that names its language. */
+  highlight?: boolean;
+}
+
+/** The options for the render in progress (renders don't overlap). */
+let opts: MarkdownOptions = {};
 
 function escapeHtml(s: string): string {
   return s
@@ -23,8 +45,19 @@ function stripTags(s: string): string {
 }
 
 function safeHref(url: string): string | null {
-  const u = url.trim();
+  const u = resolveUrl(url.trim());
   return /^(https?:|mailto:)/i.test(u) ? u : null;
+}
+
+/** A URL relative to the forge made whole: GitLab writes uploads relative to
+ *  the project and other pages relative to the site. */
+function resolveUrl(u: string): string {
+  const base = opts.base;
+  if (!base || /^[a-z][\w+.-]*:/i.test(u)) return u;
+  if (u.startsWith('//')) return 'https:' + u;
+  if (u.startsWith('/uploads/')) return base.project + u;
+  if (u.startsWith('/')) return base.origin + u;
+  return u;
 }
 
 /** Render inline Markdown in one line (or a joined paragraph) of text. */
@@ -36,8 +69,21 @@ export function renderInline(text: string): string {
     return `\uE000${codes.length - 1}\uE000`;
   });
 
-  // Images become their alt text (linked images just show the alt text).
-  s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt: string) => alt);
+  // Images become their alt text (linked images just show the alt text), or
+  // placeholders the page loads. GitLab's `{width=… height=…}` after one goes.
+  const images: string[] = [];
+  s = s.replace(
+    /!\[([^\]]*)\]\(\s*([^)\s]*)(?:\s+"[^"]*")?\s*\)(\{[^}\n]*\})?/g,
+    (_m, alt: string, url: string, attrs: string | undefined) => {
+      if (!opts.images || !url) return alt;
+      const width = attrs?.match(/width\s*=\s*"?(\d+)/)?.[1];
+      const raw = url.startsWith('/uploads/') ? url : resolveUrl(url);
+      images.push(
+        `<img data-src="${escapeHtml(raw)}" alt="${escapeHtml(alt)}"${width ? ` width="${width}"` : ''}>`,
+      );
+      return `\uE002${images.length - 1}\uE002`;
+    },
+  );
   s = stripTags(s);
 
   // Links, kept aside so their URLs aren't formatted.
@@ -62,6 +108,7 @@ export function renderInline(text: string): string {
   s = formatEmphasis(escapeHtml(s));
   s = s.replace(/\uE001(\d+)\uE001/g, (_m, i: string) => links[Number(i)]);
   s = s.replace(/\uE000(\d+)\uE000/g, (_m, i: string) => codes[Number(i)]);
+  s = s.replace(/\uE002(\d+)\uE002/g, (_m, i: string) => images[Number(i)]);
   return s;
 }
 
@@ -88,7 +135,35 @@ function splitRow(line: string): string[] {
 }
 
 /** Render a whole Markdown document to safe HTML. */
-export function renderMarkdown(md: string): string {
+export function renderMarkdown(md: string, options?: MarkdownOptions): string {
+  if (options === undefined) return renderBlocks(md);
+  const outer = opts;
+  opts = options;
+  try {
+    return renderBlocks(md);
+  } finally {
+    opts = outer;
+  }
+}
+
+/** A fenced block: highlighted when asked and its language is known, and a
+ *  GitLab / GitHub suggestion shown as one. */
+function codeBlock(body: string, lang: string): string {
+  const suggestion = /^suggestion\b/i.test(lang);
+  const language = suggestion ? null : lang.toLowerCase() || null;
+  const inner = opts.highlight
+    ? body
+        .split('\n')
+        .map((l) => highlightLine(l, language))
+        .join('\n')
+    : escapeHtml(body);
+  const pre = `<pre><code${language && opts.highlight ? ` class="language-${escapeHtml(language)}"` : ''}>${inner}</code></pre>`;
+  return suggestion
+    ? `<div class="suggestion"><div class="suggestion-head">Suggested change</div>${pre}</div>`
+    : pre;
+}
+
+function renderBlocks(md: string): string {
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;
@@ -119,7 +194,7 @@ export function renderMarkdown(md: string): string {
       i++;
       while (i < lines.length && !lines[i].trim().startsWith(marker)) body.push(lines[i++]);
       i++; // closing fence
-      out.push(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
+      out.push(codeBlock(body.join('\n'), fence[2] ?? ''));
       continue;
     }
 
@@ -164,7 +239,7 @@ export function renderMarkdown(md: string): string {
         body.push(lines[i].replace(/^\s*>\s?/, ''));
         i++;
       }
-      out.push(`<blockquote>${renderMarkdown(body.join('\n'))}</blockquote>`);
+      out.push(`<blockquote>${renderBlocks(body.join('\n'))}</blockquote>`);
       continue;
     }
 
@@ -233,7 +308,9 @@ export function renderMarkdown(md: string): string {
       para.push(lines[i].trim());
       i++;
     }
-    out.push(`<p>${renderInline(para.join(' '))}</p>`);
+    out.push(
+      `<p>${opts.breaks ? para.map((l) => renderInline(l)).join('<br>') : renderInline(para.join(' '))}</p>`,
+    );
   }
 
   return out.join('\n');

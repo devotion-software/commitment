@@ -456,7 +456,7 @@ pub fn add_remote(
 
 /// Resolve HTTPS credentials for `remote` from a linked account, if any. SSH
 /// remotes need no lookup (the agent handles them).
-async fn resolve_creds(
+pub(crate) async fn resolve_creds(
     registry: &RepoRegistry,
     config: &ConfigStore,
     keychain: &crate::commands::credentials::AppKeychain,

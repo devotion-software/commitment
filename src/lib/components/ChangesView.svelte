@@ -17,6 +17,7 @@
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import ScrollRows from '$lib/components/changes/ScrollRows.svelte';
   import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
+  import CheckboxCheckIcon from '$lib/components/icons/CheckboxCheckIcon.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
@@ -117,6 +118,71 @@
   const everything = $derived([...staged, ...changed.filter((e) => !stagedByPath.has(e.path))]);
 
   const entries = (side: Side) => (side === 'changed' ? changed : staged);
+
+  // ── One list (Settings › One List for Changes) ─────────────────────────────
+  // Every file once, in path order, with a tick for staged (a dash when only
+  // some of it is). A row shows its unstaged change while it has one, else
+  // what's staged; Space or the tick stages or unstages the whole file.
+
+  const combined = $derived(prefs.current.combineChangeLists);
+  const allFiles = $derived(
+    [...everything].sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })),
+  );
+  const stageState = (path: string): 'staged' | 'partly' | 'unstaged' =>
+    stagedByPath.has(path) ? (changedByPath.has(path) ? 'partly' : 'staged') : 'unstaged';
+  /** The list a file's row stands for: where its diff and actions come from. */
+  const sideOf = (path: string): Side => (changedByPath.has(path) ? 'changed' : 'staged');
+  const combinedIdx = $derived(allFiles.findIndex((e) => repo.selection?.file === e.path));
+  const combinedEl = () => rootEl?.querySelector<HTMLElement>('[data-file-list="all"]') ?? null;
+
+  async function selectCombined(i: number) {
+    const e = allFiles[i];
+    if (!e) return;
+    range = null;
+    focusListItem(combinedEl(), i);
+    await repo.select(e.path, sideOf(e.path) === 'staged');
+    await tick();
+    focusListItem(combinedEl(), i);
+  }
+
+  /** Tick or untick: stage the whole file, or unstage it all. */
+  async function toggleStaged(path: string) {
+    if (repo.busy) return;
+    if (stageState(path) === 'staged') await repo.unstage(path);
+    else await repo.stage(path);
+  }
+
+  function onCombinedKeydown(e: KeyboardEvent) {
+    if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (composer?.focusSummary()) e.preventDefault();
+      return;
+    }
+    const i = combinedIdx;
+    const cur = allFiles[i];
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (cur && e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      openFull(sideOf(cur.path), cur);
+      return;
+    }
+    if (cur && plain && !repo.busy && DISCARD_KEYS.includes(e.key)) {
+      e.preventDefault();
+      requestDiscard([cur], stagedByPath.has(cur.path));
+      return;
+    }
+    if (plain && e.key === 'ArrowDown' && i === allFiles.length - 1 && commitsOpen) {
+      e.preventDefault();
+      enterCommits(0);
+      return;
+    }
+    handleListKeydown(e, {
+      count: allFiles.length,
+      index: i,
+      select: (j) => void selectCombined(j),
+      toggle: (j) => void toggleStaged(allFiles[j].path),
+      activate: (j) => choose(sideOf(allFiles[j].path), allFiles[j]),
+    });
+  }
   const isStagedSide = (side: Side) => side === 'staged';
 
   /** Mirrors SectionCard's rule, for moving between the two lists. */
@@ -264,11 +330,19 @@
     const hadFocus =
       !active || active === document.body || (!!rootEl?.contains(active) && !isTextEntry(active));
     const selectedPath = files[selectedIndex(side)]?.path ?? null;
+    // One list: keep the selected file selected, showing what's now staged
+    // (or, after Unstage all, its unstaged change).
+    const keep = combined ? repo.selection?.file : null;
     if (side === 'changed') await repo.stageAll(files.map((e) => e.path));
     else await repo.unstageAll(files.map((e) => e.path));
     await tick();
     const active2 = document.activeElement;
     if (!hadFocus && active2 && active2 !== document.body) return;
+    if (combined) {
+      if (keep && allFiles.some((e) => e.path === keep))
+        await repo.select(keep, sideOf(keep) === 'staged');
+      return focusFileList();
+    }
     const other: Side = side === 'changed' ? 'staged' : 'changed';
     const j = selectedPath ? entries(other).findIndex((x) => x.path === selectedPath) : -1;
     if (j >= 0) await selectAndFocus(other, j);
@@ -326,6 +400,22 @@
     if (!range || range.side !== side) range = { side, anchor: cur };
     void selectAndFocus(side, i);
   }
+  /** ⌘A: every file in `side` (the range runs from the first to the last,
+   *  with the last selected), ready for Space, ⌫ or the header buttons. */
+  async function selectAll(side: Side) {
+    const list = entries(side);
+    if (!list.length) return;
+    if (!isOpen(side, true)) {
+      repo.sectionOverrides = { ...repo.sectionOverrides, [side]: true };
+      await tick();
+    }
+    range = list.length > 1 ? { side, anchor: 0 } : null;
+    await selectAndFocus(side, list.length - 1);
+  }
+  /** ⌘A / Ctrl+A with no modifiers besides. */
+  function isSelectAll(e: KeyboardEvent): boolean {
+    return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A');
+  }
   /** ⌫: the range, else the selected file. */
   function discardSelected(side: Side) {
     const cur = entries(side)[selectedIndex(side)];
@@ -380,6 +470,11 @@
     const i = selectedIndex(side);
     const cur = list[i];
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (isSelectAll(e)) {
+      e.preventDefault();
+      void selectAll(side);
+      return;
+    }
     if (cur && e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       openFull(side, cur);
@@ -468,8 +563,11 @@
   // other list stays selected there). A collapsed section holds no
   // selection: collapsing it clears the selection, and ↑/↓ (below) picks
   // the first file again.
-  const changedOpen = $derived(isOpen('changed', changed.length > 0));
-  const stagedOpen = $derived(isOpen('staged', staged.length > 0));
+  // One list: its card is `changed`, open or shut for both.
+  const changedOpen = $derived(
+    combined ? isOpen('changed', everything.length > 0) : isOpen('changed', changed.length > 0),
+  );
+  const stagedOpen = $derived(combined ? changedOpen : isOpen('staged', staged.length > 0));
   let pickedOnce = false;
   $effect(() => {
     // Read everything up front so this re-runs when the status arrives (a
@@ -501,6 +599,12 @@
 
   function pickFirst(open: Record<Side, boolean>) {
     pickedOnce = true;
+    if (combined) {
+      const first = allFiles[0];
+      if (open.changed && first) void repo.select(first.path, sideOf(first.path) === 'staged');
+      else if (repo.selection) repo.clearSelection();
+      return;
+    }
     if (open.changed && changed[0]) void repo.select(changed[0].path, false);
     else if (open.staged && staged[0]) void repo.select(staged[0].path, true);
     else if (repo.selection) repo.clearSelection();
@@ -512,6 +616,10 @@
    *  selected it stays here, where ↑/↓ picks the first one. */
   function onRootFocus(e: FocusEvent) {
     if (e.target !== rootEl) return;
+    if (combined) {
+      if (combinedIdx >= 0) focusListItem(combinedEl(), combinedIdx);
+      return;
+    }
     for (const side of ['changed', 'staged'] as Side[]) {
       const i = selectedIndex(side);
       if (i >= 0 && listEl(side)?.querySelector(`[data-nav-index="${i}"]`)) {
@@ -523,11 +631,32 @@
 
   /** ↑/↓ with no file selected: the first file, opening its section. */
   async function onRootKeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || repo.selection) return;
+    if (e.defaultPrevented) return;
+    // ⌘A anywhere but a text field or the commits list: every changed file
+    // (the staged ones when nothing is unstaged).
+    if (isSelectAll(e)) {
+      const target = e.target as HTMLElement;
+      if (isTextEntry(target) || target.closest('[data-commit-list]')) return;
+      if (combined) return;
+      const side: Side | null = changed.length ? 'changed' : staged.length ? 'staged' : null;
+      if (!side) return;
+      e.preventDefault();
+      await selectAll(side);
+      return;
+    }
+    if (repo.selection) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const target = e.target as HTMLElement;
     if (isTextEntry(target) || target.closest('[data-commit-list], [role="listbox"]')) return;
+    if (combined) {
+      if (!allFiles.length) return;
+      e.preventDefault();
+      if (!changedOpen) repo.sectionOverrides = { ...repo.sectionOverrides, changed: true };
+      await tick();
+      await selectCombined(0);
+      return;
+    }
     const side: Side | null = changed.length ? 'changed' : staged.length ? 'staged' : null;
     if (!side) return;
     e.preventDefault();
@@ -548,6 +677,10 @@
 
   /** Focus the selected file in its list (or the first file). */
   function focusFileList() {
+    if (combined) {
+      if (allFiles.length) void selectCombined(Math.max(combinedIdx, 0));
+      return;
+    }
     for (const side of ['changed', 'staged'] as Side[]) {
       const i = selectedIndex(side);
       if (i >= 0) return void focusRow(side, i);
@@ -777,101 +910,159 @@
         >
       </div>
     {:else}
-      <SectionCard
-        {repo}
-        id="changed"
-        title="Changed"
-        description="edited, not staged yet"
-        count={changed.length}
-        tone="warning"
-        hasAction={changed.length > 0}
-        fade={!allEmpty}
-      >
-        {#snippet actions()}
-          {#if selectedIndex('changed') >= 0}
-            {@const n = rangeFiles('changed')?.length}
-            <ActionButton
-              chord="Space"
-              disabled={repo.busy}
-              title={n ? `Stage the ${n} selected files` : 'Stage the selected file'}
-              onclick={() => moveSelected('changed')}>{n ? `Stage ${n}` : 'Stage'}</ActionButton
-            >
-          {/if}
-          <ActionButton
-            chord={kb.chordFor('stage-all')}
-            disabled={!changed.length || repo.busy}
-            onclick={() => moveAll('changed')}>Stage all</ActionButton
-          >
-          {#if rangeFiles('changed')}
-            {@const n = rangeFiles('changed')?.length}
-            <ActionButton
-              chord="Backspace"
-              disabled={repo.busy}
-              title="Throw away the unstaged changes in the {n} selected files"
-              onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
-            >
-          {/if}
-          <ActionButton
-            chord={kb.chordFor('stash')}
-            disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
-            title="Put all uncommitted changes aside for later"
-            onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
-          >
-        {/snippet}
-        {#if changed.length}
-          {@render fileList('changed', 'Changed files')}
-        {:else}
-          <p class="empty">
-            {staged.length
-              ? 'Nothing left to stage. Every change is in Staged.'
-              : 'No changes. Edit a file and it shows up here.'}
-          </p>
-        {/if}
-      </SectionCard>
-
-      {@render arrow()}
-
-      <SectionCard
-        {repo}
-        id="staged"
-        title="Staged"
-        description="going in the next commit"
-        count={staged.length}
-        tone="accent"
-        hasAction={staged.length > 0}
-        fade={!allEmpty}
-      >
-        {#snippet actions()}
-          {#if selectedIndex('staged') >= 0}
-            {@const n = rangeFiles('staged')?.length}
-            <ActionButton
-              chord="Space"
-              disabled={repo.busy}
-              title={n ? `Unstage the ${n} selected files` : 'Unstage the selected file'}
-              onclick={() => moveSelected('staged')}>{n ? `Unstage ${n}` : 'Unstage'}</ActionButton
-            >
-          {/if}
-          <ActionButton
-            chord={kb.chordFor('unstage-all')}
-            disabled={!staged.length || repo.busy}
-            onclick={() => moveAll('staged')}>Unstage all</ActionButton
-          >
-        {/snippet}
-        {#if staged.length}
-          {@render fileList('staged', 'Staged files')}
-        {:else}
-          <p class="empty">
-            Nothing staged yet. Pick files in Changed and press Space, or Stage all.
-          </p>
-        {/if}
-        <CommitComposer
-          bind:this={composer}
+      {#if combined}
+        <SectionCard
           {repo}
-          {onManageAccounts}
-          onBackToFiles={focusFileList}
-          onTabOut={tabOutOfMessage}
-        />
-      </SectionCard>
+          id="changed"
+          title="Changes"
+          description="tick a file to stage it for the next commit"
+          count={allFiles.length}
+          tone="accent"
+          hasAction={allFiles.length > 0}
+          fade={!allEmpty}
+        >
+          {#snippet actions()}
+            {#if combinedIdx >= 0}
+              {@const cur = allFiles[combinedIdx]}
+              <ActionButton
+                chord="Space"
+                disabled={repo.busy}
+                onclick={() => toggleStaged(cur.path)}
+                >{stageState(cur.path) === 'staged' ? 'Unstage' : 'Stage'}</ActionButton
+              >
+            {/if}
+            {#if changed.length}
+              <ActionButton
+                chord={kb.chordFor('stage-all')}
+                disabled={repo.busy}
+                onclick={() => moveAll('changed')}>Stage all</ActionButton
+              >
+            {/if}
+            {#if staged.length}
+              <ActionButton
+                chord={kb.chordFor('unstage-all')}
+                disabled={repo.busy}
+                onclick={() => moveAll('staged')}>Unstage all</ActionButton
+              >
+            {/if}
+            <ActionButton
+              chord={kb.chordFor('stash')}
+              disabled={!allFiles.length || repo.busy || repo.inConflict}
+              title="Put all uncommitted changes aside for later"
+              onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
+            >
+          {/snippet}
+          {#if allFiles.length}
+            {@render combinedList()}
+          {:else}
+            <p class="empty">No changes. Edit a file and it shows up here.</p>
+          {/if}
+          <CommitComposer
+            bind:this={composer}
+            {repo}
+            {onManageAccounts}
+            onBackToFiles={focusFileList}
+            onTabOut={tabOutOfMessage}
+          />
+        </SectionCard>
+      {:else}
+        <SectionCard
+          {repo}
+          id="changed"
+          title="Changed"
+          description="edited, not staged yet"
+          count={changed.length}
+          tone="warning"
+          hasAction={changed.length > 0}
+          fade={!allEmpty}
+        >
+          {#snippet actions()}
+            {#if selectedIndex('changed') >= 0}
+              {@const n = rangeFiles('changed')?.length}
+              <ActionButton
+                chord="Space"
+                disabled={repo.busy}
+                title={n ? `Stage the ${n} selected files` : 'Stage the selected file'}
+                onclick={() => moveSelected('changed')}>{n ? `Stage ${n}` : 'Stage'}</ActionButton
+              >
+            {/if}
+            <ActionButton
+              chord={kb.chordFor('stage-all')}
+              disabled={!changed.length || repo.busy}
+              onclick={() => moveAll('changed')}>Stage all</ActionButton
+            >
+            {#if rangeFiles('changed')}
+              {@const n = rangeFiles('changed')?.length}
+              <ActionButton
+                chord="Backspace"
+                disabled={repo.busy}
+                title="Throw away the unstaged changes in the {n} selected files"
+                onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
+              >
+            {/if}
+            <ActionButton
+              chord={kb.chordFor('stash')}
+              disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
+              title="Put all uncommitted changes aside for later"
+              onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
+            >
+          {/snippet}
+          {#if changed.length}
+            {@render fileList('changed', 'Changed files')}
+          {:else}
+            <p class="empty">
+              {staged.length
+                ? 'Nothing left to stage. Every change is in Staged.'
+                : 'No changes. Edit a file and it shows up here.'}
+            </p>
+          {/if}
+        </SectionCard>
+
+        {@render arrow()}
+
+        <SectionCard
+          {repo}
+          id="staged"
+          title="Staged"
+          description="going in the next commit"
+          count={staged.length}
+          tone="accent"
+          hasAction={staged.length > 0}
+          fade={!allEmpty}
+        >
+          {#snippet actions()}
+            {#if selectedIndex('staged') >= 0}
+              {@const n = rangeFiles('staged')?.length}
+              <ActionButton
+                chord="Space"
+                disabled={repo.busy}
+                title={n ? `Unstage the ${n} selected files` : 'Unstage the selected file'}
+                onclick={() => moveSelected('staged')}
+                >{n ? `Unstage ${n}` : 'Unstage'}</ActionButton
+              >
+            {/if}
+            <ActionButton
+              chord={kb.chordFor('unstage-all')}
+              disabled={!staged.length || repo.busy}
+              onclick={() => moveAll('staged')}>Unstage all</ActionButton
+            >
+          {/snippet}
+          {#if staged.length}
+            {@render fileList('staged', 'Staged files')}
+          {:else}
+            <p class="empty">
+              Nothing staged yet. Pick files in Changed and press Space, or Stage all.
+            </p>
+          {/if}
+          <CommitComposer
+            bind:this={composer}
+            {repo}
+            {onManageAccounts}
+            onBackToFiles={focusFileList}
+            onTabOut={tabOutOfMessage}
+          />
+        </SectionCard>
+      {/if}
 
       {@render arrow()}
 
@@ -894,7 +1085,17 @@
               onclick={undoLast}>Undo last</ActionButton
             >
           {/if}
-          {#if !mergedGone}
+          {#if repo.needsForcePush}
+            <ActionButton
+              chord={kb.chordFor('force-push')}
+              disabled={repo.busy}
+              title="{status?.upstream} has {plural(
+                behind,
+                'commit',
+              )} {status?.branch} doesn't, usually because a rebase rewrote them. Force push to replace them with yours"
+              onclick={() => repo.requestForcePush()}>↑ Force push {pushCount}</ActionButton
+            >
+          {:else if !mergedGone}
             <ActionButton
               chord={kb.chordFor('push')}
               disabled={repo.busy}
@@ -1001,10 +1202,10 @@
             </dd>
           </div>
           {#if ov?.latest}
-            <div class="fact">
+            <div class="fact long">
               <dt>Latest commit there</dt>
               <dd title={fullTime(ov.latest.timestamp)}>
-                <span class="ellipsis">{ov.latest.summary}</span>
+                <span class="wrap">{ov.latest.summary}</span>
                 <span class="faint">· {relTime(ov.latest.timestamp)}</span>
               </dd>
             </div>
@@ -1041,6 +1242,83 @@
       <path d="M7 1v16M2 12l5 5 5-5" stroke="currentColor" stroke-width="1.6" fill="none" />
     </svg>
   </div>
+{/snippet}
+
+{#snippet combinedList()}
+  <ScrollRows noun="file">
+    <ul
+      class="rows"
+      role="listbox"
+      aria-label="Changed files"
+      data-file-list="all"
+      onkeydown={onCombinedKeydown}
+    >
+      {#each allFiles as e, i (e.path)}
+        {@const side = sideOf(e.path)}
+        {@const word = statusWord(e.status)}
+        {@const parts = fileParts(e.path)}
+        {@const state = stageState(e.path)}
+        {@const all = changedByPath.get(e.path)}
+        {@const both = stagedByPath.get(e.path)}
+        <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, side, i, e.path)}>
+          <button
+            class="row"
+            role="option"
+            aria-selected={repo.selection?.file === e.path}
+            aria-checked={state === 'staged' ? 'true' : state === 'partly' ? 'mixed' : 'false'}
+            data-nav-index={i}
+            tabindex={(combinedIdx >= 0 ? combinedIdx : 0) === i && commitCursor === null ? 0 : -1}
+            title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
+            onclick={() => choose(side, e)}
+          >
+            <span
+              class="tick {state}"
+              role="presentation"
+              title={state === 'staged'
+                ? 'Staged: untick to unstage'
+                : state === 'partly'
+                  ? 'Partly staged: tick to stage the rest'
+                  : 'Not staged: tick to stage'}
+              onclick={(ev) => {
+                ev.stopPropagation();
+                void toggleStaged(e.path);
+              }}
+            >
+              {#if state === 'staged'}<CheckboxCheckIcon />{:else if state === 'partly'}<span
+                  class="dash"
+                ></span>{/if}
+            </span>
+            <span class="word {word.tone}">{word.label}</span>
+            <span class="name">
+              {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
+            </span>
+            {#if state === 'partly' && all && both}
+              <span class="part-staged" title="Partly staged"
+                >{both.additions + both.deletions} of {both.additions +
+                  both.deletions +
+                  all.additions +
+                  all.deletions} lines staged</span
+              >
+            {/if}
+            <span class="stat">
+              {#if e.additions}<span class="add">+{e.additions}</span>{/if}
+              {#if e.deletions}<span class="del">−{e.deletions}</span>{/if}
+            </span>
+          </button>
+        </li>
+        {#if !panels.details && previewKey === keyOf(side, e)}
+          <li
+            class="preview-item"
+            role="presentation"
+            transition:reveal
+            bind:clientHeight={previewHeight}
+          >
+            <InlinePreview diff={previewDiff(side, e)} onOpenFull={() => openFull(side, e)} />
+          </li>
+        {/if}
+      {/each}
+    </ul>
+  </ScrollRows>
 {/snippet}
 
 {#snippet fileList(side: Side, label: string)}
@@ -1320,6 +1598,39 @@
   .row:hover {
     background: var(--color-bg-row-hover);
   }
+  /* One list: the staged tick at the start of each row. */
+  .tick {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border: 1.5px solid var(--color-border-strong);
+    border-radius: 4px;
+    color: var(--color-text-on-accent);
+    cursor: pointer;
+  }
+  .tick :global(svg) {
+    width: 9px;
+    height: 7px;
+  }
+  .tick.staged,
+  .tick.partly {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  .tick .dash {
+    width: 7px;
+    height: 1.75px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+  .part-staged {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-tertiary);
+  }
   /* Selected-row styling is centralised in base.css (role/aria-selected). */
 
   .word {
@@ -1435,17 +1746,26 @@
     padding: 9px 18px;
     font-size: var(--font-size-sm);
   }
-  .ellipsis {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .faint {
     flex-shrink: 0;
     color: var(--color-text-faint);
   }
   .behind {
     color: var(--color-warning-text);
+  }
+  /* A commit message wraps rather than being cut off: the label keeps to
+     one line and the message fills the rest of the row. */
+  .fact dt {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .fact.long dd {
+    align-items: baseline;
+    white-space: normal;
+  }
+  .wrap {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .fact + .fact {
     border-top: 1px solid var(--color-divider);

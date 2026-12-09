@@ -51,7 +51,7 @@
       tabindex="-1"
       aria-label="Repository settings"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header class="dialog-header">
         <h2>Repository Settings</h2>
@@ -125,19 +125,19 @@
 
         <!-- Background notifications -->
         <section>
-          <h3>Background Notifications</h3>
+          <h3>Notifications</h3>
           <div class="check">
             <Checkbox
               id="notif-optin"
               checked={repo.notificationsEnabled}
               onchange={(c) => repo.setNotifications(c)}
             />
-            <label for="notif-optin">Monitor this repo for CI &amp; PR activity</label>
+            <label for="notif-optin">Send notifications for this repository</label>
           </div>
           <p class="hint">
-            When enabled, Commitment checks the forge in the background and shows native
-            notifications for new pull requests, CI results and comments — even when no window is
-            open.
+            Commitment checks in the background, even when no window is open, and tells you about
+            failed pipelines, new commits to pull and the rest. Choose which in Settings ›
+            Notifications.
           </p>
         </section>
 

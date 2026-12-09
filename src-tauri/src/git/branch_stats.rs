@@ -16,6 +16,7 @@ static AHEAD_BEHIND: Memo<(Oid, Oid), Option<(usize, usize)>> = Memo::new(20_000
 static CONTENT_MERGED: Memo<(Oid, Oid), bool> = Memo::new(20_000);
 static PATCH_IDS: Memo<Oid, Option<Oid>> = Memo::new(100_000);
 static AUTHORS: Memo<(Oid, Option<Oid>), Vec<AuthorCount>> = Memo::new(5_000);
+static MERGED_FROM: Memo<(Oid, Oid), Option<Oid>> = Memo::new(5_000);
 
 /// `graph_ahead_behind`, memoised.
 pub(crate) fn ahead_behind(repo: &Repository, a: Oid, b: Oid) -> Option<(usize, usize)> {
@@ -24,6 +25,9 @@ pub(crate) fn ahead_behind(repo: &Repository, a: Oid, b: Oid) -> Option<(usize, 
 
 /// Commits walked per branch when counting authors — keeps big histories fast.
 const AUTHOR_WALK_LIMIT: usize = 500;
+/// First-parent commits of the base searched for the merge that brought a
+/// merged branch in.
+const MERGE_SEARCH_LIMIT: usize = 5000;
 /// Commits compared by patch id when looking for a squash / rebase merge.
 const PATCH_WALK_LIMIT: usize = 1000;
 
@@ -158,8 +162,7 @@ fn stats(
     let checkouts = checkouts(repo);
 
     let mut out = Vec::new();
-    for item in repo.branches(Some(BranchType::Local))? {
-        let (branch, _) = item?;
+    for branch in super::branch::branches(repo, BranchType::Local)? {
         let Some(name) = branch.name()?.map(str::to_string) else {
             continue;
         };
@@ -193,7 +196,13 @@ fn stats(
             _ => (None, None),
         };
         let authors = tip
-            .map(|t| top_authors(repo, t, if is_base { None } else { base_oid }))
+            .map(|t| match base_oid {
+                _ if is_base => top_authors(repo, t, None),
+                Some(b) if base_ahead == Some(0) => {
+                    merged_authors(repo, Some(&name), t, b).unwrap_or_default()
+                }
+                b => top_authors(repo, t, b),
+            })
             .unwrap_or_default();
 
         let (merge_state, merged_into) = match tip {
@@ -247,8 +256,7 @@ fn stats(
         out.iter().filter_map(|s| s.upstream.clone()).collect();
     let local_names: std::collections::HashSet<String> =
         out.iter().map(|s| s.name.clone()).collect();
-    for item in repo.branches(Some(BranchType::Remote))? {
-        let (branch, _) = item?;
+    for branch in super::branch::branches(repo, BranchType::Remote)? {
         let Some(name) = branch.name()?.map(str::to_string) else {
             continue;
         };
@@ -286,7 +294,12 @@ fn stats(
                 .as_ref()
                 .and_then(|c| c.summary().map(str::to_string)),
             authors: tip
-                .map(|t| top_authors(repo, t, base_oid))
+                .map(|t| match base_oid {
+                    Some(b) if base_ahead == Some(0) => {
+                        merged_authors(repo, None, t, b).unwrap_or_default()
+                    }
+                    b => top_authors(repo, t, b),
+                })
                 .unwrap_or_default(),
             base: base.clone(),
             base_ahead,
@@ -406,6 +419,65 @@ pub(crate) fn base_branch(repo: &Repository) -> Option<String> {
 /// Authors of the commits reachable from `tip` but not from `hide`, by count.
 fn top_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
     AUTHORS.get_or((tip, hide), || count_authors(repo, tip, hide))
+}
+
+/// Authors of a branch whose tip is already in the base (`tip` reachable
+/// from `base`), so it has no commits of its own any more: those it had
+/// before it was merged. A merge commit on the base's first-parent line
+/// marks exactly where they start (what its first parent didn't have); for a
+/// fast-forward, the local branch's reflog says where it was created.
+/// None when neither can tell (a remote branch fast-forwarded, a branch never
+/// committed to).
+fn merged_authors(
+    repo: &Repository,
+    local: Option<&str>,
+    tip: Oid,
+    base: Oid,
+) -> Option<Vec<AuthorCount>> {
+    let from = MERGED_FROM
+        .get_or((tip, base), || merged_from(repo, tip, base))
+        .or_else(|| local.and_then(|name| created_from(repo, name, tip)))?;
+    let authors = top_authors(repo, tip, Some(from));
+    (!authors.is_empty()).then_some(authors)
+}
+
+/// The first parent of the merge commit on `base`'s first-parent line that
+/// brought `tip` in. None if `tip` is on that line itself (fast-forward or
+/// committed straight to the base) or the merge is too far back.
+fn merged_from(repo: &Repository, tip: Oid, base: Oid) -> Option<Oid> {
+    let mut line = Vec::new();
+    let mut at = repo.find_commit(base).ok();
+    while let Some(c) = at {
+        line.push(c.id());
+        if line.len() >= MERGE_SEARCH_LIMIT {
+            break;
+        }
+        at = c.parent(0).ok();
+    }
+    let contains = |oid: Oid| oid == tip || repo.graph_descendant_of(oid, tip).unwrap_or(false);
+    // Newest first, and once a commit has `tip` every newer one does: find
+    // the oldest that has it.
+    if !contains(line[0]) || contains(*line.last()?) {
+        return None;
+    }
+    let (mut has, mut lacks) = (0, line.len() - 1);
+    while lacks - has > 1 {
+        let mid = (has + lacks) / 2;
+        if contains(line[mid]) {
+            has = mid;
+        } else {
+            lacks = mid;
+        }
+    }
+    (line[has] != tip).then_some(line[lacks])
+}
+
+/// Where the local branch `name` was created, from the oldest entry of its
+/// reflog, if that's behind `tip`.
+fn created_from(repo: &Repository, name: &str, tip: Oid) -> Option<Oid> {
+    let reflog = repo.reflog(&format!("refs/heads/{name}")).ok()?;
+    let start = reflog.get(reflog.len().checked_sub(1)?)?.id_new();
+    (start != tip && repo.graph_descendant_of(tip, start).unwrap_or(false)).then_some(start)
 }
 
 fn count_authors(repo: &Repository, tip: Oid, hide: Option<Oid>) -> Vec<AuthorCount> {
@@ -655,6 +727,66 @@ mod tests {
         let sig = crate::git::test_support::sig();
         repo.commit(None, &sig, &sig, msg, &tree, &[&parent])
             .unwrap()
+    }
+
+    /// A commit by `author` with `parents` (the first parent's tree plus `file`).
+    fn commit_by(repo: &Repository, parents: &[Oid], author: &str, file: &str) -> Oid {
+        let parents: Vec<_> = parents
+            .iter()
+            .map(|p| repo.find_commit(*p).unwrap())
+            .collect();
+        let mut builder = repo.treebuilder(Some(&parents[0].tree().unwrap())).unwrap();
+        let blob = repo.blob(file.as_bytes()).unwrap();
+        builder.insert(file, blob, 0o100644).unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let sig = git2::Signature::now(author, "a@example.com").unwrap();
+        let refs: Vec<_> = parents.iter().collect();
+        repo.commit(None, &sig, &sig, file, &tree, &refs).unwrap()
+    }
+
+    fn names(authors: Option<Vec<AuthorCount>>) -> Vec<(String, usize)> {
+        authors
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| (a.name, a.commits))
+            .collect()
+    }
+
+    #[test]
+    fn a_branch_merged_with_a_merge_commit_keeps_its_authors() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+        let f1 = commit_by(&repo, &[root], "Grace", "f1");
+        let f2 = commit_by(&repo, &[f1], "Grace", "f2");
+        let feature = commit_by(&repo, &[f2], "Linus", "f3");
+        let m1 = commit_by(&repo, &[root], "Tom", "m1");
+        let merge = commit_by(&repo, &[m1, feature], "Tom", "merge");
+        let later = commit_by(&repo, &[merge], "Tom", "later");
+        assert_eq!(
+            names(merged_authors(&repo, None, feature, later)),
+            vec![("Grace".to_string(), 2), ("Linus".to_string(), 1)]
+        );
+    }
+
+    #[test]
+    fn a_fast_forwarded_branch_finds_its_authors_from_the_reflog() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let root: Oid = commit_file(&repo, "a", "1\n", "init").parse().unwrap();
+        create_branch(&repo, "feature", None).unwrap();
+        create_branch(&repo, "fresh", None).unwrap();
+        let tip = commit_by(&repo, &[root], "Grace", "f1");
+        repo.reference("refs/heads/feature", tip, true, "commit")
+            .unwrap();
+        let later = commit_by(&repo, &[tip], "Tom", "later");
+        assert_eq!(
+            names(merged_authors(&repo, Some("feature"), tip, later)),
+            vec![("Grace".to_string(), 1)]
+        );
+        // A remote branch has no reflog, and a new branch no commits: nobody.
+        assert!(merged_authors(&repo, None, tip, later).is_none());
+        assert!(merged_authors(&repo, Some("fresh"), root, later).is_none());
     }
 
     fn state_of(repo: &Repository, branch: Oid, base: Oid) -> MergeState {

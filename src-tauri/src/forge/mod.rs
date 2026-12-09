@@ -195,6 +195,10 @@ pub struct ReviewComment {
     pub path: Option<String>,
     pub line: Option<u64>,
     pub created_at: String,
+    /// Written by the forge itself ("changed this line in version 3 of the
+    /// diff"), not a person.
+    #[serde(default)]
+    pub system: bool,
 }
 
 /// Merge strategy.
@@ -296,6 +300,109 @@ pub trait ForgeProvider: Send + Sync {
         source: &str,
         target: &str,
     ) -> Result<PullRequest, CommitmentError>;
+    /// An image from a comment (`url` as the comment has it), signed in where
+    /// the forge needs it: images on private repositories aren't public.
+    async fn fetch_image(&self, url: &str) -> Result<FetchedImage, CommitmentError> {
+        if !url.starts_with("https://") {
+            return Err(CommitmentError::Refused(format!(
+                "Can't load the image at {url}."
+            )));
+        }
+        download_image(http_client()?.get(url)).await
+    }
+}
+
+/// An image's bytes and type, as a `data:` URL the page can show.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchedImage {
+    pub data_url: String,
+}
+
+/// Images in comments larger than this aren't shown inline.
+const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
+
+/// Send an image request and turn the answer into a `data:` URL.
+pub(crate) async fn download_image(
+    req: reqwest::RequestBuilder,
+) -> Result<FetchedImage, CommitmentError> {
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(CommitmentError::Network(format!(
+            "The image couldn't be loaded ({}).",
+            resp.status()
+        )));
+    }
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or(v).trim().to_string())
+        .unwrap_or_default();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(CommitmentError::Refused(
+            "The image is too large to show here.".into(),
+        ));
+    }
+    let mime = if mime.starts_with("image/") {
+        mime
+    } else {
+        sniff_image(&bytes).to_string()
+    };
+    Ok(FetchedImage {
+        data_url: format!("data:{mime};base64,{}", base64(&bytes)),
+    })
+}
+
+/// The image type from its first bytes, for servers that say
+/// "application/octet-stream".
+fn sniff_image(b: &[u8]) -> &'static str {
+    if b.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if b.starts_with(b"\xff\xd8") {
+        "image/jpeg"
+    } else if b.starts_with(b"GIF8") {
+        "image/gif"
+    } else if b.len() > 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        "image/webp"
+    } else if b.iter().take(512).any(|&c| c == b'<')
+        && String::from_utf8_lossy(&b[..b.len().min(512)]).contains("<svg")
+    {
+        "image/svg+xml"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Standard base64, padded.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 /// Strip ANSI colour / cursor codes and carriage-return overwrites from a CI
@@ -359,17 +466,27 @@ pub fn parse_slug(url: &str) -> Option<RepoSlug> {
 }
 
 /// Detect the forge provider from a remote URL's host.
+///
+/// A part of the host that is exactly a forge's name decides first
+/// (`github-mirror.gitlab.example.com` is GitLab), then the first part that
+/// contains one (`git.github-enterprise.corp` is GitHub).
 pub fn detect_provider(url: &str) -> Provider {
-    let host = parse_host(url).unwrap_or_default();
-    if host == "github.com" || host.starts_with("github.") || host.contains("github") {
-        Provider::Github
-    } else if host == "gitlab.com" || host.starts_with("gitlab.") || host.contains("gitlab") {
-        Provider::Gitlab
-    } else if host == "bitbucket.org" || host.contains("bitbucket") {
-        Provider::Bitbucket
-    } else {
-        Provider::Generic
-    }
+    let host = parse_host(url).unwrap_or_default().to_ascii_lowercase();
+    const NAMES: [(&str, Provider); 3] = [
+        ("github", Provider::Github),
+        ("gitlab", Provider::Gitlab),
+        ("bitbucket", Provider::Bitbucket),
+    ];
+    let labels: Vec<&str> = host.split('.').collect();
+    let exact = labels
+        .iter()
+        .find_map(|l| NAMES.iter().find(|(n, _)| l == n).map(|(_, p)| *p));
+    let partial = || {
+        labels
+            .iter()
+            .find_map(|l| NAMES.iter().find(|(n, _)| l.contains(n)).map(|(_, p)| *p))
+    };
+    exact.or_else(partial).unwrap_or(Provider::Generic)
 }
 
 /// Configuration for building a provider instance.
@@ -398,7 +515,9 @@ pub fn build_provider(cfg: ForgeConfig) -> Option<Box<dyn ForgeProvider>> {
 }
 
 /// Shared reqwest client builder.
-/// Seconds since the epoch for an ISO-8601 UTC time ("2026-12-01T10:00:00Z").
+/// Seconds since the epoch for an ISO-8601 time: UTC ("2026-12-01T10:00:00Z")
+/// or with an offset ("…10:00:00+02:00", as Bitbucket and self-hosted forges
+/// give), fractional seconds allowed. No zone at all is taken as UTC.
 pub(crate) fn iso_secs(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() < 19 {
@@ -414,7 +533,35 @@ pub(crate) fn iso_secs(s: &str) -> Option<i64> {
     let doy = (153 * (mo + if mo > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + h * 3600 + mi * 60 + se)
+    Some(days * 86_400 + h * 3600 + mi * 60 + se - utc_offset(&s[19..])?)
+}
+
+/// The zone after an ISO time's seconds, in seconds east of UTC: `Z`, none,
+/// `+02:00`, `-0530` or `+05`, after any fractional seconds.
+fn utc_offset(rest: &str) -> Option<i64> {
+    let rest = match rest.strip_prefix('.') {
+        Some(frac) => frac.trim_start_matches(|c: char| c.is_ascii_digit()),
+        None => rest,
+    };
+    let (sign, zone) = match rest.chars().next() {
+        None | Some('Z') | Some('z') => return Some(0),
+        Some('+') => (1, &rest[1..]),
+        Some('-') => (-1, &rest[1..]),
+        Some(_) => return None,
+    };
+    let digits: String = zone.chars().filter(|c| *c != ':').collect();
+    if !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (h, m) = match digits.len() {
+        2 => (digits.parse::<i64>().ok()?, 0),
+        4 => (
+            digits[..2].parse::<i64>().ok()?,
+            digits[2..].parse::<i64>().ok()?,
+        ),
+        _ => return None,
+    };
+    Some(sign * (h * 3600 + m * 60))
 }
 
 /// Seconds between two ISO times, or from `start` until now when `end` is None.
@@ -531,9 +678,334 @@ mod tests {
     }
 
     #[test]
+    fn base64_pads_like_everyone_else() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn images_are_recognised_by_their_first_bytes() {
+        assert_eq!(sniff_image(b"\x89PNG\r\n"), "image/png");
+        assert_eq!(sniff_image(b"<?xml?><svg xmlns=''></svg>"), "image/svg+xml");
+        assert_eq!(sniff_image(b"hello"), "application/octet-stream");
+    }
+
+    #[test]
     fn merge_method_parsing() {
         assert_eq!(MergeMethod::from_str("squash"), MergeMethod::Squash);
         assert_eq!(MergeMethod::from_str("rebase"), MergeMethod::Rebase);
         assert_eq!(MergeMethod::from_str("anything"), MergeMethod::Merge);
+        assert_eq!(MergeMethod::from_str("Squash"), MergeMethod::Merge);
+    }
+
+    #[test]
+    fn parse_slug_ssh_scheme_with_port() {
+        let s = parse_slug("ssh://git@gitlab.corp.io:2222/group/sub/proj.git").unwrap();
+        assert_eq!(s.owner, "group/sub");
+        assert_eq!(s.repo, "proj");
+    }
+
+    #[test]
+    fn parse_slug_https_with_credentials_trailing_slash_and_spaces() {
+        let s = parse_slug("  https://me:tok@github.com/acme/site/  ").unwrap();
+        assert_eq!(
+            s,
+            RepoSlug {
+                owner: "acme".into(),
+                repo: "site".into()
+            }
+        );
+        // Doubled slashes collapse.
+        let s = parse_slug("https://github.com//acme//site.git").unwrap();
+        assert_eq!((s.owner.as_str(), s.repo.as_str()), ("acme", "site"));
+    }
+
+    #[test]
+    fn parse_slug_scp_with_a_leading_slash_and_nested_group() {
+        let s = parse_slug("git@gitlab.com:/a/b/c.git").unwrap();
+        assert_eq!(s.owner, "a/b");
+        assert_eq!(s.repo, "c");
+    }
+
+    #[test]
+    fn parse_slug_rejects_urls_without_a_path() {
+        assert!(parse_slug("https://github.com").is_none());
+        assert!(parse_slug("https://github.com/").is_none());
+        assert!(parse_slug("git@github.com").is_none());
+        assert!(parse_slug("git@github.com:repo.git").is_none());
+        assert!(parse_slug("/local/path/repo").is_none());
+        assert!(parse_slug("").is_none());
+        // A bare ".git" leaves no repo name.
+        assert!(parse_slug("https://github.com/acme/.git").is_none());
+    }
+
+    #[test]
+    fn detect_providers_for_enterprise_and_odd_remotes() {
+        assert_eq!(
+            detect_provider("git@github.corp.com:a/b.git"),
+            Provider::Github
+        );
+        assert_eq!(
+            detect_provider("ssh://git@ghe-mycompany-github.net:22/a/b"),
+            Provider::Github
+        );
+        assert_eq!(
+            detect_provider("https://user@GitLab.Example.com/a/b"),
+            Provider::Gitlab
+        );
+        assert_eq!(
+            detect_provider("ssh://git@bitbucket.corp.com:7999/proj/r.git"),
+            Provider::Bitbucket
+        );
+        assert_eq!(detect_provider(""), Provider::Generic);
+        assert_eq!(detect_provider("/srv/git/r.git"), Provider::Generic);
+    }
+
+    #[test]
+    fn known_providers_build_a_client() {
+        for provider in [Provider::Github, Provider::Gitlab, Provider::Bitbucket] {
+            let cfg = ForgeConfig {
+                provider,
+                host: "example.com".into(),
+                owner: "a".into(),
+                repo: "b".into(),
+                token: "t".into(),
+            };
+            assert!(build_provider(cfg).is_some(), "{provider:?}");
+        }
+    }
+
+    #[test]
+    fn iso_secs_handles_fractions_leap_days_and_garbage() {
+        // Fractional seconds and the zone suffix are ignored.
+        assert_eq!(
+            iso_secs("2026-12-01T10:00:00.123Z"),
+            iso_secs("2026-12-01T10:00:00Z")
+        );
+        // 29 Feb 2024 is the day before 1 Mar.
+        assert_eq!(
+            iso_secs("2024-03-01T00:00:00Z").unwrap() - iso_secs("2024-02-29T00:00:00Z").unwrap(),
+            86_400
+        );
+        assert_eq!(iso_secs("2000-01-01T00:00:00Z"), Some(946_684_800));
+        assert_eq!(iso_secs("1969-12-31T23:59:59Z"), Some(-1));
+        assert_eq!(iso_secs("2026-12-01T10:00"), None);
+        assert_eq!(iso_secs("2026-xx-01T10:00:00Z"), None);
+        assert_eq!(iso_secs(""), None);
+    }
+
+    #[test]
+    fn duration_between_two_times_or_until_now() {
+        assert_eq!(
+            duration_between(Some("2026-12-01T10:00:00Z"), Some("2026-12-01T10:03:20Z")),
+            Some(200)
+        );
+        // Ending before it started: no duration.
+        assert_eq!(
+            duration_between(Some("2026-12-01T10:03:20Z"), Some("2026-12-01T10:00:00Z")),
+            None
+        );
+        assert_eq!(duration_between(None, Some("2026-12-01T10:00:00Z")), None);
+        assert_eq!(duration_between(Some("bad"), None), None);
+        assert_eq!(
+            duration_between(Some("2026-12-01T10:00:00Z"), Some("bad")),
+            None
+        );
+        // Still running: measured until now, so at least since 2020.
+        let running = duration_between(Some("2020-01-01T00:00:00Z"), None).unwrap();
+        assert!(running > 6 * 365 * 86_400);
+    }
+
+    #[test]
+    fn names_in_reads_strings_or_object_fields() {
+        let v = serde_json::json!({
+            "labels": [ { "name": "bug" }, "plain", { "title": "skipped" }, 3 ],
+            "other": "not a list"
+        });
+        assert_eq!(names_in(&v, "labels", "name"), vec!["bug", "plain"]);
+        assert!(names_in(&v, "other", "name").is_empty());
+        assert!(names_in(&v, "missing", "name").is_empty());
+    }
+
+    #[test]
+    fn more_image_types_are_recognised() {
+        assert_eq!(sniff_image(b"\xff\xd8\xff\xe0"), "image/jpeg");
+        assert_eq!(sniff_image(b"GIF89a"), "image/gif");
+        assert_eq!(sniff_image(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
+        // RIFF but not WebP (a WAV file).
+        assert_eq!(
+            sniff_image(b"RIFF\0\0\0\0WAVEfmt "),
+            "application/octet-stream"
+        );
+        // A '<' without an svg element.
+        assert_eq!(sniff_image(b"<html></html>"), "application/octet-stream");
+        assert_eq!(sniff_image(b""), "application/octet-stream");
+    }
+
+    #[test]
+    fn base64_covers_every_alphabet_position() {
+        let all: Vec<u8> = (0..=255).collect();
+        let enc = base64(&all);
+        assert_eq!(enc.len(), 344);
+        assert!(enc.starts_with("AAECAwQFBgcICQoL"));
+        assert!(enc.ends_with("+/w=="));
+    }
+
+    #[test]
+    fn clean_log_strips_osc_sequences_and_cr_lf() {
+        let raw = "\x1b]0;title\x07line one\r\nsection_end:1700000001:step_script\r\x1b[0Kdone\r\n";
+        assert_eq!(clean_log(raw), "line one\ndone\n");
+        assert_eq!(clean_log("plain\ntext"), "plain\ntext");
+    }
+
+    #[test]
+    fn unsupported_is_a_plain_words_refusal() {
+        let e = unsupported("Doing a thing");
+        assert!(matches!(e, CommitmentError::Refused(_)));
+        assert!(e.to_string().contains("Doing a thing isn't available"));
+    }
+
+    #[test]
+    fn http_client_is_shared() {
+        assert!(http_client().is_ok());
+        assert!(http_client().is_ok());
+    }
+
+    /// A forge that implements only the required methods, to exercise the
+    /// trait's defaults. None of its methods make a request.
+    struct Minimal;
+
+    #[async_trait]
+    impl ForgeProvider for Minimal {
+        async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+            Ok(vec![PullRequest {
+                number: 1,
+                title: "t".into(),
+                state: "open".into(),
+                author: String::new(),
+                source_branch: String::new(),
+                target_branch: String::new(),
+                web_url: String::new(),
+                draft: false,
+                body: String::new(),
+                created_at: String::new(),
+                updated_at: String::new(),
+                labels: vec![],
+                requested_reviewers: vec![],
+                comment_count: None,
+                has_conflicts: None,
+            }])
+        }
+        async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn get_ci_status(&self, _: &str) -> Result<CiStatus, CommitmentError> {
+            Ok(CiStatus {
+                state: "none".into(),
+                checks: vec![],
+            })
+        }
+        async fn list_comments(&self, _: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn post_comment(&self, _: u64, _: &str) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn merge_pr(&self, _: u64, _: MergeMethod) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn create_pr(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<PullRequest, CommitmentError> {
+            Err(unsupported("Creating"))
+        }
+    }
+
+    #[tokio::test]
+    async fn trait_defaults_list_open_prs_and_refuse_the_rest() {
+        let f = Minimal;
+        assert_eq!(f.list_pull_requests_in("open").await.unwrap().len(), 1);
+        assert!(f.list_pull_requests_in("merged").await.unwrap().is_empty());
+        assert!(f.list_pull_requests_in("closed").await.unwrap().is_empty());
+        assert!(f.list_reviews(1).await.unwrap().is_empty());
+        assert_eq!(f.pr_details(1).await.unwrap(), PrDetails::default());
+
+        let refusals = [
+            f.resolve_thread(1, "t", true).await.unwrap_err(),
+            f.reply_to_thread(1, "t", "b").await.unwrap_err(),
+            f.request_review(1, &["x".into()]).await.unwrap_err(),
+            f.rerun_failed_checks(1, "main").await.unwrap_err(),
+            f.list_ci_runs(None).await.unwrap_err(),
+            f.list_ci_jobs("1").await.unwrap_err(),
+            f.get_ci_job_log("1").await.unwrap_err(),
+            f.rerun_ci_run("1", true).await.unwrap_err(),
+        ];
+        for e in refusals {
+            assert!(matches!(e, CommitmentError::Refused(_)), "{e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_image_refuses_non_https_urls_without_a_request() {
+        for url in [
+            "http://example.com/a.png",
+            "file:///etc/passwd",
+            "data:image/png;base64,AA",
+        ] {
+            let e = Minimal.fetch_image(url).await.unwrap_err();
+            assert!(matches!(e, CommitmentError::Refused(_)), "{url}");
+            assert!(e.to_string().contains(url));
+        }
+    }
+
+    #[test]
+    fn iso_times_with_an_offset_are_read_as_utc() {
+        let utc = iso_secs("2026-12-01T10:00:00Z").unwrap();
+        assert_eq!(iso_secs("2026-12-01T12:00:00+02:00"), Some(utc));
+        assert_eq!(iso_secs("2026-12-01T04:30:00-0530"), Some(utc));
+        assert_eq!(iso_secs("2026-12-01T11:00:00.123456+01"), Some(utc));
+        assert_eq!(iso_secs("2026-12-01T10:00:00+00:00"), Some(utc));
+        assert_eq!(iso_secs("2026-12-01T10:00:00"), Some(utc));
+        assert_eq!(iso_secs("2026-12-01T10:00:00+2"), None);
+        assert_eq!(iso_secs("2026-12-01T10:00:00 junk"), None);
+        assert_eq!(
+            duration_between(
+                Some("2026-12-01T10:00:00+01:00"),
+                Some("2026-12-01T10:00:00Z")
+            ),
+            Some(3600)
+        );
+    }
+
+    #[test]
+    fn a_host_part_named_after_a_forge_beats_one_that_only_contains_a_name() {
+        assert_eq!(
+            detect_provider("https://github-mirror.gitlab.example.com/a/b.git"),
+            Provider::Gitlab
+        );
+        assert_eq!(
+            detect_provider("git@bitbucket.github-ish.io:a/b.git"),
+            Provider::Bitbucket
+        );
+        assert_eq!(
+            detect_provider("https://git.github-enterprise.corp/a/b"),
+            Provider::Github
+        );
+        assert_eq!(
+            detect_provider("https://mygitlabhost.corp/a/b"),
+            Provider::Gitlab
+        );
+        assert_eq!(detect_provider("https://GitHub.com/a/b"), Provider::Github);
+        assert_eq!(
+            detect_provider("https://git.example.com/a/b"),
+            Provider::Generic
+        );
     }
 }

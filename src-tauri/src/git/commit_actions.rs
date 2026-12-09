@@ -22,7 +22,7 @@ pub fn checkout_commit(repo: &Repository, oid_str: &str) -> Result<(), Commitmen
     let commit = repo.find_commit(oid)?;
     // Mid-merge (or rebase, cherry-pick, revert) the half-done work would be
     // left behind on the wrong commit.
-    if repo.state() != git2::RepositoryState::Clean {
+    if super::rebase::operation_in_progress(repo) {
         return Err(CommitmentError::Refused(
             "Finish or abort the merge, rebase or cherry-pick in progress first.".into(),
         ));
@@ -132,7 +132,7 @@ pub fn undo_last_commit(repo: &Repository, oid_str: &str) -> Result<String, Comm
                 .into(),
         ));
     }
-    if repo.state() != git2::RepositoryState::Clean {
+    if super::rebase::operation_in_progress(repo) {
         return Err(CommitmentError::Refused(
             "Finish or abort the merge, rebase or cherry-pick in progress first.".into(),
         ));

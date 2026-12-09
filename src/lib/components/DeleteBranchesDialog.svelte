@@ -73,10 +73,39 @@
       return `Deletes the branch on ${forge} for everyone. Anyone who already has a copy keeps theirs.`;
     const parts = [`Deletes the branch on ${thisComputer()}.`];
     if (b.stashes) parts.push(`Its ${plural(b.stashes, 'stash', 'stashes')} are kept.`);
-    if (!remoteCopy(b) && b.mergeState !== 'merged' && b.mergeState !== 'squashed' && b.baseAhead)
+    return parts.join(' ');
+  }
+
+  /** Commits on `b` that aren't in its base, unless it's known to be merged. */
+  const unmerged = (b: BranchStats) =>
+    b.mergeState === 'merged' || b.mergeState === 'squashed' || b.mergeState === 'new'
+      ? 0
+      : (b.baseAhead ?? 0);
+  /** Commits on a local branch that its remote copy doesn't have. */
+  const unpushed = (b: BranchStats) => (!b.remoteOnly && remoteCopy(b) ? (b.ahead ?? 0) : 0);
+
+  /** What would be lost (or only left on the remote) by deleting `b`, or null. */
+  function warning(b: BranchStats): string | null {
+    const n = unmerged(b);
+    const base = b.base ?? 'the main branch';
+    const out = b.remoteOnly ? 0 : unpushed(b);
+    if (!n && !out) return null;
+    const parts: string[] = [];
+    if (n) parts.push(`${plural(n, 'commit')} ${n === 1 ? "isn't" : "aren't"} in ${base} yet.`);
+    if (b.remoteOnly) {
+      if (n) parts.push('Anyone without a copy of the branch loses them.');
+    } else if (!remoteCopy(b)) {
+      if (n)
+        parts.push(`It isn't on ${forge} either, so they'll only be reachable from the reflog.`);
+    } else if (out) {
       parts.push(
-        `It isn't on ${forge}, so its ${plural(b.baseAhead, 'commit')} will only be reachable from the reflog.`,
+        `${plural(out, 'commit')} ${out === 1 ? "isn't" : "aren't"} pushed to ${forge}${
+          alsoRemote ? ' and will be lost' : ''
+        }.`,
       );
+    } else if (n && alsoRemote) {
+      parts.push(`Deleting it on ${forge} too leaves them only in the reflog.`);
+    }
     return parts.join(' ');
   }
 
@@ -112,6 +141,10 @@
     <div class="title">{heading}</div>
     <div class="body">
       {#if single}
+        {@const warn = warning(branches[0])}
+        {#if warn}
+          <p class="warning" role="alert"><strong>Not merged:</strong> {warn}</p>
+        {/if}
         <p class="message">{singleMessage(branches[0])}</p>
       {:else}
         <p class="message">
@@ -128,6 +161,9 @@
               />
               <span class="name mono">{display(b)}</span>
               {#if reason}<span class="why">{reason(b)}</span>{/if}
+              {#if warning(b)}
+                <span class="warn-tag" title={warning(b)}>Not merged</span>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -185,6 +221,27 @@
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
     line-height: var(--line-height-normal);
+  }
+  .warning {
+    margin: 0;
+    padding: var(--spacing-2) var(--spacing-3);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-normal);
+    color: var(--color-text-primary);
+    background: var(--color-warning-subtle);
+    border: 1px solid var(--color-warning-border);
+    border-radius: var(--radius-md);
+  }
+  .warning strong {
+    color: var(--color-warning-text);
+  }
+  .warn-tag {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-warning-text);
+    border: 1px solid var(--color-warning-border);
+    border-radius: var(--radius-sm);
+    padding: 0 var(--spacing-1);
   }
   .list {
     list-style: none;

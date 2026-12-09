@@ -16,9 +16,13 @@ vi.mock('$lib/commands/advanced', () => ({
   getSigningConfig: vi
     .fn()
     .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
-  bisectState: vi
-    .fn()
-    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  bisectState: vi.fn().mockResolvedValue({
+    inProgress: false,
+    current: null,
+    remaining: 0,
+    firstBad: null,
+    possiblyFirstBad: [],
+  }),
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
   getSignatureStatus: vi.fn().mockResolvedValue({ signed: false, kind: null }),
 }));

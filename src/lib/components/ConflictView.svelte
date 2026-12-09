@@ -2,10 +2,45 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import MergeEditor from './MergeEditor.svelte';
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
+  import { useToast } from '$lib/stores/toast.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import { usePanels } from '$lib/stores/panels.svelte';
+  import { rebasedToast } from '$lib/util/afterRebase';
+
+  const toast = useToast();
+  const panels = usePanels();
 
   let { repo }: { repo: RepoStore } = $props();
 
   const conflicted = $derived(repo.operation.conflicted);
+  /** A rebase of ours, paused on this commit. */
+  const rebase = $derived(repo.operation.rebase ?? null);
+
+  async function continueOp() {
+    const was = rebase;
+    try {
+      await repo.continueOperation();
+    } catch {
+      return; // Shown by the store.
+    }
+    const now = repo.operation.rebase;
+    if (was && now)
+      toast.addToast(
+        `Rebase paused again on ${now.commit} “${now.summary}” (step ${now.step} of ${now.steps}).`,
+        'warning',
+        6000,
+      );
+    else if (was) rebasedToast(toast, repo, `Rebased ${was.branch} onto ${was.onto}.`);
+  }
+  async function abortOp() {
+    const was = rebase;
+    try {
+      await repo.abortOperation();
+    } catch {
+      return;
+    }
+    if (was) toast.addToast(`Rebase aborted: ${was.branch} is as it was.`, 'info', 3500);
+  }
   const allResolved = $derived(conflicted.length === 0);
 
   const opLabel: Record<string, string> = {
@@ -31,8 +66,18 @@
 <div class="conflict-view">
   <div class="banner">
     <span class="label">
-      {opLabel[repo.operation.kind] ?? 'Operation'} in progress
+      {#if rebase}
+        Rebasing {rebase.branch} onto {rebase.onto}
+      {:else}
+        {opLabel[repo.operation.kind] ?? 'Operation'} in progress
+      {/if}
     </span>
+    {#if rebase}
+      <span class="count" title="The commit being replayed when it conflicted">
+        Step {rebase.step} of {rebase.steps}: <span class="mono">{rebase.commit}</span>
+        {rebase.summary}
+      </span>
+    {/if}
     {#if allResolved}
       <span class="ok">All conflicts resolved</span>
     {:else}
@@ -42,30 +87,43 @@
     <button
       class="btn primary"
       disabled={!allResolved || repo.busy}
-      onclick={() => repo.continueOperation()}
+      title={rebase ? 'Commit the resolved files and replay the rest' : ''}
+      onclick={continueOp}
     >
       Continue
     </button>
-    <button class="btn" disabled={repo.busy} onclick={() => repo.abortOperation()}>Abort</button>
+    <button
+      class="btn"
+      disabled={repo.busy}
+      title={rebase ? `Stop the rebase and put ${rebase.branch} back as it was` : ''}
+      onclick={abortOp}>Abort</button
+    >
   </div>
 
   <div class="body">
-    <ul class="files">
-      {#each conflicted as f (f)}
-        <li>
-          <button
-            class="file"
-            class:active={repo.activeConflict?.path === f}
-            onclick={() => repo.openConflict(f)}
-          >
-            <span class="glyph"><WarningIcon width={13} height={13} /></span>
-            <span class="file-name">{f}</span>
-          </button>
-        </li>
-      {:else}
-        <li class="empty">No remaining conflicts</li>
-      {/each}
-    </ul>
+    <div
+      class="files-col"
+      class:no-anim={panels.dragging}
+      style:width="{panels.widths.conflicts}px"
+    >
+      <ul class="files" aria-label="Conflicted files">
+        {#each conflicted as f (f)}
+          <li>
+            <button
+              class="file"
+              class:active={repo.activeConflict?.path === f}
+              onclick={() => repo.openConflict(f)}
+            >
+              <span class="glyph"><WarningIcon width={13} height={13} /></span>
+              <span class="file-name" title={f}>{f}</span>
+            </button>
+          </li>
+        {:else}
+          <li class="empty">No remaining conflicts</li>
+        {/each}
+      </ul>
+      <PanelResizer panel="conflicts" edge="right" label="Resize conflicted files list" />
+    </div>
 
     <div class="editor">
       {#if repo.activeConflict}
@@ -89,11 +147,14 @@
   .conflict-view {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
     height: 100%;
     min-height: 0;
   }
   .banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--spacing-3);
     padding: var(--spacing-2) var(--spacing-3);
@@ -104,6 +165,9 @@
     font-weight: var(--font-weight-semibold);
     color: var(--color-warning);
     font-size: var(--font-size-sm);
+  }
+  .mono {
+    font-family: var(--font-family-mono);
   }
   .count {
     font-size: var(--font-size-sm);
@@ -142,13 +206,19 @@
     display: flex;
     min-height: 0;
   }
-  .files {
-    width: 260px;
-    min-width: 200px;
-    list-style: none;
-    overflow-y: auto;
+  .files-col {
+    position: relative;
+    flex: none;
+    max-width: 50%;
     border-right: 1px solid var(--color-border);
     background: var(--color-bg-secondary);
+  }
+  .files {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
   }
   .file {
     display: flex;
@@ -171,6 +241,7 @@
     color: var(--color-warning);
   }
   .file-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -184,6 +255,8 @@
   .editor {
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
   }
   .placeholder {
     padding: var(--spacing-6);

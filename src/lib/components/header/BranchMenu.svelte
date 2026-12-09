@@ -2,6 +2,7 @@
   BranchMenu — right-click on the branch in the title bar: what you'd do with
   the branch you're on. Copy its name, switch branch or go back to main (or,
   once it's merged and gone from the remote, back to its base, deleting it),
+  rebase it onto main,
   fetch / pull / push, open a pull request for it, or see it in Branches.
   Each item shows its keycap from the user's bindings.
 -->
@@ -14,6 +15,7 @@
   import { useToast } from '$lib/stores/toast.svelte';
   import { copyText, openExternal } from '$lib/util/os';
   import { newPullRequestUrl, plural } from '$lib/util/wording';
+  import { tick } from 'svelte';
 
   interface Props {
     repo: RepoStore;
@@ -67,6 +69,15 @@
     if (main) await repo.checkout(main);
   }
 
+  /** Rebase onto main: in Branches, which shows the commits it would move. */
+  async function rebaseOntoMain() {
+    if (repo.view !== 'branches') {
+      await repo.setView('branches');
+      await tick();
+    }
+    repo.branchAction = { kind: 'rebase-base', n: (repo.branchAction?.n ?? 0) + 1 };
+  }
+
   async function leaveMerged() {
     const { branch: gone, base, pulled } = await repo.leaveMergedBranch();
     const brought = pulled ? `, brought ${plural(pulled, 'new commit')} into ${base}` : '';
@@ -97,6 +108,13 @@
       shortcut={kb.chordFor('switch-to-main')}
       onclick={act(switchToMain)}>Switch to {main}</CtxItem
     >
+    {#if branch && branch !== main && !merged}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('rebase-onto')}
+        onclick={act(rebaseOntoMain)}>Rebase onto {main}…</CtxItem
+      >
+    {/if}
   {/if}
   {#if hasRemote}
     <CtxSep />
@@ -120,6 +138,13 @@
           ? 'Push again'
           : 'Publish branch'}</CtxItem
     >
+    {#if branch && status?.upstream}
+      <CtxItem
+        disabled={repo.busy}
+        shortcut={kb.chordFor('force-push')}
+        onclick={act(() => repo.requestForcePush())}>Force push…</CtxItem
+      >
+    {/if}
   {/if}
   {#if prUrl}
     <CtxItem

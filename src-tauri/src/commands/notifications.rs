@@ -4,7 +4,7 @@ use tauri::{AppHandle, State};
 
 use crate::db::ConfigStore;
 use crate::error::AppResult;
-use crate::notifications::poller;
+use crate::notifications::{poller, NotifyKinds};
 
 #[tauri::command]
 pub async fn get_notification_optin(
@@ -21,6 +21,17 @@ pub async fn set_notification_optin(
     enabled: bool,
 ) -> AppResult<()> {
     config.set_notification_optin(&path, enabled).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_notify_kinds(config: State<'_, ConfigStore>) -> AppResult<NotifyKinds> {
+    Ok(config.notify_kinds().await?)
+}
+
+#[tauri::command]
+pub async fn set_notify_kinds(config: State<'_, ConfigStore>, kinds: NotifyKinds) -> AppResult<()> {
+    config.set_notify_kinds(&kinds).await?;
     Ok(())
 }
 

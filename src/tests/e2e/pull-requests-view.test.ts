@@ -59,12 +59,19 @@ vi.mock('$lib/commands/forge', async (orig) => ({
     deployments: [{ environment: 'preview', url: 'https://preview.example' }],
   }),
   resolvePrThread: vi.fn().mockResolvedValue(undefined),
+  fetchForgeImage: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA' }),
   listPullRequests: vi.fn().mockResolvedValue([]),
   getPrReviews: vi
     .fn()
     .mockResolvedValue([
       { author: 'tom', state: 'changes_requested', body: 'A few things', submittedAt: '' },
     ]),
+}));
+vi.mock('$lib/commands/advanced', async (orig) => ({
+  ...(await orig<typeof import('$lib/commands/advanced')>()),
+  rebaseTodo: vi
+    .fn()
+    .mockResolvedValue([{ oid: 'c'.repeat(40), shortOid: 'ccccccc', summary: 'Fix footer' }]),
 }));
 vi.mock('$lib/commands/credentials', () => ({
   listAccounts: vi.fn().mockResolvedValue([
@@ -168,6 +175,61 @@ describe('PullRequestsView', () => {
     expect(screen.getByRole('button', { name: 'Open on GitHub' })).toBeTruthy();
   });
 
+  it('formats comments: Markdown, replies under their author, forge notes and images', async () => {
+    const forge = await import('$lib/commands/forge');
+    const details = await vi.mocked(forge.getPrDetails)('/repo', 1);
+    vi.mocked(forge.getPrDetails).mockResolvedValue({
+      ...details,
+      threads: [
+        {
+          id: 'T1',
+          resolved: false,
+          path: 'db/migrations/add_sidebar_image.php',
+          line: 4,
+          comments: [
+            {
+              id: '1',
+              author: 'kc',
+              body: 'Use a **table** for `brand_images`',
+              path: null,
+              line: null,
+              createdAt: '',
+            },
+            {
+              id: '2',
+              author: 'jherbert',
+              body: 'changed this line in [version 3 of the diff](/a/b/-/merge_requests/1/diffs)',
+              path: null,
+              line: null,
+              createdAt: '',
+              system: true,
+            },
+            {
+              id: '3',
+              author: 'jherbert',
+              body: 'Done\n![Lion](/uploads/abc/lion.png){width=233 height=297}',
+              path: null,
+              line: null,
+              createdAt: '',
+            },
+          ],
+        },
+      ],
+    });
+    setup();
+    const strong = await screen.findByText('table');
+    expect(strong.tagName).toBe('STRONG');
+    expect(screen.getByText('brand_images').tagName).toBe('CODE');
+    const note = screen.getByRole('link', { name: 'version 3 of the diff' });
+    expect(note.getAttribute('href')).toBe('https://github.com/a/b/-/merge_requests/1/diffs');
+    expect(note.closest('.system-note')).toBeTruthy();
+    const img = screen.getByRole('img', { name: 'Lion' }) as HTMLImageElement;
+    await waitFor(() => expect(img.src).toBe('data:image/png;base64,AAAA'));
+    expect(vi.mocked(forge.fetchForgeImage)).toHaveBeenCalledWith('/repo', '/uploads/abc/lion.png');
+    expect(screen.queryByText(/width=233/)).toBeNull();
+    vi.mocked(forge.getPrDetails).mockResolvedValue(details);
+  });
+
   it('resolves a conversation', async () => {
     setup();
     const forge = await import('$lib/commands/forge');
@@ -184,5 +246,59 @@ describe('PullRequestsView', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /Merged/ }));
     expect((await screen.findAllByText('Old work')).length).toBeGreaterThan(0);
     expect(screen.getByRole('radio', { name: 'Merged · 1' })).toBeTruthy();
+  });
+
+  it('m replies (r is left for Repos)', async () => {
+    setup();
+    await screen.findByText('1 unresolved · 1 resolved');
+    const list = screen.getByRole('listbox', { name: 'Pull requests' });
+    await fireEvent.keyDown(list, { key: 'r' });
+    expect(screen.queryByRole('textbox', { name: 'Reply to this conversation' })).toBeNull();
+    await fireEvent.keyDown(list, { key: 'm' });
+    expect(
+      await screen.findByRole('textbox', { name: 'Reply to this conversation' }),
+    ).toBeInTheDocument();
+  });
+
+  it('lists conversations oldest first, and the order can be switched', async () => {
+    const forge = await import('$lib/commands/forge');
+    vi.mocked(forge.getPrComments).mockResolvedValue([
+      {
+        id: 'n',
+        author: 'tom',
+        body: 'Newer note',
+        path: null,
+        line: null,
+        createdAt: '2026-03-02T00:00:00Z',
+      },
+      {
+        id: 'o',
+        author: 'mei',
+        body: 'Older note',
+        path: null,
+        line: null,
+        createdAt: '2026-03-01T00:00:00Z',
+      },
+    ] as never);
+    setup();
+    await screen.findByText('Newer note');
+    const order = () => screen.getAllByText(/(Newer|Older) note/).map((el) => el.textContent);
+    expect(order()).toEqual(['Older note', 'Newer note']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Oldest first ↑' }));
+    expect(order()).toEqual(['Newer note', 'Older note']);
+    expect(localStorage.getItem('prs.newestFirst')).toBe('1');
+  });
+
+  it('a pull request with conflicts offers a rebase onto its target', async () => {
+    const repo = setup();
+    const checkoutPr = vi.spyOn(repo, 'checkoutPr').mockResolvedValue('feature/checkout');
+    const fetch = vi.spyOn(repo, 'fetch').mockResolvedValue();
+    await screen.findByText('1 unresolved · 1 resolved');
+    expect(screen.queryByRole('button', { name: /Rebase onto/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('option', { name: /Fix the footer/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Rebase onto main…' }));
+    expect(checkoutPr).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith('origin');
+    expect(await screen.findByRole('dialog', { name: /onto origin\/main/ })).toBeInTheDocument();
   });
 });

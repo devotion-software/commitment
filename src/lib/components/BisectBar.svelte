@@ -11,6 +11,14 @@
     {#if bisect.firstBad}
       <span class="label done">First bad commit:</span>
       <span class="mono">{bisect.firstBad.slice(0, 10)}</span>
+      {#if bisect.possiblyFirstBad.length}
+        <span class="remaining"
+          >or {bisect.possiblyFirstBad.length === 1 ? 'the skipped' : 'one of the skipped'}
+          {#each bisect.possiblyFirstBad as oid, i}{i ? ', ' : ''}<span class="mono"
+              >{oid.slice(0, 10)}</span
+            >{/each}</span
+        >
+      {/if}
       <span class="spacer"></span>
       <button class="btn" disabled={repo.busy} onclick={() => repo.bisectReset()}>Finish</button>
     {:else}

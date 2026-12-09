@@ -87,7 +87,9 @@
     } else viewMonth++;
   }
 
-  function selectCell(cell: Cell): void {
+  /** The month (0–11) and year a cell's day is in: greyed days belong to the
+   *  month before or after the one shown. */
+  function cellMonth(cell: Cell): { y: number; mo: number } {
     let y = viewYear,
       mo = viewMonth + cell.offset;
     if (mo < 0) {
@@ -97,6 +99,16 @@
       mo = 0;
       y++;
     }
+    return { y, mo };
+  }
+
+  function cellLabel(cell: Cell): string {
+    const { y, mo } = cellMonth(cell);
+    return `${MONTHS[mo]} ${cell.day}, ${y}`;
+  }
+
+  function selectCell(cell: Cell): void {
+    const { y, mo } = cellMonth(cell);
     const mm = String(mo + 1).padStart(2, '0');
     const dd = String(cell.day).padStart(2, '0');
     onchange(`${y}-${mm}-${dd}`);
@@ -157,7 +169,7 @@
         class:dp-day--selected={isSelected(cell)}
         onclick={() => selectCell(cell)}
         tabindex={cell.offset === 0 ? 0 : -1}
-        aria-label="{MONTHS[viewMonth]} {cell.day}, {viewYear}"
+        aria-label={cellLabel(cell)}
         aria-pressed={isSelected(cell)}
       >
         {cell.day}

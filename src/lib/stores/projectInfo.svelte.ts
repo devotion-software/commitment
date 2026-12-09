@@ -1,4 +1,10 @@
-import { fetch as gitFetch, projectInfo, projectLineCounts } from '$lib/commands/git';
+import {
+  fetch as gitFetch,
+  pull as gitPull,
+  projectInfo,
+  projectLineCounts,
+  type PullOutcome,
+} from '$lib/commands/git';
 import type { LineCounts, ProjectInfo } from '$lib/types';
 
 /** One cached fetch: the last value, the last error, and whether one is running. */
@@ -8,7 +14,16 @@ export interface Loadable<T> {
   loading: boolean;
 }
 
-function errorText(e: unknown): string {
+/** The remote an upstream like `origin/main` belongs to: the longest remote
+ *  name it starts with (remote names may hold a slash), else its first part. */
+export function upstreamRemote(upstream: string, remotes: string[]): string {
+  const match = remotes
+    .filter((r) => upstream.startsWith(`${r}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return match ?? upstream.split('/')[0];
+}
+
+export function errorText(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e)
     return String((e as { message: unknown }).message);
   return String(e);
@@ -25,6 +40,8 @@ export class ProjectInfoStore {
   lines = $state<Record<string, Loadable<LineCounts>>>({});
   /** Repositories being fetched from the Repos page. */
   fetching = $state<Record<string, boolean>>({});
+  /** Repositories being pulled from the Repos page. */
+  pulling = $state<Record<string, boolean>>({});
   /** What the line counts were taken at (HEAD + uncommitted file count). */
   private linesKey: Record<string, string> = {};
 
@@ -68,7 +85,7 @@ export class ProjectInfoStore {
    *  then refresh its overview. Resolves to an error message, or null. A
    *  repository with no remotes has nothing to fetch: null. */
   async fetchRepo(path: string): Promise<string | null> {
-    if (this.fetching[path]) return null;
+    if (this.fetching[path] || this.pulling[path]) return null;
     this.fetching[path] = true;
     try {
       if (!this.info[path]?.value) await this.loadInfo(path);
@@ -85,6 +102,31 @@ export class ProjectInfoStore {
       return failed;
     } finally {
       this.fetching[path] = false;
+    }
+  }
+
+  /** Pull the current branch of the repository at `path` (without opening it)
+   *  from its upstream, then refresh its overview. Resolves to the outcome;
+   *  throws when it can't pull (no upstream, detached, a pull that would
+   *  overwrite uncommitted edits, …). */
+  async pullRepo(path: string): Promise<PullOutcome> {
+    if (this.fetching[path] || this.pulling[path]) throw new Error('Already fetching');
+    this.pulling[path] = true;
+    try {
+      if (!this.info[path]?.value) await this.loadInfo(path);
+      const i = this.info[path]?.value;
+      if (!i?.upstream)
+        throw new Error(
+          i?.branch ? `${i.branch} isn't tracking a remote branch` : 'Not on a branch',
+        );
+      const remote = upstreamRemote(
+        i.upstream,
+        i.remotes.map((r) => r.name),
+      );
+      return await gitPull(path, remote);
+    } finally {
+      this.pulling[path] = false;
+      await this.loadInfo(path);
     }
   }
 

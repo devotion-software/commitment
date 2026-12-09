@@ -1,9 +1,10 @@
 # Commitment — developer convenience targets.
 # Requires: bun, cargo (with rustfmt + clippy components).
+# Rust coverage also needs cargo-llvm-cov (`brew install cargo-llvm-cov`).
 # Run `make help` to list all targets.
 
 .PHONY: help dev build check lint format test test-frontend test-backend test-watch test-coverage \
-        rust-check rust-lint rust-test rust-fmt rust-doc \
+        rust-check rust-lint rust-test rust-fmt rust-doc rust-coverage rust-coverage-html \
         clean install update ci
 
 ## Show all available targets
@@ -13,7 +14,7 @@ help:
 ## Install all dependencies (frontend + Rust toolchain components)
 install:
 	bun install
-	rustup component add rustfmt clippy
+	rustup component add rustfmt clippy llvm-tools-preview
 
 ## Start the app in development mode (hot reload)
 dev:
@@ -94,6 +95,14 @@ rust-lint:
 
 ## Run Rust test suite (alias for test-backend)
 rust-test: test-backend
+
+## Run Rust tests with a per-file coverage summary (needs cargo-llvm-cov)
+rust-coverage:
+	cargo llvm-cov --manifest-path src-tauri/Cargo.toml --lib --summary-only
+
+## Rust coverage as an HTML report, opened in the browser
+rust-coverage-html:
+	cargo llvm-cov --manifest-path src-tauri/Cargo.toml --lib --html --open
 
 ## Auto-fix Rust formatting
 rust-fmt:

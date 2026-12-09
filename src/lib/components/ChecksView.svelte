@@ -12,6 +12,7 @@
   import type { AppError, CiJob, CiRun, CiRunStatus } from '$lib/types';
   import { listCiRuns, listCiJobs, getCiJobLog, rerunCiRun } from '$lib/commands/forge';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
@@ -380,122 +381,135 @@
   {#if panels.details && selected}
     {@const run = selected}
     {@const s = STATUS[run.status]}
-    <aside class="detail" transition:panelSlide aria-label="Run details" data-focus-region="detail">
-      <div class="detail-head">
-        <div class="head-line">
-          <span class="pill {s.tone}">{s.label}</span>
-          <span class="meta">{label(run)} · {when(run.createdAt)}</span>
-        </div>
-        <div class="detail-title">{run.title || label(run)}</div>
-        <div class="head-line">
-          {#if run.branch}<span class="branch mono">{run.branch}</span>{/if}
-          <span class="meta mono">{run.sha.slice(0, 7)}</span>
-          {#if run.durationSecs != null}<span class="meta">{duration(run.durationSecs)}</span>{/if}
-        </div>
-        <div class="head-actions">
-          {#if run.status === 'failure' || run.status === 'cancelled'}
-            <ActionButton
-              size="md"
-              variant="primary"
-              disabled={rerunning}
-              onclick={() => rerun(run, true)}>Re-run failed</ActionButton
-            >
-          {/if}
-          {#if !active(run.status)}
-            <ActionButton size="md" disabled={rerunning} onclick={() => rerun(run, false)}
-              >Re-run all</ActionButton
-            >
-          {/if}
-          {#if run.url}
-            <button class="link" onclick={() => openExternal(run.url!)}>Open on {forge}</button>
-          {/if}
-        </div>
-      </div>
-
-      {#if log}
-        {@const job = log.job}
-        <div class="label label-row">
-          <button class="link" onclick={() => (log = null)}>← Jobs</button>
-          <span class="log-title">{job.name}</span>
-          {#if log.text}
-            <span class="log-actions">
-              {#if errorLines.length}
-                <button class="link" onclick={jumpToError}>First error</button>
-              {/if}
-              <button class="link" onclick={() => copyText(log?.text ?? '', 'Log copied')}
-                >Copy</button
-              >
-            </span>
-          {/if}
-        </div>
-        {#if log.error}
-          <p class="empty small pad" role="alert">{log.error}</p>
-        {:else if log.text === null}
-          <p class="empty small pad">Loading the log…</p>
-        {:else}
-          <pre
-            class="log"
-            bind:this={logEl}
-            aria-label="Log of {job.name}">{#each logLines as line, i (i)}<span
-                class="log-line"
-                class:err={errorLines.includes(i)}
-                data-line={i}
-                >{line}
-</span>{/each}</pre>
-        {/if}
-      {:else}
-        <div class="label label-row">
-          <span>Jobs</span>
-          {#if failedJobs.length}
-            <span class="label-meta"
-              >{failedJobs.length === (jobs ?? []).length && failedJobs.length > 1
-                ? 'All failed'
-                : `${failedJobs.length} failed`}</span
-            >
-          {/if}
-        </div>
-        {#if jobsError}
-          <p class="empty small pad" role="alert">{jobsError}</p>
-        {:else if jobs === null}
-          <p class="empty small pad">Loading jobs…</p>
-        {:else if !jobs.length}
-          <p class="empty small pad">No jobs in this run.</p>
-        {:else}
-          <div class="list">
-            {#each stages as g, gi (gi)}
-              {#if g.stage}<div class="stage">{g.stage}</div>{/if}
-              {#each g.jobs as job (job.id)}
-                {@const js = STATUS[job.status]}
-                <div class="job">
-                  <div class="job-line">
-                    <span class="mark {js.tone}" aria-hidden="true">{js.mark}</span>
-                    <span class="job-name">{job.name}</span>
-                    <span class="meta"
-                      >{js.label}{job.durationSecs != null
-                        ? ` · ${duration(job.durationSecs)}`
-                        : ''}</span
-                    >
-                    <button class="link" aria-label="Log of {job.name}" onclick={() => openLog(job)}
-                      >Log</button
-                    >
-                  </div>
-                  {#if job.steps.length && job.status !== 'success'}
-                    <ul class="steps">
-                      {#each job.steps as step (step.number)}
-                        {@const ss = STATUS[step.status]}
-                        <li class:dim={step.status === 'success' || step.status === 'skipped'}>
-                          <span class="mark {ss.tone}" aria-hidden="true">{ss.mark}</span>
-                          {step.name}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                </div>
-              {/each}
-            {/each}
+    <aside
+      class="detail"
+      transition:panelSlide
+      class:no-anim={panels.dragging}
+      style:width="{panels.widths.checks}px"
+      aria-label="Run details"
+      data-focus-region="detail"
+    >
+      <PanelResizer panel="checks" edge="left" label="Resize run details" />
+      <div class="detail-scroll">
+        <div class="detail-head">
+          <div class="head-line">
+            <span class="pill {s.tone}">{s.label}</span>
+            <span class="meta">{label(run)} · {when(run.createdAt)}</span>
           </div>
+          <div class="detail-title">{run.title || label(run)}</div>
+          <div class="head-line">
+            {#if run.branch}<span class="branch mono">{run.branch}</span>{/if}
+            <span class="meta mono">{run.sha.slice(0, 7)}</span>
+            {#if run.durationSecs != null}<span class="meta">{duration(run.durationSecs)}</span
+              >{/if}
+          </div>
+          <div class="head-actions">
+            {#if run.status === 'failure' || run.status === 'cancelled'}
+              <ActionButton
+                size="md"
+                variant="primary"
+                disabled={rerunning}
+                onclick={() => rerun(run, true)}>Re-run failed</ActionButton
+              >
+            {/if}
+            {#if !active(run.status)}
+              <ActionButton size="md" disabled={rerunning} onclick={() => rerun(run, false)}
+                >Re-run all</ActionButton
+              >
+            {/if}
+            {#if run.url}
+              <button class="link" onclick={() => openExternal(run.url!)}>Open on {forge}</button>
+            {/if}
+          </div>
+        </div>
+
+        {#if log}
+          {@const job = log.job}
+          <div class="label label-row">
+            <button class="link" onclick={() => (log = null)}>← Jobs</button>
+            <span class="log-title">{job.name}</span>
+            {#if log.text}
+              <span class="log-actions">
+                {#if errorLines.length}
+                  <button class="link" onclick={jumpToError}>First error</button>
+                {/if}
+                <button class="link" onclick={() => copyText(log?.text ?? '', 'Log copied')}
+                  >Copy</button
+                >
+              </span>
+            {/if}
+          </div>
+          {#if log.error}
+            <p class="empty small pad" role="alert">{log.error}</p>
+          {:else if log.text === null}
+            <p class="empty small pad">Loading the log…</p>
+          {:else}
+            <pre
+              class="log"
+              bind:this={logEl}
+              aria-label="Log of {job.name}">{#each logLines as line, i (i)}<span
+                  class="log-line"
+                  class:err={errorLines.includes(i)}
+                  data-line={i}
+                  >{line}
+</span>{/each}</pre>
+          {/if}
+        {:else}
+          <div class="label label-row">
+            <span>Jobs</span>
+            {#if failedJobs.length}
+              <span class="label-meta"
+                >{failedJobs.length === (jobs ?? []).length && failedJobs.length > 1
+                  ? 'All failed'
+                  : `${failedJobs.length} failed`}</span
+              >
+            {/if}
+          </div>
+          {#if jobsError}
+            <p class="empty small pad" role="alert">{jobsError}</p>
+          {:else if jobs === null}
+            <p class="empty small pad">Loading jobs…</p>
+          {:else if !jobs.length}
+            <p class="empty small pad">No jobs in this run.</p>
+          {:else}
+            <div class="list">
+              {#each stages as g, gi (gi)}
+                {#if g.stage}<div class="stage">{g.stage}</div>{/if}
+                {#each g.jobs as job (job.id)}
+                  {@const js = STATUS[job.status]}
+                  <div class="job">
+                    <div class="job-line">
+                      <span class="mark {js.tone}" aria-hidden="true">{js.mark}</span>
+                      <span class="job-name">{job.name}</span>
+                      <span class="meta"
+                        >{js.label}{job.durationSecs != null
+                          ? ` · ${duration(job.durationSecs)}`
+                          : ''}</span
+                      >
+                      <button
+                        class="link"
+                        aria-label="Log of {job.name}"
+                        onclick={() => openLog(job)}>Log</button
+                      >
+                    </div>
+                    {#if job.steps.length && job.status !== 'success'}
+                      <ul class="steps">
+                        {#each job.steps as step (step.number)}
+                          {@const ss = STATUS[step.status]}
+                          <li class:dim={step.status === 'success' || step.status === 'skipped'}>
+                            <span class="mark {ss.tone}" aria-hidden="true">{ss.mark}</span>
+                            {step.name}
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  </div>
+                {/each}
+              {/each}
+            </div>
+          {/if}
         {/if}
-      {/if}
+      </div>
     </aside>
   {/if}
 </div>
@@ -705,14 +719,25 @@
   }
   /* ── Details ── */
   .detail {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    width: 470px;
-    max-width: 50%;
-    overflow: auto;
+    /* Width from the panels store (drag its left edge); the list keeps room. */
+    max-width: calc(100% - 320px);
     background: var(--color-bg-secondary);
     border-left: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
+  }
+  .detail.no-anim {
+    transition: none;
+  }
+  .detail-scroll {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
   }
   .detail-head {
     display: flex;

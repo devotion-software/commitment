@@ -14,9 +14,13 @@ vi.mock('$lib/commands/advanced', () => ({
   getSigningConfig: vi
     .fn()
     .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
-  bisectState: vi
-    .fn()
-    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  bisectState: vi.fn().mockResolvedValue({
+    inProgress: false,
+    current: null,
+    remaining: 0,
+    firstBad: null,
+    possiblyFirstBad: [],
+  }),
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
 }));
 
@@ -297,6 +301,21 @@ describe('changes view keys', () => {
     const stops = document.querySelectorAll('[data-nav-index][tabindex="0"]');
     expect(stops).toHaveLength(1);
     expect(stops[0]).toHaveAccessibleName(/b\.ts/);
+  });
+
+  it('⌘A selects every file in the list, and Space stages them all', async () => {
+    const { repo, list } = setup({
+      unstaged: [entry('a.ts', false), entry('c.ts', false), entry('d.ts', false)],
+    });
+    const stageAll = vi.spyOn(repo, 'stageAll').mockResolvedValue();
+    await fireEvent.keyDown(list, { key: 'a', metaKey: true });
+    await tick();
+    const selected = within(list)
+      .getAllByRole('option')
+      .filter((o) => o.getAttribute('aria-selected') === 'true');
+    expect(selected).toHaveLength(3);
+    await fireEvent.keyDown(list, { key: ' ' });
+    expect(stageAll).toHaveBeenCalledWith(['a.ts', 'c.ts', 'd.ts']);
   });
 
   it('⇧↓ selects several files and Space stages them all', async () => {

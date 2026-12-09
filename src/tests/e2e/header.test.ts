@@ -15,9 +15,13 @@ vi.mock('$lib/commands/advanced', () => ({
   getSigningConfig: vi
     .fn()
     .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
-  bisectState: vi
-    .fn()
-    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  bisectState: vi.fn().mockResolvedValue({
+    inProgress: false,
+    current: null,
+    remaining: 0,
+    firstBad: null,
+    possiblyFirstBad: [],
+  }),
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
 }));
 
@@ -365,7 +369,7 @@ describe('TitleBar', () => {
     render(TitleBar, {
       props: { repo: null, onRepositories: vi.fn(), onPalette: vi.fn() },
     });
-    expect(screen.getByText('Repos')).toBeInTheDocument();
+    expect(screen.getByText('Commitment')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Command palette' })).toBeInTheDocument();
   });
 });

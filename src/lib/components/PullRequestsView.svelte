@@ -20,11 +20,14 @@
     ReviewThread,
   } from '$lib/types';
   import { usePanels } from '$lib/stores/panels.svelte';
+  import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
+  import RebaseDialog from './RebaseDialog.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { openInExternalEditor } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import Markdown from '$lib/components/ui/Markdown.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
@@ -180,8 +183,10 @@
   });
 
   let replyEl = $state<HTMLTextAreaElement>();
+  /** Reply / comment on the selected pull request (`r` is Repos everywhere). */
+  const REPLY_KEY = 'm';
   function onListKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && selected) {
+    if (e.key.toLowerCase() === REPLY_KEY && !e.metaKey && !e.ctrlKey && !e.altKey && selected) {
       e.preventDefault();
       const first = openThreads[0];
       if (first) void startThreadReply(first);
@@ -251,6 +256,42 @@
         : repo.prComments
       : [],
   );
+
+  /** Conversations in time order: threads (by their first comment; resolved
+   *  ones only when shown) and plain comments together. Oldest first, like a
+   *  chat, unless switched (remembered). */
+  let showResolved = $state(false);
+  let newestFirst = $state(localStorage.getItem('prs.newestFirst') === '1');
+  function toggleOrder() {
+    newestFirst = !newestFirst;
+    try {
+      localStorage.setItem('prs.newestFirst', newestFirst ? '1' : '0');
+    } catch {
+      // Storage unavailable: still applies this session.
+    }
+  }
+  type Entry =
+    | { kind: 'thread'; id: string; at: number; thread: ReviewThread }
+    | { kind: 'comment'; id: string; at: number; comment: (typeof generalComments)[number] };
+  const timeOf = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
+  const conversation = $derived.by((): Entry[] => {
+    const out: Entry[] = [
+      ...[...openThreads, ...(showResolved ? doneThreads : [])].map((t): Entry => ({
+        kind: 'thread',
+        id: `t:${t.id}`,
+        at: timeOf(t.comments[0]?.createdAt),
+        thread: t,
+      })),
+      ...generalComments.map((c): Entry => ({
+        kind: 'comment',
+        id: `c:${c.id}`,
+        at: timeOf(c.createdAt),
+        comment: c,
+      })),
+    ];
+    out.sort((a, b) => (newestFirst ? b.at - a.at : a.at - b.at));
+    return out;
+  });
 
   /** What stands between the selected PR and merging. */
   const checklist = $derived.by((): Item[] => {
@@ -383,6 +424,30 @@
     }
   }
 
+  // ── Rebase onto the target (a PR with conflicts) ───────────────────────────
+  let rebaseRef = $state<string | null>(null);
+  let rebaseName = $state<string | null>(null);
+  let preparingRebase = $state(false);
+  /** Check the PR's branch out (if it isn't already), fetch so the target is
+   *  current, then show the rebase onto the target's remote branch. */
+  async function rebasePr(pr: PullRequest) {
+    preparingRebase = true;
+    try {
+      await repo.checkoutPr(pr);
+      const remote = repo.syncRemote;
+      try {
+        await repo.fetch(remote);
+      } catch {
+        // Offline: rebase onto what we have.
+      }
+      rebaseName = `${remote}/${pr.targetBranch}`;
+      rebaseRef = `refs/remotes/${remote}/${pr.targetBranch}`;
+    } catch {
+      // Shown by the store.
+    } finally {
+      preparingRebase = false;
+    }
+  }
   function newPullRequest() {
     const branch = repo.status?.branch;
     const url = origin && branch && newPullRequestUrl(origin.url, branch, 'main');
@@ -442,7 +507,6 @@
   let replyingTo = $state<string | null>(null);
   let threadReply = $state('');
   let threadReplyEl = $state<HTMLTextAreaElement>();
-  let showResolved = $state(false);
   async function startThreadReply(t: ReviewThread) {
     replyingTo = t.id;
     threadReply = '';
@@ -610,7 +674,7 @@
         <div class="hints">
           <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Pick one</span>
           <span><Kbd single chord="Enter" /> Check out</span>
-          <span><Kbd single chord="r" /> Reply</span>
+          <span><Kbd single chord={REPLY_KEY} /> Reply</span>
         </div>
       {/if}
     </div>
@@ -621,301 +685,356 @@
     <aside
       class="detail"
       transition:panelSlide
+      class:no-anim={panels.dragging}
+      style:width="{panels.widths.prs}px"
       aria-label="Pull request details"
       data-focus-region="detail"
     >
-      <div class="detail-head">
-        <div class="detail-title">{pr.title}</div>
-        <div class="head-line">
-          <span class="meta">#{pr.number} · opened {when(pr.createdAt)} by {pr.author}</span>
-        </div>
-        <div class="head-line">
-          <span class="branch mono">{pr.sourceBranch}</span>
-          <span class="meta">→</span>
-          <span class="branch mono">{pr.targetBranch}</span>
-        </div>
-        <div class="head-line">
-          {#if details?.commits != null}<span class="meta">{plural(details.commits, 'commit')}</span
-            >{/if}
-          {#if details?.changedFiles != null}
-            <span class="meta">{plural(details.changedFiles, 'file')}</span>
-          {:else if loaded && repo.prDiffs.length}
-            <span class="meta">{plural(repo.prDiffs.length, 'file')}</span>
-          {/if}
-          {#if details?.additions != null}
-            <span class="meta"
-              ><span class="add">+{details.additions}</span>
-              <span class="del">−{details.deletions ?? 0}</span></span
-            >
-          {/if}
-          {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
-        </div>
-      </div>
-
-      <div class="verdict" class:ok={mergeable || pr.state === 'merged'} class:bad={!!toFix}>
-        <div class="verdict-line">{verdict}</div>
-        {#if blockers.length}
-          <ul class="checklist">
-            {#each blockers as item (item.text)}
-              <li class={item.tone}>
-                <span class="mark" aria-hidden="true">{item.tone === 'bad' ? '✕' : '◐'}</span>
-                {item.text}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if fine}<p class="fine">{fine}</p>{/if}
-      </div>
-
-      {#if checks.length || details?.deployments?.length}
-        <div class="label label-row">
-          <span>Checks</span>
-          {#if failing.length && isOpen}
-            <button class="link" disabled={rerunning} onclick={rerun}
-              >{rerunning ? 'Re-running…' : 'Re-run failed'}</button
-            >
-          {/if}
-        </div>
-        <div class="list">
-          {#each [...failing, ...running] as c (c.name)}
-            <div class="check">
-              <span class="mark {c.status === 'failure' ? 'bad' : 'wait'}"
-                >{c.status === 'failure' ? '✕' : '◐'}</span
+      <PanelResizer panel="prs" edge="left" label="Resize pull request details" />
+      <div class="detail-scroll">
+        <div class="detail-head">
+          <div class="detail-title">{pr.title}</div>
+          <div class="head-line">
+            <span class="meta">#{pr.number} · opened {when(pr.createdAt)} by {pr.author}</span>
+          </div>
+          <div class="head-line">
+            <span class="branch mono">{pr.sourceBranch}</span>
+            <span class="meta">→</span>
+            <span class="branch mono">{pr.targetBranch}</span>
+          </div>
+          <div class="head-line">
+            {#if details?.commits != null}<span class="meta"
+                >{plural(details.commits, 'commit')}</span
+              >{/if}
+            {#if details?.changedFiles != null}
+              <span class="meta">{plural(details.changedFiles, 'file')}</span>
+            {:else if loaded && repo.prDiffs.length}
+              <span class="meta">{plural(repo.prDiffs.length, 'file')}</span>
+            {/if}
+            {#if details?.additions != null}
+              <span class="meta"
+                ><span class="add">+{details.additions}</span>
+                <span class="del">−{details.deletions ?? 0}</span></span
               >
-              <span class="grow check-text">
-                <span>{c.name}</span>
-                <span class="quote"
-                  >{c.summary ?? (c.status === 'failure' ? 'Failing' : 'In progress')}</span
+            {/if}
+            {#each pr.labels as l (l)}<span class="label-tag">{l}</span>{/each}
+          </div>
+        </div>
+
+        <div class="verdict" class:ok={mergeable || pr.state === 'merged'} class:bad={!!toFix}>
+          <div class="verdict-line">{verdict}</div>
+          {#if blockers.length}
+            <ul class="checklist">
+              {#each blockers as item (item.text)}
+                <li class={item.tone}>
+                  <span class="mark" aria-hidden="true">{item.tone === 'bad' ? '✕' : '◐'}</span>
+                  {item.text}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if fine}<p class="fine">{fine}</p>{/if}
+        </div>
+
+        {#if checks.length || details?.deployments?.length}
+          <div class="label label-row">
+            <span>Checks</span>
+            {#if failing.length && isOpen}
+              <button class="link" disabled={rerunning} onclick={rerun}
+                >{rerunning ? 'Re-running…' : 'Re-run failed'}</button
+              >
+            {/if}
+          </div>
+          <div class="list">
+            {#each [...failing, ...running] as c (c.name)}
+              <div class="check">
+                <span class="mark {c.status === 'failure' ? 'bad' : 'wait'}"
+                  >{c.status === 'failure' ? '✕' : '◐'}</span
                 >
-              </span>
-              {#if c.durationSecs != null}<span class="meta">{duration(c.durationSecs)}</span>{/if}
-              {#if c.url}
-                <button class="link" onclick={() => openExternal(c.url ?? '')}>Logs</button>
-              {/if}
-            </div>
-          {/each}
-          {#if passed.length}
-            <div class="check passed">
-              <span class="mark ok">✓</span>
-              <span class="grow"
-                >{failing.length || running.length
-                  ? `+ ${passed.length} more`
-                  : passed.length === 1
-                    ? '1 check'
-                    : 'All checks'}
-                passed: {passed.map((c) => c.name).join(', ')}</span
-              >
-            </div>
-          {/if}
-          {#each details?.deployments ?? [] as dep (dep.environment)}
-            <div class="check">
-              <span class="mark ok">↗</span>
-              <span class="grow">Preview · {dep.environment}</span>
-              <button class="link" onclick={() => openExternal(dep.url)}>Open</button>
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      {#if loaded}
-        <div class="label label-row">
-          <span>Reviewers</span>
-          {#if isOpen}
-            <button class="link" onclick={startRequest}>Request review…</button>
-          {/if}
-        </div>
-        <div class="list">
-          {#if requesting}
-            <input
-              bind:this={requestEl}
-              bind:value={requestValue}
-              class="text-input"
-              placeholder="{forge} usernames, separated by commas"
-              aria-label="Who to ask for a review"
-              onkeydown={(e) => {
-                if (e.key === 'Enter') void sendRequest();
-                if (e.key === 'Escape') {
-                  e.stopPropagation();
-                  requesting = false;
-                }
-              }}
-              onblur={() => (requesting = false)}
-            />
-          {/if}
-          {#if !reviews.length && !pr.requestedReviewers.length && !requesting}
-            <p class="empty small">No reviewers yet.</p>
-          {/if}
-          {#each reviews as r (r.author)}
-            <div class="reviewer">
-              <span class="avatar">{initials(r.author)}</span>
-              <span class="grow">
-                <span>{r.author}</span>
-                {#if r.body}<span class="quote">{r.body}</span>{/if}
-              </span>
-              <span
-                class="state"
-                class:ok={r.state === 'approved'}
-                class:bad={r.state === 'changes_requested'}
-                >{r.state === 'approved'
-                  ? 'Approved'
-                  : r.state === 'changes_requested'
-                    ? 'Asked for changes'
-                    : 'Commented'}</span
-              >
-              <span class="meta">{when(r.submittedAt)}</span>
-            </div>
-          {/each}
-          {#each pr.requestedReviewers.filter((w) => !reviews.some((r) => r.author === w)) as who (who)}
-            <div class="reviewer">
-              <span class="avatar">{initials(who)}</span>
-              <span class="grow">{who}</span>
-              <span class="state">Not reviewed yet</span>
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      <div class="label label-row">
-        <span>Conversations</span>
-        {#if threads.length}
-          <span class="label-meta"
-            >{openThreads.length} unresolved · {doneThreads.length} resolved</span
-          >
-        {/if}
-      </div>
-      <div class="list">
-        {#if !loaded}
-          <p class="empty small">Loading…</p>
-        {:else if !threads.length && !generalComments.length}
-          <p class="empty small">No comments yet.</p>
-        {/if}
-        {#each [...openThreads, ...(showResolved ? doneThreads : [])] as t (t.id)}
-          {@const first = t.comments[0]}
-          <div class="comment" class:resolved={t.resolved}>
-            <div class="comment-head">
-              <span class="avatar">{initials(first?.author ?? '?')}</span>
-              <span class="who">{first?.author ?? ''}</span>
-              {#if t.path}<span class="mono meta">{t.path}{t.line ? `:${t.line}` : ''}</span>{/if}
-              <span class="grow"></span>
-              <span class="meta">{first ? when(first.createdAt) : ''}</span>
-            </div>
-            {#if first}<p class="comment-body selectable">{first.body}</p>{/if}
-            {#each t.comments.slice(1) as c (c.id)}
-              <div class="thread-reply">
-                <span class="who">{c.author}</span>
-                <span class="selectable">{c.body}</span>
+                <span class="grow check-text">
+                  <span>{c.name}</span>
+                  <span class="quote"
+                    >{c.summary ?? (c.status === 'failure' ? 'Failing' : 'In progress')}</span
+                  >
+                </span>
+                {#if c.durationSecs != null}<span class="meta">{duration(c.durationSecs)}</span
+                  >{/if}
+                {#if c.url}
+                  <button class="link" onclick={() => openExternal(c.url ?? '')}>Logs</button>
+                {/if}
               </div>
             {/each}
-            {#if replyingTo === t.id}
-              <textarea
-                bind:this={threadReplyEl}
-                bind:value={threadReply}
-                class="reply"
-                rows="2"
-                placeholder="Reply…"
-                aria-label="Reply to this conversation"
+            {#if passed.length}
+              <div class="check passed">
+                <span class="mark ok">✓</span>
+                <span class="grow"
+                  >{failing.length || running.length
+                    ? `+ ${passed.length} more`
+                    : passed.length === 1
+                      ? '1 check'
+                      : 'All checks'}
+                  passed: {passed.map((c) => c.name).join(', ')}</span
+                >
+              </div>
+            {/if}
+            {#each details?.deployments ?? [] as dep (dep.environment)}
+              <div class="check">
+                <span class="mark ok">↗</span>
+                <span class="grow">Preview · {dep.environment}</span>
+                <button class="link" onclick={() => openExternal(dep.url)}>Open</button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#if loaded}
+          <div class="label label-row">
+            <span>Reviewers</span>
+            {#if isOpen}
+              <button class="link" onclick={startRequest}>Request review…</button>
+            {/if}
+          </div>
+          <div class="list">
+            {#if requesting}
+              <input
+                bind:this={requestEl}
+                bind:value={requestValue}
+                class="text-input"
+                placeholder="{forge} usernames, separated by commas"
+                aria-label="Who to ask for a review"
                 onkeydown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    void sendThreadReply(t);
-                  }
+                  if (e.key === 'Enter') void sendRequest();
                   if (e.key === 'Escape') {
                     e.stopPropagation();
-                    replyingTo = null;
+                    requesting = false;
                   }
                 }}
-              ></textarea>
+                onblur={() => (requesting = false)}
+              />
             {/if}
-            <div class="thread-actions">
-              {#if replyingTo === t.id}
-                <ActionButton chord="Mod+Enter" onclick={() => sendThreadReply(t)}
-                  >Send</ActionButton
+            {#if !reviews.length && !pr.requestedReviewers.length && !requesting}
+              <p class="empty small">No reviewers yet.</p>
+            {/if}
+            {#each reviews as r (r.author)}
+              <div class="reviewer">
+                <span class="avatar">{initials(r.author)}</span>
+                <span class="grow">
+                  <span>{r.author}</span>
+                  {#if r.body}<span class="quote">{r.body}</span>{/if}
+                </span>
+                <span
+                  class="state"
+                  class:ok={r.state === 'approved'}
+                  class:bad={r.state === 'changes_requested'}
+                  >{r.state === 'approved'
+                    ? 'Approved'
+                    : r.state === 'changes_requested'
+                      ? 'Asked for changes'
+                      : 'Commented'}</span
                 >
-              {:else}
-                <button class="link" onclick={() => startThreadReply(t)}
-                  >Reply <Kbd single chord="r" /></button
-                >
-              {/if}
-              {#if t.path}<button class="link" onclick={() => goToCode(t)}>Go to code</button>{/if}
-              <button class="link" onclick={() => resolve(t, !t.resolved)}
-                >{t.resolved ? 'Unresolve' : 'Resolve'}</button
+                <span class="meta">{when(r.submittedAt)}</span>
+              </div>
+            {/each}
+            {#each pr.requestedReviewers.filter((w) => !reviews.some((r) => r.author === w)) as who (who)}
+              <div class="reviewer">
+                <span class="avatar">{initials(who)}</span>
+                <span class="grow">{who}</span>
+                <span class="state">Not reviewed yet</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="label label-row">
+          <span>Conversations</span>
+          {#if threads.length}
+            <span class="label-meta"
+              >{openThreads.length} unresolved · {doneThreads.length} resolved</span
+            >
+          {/if}
+          <span class="grow"></span>
+          {#if conversation.length > 1}
+            <button
+              class="link"
+              title="Show the {newestFirst ? 'oldest' : 'newest'} messages first"
+              onclick={toggleOrder}>{newestFirst ? 'Newest first ↓' : 'Oldest first ↑'}</button
+            >
+          {/if}
+        </div>
+        <div class="list">
+          {#if !loaded}
+            <p class="empty small">Loading…</p>
+          {:else if !threads.length && !generalComments.length}
+            <p class="empty small">No comments yet.</p>
+          {/if}
+          {#each conversation as entry (entry.id)}
+            {#if entry.kind === 'thread'}
+              {@const t = entry.thread}
+              {@const first = t.comments[0]}
+              <div class="comment" class:resolved={t.resolved}>
+                <div class="comment-head">
+                  <span class="avatar">{initials(first?.author ?? '?')}</span>
+                  <span class="who">{first?.author ?? ''}</span>
+                  {#if t.path}{@const where = `${t.path}${t.line ? `:${t.line}` : ''}`}<span
+                      class="mono meta where"
+                      title={where}>{where}</span
+                    >{/if}
+                  <span class="grow"></span>
+                  <span class="meta when">{first ? when(first.createdAt) : ''}</span>
+                </div>
+                {#if first}<div class="comment-body">
+                    <Markdown source={first.body} repoPath={repo.path} pageUrl={pr.webUrl} />
+                  </div>{/if}
+                {#each t.comments.slice(1) as c (c.id)}
+                  {#if c.system}
+                    <div class="system-note">
+                      <span class="who">{c.author}</span>
+                      <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} compact />
+                      <span class="meta when">{when(c.createdAt)}</span>
+                    </div>
+                  {:else}
+                    <div class="thread-reply">
+                      <div class="comment-head">
+                        <span class="avatar small">{initials(c.author)}</span>
+                        <span class="who">{c.author}</span>
+                        <span class="grow"></span>
+                        <span class="meta when">{when(c.createdAt)}</span>
+                      </div>
+                      <div class="comment-body">
+                        <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} />
+                      </div>
+                    </div>
+                  {/if}
+                {/each}
+                {#if replyingTo === t.id}
+                  <textarea
+                    bind:this={threadReplyEl}
+                    bind:value={threadReply}
+                    class="reply"
+                    rows="2"
+                    placeholder="Reply…"
+                    aria-label="Reply to this conversation"
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        e.preventDefault();
+                        void sendThreadReply(t);
+                      }
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        replyingTo = null;
+                      }
+                    }}
+                  ></textarea>
+                {/if}
+                <div class="thread-actions">
+                  {#if replyingTo === t.id}
+                    <ActionButton chord="Mod+Enter" onclick={() => sendThreadReply(t)}
+                      >Send</ActionButton
+                    >
+                  {:else}
+                    <button class="link" onclick={() => startThreadReply(t)}
+                      >Reply <Kbd single chord={REPLY_KEY} /></button
+                    >
+                  {/if}
+                  {#if t.path}<button class="link" onclick={() => goToCode(t)}>Go to code</button
+                    >{/if}
+                  <button class="link" onclick={() => resolve(t, !t.resolved)}
+                    >{t.resolved ? 'Unresolve' : 'Resolve'}</button
+                  >
+                </div>
+              </div>
+            {:else}
+              {@const c = entry.comment}
+              <div class="comment">
+                <div class="comment-head">
+                  <span class="avatar">{initials(c.author)}</span>
+                  <span class="who">{c.author}</span>
+                  {#if c.path}{@const where = `${c.path}${c.line ? `:${c.line}` : ''}`}<span
+                      class="mono meta where"
+                      title={where}>{where}</span
+                    >{/if}
+                  <span class="grow"></span>
+                  <span class="meta when">{when(c.createdAt)}</span>
+                </div>
+                <div class="comment-body">
+                  <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} />
+                </div>
+              </div>
+            {/if}
+          {/each}
+          {#if doneThreads.length}
+            <button class="link show-resolved" onclick={() => (showResolved = !showResolved)}
+              >{showResolved ? 'Hide' : 'Show'}
+              {plural(doneThreads.length, 'resolved conversation')}</button
+            >
+          {/if}
+          <textarea
+            bind:this={replyEl}
+            bind:value={reply}
+            class="reply"
+            rows="2"
+            placeholder="Comment…"
+            aria-label="Comment"
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void sendReply();
+              }
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                replyEl?.blur();
+              }
+            }}
+          ></textarea>
+          {#if reply.trim()}
+            <div class="reply-row">
+              <ActionButton chord="Mod+Enter" onclick={sendReply}>Send</ActionButton>
+            </div>
+          {/if}
+        </div>
+
+        <div class="actions">
+          {#if isOpen}
+            <div class="merge-row">
+              <Select
+                class="method"
+                aria-label="How to merge"
+                size="md"
+                value={method}
+                options={allowedMethods.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+                onchange={(v) => setMethod(v as MergeMethod)}
+              />
+              <button
+                class="act"
+                class:primary={mergeable}
+                disabled={!mergeable || repo.busy}
+                title={mergeable ? '' : verdict}
+                onclick={merge}>{mergeable ? METHOD_LABEL[method] : 'Merge (blocked)'}</button
               >
             </div>
-          </div>
-        {/each}
-        {#if doneThreads.length}
-          <button class="link show-resolved" onclick={() => (showResolved = !showResolved)}
-            >{showResolved ? 'Hide' : 'Show'}
-            {plural(doneThreads.length, 'resolved conversation')}</button
-          >
-        {/if}
-        {#each generalComments as c (c.id)}
-          <div class="comment">
-            <div class="comment-head">
-              <span class="avatar">{initials(c.author)}</span>
-              <span class="who">{c.author}</span>
-              {#if c.path}<span class="mono meta">{c.path}{c.line ? `:${c.line}` : ''}</span>{/if}
-              <span class="grow"></span>
-              <span class="meta">{when(c.createdAt)}</span>
-            </div>
-            <p class="comment-body selectable">{c.body}</p>
-          </div>
-        {/each}
-        <textarea
-          bind:this={replyEl}
-          bind:value={reply}
-          class="reply"
-          rows="2"
-          placeholder="Comment…"
-          aria-label="Comment"
-          onkeydown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void sendReply();
-            }
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              replyEl?.blur();
-            }
-          }}
-        ></textarea>
-        {#if reply.trim()}
-          <div class="reply-row">
-            <ActionButton chord="Mod+Enter" onclick={sendReply}>Send</ActionButton>
-          </div>
-        {/if}
-      </div>
-
-      <div class="actions">
-        {#if isOpen}
-          <div class="merge-row">
-            <Select
-              class="method"
-              aria-label="How to merge"
-              size="md"
-              value={method}
-              options={allowedMethods.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
-              onchange={(v) => setMethod(v as MergeMethod)}
-            />
+          {/if}
+          {#if isOpen && conflicts(pr) === true}
             <button
               class="act"
-              class:primary={mergeable}
-              disabled={!mergeable || repo.busy}
-              title={mergeable ? '' : verdict}
-              onclick={merge}>{mergeable ? METHOD_LABEL[method] : 'Merge (blocked)'}</button
+              disabled={repo.busy || preparingRebase}
+              title="Replay its commits on top of {pr.targetBranch}, so it no longer conflicts"
+              onclick={() => rebasePr(pr)}
+              >{preparingRebase ? 'Getting ready…' : `Rebase onto ${pr.targetBranch}…`}</button
             >
+          {/if}
+          <div class="merge-row">
+            <button class="act" disabled={repo.busy || !isOpen} onclick={() => checkOut(pr)}>
+              <span>Check out</span><Kbd single chord="Enter" />
+            </button>
+            <button class="act" onclick={() => openExternal(pr.webUrl)}>Open on {forge}</button>
           </div>
-        {/if}
-        <div class="merge-row">
-          <button class="act" disabled={repo.busy || !isOpen} onclick={() => checkOut(pr)}>
-            <span>Check out</span><Kbd single chord="Enter" />
-          </button>
-          <button class="act" onclick={() => openExternal(pr.webUrl)}>Open on {forge}</button>
         </div>
       </div>
     </aside>
   {/if}
 </div>
+
+<RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
 
 <style>
   .prs {
@@ -1028,14 +1147,39 @@
   .comment.resolved {
     opacity: 0.7;
   }
+  /* A reply reads like the comment it answers: who and when on top, then
+     what they said at full width. */
   .thread-reply {
-    display: flex;
-    gap: 6px;
-    margin-top: 6px;
+    margin-top: 10px;
     padding-left: 10px;
     border-left: 2px solid var(--color-divider);
-    font-size: var(--font-size-sm);
-    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .avatar.small {
+    width: 18px;
+    height: 18px;
+    font-size: 9px;
+  }
+  /* Notes the forge writes ("changed this line in version 3 of the diff"). */
+  .system-note {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 8px;
+    padding-left: 12px;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    min-width: 0;
+  }
+  .system-note .who {
+    flex-shrink: 0;
+    font-weight: var(--font-weight-medium);
+  }
+  .system-note :global(.md) {
+    flex: 1;
+  }
+  .system-note .when {
+    flex-shrink: 0;
   }
   .thread-actions {
     display: flex;
@@ -1265,14 +1409,25 @@
 
   /* ── Details ── */
   .detail {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    width: 470px;
-    max-width: 50%;
-    overflow: auto;
+    /* Width from the panels store (drag its left edge); the list keeps room. */
+    max-width: calc(100% - 320px);
     background: var(--color-bg-secondary);
     border-left: 1px solid var(--color-border);
+    transition: width var(--transition-panel);
+  }
+  .detail.no-anim {
+    transition: none;
+  }
+  .detail-scroll {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
   }
   .detail-head {
     display: flex;
@@ -1398,7 +1553,21 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-size: var(--font-size-sm);
+  }
+  .comment-head .who,
+  .comment-head .when {
+    flex-shrink: 0;
+  }
+  /* A long file path gives way first, keeping its end in view. */
+  .comment-head .where {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
   }
   .who {
     font-weight: var(--font-weight-semibold);
@@ -1406,8 +1575,7 @@
   .comment-body {
     margin: 6px 0 0;
     font-size: var(--font-size-sm);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    min-width: 0;
   }
   .reply {
     width: 100%;
@@ -1423,6 +1591,12 @@
   .reply:focus {
     border-color: var(--color-accent-border);
     outline: none;
+  }
+  /* The comment box sits last in the conversation: room below it before the
+     actions. */
+  .list > .reply:last-child,
+  .list > .reply-row:last-child {
+    margin-bottom: 16px;
   }
   .reply-row {
     display: flex;

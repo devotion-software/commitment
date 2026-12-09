@@ -1,12 +1,14 @@
-//! Background poller: periodically fetches forge activity for opted-in repos and
-//! dispatches native notifications for changes.
+//! Background poller: periodically fetches each repository's current branch and
+//! its forge activity, and dispatches native notifications for changes.
 
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use super::{NotificationManager, PrState, RepoSnapshot};
+use git2::Repository;
+
+use super::{BranchState, NotificationManager, NotifyKinds, PrState, RepoSnapshot};
 use crate::commands::credentials::AppKeychain;
 use crate::credentials::accounts::{self, parse_host, Provider};
 use crate::db::ConfigStore;
@@ -33,8 +35,9 @@ pub fn spawn(app: AppHandle) {
 }
 
 /// Build a forge provider for a repo path (background variant of the command
-/// helper). Returns `None` when there is no forge/account/token.
-async fn provider_for(app: &AppHandle, path: &str) -> Option<Box<dyn ForgeProvider>> {
+/// helper), with the account's username so "your" pull requests can be told
+/// apart. `None` when there is no forge/account/token.
+async fn provider_for(app: &AppHandle, path: &str) -> Option<(Box<dyn ForgeProvider>, String)> {
     let registry = app.state::<RepoRegistry>();
     let config = app.state::<ConfigStore>();
     let keychain = app.state::<AppKeychain>();
@@ -51,34 +54,58 @@ async fn provider_for(app: &AppHandle, path: &str) -> Option<Box<dyn ForgeProvid
     let host = parse_host(&url).unwrap_or_default();
     let list = config.list_accounts().await.ok()?;
     let account = accounts::resolve(&list, &url, None)?;
+    let username = account.username.clone();
     let token = crate::credentials::tokens::access_token(keychain.inner(), account)
         .await
         .ok()??;
 
-    build_provider(ForgeConfig {
+    let p = build_provider(ForgeConfig {
         provider,
         host,
         owner: slug.owner,
         repo: slug.repo,
         token,
-    })
+    })?;
+    Some((p, username))
 }
 
-/// Build the current snapshot for a repo from live forge data.
-async fn build_snapshot(provider: &dyn ForgeProvider) -> Option<RepoSnapshot> {
+/// Build the current snapshot for a repo from live forge data. A pull request
+/// is yours when you opened it or it's for `branch`, the one checked out. The
+/// flag says whether one is for `branch` (its notices then cover the branch).
+async fn build_snapshot(
+    provider: &dyn ForgeProvider,
+    username: &str,
+    branch: Option<&str>,
+    kinds: &NotifyKinds,
+) -> Option<(RepoSnapshot, bool)> {
     let prs = provider.list_pull_requests().await.ok()?;
     let mut snapshot = RepoSnapshot::new();
+    let covers = prs.iter().any(|p| Some(p.source_branch.as_str()) == branch);
     for pr in prs {
-        let ci_state = provider
-            .get_ci_status(&pr.source_branch)
-            .await
-            .map(|c| c.state)
-            .unwrap_or_else(|_| "none".to_string());
-        let comment_count = provider
-            .list_comments(pr.number)
-            .await
-            .map(|c| c.len())
-            .unwrap_or(0);
+        let mine =
+            pr.author.eq_ignore_ascii_case(username) || Some(pr.source_branch.as_str()) == branch;
+        // Only look further into the ones that can say something.
+        let ci_state = if mine && (kinds.ci_failed || kinds.ci_passed) {
+            provider
+                .get_ci_status(&pr.source_branch)
+                .await
+                .map(|c| c.state)
+                .unwrap_or_else(|_| "none".to_string())
+        } else {
+            "none".to_string()
+        };
+        let comment_count = if mine && kinds.comments {
+            match pr.comment_count {
+                Some(n) => n as usize,
+                None => provider
+                    .list_comments(pr.number)
+                    .await
+                    .map(|c| c.len())
+                    .unwrap_or(0),
+            }
+        } else {
+            0
+        };
         snapshot.insert(
             pr.number,
             PrState {
@@ -86,30 +113,145 @@ async fn build_snapshot(provider: &dyn ForgeProvider) -> Option<RepoSnapshot> {
                 state: pr.state,
                 ci_state,
                 comment_count,
+                mine,
             },
         );
     }
-    Some(snapshot)
+    Some((snapshot, covers))
 }
 
-/// A single polling pass over all opted-in repos.
+/// The checked-out branch and its remote branch, if it has one: (branch,
+/// remote name, remote branch's shorthand).
+fn current_upstream(repo: &Repository) -> Option<(String, Option<(String, String)>)> {
+    let head = repo.head().ok()?;
+    if !head.is_branch() {
+        return None;
+    }
+    let branch = head.shorthand()?.to_string();
+    let refname = head.name()?.to_string();
+    let upstream = repo
+        .branch_upstream_remote(&refname)
+        .ok()
+        .and_then(|r| r.as_str().map(str::to_string))
+        .zip(
+            repo.find_branch(&branch, git2::BranchType::Local)
+                .ok()
+                .and_then(|b| b.upstream().ok())
+                .and_then(|u| u.name().ok().flatten().map(str::to_string)),
+        );
+    Some((branch, upstream))
+}
+
+/// Where the branch stands against its remote copy, after a fetch.
+fn read_branch(repo: &Repository, branch: &str, upstream: Option<&str>) -> BranchState {
+    let mut state = BranchState {
+        branch: branch.to_string(),
+        upstream: upstream.map(str::to_string),
+        ..Default::default()
+    };
+    let (Some(up), Ok(head)) = (upstream, repo.head()) else {
+        return state;
+    };
+    let Some(local) = head.target() else {
+        return state;
+    };
+    let Ok(remote_ref) = repo.find_branch(up, git2::BranchType::Remote) else {
+        return state;
+    };
+    let Some(tip) = remote_ref.get().target() else {
+        return state;
+    };
+    state.upstream_tip = Some(tip.to_string());
+    if let Ok((_, behind)) = repo.graph_ahead_behind(local, tip) {
+        state.behind = behind;
+    }
+    if state.behind > 0 {
+        if let Ok(c) = repo.find_commit(tip) {
+            state.newest = Some((
+                c.summary().unwrap_or("").to_string(),
+                c.author().name().unwrap_or("Someone").to_string(),
+            ));
+        }
+    }
+    state
+}
+
+/// A single polling pass over every repo with notifications on.
 pub async fn poll_once(app: &AppHandle) {
     let config = app.state::<ConfigStore>();
-    let repos = match config.notification_repos().await {
-        Ok(r) => r,
-        Err(_) => return,
+    let Ok(repos) = config.notification_repos().await else {
+        return;
     };
+    let kinds = config.notify_kinds().await.unwrap_or_default();
     let manager = app.state::<NotificationManager>();
+    let registry = app.state::<RepoRegistry>();
+    let keychain = app.state::<AppKeychain>();
 
     for path in repos {
-        let Some(provider) = provider_for(app, &path).await else {
+        if !std::path::Path::new(&path).exists() {
             continue;
-        };
-        let Some(snapshot) = build_snapshot(provider.as_ref()).await else {
-            continue;
-        };
+        }
         let repo_name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
-        let notices = manager.observe(&repo_name, snapshot);
+        let current = registry
+            .with_repo(&path, |repo| Ok(current_upstream(repo)))
+            .ok()
+            .flatten();
+        let branch = current.as_ref().map(|(b, _)| b.clone());
+        let mut notices = Vec::new();
+
+        // Fetch the branch's remote, to see whether there's anything to pull.
+        let mut branch_state = None;
+        if let Some((b, upstream)) = &current {
+            if let (true, Some((remote_name, _))) = (kinds.new_commits, upstream) {
+                let creds = crate::commands::git::resolve_creds(
+                    &registry,
+                    &config,
+                    &keychain,
+                    &path,
+                    remote_name,
+                )
+                .await;
+                let remote_name = remote_name.clone();
+                let _ = registry
+                    .detached(&path, move |repo| remote::fetch(repo, &remote_name, creds))
+                    .await;
+            }
+            let (b, up) = (b.clone(), upstream.as_ref().map(|(_, u)| u.clone()));
+            branch_state = registry
+                .detached(&path, move |repo| Ok(read_branch(repo, &b, up.as_deref())))
+                .await
+                .ok();
+        }
+
+        if kinds.wants_forge() {
+            if let Some((provider, username)) = provider_for(app, &path).await {
+                if let Some((snapshot, covered)) =
+                    build_snapshot(provider.as_ref(), &username, branch.as_deref(), &kinds).await
+                {
+                    // The branch's own pipeline, when no pull request covers it.
+                    if let Some(state) = branch_state.as_mut() {
+                        if (kinds.ci_failed || kinds.ci_passed) && !covered {
+                            state.ci_state = Some(
+                                provider
+                                    .get_ci_status(&state.branch)
+                                    .await
+                                    .map(|c| c.state)
+                                    .unwrap_or_else(|_| "none".to_string()),
+                            );
+                        }
+                    }
+                    notices.extend(manager.observe(&repo_name, snapshot));
+                }
+            }
+        }
+        if let Some(state) = branch_state {
+            notices.extend(manager.observe_branch(&repo_name, state));
+        }
+
+        let notices: Vec<_> = notices
+            .into_iter()
+            .filter(|n| kinds.allows(n.kind))
+            .collect();
         if notices.is_empty() {
             continue;
         }

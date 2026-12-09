@@ -290,6 +290,7 @@ pub fn parse_details(v: &Value) -> super::PrDetails {
                         .map(|cs| {
                             cs.iter()
                                 .map(|c| ReviewComment {
+                                    system: false,
                                     id: c
                                         .get("databaseId")
                                         .and_then(Value::as_u64)
@@ -528,6 +529,35 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
 
 #[async_trait]
 impl ForgeProvider for GithubProvider {
+    async fn fetch_image(&self, url: &str) -> Result<super::FetchedImage, CommitmentError> {
+        if !url.starts_with("https://") {
+            return Err(CommitmentError::Refused(format!(
+                "Can't load the image at {url}."
+            )));
+        }
+        let host = url["https://".len()..]
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        let api_host = self.api_base["https://".len()..]
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        // Attachments on private repositories need the token; a redirect to
+        // the storage host drops it again (reqwest strips it across hosts).
+        let ours = host == "github.com"
+            || host.ends_with(".githubusercontent.com")
+            || host == api_host
+            || api_host.strip_prefix("api.") == Some(host);
+        let req = http_client()?.get(url);
+        let req = if ours {
+            req.header("Authorization", format!("Bearer {}", self.token))
+        } else {
+            req
+        };
+        super::download_image(req).await
+    }
+
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
         let client = http_client()?;
         let url = self.repo_url("/pulls?state=open&per_page=50");
@@ -794,6 +824,7 @@ impl ForgeProvider for GithubProvider {
             .map(|arr| {
                 arr.iter()
                     .map(|c| ReviewComment {
+                        system: false,
                         id: c
                             .get("id")
                             .and_then(Value::as_u64)

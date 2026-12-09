@@ -9,6 +9,7 @@ import type {
   ConflictFile,
   FileDiff,
   OperationState,
+  RebaseResult,
   RebaseTodo,
   RemoteInfo,
   CiStatus,
@@ -39,6 +40,7 @@ const NO_BISECT: BisectState = {
   current: null,
   remaining: 0,
   firstBad: null,
+  possiblyFirstBad: [],
 };
 
 const CLEAN_OP: OperationState = { kind: 'clean', conflicted: [] };
@@ -251,6 +253,17 @@ export class RepoStore {
     return this.operation.conflicted.length > 0;
   }
 
+  /** A rebase stopped on a conflict: resolving shows until it's continued or
+   *  aborted, even once every file is resolved. */
+  get rebasePaused(): boolean {
+    return !!this.operation.rebase;
+  }
+
+  /** Conflicts to resolve, or a paused rebase to finish: the conflict view. */
+  get resolving(): boolean {
+    return this.inConflict || this.rebasePaused;
+  }
+
   constructor(path: string) {
     this.path = path;
     // Seed per-repo view state from the user's app-wide defaults (preferences
@@ -367,7 +380,9 @@ export class RepoStore {
   /** Branches' action requests (merge / push-or-publish / open PR), handled
    *  by the Branches view for its selected branch. */
   branchAction = $state<{
-    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up';
+    /** `rebase`: onto the selected branch (else the base); `rebase-base`:
+     *  onto the base branch, whatever is selected. */
+    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up' | 'rebase' | 'rebase-base';
     n: number;
   } | null>(null);
   /** Stage all / unstage all from the keymap (⌘⇧S / ⌘⇧U), handled by the
@@ -378,6 +393,8 @@ export class RepoStore {
   } | null>(null);
   /** Stashes' "make a branch from it" request (⌘⇧N), for the selected stash. */
   stashBranchRequest = $state(0);
+  /** A force push asked for, waiting for the page to confirm it. */
+  forcePushPending = $state<{ branch: string; remote: string } | null>(null);
 
   /** History's filter chips (SPEC §4): this branch + main (default), every
    *  branch, or only my commits (across every branch). */
@@ -738,6 +755,14 @@ export class RepoStore {
   /** Mark a file resolved using its current working-tree content (external edit). */
   markResolved(file: string): Promise<void> {
     return this.mutate(() => adv.markResolved(this.path, file));
+  }
+
+  /** Resolve a file by keeping one side's whole version, then refresh. */
+  takeConflictSide(file: string, side: 'ours' | 'theirs'): Promise<void> {
+    return this.mutate(async () => {
+      await adv.takeConflictSide(this.path, file, side);
+      if (this.activeConflict?.path === file) this.activeConflict = null;
+    });
   }
 
   /** Open a working-tree file in its app (Settings › Open files with, else
@@ -1121,6 +1146,28 @@ export class RepoStore {
     return outcome;
   }
 
+  /** The current branch and its remote branch have each gone their own way
+   *  — usually because a rebase rewrote commits already pushed — so a plain
+   *  push would be refused: it takes a force push. */
+  get needsForcePush(): boolean {
+    const s = this.status;
+    return (
+      !!s?.branch &&
+      !s.detached &&
+      !!s.upstream &&
+      !s.upstreamGone &&
+      (s.ahead ?? 0) > 0 &&
+      (s.behind ?? 0) > 0
+    );
+  }
+
+  /** Ask to force push the current branch; the page asks to confirm first. */
+  requestForcePush(): void {
+    const branch = this.status?.branch;
+    if (!branch || this.status?.detached || !this.remotes.length) return;
+    this.forcePushPending = { branch, remote: this.syncRemote };
+  }
+
   /** Push the current branch; `force` overwrites a diverged remote branch. */
   push(remote = 'origin', force = false): Promise<void> {
     this.resetSections();
@@ -1290,13 +1337,15 @@ export class RepoStore {
   }
 
   /** Run an interactive rebase; reloads the graph afterwards. */
-  async runRebase(base: string, todos: RebaseTodo[]): Promise<void> {
+  async runRebase(base: string, todos: RebaseTodo[]): Promise<RebaseResult> {
+    let result!: RebaseResult;
     await this.mutate(async () => {
-      await adv.runRebase(this.path, base, todos);
+      result = await adv.runRebase(this.path, base, todos);
       this.clearSelection();
       this.commitDetail = null;
       this.selectedCommit = null;
     });
+    return result;
   }
 
   // ── Worktrees ─────────────────────────────────────────────────────────────
@@ -1383,7 +1432,13 @@ export class RepoStore {
   async bisectReset(): Promise<void> {
     await this.mutate(async () => {
       await adv.bisectReset(this.path);
-      this.bisect = { inProgress: false, current: null, remaining: 0, firstBad: null };
+      this.bisect = {
+        inProgress: false,
+        current: null,
+        remaining: 0,
+        firstBad: null,
+        possiblyFirstBad: [],
+      };
     });
   }
 
@@ -1691,13 +1746,13 @@ export class RepoStore {
 
   // ── Background notifications ──────────────────────────────────────────────
 
-  notificationsEnabled = $state(false);
+  notificationsEnabled = $state(true);
 
   async loadNotificationOptin(): Promise<void> {
     try {
       this.notificationsEnabled = await notify.getNotificationOptin(this.path);
     } catch {
-      this.notificationsEnabled = false;
+      this.notificationsEnabled = true;
     }
   }
 

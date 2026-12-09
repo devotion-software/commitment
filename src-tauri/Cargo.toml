@@ -43,6 +43,12 @@ regex = "1"
 async-trait = "0.1"
 fontdb = "0.23"
 
+# The menu bar popover's window level and Spaces behaviour (tao doesn't expose
+# "full-screen auxiliary"); the same versions tao already uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSResponder"] }
+
 [dev-dependencies]
 tempfile = "3"
 

@@ -150,7 +150,7 @@
           <span class="avatar big" style:--h={hue(r.name)}>{r.name.slice(0, 1).toUpperCase()}</span>
           <span class="hero-name">
             <span class="name">{r.name}</span>
-            <span class="branch mono">{branchOf(r)}</span>
+            <span class="branch mono" title={branchOf(r)}>{branchOf(r)}</span>
           </span>
           <span class="open-tag">Open</span>
         </span>
@@ -321,6 +321,9 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    /* A button won't shrink below its content on its own: without this a long
+       branch name pushes the card (and its Open tag) past the window's edge. */
+    min-width: 0;
     margin: 0 10px 4px;
     padding: 12px;
     text-align: left;
@@ -337,6 +340,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    width: 100%;
     min-width: 0;
   }
   .hero-name {

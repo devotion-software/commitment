@@ -240,4 +240,93 @@ mod tests {
         let body = r#"{"name":"nobody"}"#;
         assert!(parse_identity(Provider::Github, body).is_err());
     }
+
+    #[test]
+    fn gitlab_self_hosted_and_generic_identity_urls() {
+        assert_eq!(
+            identity_url(Provider::Gitlab, "gl.corp.io").unwrap(),
+            "https://gl.corp.io/api/v4/user"
+        );
+        let err = identity_url(Provider::Generic, "git.example.com").unwrap_err();
+        assert!(err.to_string().contains("generic"));
+        let err = identity_url(Provider::Bitbucket, "bitbucket.org").unwrap_err();
+        assert!(err.to_string().contains("bitbucket"));
+    }
+
+    #[test]
+    fn parse_uses_the_provider_specific_username_field() {
+        // A GitHub body read as GitLab has no `username`.
+        let gh = r#"{"login":"octocat","name":"O"}"#;
+        assert!(parse_identity(Provider::Gitlab, gh).is_err());
+        // And a GitLab body read as GitHub has no `login`.
+        let gl = r#"{"username":"jdoe"}"#;
+        assert!(parse_identity(Provider::Github, gl).is_err());
+    }
+
+    #[test]
+    fn parse_trims_whitespace_and_ignores_non_string_fields() {
+        let body = r#"{"login":"x","name":"  Ada Lovelace  ","email":"   "}"#;
+        let id = parse_identity(Provider::Github, body).unwrap();
+        assert_eq!(id.display_name.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(id.email, None);
+        // A numeric login is not a username.
+        assert!(parse_identity(Provider::Github, r#"{"login":42}"#).is_err());
+        let id = parse_identity(Provider::Gitlab, r#"{"username":"u","name":7}"#).unwrap();
+        assert_eq!(id.display_name, None);
+    }
+
+    #[test]
+    fn parse_rejects_bodies_that_are_not_json() {
+        let err = parse_identity(Provider::Github, "Bad credentials").unwrap_err();
+        assert!(matches!(err, CommitmentError::Auth(_)));
+        assert!(err.to_string().contains("bad user response"));
+    }
+
+    #[test]
+    fn identity_serializes_camel_case() {
+        let id = Identity {
+            username: "u".into(),
+            display_name: Some("U".into()),
+            email: None,
+        };
+        let v = serde_json::to_value(&id).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"username": "u", "displayName": "U", "email": null})
+        );
+    }
+
+    #[test]
+    fn parse_orgs_reads_gitlab_paths_and_skips_odd_entries() {
+        let gl = serde_json::json!([
+            {"full_path": "Acme/Backend"},
+            {"name": "no path"},
+            {"full_path": 3},
+            {"full_path": "oss"}
+        ]);
+        assert_eq!(parse_orgs(&gl, "full_path"), vec!["acme/backend", "oss"]);
+        // Neither a list nor a `values` list: nothing.
+        assert!(parse_orgs(&serde_json::json!({"message": "Unauthorized"}), "login").is_empty());
+        assert!(parse_orgs(&serde_json::json!({"values": {}}), "slug").is_empty());
+        assert!(parse_orgs(&serde_json::Value::Null, "login").is_empty());
+    }
+
+    // These answer before any request is made.
+    #[tokio::test]
+    async fn generic_hosts_have_no_orgs() {
+        assert!(fetch_orgs(Provider::Generic, "git.example.com", "t")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn fetch_identity_refuses_unsupported_providers() {
+        assert!(fetch_identity(Provider::Bitbucket, "bitbucket.org", "t")
+            .await
+            .is_err());
+        assert!(fetch_identity(Provider::Generic, "git.example.com", "t")
+            .await
+            .is_err());
+    }
 }

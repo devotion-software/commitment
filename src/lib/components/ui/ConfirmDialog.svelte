@@ -77,6 +77,7 @@
         class="btn"
         class:btn--danger={danger}
         class:btn--primary={!danger}
+        data-modal-confirm
         onclick={onconfirm}
         disabled={!canConfirm}
       >

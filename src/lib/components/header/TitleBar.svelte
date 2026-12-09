@@ -181,7 +181,7 @@
         <Kbd single chord={kb.chordFor('switch-branch')} />
       </button>
     {:else}
-      <span class="title" data-tauri-drag-region>Repos</span>
+      <span class="title" data-tauri-drag-region>Commitment</span>
     {/if}
   </div>
 

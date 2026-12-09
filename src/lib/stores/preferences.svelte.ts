@@ -19,6 +19,9 @@ export interface AppPreferences {
   confirmBeforeDiscard: boolean;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
+  /** Changes page: one list of files, each with a tickbox for staged,
+   *  instead of separate Changed and Staged lists. */
+  combineChangeLists: boolean;
   /** Hide the views sidebar altogether (views stay on ⌘1–5 and the palette). */
   hideSidebar: boolean;
   /** Folder new clones go into (empty: ask each time). */
@@ -67,6 +70,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
   showCommitGraph: true,
+  combineChangeLists: false,
   hideSidebar: false,
   cloneLocation: '',
   cloneProtocol: 'https',

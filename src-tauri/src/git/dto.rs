@@ -225,6 +225,9 @@ pub struct BisectState {
     pub remaining: usize,
     /// Set once the first bad commit is isolated.
     pub first_bad: Option<String>,
+    /// Skipped commits that could be the first bad one instead (newest
+    /// first): the search can't tell without testing them, as git says too.
+    pub possibly_first_bad: Vec<String>,
 }
 
 // ── M5: conflict resolution ───────────────────────────────────────────────────
@@ -256,6 +259,9 @@ pub struct ConflictFile {
     /// True when markers could not be parsed (binary / already resolved) — the
     /// UI should fall back to the external editor.
     pub unparseable: bool,
+    /// A binary file: it can't be merged line by line, only one side kept.
+    #[serde(default)]
+    pub binary: bool,
 }
 
 /// The repository's in-progress operation, if any.
@@ -266,6 +272,8 @@ pub struct OperationState {
     pub kind: String,
     /// Paths of files with unresolved conflicts.
     pub conflicted: Vec<String>,
+    /// A rebase of ours paused on a conflict: how far it got.
+    pub rebase: Option<crate::git::rebase::RebaseProgress>,
 }
 
 /// Where the current branch stands on its remote, for the Changes view's

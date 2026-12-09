@@ -10,6 +10,7 @@ import type { ConflictFile } from '$lib/types';
 vi.mock('$lib/commands/advanced', () => ({
   resolveConflict: vi.fn().mockResolvedValue(undefined),
   markResolved: vi.fn().mockResolvedValue(undefined),
+  takeConflictSide: vi.fn().mockResolvedValue(undefined),
   openInExternalEditor: vi.fn().mockResolvedValue(undefined),
   continueOperation: vi.fn().mockResolvedValue('newoid'),
   abortOperation: vi.fn().mockResolvedValue(undefined),
@@ -22,15 +23,21 @@ vi.mock('$lib/commands/advanced', () => ({
   getSigningConfig: vi
     .fn()
     .mockResolvedValue({ signCommits: false, signingKey: null, format: null }),
-  bisectState: vi
-    .fn()
-    .mockResolvedValue({ inProgress: false, current: null, remaining: 0, firstBad: null }),
+  bisectState: vi.fn().mockResolvedValue({
+    inProgress: false,
+    current: null,
+    remaining: 0,
+    firstBad: null,
+    possiblyFirstBad: [],
+  }),
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
   getSignatureStatus: vi.fn().mockResolvedValue({ signed: false, kind: null }),
 }));
 
 import * as adv from '$lib/commands/advanced';
 import MergeEditor from '$lib/components/MergeEditor.svelte';
+import ConflictView from '$lib/components/ConflictView.svelte';
+import { useToast } from '$lib/stores/toast.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 
 const mocked = vi.mocked(adv);
@@ -100,5 +107,96 @@ describe('E2E: conflict resolution via the merge editor', () => {
       'src/app.ts',
       'import x;\nconst v = 1;\nconst v = 2;\nexport default v;\n',
     );
+  });
+
+  describe('a rebase paused on a conflict', () => {
+    const progress = {
+      branch: 'feature/x',
+      onto: 'origin/main',
+      step: 1,
+      steps: 2,
+      commit: 'abc1234',
+      summary: 'Update baselines',
+    };
+    function pausedRepo() {
+      const repo = new RepoStore('/repo');
+      // Every file resolved, but the rebase still waits for Continue.
+      repo.operation = { kind: 'rebase', conflicted: [], rebase: progress };
+      return repo;
+    }
+
+    it('shows where it stopped and stays until continued, even when all is resolved', async () => {
+      const repo = pausedRepo();
+      expect(repo.resolving).toBe(true);
+      const cont = vi.spyOn(repo, 'continueOperation').mockImplementation(async () => {
+        repo.operation = { kind: 'clean', conflicted: [], rebase: null };
+      });
+      render(ConflictView, { props: { repo } });
+      expect(screen.getByText('Rebasing feature/x onto origin/main')).toBeInTheDocument();
+      expect(screen.getByText(/Step 1 of 2/)).toHaveTextContent('Update baselines');
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(cont).toHaveBeenCalled();
+      expect(useToast().toasts.at(-1)?.message).toBe('Rebased feature/x onto origin/main.');
+      expect(repo.resolving).toBe(false);
+    });
+
+    it('says when it stops again on the next conflict', async () => {
+      const repo = pausedRepo();
+      vi.spyOn(repo, 'continueOperation').mockImplementation(async () => {
+        repo.operation = {
+          kind: 'rebase',
+          conflicted: ['a.txt'],
+          rebase: { ...progress, step: 2, commit: 'def5678', summary: 'Second' },
+        };
+      });
+      render(ConflictView, { props: { repo } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(useToast().toasts.at(-1)?.message).toMatch(
+        /paused again on def5678 “Second” \(step 2 of 2\)/,
+      );
+    });
+
+    it('Abort puts the branch back', async () => {
+      const repo = pausedRepo();
+      const abort = vi.spyOn(repo, 'abortOperation').mockResolvedValue();
+      render(ConflictView, { props: { repo } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Abort' }));
+      expect(abort).toHaveBeenCalled();
+      expect(useToast().toasts.at(-1)?.message).toBe('Rebase aborted: feature/x is as it was.');
+    });
+
+    it('names the sides after the branches, and keeps one whole version of a binary file', async () => {
+      const repo = pausedRepo();
+      repo.operation = { kind: 'rebase', conflicted: ['logo.png'], rebase: progress };
+      const png: ConflictFile = {
+        path: 'logo.png',
+        sections: [],
+        trailingNewline: false,
+        unparseable: true,
+        binary: true,
+      };
+      render(MergeEditor, { props: { repo, file: png } });
+      expect(
+        screen.getByText(/binary file, so it can't be merged line by line/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/markers couldn't be parsed/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Mark resolved' })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: "Keep feature/x's version" }));
+      expect(mocked.takeConflictSide).toHaveBeenCalledWith('/repo', 'logo.png', 'theirs');
+      await fireEvent.click(screen.getByRole('button', { name: "Keep origin/main's version" }));
+      expect(mocked.takeConflictSide).toHaveBeenCalledWith('/repo', 'logo.png', 'ours');
+    });
+
+    it('labels each conflict with the branch names', async () => {
+      const repo = pausedRepo();
+      render(MergeEditor, { props: { repo, file: conflictFile() } });
+      await fireEvent.click(screen.getByRole('button', { name: 'feature/x' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Mark resolved' }));
+      expect(mocked.resolveConflict).toHaveBeenCalledWith(
+        '/repo',
+        'src/app.ts',
+        'import x;\nconst v = 2;\nexport default v;\n',
+      );
+    });
   });
 });

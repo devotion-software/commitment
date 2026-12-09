@@ -1,4 +1,13 @@
+<!--
+  Modal — a dialog over the page. It takes the keyboard while it's open: focus
+  moves into it (an autofocus field, else its main button, else the first
+  control), Tab stays inside, Esc cancels (as a backdrop click does) and Enter
+  presses its main button — the one marked `data-modal-confirm`, else the
+  primary / danger one — unless something inside handled the key already.
+  Keys never reach the page behind it.
+-->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fade } from '$lib/util/motion';
   import { portal } from '$lib/actions/portal';
   import { restoreFocus } from '$lib/actions/restoreFocus';
@@ -13,6 +22,94 @@
   const { zindex = 300, label, onbackdropclick, children }: Props = $props();
 
   let mousedownOnBackdrop = false;
+  let node = $state<HTMLDivElement>();
+
+  const FOCUSABLE =
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const CONFIRM = [
+    '[data-modal-confirm]',
+    '.btn--primary',
+    '.btn--danger',
+    'button.primary',
+    '.btn.primary',
+  ];
+
+  const visible = (el: HTMLElement) => !el.closest('[hidden], [inert]');
+  function focusables(): HTMLElement[] {
+    return Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(visible);
+  }
+  /** The dialog's main button, when it has one that can be pressed. */
+  function confirmButton(): HTMLButtonElement | null {
+    for (const sel of CONFIRM) {
+      const all = Array.from(node?.querySelectorAll<HTMLButtonElement>(sel) ?? []).filter(
+        (b) => b instanceof HTMLButtonElement && visible(b),
+      );
+      // The last is the footer's (a dialog's own content comes first).
+      const b = all.at(-1);
+      if (b) return b.disabled ? null : b;
+    }
+    return null;
+  }
+
+  onMount(() => {
+    // After the dialog's content has rendered (and any autofocus has run).
+    const id = requestAnimationFrame(() => {
+      if (!node || node.contains(document.activeElement)) return;
+      const target =
+        node.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ??
+        confirmButton() ??
+        focusables()[0] ??
+        node;
+      target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  });
+
+  /** Keys that would be typed or chosen inside the control, not "confirm". */
+  function ownsEnter(el: HTMLElement): boolean {
+    return (
+      el instanceof HTMLButtonElement ||
+      el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLSelectElement ||
+      el instanceof HTMLAnchorElement ||
+      el.isContentEditable ||
+      !!el.closest('[role="listbox"], [role="combobox"], [role="menu"], [role="option"]')
+    );
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    // Whatever happens here, the page behind (its lists, its single-key
+    // shortcuts) doesn't hear keys meant for the dialog.
+    e.stopPropagation();
+    // Handled inside already (say, a field's own Enter or a dropdown's Esc).
+    if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement;
+    if (e.key === 'Escape') {
+      if (!onbackdropclick) return;
+      e.preventDefault();
+      onbackdropclick();
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
+      if (ownsEnter(target) && !(e.metaKey || e.ctrlKey)) return;
+      const button = confirmButton();
+      if (!button) return;
+      e.preventDefault();
+      button.click();
+    } else if (e.key === 'Tab') {
+      // Keep Tab inside the dialog.
+      const list = focusables();
+      if (!list.length) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || !node?.contains(at))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || !node?.contains(at))) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
 </script>
 
 <div
@@ -29,9 +126,8 @@
   onclick={(e) => {
     if (e.target === e.currentTarget && mousedownOnBackdrop) onbackdropclick?.();
   }}
-  onkeydown={(e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) onbackdropclick?.();
-  }}
+  onkeydown={onKeydown}
+  bind:this={node}
   use:portal
   use:restoreFocus
 >

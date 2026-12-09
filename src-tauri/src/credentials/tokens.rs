@@ -149,4 +149,141 @@ mod tests {
         assert_eq!(r.base_url.as_deref(), Some("https://gl.example"));
         assert!(r.expires_at > now_secs() + 7000);
     }
+
+    use super::super::accounts::{AuthType, Provider};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// In-memory secret store, so the real keychain is never touched.
+    #[derive(Default)]
+    struct MemoryStore {
+        map: Mutex<HashMap<(String, String), String>>,
+    }
+
+    impl SecretStore for MemoryStore {
+        fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), CommitmentError> {
+            self.map
+                .lock()
+                .unwrap()
+                .insert((service.into(), account.into()), secret.into());
+            Ok(())
+        }
+        fn get(&self, service: &str, account: &str) -> Result<Option<String>, CommitmentError> {
+            Ok(self
+                .map
+                .lock()
+                .unwrap()
+                .get(&(service.into(), account.into()))
+                .cloned())
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), CommitmentError> {
+            self.map
+                .lock()
+                .unwrap()
+                .remove(&(service.into(), account.into()));
+            Ok(())
+        }
+    }
+
+    fn account(id: &str, provider: Provider) -> Account {
+        Account {
+            id: id.into(),
+            provider,
+            host: "example.com".into(),
+            username: "me".into(),
+            display_name: None,
+            email: None,
+            auth_type: AuthType::Oauth,
+            created_at: 0,
+            label: None,
+        }
+    }
+
+    fn renewal(expires_at: i64) -> Renewal {
+        Renewal {
+            refresh_token: "r1".into(),
+            client_id: "cid".into(),
+            base_url: None,
+            expires_at,
+        }
+    }
+
+    #[test]
+    fn renewal_round_trips_through_the_keychain_and_can_be_forgotten() {
+        let kc = Keychain::new(MemoryStore::default());
+        assert_eq!(load_renewal(&kc, "a"), None);
+        let r = renewal(12_345);
+        save_renewal(&kc, "a", Some(&r)).unwrap();
+        assert_eq!(load_renewal(&kc, "a"), Some(r));
+        // Kept under the refresh-token kind, not the access token.
+        assert_eq!(kc.get(SecretKind::Token, "a").unwrap(), None);
+        save_renewal(&kc, "a", None).unwrap();
+        assert_eq!(load_renewal(&kc, "a"), None);
+        assert_eq!(kc.get(SecretKind::RefreshToken, "a").unwrap(), None);
+    }
+
+    #[test]
+    fn a_bare_refresh_token_from_before_renewals_is_ignored() {
+        let kc = Keychain::new(MemoryStore::default());
+        kc.store(SecretKind::RefreshToken, "a", "glrt-plain-string")
+            .unwrap();
+        assert_eq!(load_renewal(&kc, "a"), None);
+    }
+
+    #[tokio::test]
+    async fn token_without_renewal_is_used_as_is() {
+        let kc = Keychain::new(MemoryStore::default());
+        let acct = account("pat", Provider::Github);
+        assert_eq!(access_token(&kc, &acct).await.unwrap(), None);
+        kc.store(SecretKind::Token, "pat", "ghp_x").unwrap();
+        assert_eq!(
+            access_token(&kc, &acct).await.unwrap().as_deref(),
+            Some("ghp_x")
+        );
+    }
+
+    #[tokio::test]
+    async fn token_not_yet_due_is_not_renewed() {
+        let kc = Keychain::new(MemoryStore::default());
+        let acct = account("gl", Provider::Gitlab);
+        kc.store(SecretKind::Token, "gl", "old").unwrap();
+        let r = renewal(now_secs() + 3600);
+        save_renewal(&kc, "gl", Some(&r)).unwrap();
+        assert_eq!(
+            access_token(&kc, &acct).await.unwrap().as_deref(),
+            Some("old")
+        );
+        // Renewal record untouched.
+        assert_eq!(load_renewal(&kc, "gl"), Some(r));
+    }
+
+    #[tokio::test]
+    async fn failed_renewal_falls_back_to_the_old_token() {
+        // Bitbucket has no token endpoint, so the refresh fails at once
+        // without a request.
+        let kc = Keychain::new(MemoryStore::default());
+        let acct = account("bb", Provider::Bitbucket);
+        kc.store(SecretKind::Token, "bb", "stale").unwrap();
+        let r = renewal(now_secs() - 10);
+        save_renewal(&kc, "bb", Some(&r)).unwrap();
+        assert_eq!(
+            access_token(&kc, &acct).await.unwrap().as_deref(),
+            Some("stale")
+        );
+        // Nothing renewed, so the record stays as it was.
+        assert_eq!(load_renewal(&kc, "bb"), Some(r));
+    }
+
+    #[test]
+    fn renewal_serializes_for_the_keychain() {
+        let r = Renewal {
+            refresh_token: "r".into(),
+            client_id: "c".into(),
+            base_url: Some("https://gl".into()),
+            expires_at: 99,
+        };
+        let raw = serde_json::to_string(&r).unwrap();
+        assert_eq!(serde_json::from_str::<Renewal>(&raw).unwrap(), r);
+        assert!(raw.contains("\"expires_at\":99"));
+    }
 }

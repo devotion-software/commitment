@@ -19,7 +19,7 @@
   });
 </script>
 
-{#if repo.inConflict}
+{#if repo.resolving}
   <div class="status-bar" role="status">
     <span class="conflict-tag"
       >{repo.operation.kind} · {repo.operation.conflicted.length} conflicts</span

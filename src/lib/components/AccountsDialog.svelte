@@ -23,7 +23,7 @@
       tabindex="-1"
       aria-label="Accounts and SSH keys"
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
     >
       <header class="dialog-header">
         <h2>Accounts &amp; SSH Keys</h2>

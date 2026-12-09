@@ -170,6 +170,7 @@ describe('RepoStore', () => {
       current: null,
       remaining: 0,
       firstBad: null,
+      possiblyFirstBad: [],
     });
     mockedAdv.getSignatureStatus.mockResolvedValue({ signed: false, kind: null });
     mockedAdv.operationState.mockResolvedValue({ kind: 'clean', conflicted: [] });

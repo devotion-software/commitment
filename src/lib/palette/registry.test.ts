@@ -126,4 +126,230 @@ describe('buildItems', () => {
     items.find((i) => i.id === 'action:show-stashes')!.run();
     expect(onShowView).toHaveBeenCalledWith('stashes');
   });
+
+  it('adds the optional global actions only when their handlers are given, with chords', () => {
+    const bare = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme }).map((i) => i.id);
+    for (const id of [
+      'action:open-settings',
+      'action:accounts',
+      'action:key-help',
+      'action:keybindings',
+      'action:repositories',
+      'action:my-pull-requests',
+    ]) {
+      expect(bare).not.toContain(id);
+    }
+
+    const handlers = {
+      onOpenSettings: vi.fn(),
+      onManageAccounts: vi.fn(),
+      onShowKeyHelp: vi.fn(),
+      onEditKeybindings: vi.fn(),
+      onRepositories: vi.fn(),
+      onMyPullRequests: vi.fn(),
+    };
+    const items = buildItems({
+      tabs,
+      repo: null,
+      onOpenRepo,
+      onToggleTheme,
+      ...handlers,
+      chordFor: (id) => `Mod+${id}`,
+    });
+    const byId = (id: string) => items.find((i) => i.id === id)!;
+    expect(byId('action:open-repo').shortcut).toBe('Mod+open-repo');
+    expect(byId('action:open-settings').shortcut).toBe('Mod+open-settings');
+    expect(byId('action:key-help').shortcut).toBe('?');
+    expect(byId('action:repositories').shortcut).toBe('Mod+toggle-projects');
+    expect(byId('action:keybindings').shortcut).toBeUndefined();
+
+    byId('action:open-settings').run();
+    byId('action:accounts').run();
+    byId('action:key-help').run();
+    byId('action:keybindings').run();
+    byId('action:repositories').run();
+    byId('action:my-pull-requests').run();
+    byId('action:cycle-theme').run();
+    byId('action:open-repo').run();
+    for (const fn of Object.values(handlers)) expect(fn).toHaveBeenCalledTimes(1);
+    expect(onToggleTheme).toHaveBeenCalledTimes(1);
+    expect(onOpenRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves shortcuts empty without a chord resolver', () => {
+    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    expect(items.find((i) => i.id === 'action:open-repo')!.shortcut).toBe('');
+  });
+
+  describe('with a repository open', () => {
+    function fullRepo(extra: Record<string, unknown> = {}) {
+      return {
+        ...fakeRepo([]),
+        diffView: 'unified',
+        branchPickerOpen: false,
+        addRemoteOpen: false,
+        settingsOpen: false,
+        bisectDialogOpen: false,
+        mainBranch: null,
+        stageAll: vi.fn(),
+        unstageAll: vi.fn(),
+        ...extra,
+      } as unknown as RepoStore & Record<string, unknown>;
+    }
+    const run = (items: ReturnType<typeof buildItems>, id: string) =>
+      items.find((i) => i.id === id)!.run();
+
+    it('shows a view through repo.setView when no handler is given', () => {
+      const repo = fullRepo();
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:show-checks');
+      expect(repo.setView).toHaveBeenCalledWith('checks');
+    });
+
+    it('adds details, sidebar and file-list toggles only with their handlers', () => {
+      const repo = fullRepo();
+      const plain = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).map((i) => i.id);
+      expect(plain).not.toContain('action:toggle-details');
+      expect(plain).not.toContain('action:toggle-sidebar');
+      expect(plain).not.toContain('action:toggle-file-list');
+
+      const onToggleDetails = vi.fn();
+      const onToggleSidebar = vi.fn();
+      const onTogglePanel = vi.fn();
+      const items = buildItems({
+        tabs,
+        repo,
+        onOpenRepo,
+        onToggleTheme,
+        onToggleDetails,
+        onToggleSidebar,
+        onTogglePanel,
+      });
+      run(items, 'action:toggle-details');
+      run(items, 'action:toggle-sidebar');
+      run(items, 'action:toggle-file-list');
+      expect(onToggleDetails).toHaveBeenCalled();
+      expect(onToggleSidebar).toHaveBeenCalled();
+      expect(onTogglePanel).toHaveBeenCalledWith('changes');
+    });
+
+    it('flips the diff layout, naming the layout it switches to', () => {
+      const repo = fullRepo();
+      let item = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).find(
+        (i) => i.id === 'action:toggle-diff-layout',
+      )!;
+      expect(item.title).toBe('Use Split Diff');
+      item.run();
+      expect(repo.diffView).toBe('split');
+      item = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).find(
+        (i) => i.id === 'action:toggle-diff-layout',
+      )!;
+      expect(item.title).toBe('Use Unified Diff');
+      item.run();
+      expect(repo.diffView).toBe('unified');
+    });
+
+    it('opens the branch picker, Add Remote, Repository Settings and Bisect', () => {
+      const repo = fullRepo();
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:switch-branch');
+      run(items, 'action:add-remote');
+      run(items, 'action:settings');
+      run(items, 'action:bisect');
+      expect(repo.branchPickerOpen).toBe(true);
+      expect(repo.addRemoteOpen).toBe(true);
+      expect(repo.settingsOpen).toBe(true);
+      expect(repo.bisectDialogOpen).toBe(true);
+    });
+
+    it('offers Switch to main only when on another branch', () => {
+      const onMain = fullRepo({ mainBranch: 'main', status: { branch: 'main' } });
+      expect(
+        buildItems({ tabs, repo: onMain, onOpenRepo, onToggleTheme }).map((i) => i.id),
+      ).not.toContain('action:switch-to-main');
+      expect(
+        buildItems({ tabs, repo: fullRepo(), onOpenRepo, onToggleTheme }).map((i) => i.id),
+      ).not.toContain('action:switch-to-main');
+
+      const elsewhere = fullRepo({ mainBranch: 'main', status: { branch: 'feature' } });
+      const items = buildItems({ tabs, repo: elsewhere, onOpenRepo, onToggleTheme });
+      const item = items.find((i) => i.id === 'action:switch-to-main')!;
+      expect(item.title).toBe('Switch to main');
+      item.run();
+      expect(elsewhere.checkout).toHaveBeenCalledWith('main');
+    });
+
+    it('runs the sync, refresh and stash actions on the repo', () => {
+      const repo = fullRepo();
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:refresh');
+      run(items, 'action:fetch');
+      run(items, 'action:pull');
+      run(items, 'action:push');
+      run(items, 'action:stash');
+      expect(repo.refresh).toHaveBeenCalled();
+      expect(repo.fetch).toHaveBeenCalled();
+      expect(repo.pull).toHaveBeenCalled();
+      expect(repo.push).toHaveBeenCalled();
+      expect(repo.stashSave).toHaveBeenCalledWith(null, true);
+      // No stashes, no Pop.
+      expect(items.map((i) => i.id)).not.toContain('action:stash-pop');
+    });
+
+    it('offers Pop Latest Stash when there is one', () => {
+      const repo = fullRepo({ stashes: [{ index: 0 }] });
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:stash-pop');
+      expect(repo.stashPop).toHaveBeenCalledWith(0);
+    });
+
+    it('Stage All / Unstage All switch to Changes and pass every path', () => {
+      const repo = fullRepo({
+        status: { staged: [{ path: 's.ts' }], unstaged: [{ path: 'a.ts' }, { path: 'b.ts' }] },
+      });
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:stage-all');
+      expect(repo.setView).toHaveBeenCalledWith('changes');
+      expect(repo.stageAll).toHaveBeenCalledWith(['a.ts', 'b.ts']);
+      run(items, 'action:unstage-all');
+      expect(repo.unstageAll).toHaveBeenCalledWith(['s.ts']);
+    });
+
+    it('Stage All / Unstage All pass nothing when there is no status', () => {
+      const repo = fullRepo();
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      run(items, 'action:stage-all');
+      run(items, 'action:unstage-all');
+      expect(repo.stageAll).toHaveBeenCalledWith([]);
+      expect(repo.unstageAll).toHaveBeenCalledWith([]);
+    });
+
+    it('labels the current branch, and lists a file both staged and not once, as staged', () => {
+      const repo = fullRepo({
+        branches: [branch('main', true), branch('dev')],
+        status: {
+          staged: [{ path: 'both.ts' }],
+          unstaged: [{ path: 'both.ts' }],
+        },
+      });
+      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      expect(items.find((i) => i.id === 'branch:main')!.subtitle).toBe('current branch');
+      expect(items.find((i) => i.id === 'branch:dev')!.subtitle).toBeUndefined();
+      const files = items.filter((i) => i.group === 'Files');
+      expect(files).toHaveLength(1);
+      files[0].run();
+      expect(repo.select).toHaveBeenCalledWith('both.ts', true);
+    });
+  });
+
+  it('lists no saved repositories without an open handler', () => {
+    const items = buildItems({
+      tabs,
+      repo: null,
+      onOpenRepo,
+      onToggleTheme,
+      projects: [{ path: '/repos/alpha', name: 'alpha' }],
+    });
+    expect(items.filter((i) => i.group === 'Repos')).toHaveLength(0);
+  });
 });

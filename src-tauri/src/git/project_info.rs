@@ -495,6 +495,10 @@ mod tests {
         let info = project_info(&repo).unwrap();
         assert_eq!(info.commit_count, 0);
         assert!(info.last_commit_time.is_none());
+        // The unborn branch is still named, and there's no HEAD commit.
+        assert!(info.branch.is_some() && !info.detached);
+        assert_eq!(info.head_oid, None);
+        assert_eq!(info.local_branches, 0);
         assert!(info.readme.is_none());
         assert!(info.committers.is_empty());
     }
@@ -591,5 +595,328 @@ mod tests {
         assert_eq!(count_lines(b"a"), Some(1));
         assert_eq!(count_lines(b"a\n"), Some(1));
         assert_eq!(count_lines(b"a\0"), None);
+    }
+
+    #[test]
+    fn count_lines_only_looks_for_nul_in_the_first_8_kb() {
+        let mut late_nul = vec![b'x'; 8192];
+        late_nul.extend_from_slice(b"\0\n");
+        assert_eq!(count_lines(&late_nul), Some(1));
+        let mut early_nul = vec![b'x'; 8191];
+        early_nul.push(0);
+        assert_eq!(count_lines(&early_nul), None);
+        assert_eq!(count_lines(b"\n\n\n"), Some(3));
+    }
+
+    #[test]
+    fn open_tells_a_missing_path_from_a_folder_that_isnt_a_repo() {
+        let missing = TempDir::new().unwrap().path().join("gone");
+        assert!(matches!(
+            open(missing.to_str().unwrap()),
+            Err(CommitmentError::InvalidPath(_))
+        ));
+        let plain = TempDir::new().unwrap();
+        assert!(matches!(
+            open(plain.path().to_str().unwrap()),
+            Err(CommitmentError::RepoNotFound(_))
+        ));
+        let (dir, _repo) = setup();
+        assert!(open(dir.path().to_str().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn open_wants_the_repository_root_not_a_subfolder() {
+        let (dir, _repo) = setup();
+        let sub = dir.path().join("src");
+        fs::create_dir(&sub).unwrap();
+        assert!(matches!(
+            open(sub.to_str().unwrap()),
+            Err(CommitmentError::RepoNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn counts_branches_tags_stashes_and_head() {
+        let (dir, mut repo) = setup();
+        fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "one");
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("b1", &head, false).unwrap();
+        repo.branch("b2", &head, false).unwrap();
+        repo.tag_lightweight("v1", head.as_object(), false).unwrap();
+        let sig = Signature::now("Ann", "ann@x.dev").unwrap();
+        repo.tag("v2", head.as_object(), &sig, "annotated", false)
+            .unwrap();
+        let head_id = head.id();
+        drop(head);
+        for text in ["2\n", "3\n"] {
+            fs::write(dir.path().join("a.txt"), text).unwrap();
+            repo.stash_save(&sig, "wip", None).unwrap();
+        }
+
+        let info = project_info(&repo).unwrap();
+        assert_eq!(info.local_branches, 3);
+        assert_eq!(info.tags, 2);
+        assert_eq!(info.stashes, 2);
+        assert_eq!(info.head_oid, Some(head_id.to_string()));
+        assert_eq!(info.last_commit_author.as_deref(), Some("Ann"));
+        assert!(info.last_commit_time.is_some());
+        assert!(!info.detached);
+        assert!(info.branch.is_some());
+        assert_eq!((info.staged, info.modified, info.untracked), (0, 0, 0));
+    }
+
+    #[test]
+    fn detached_head_is_flagged_with_no_upstream() {
+        let (dir, repo) = setup();
+        fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "one");
+        let tip = repo.head().unwrap().target().unwrap();
+        repo.set_head_detached(tip).unwrap();
+
+        let info = project_info(&repo).unwrap();
+        assert!(info.detached);
+        // current_branch reports git's shorthand for a detached HEAD.
+        assert_eq!(info.branch.as_deref(), Some("HEAD"));
+        assert_eq!(info.upstream, None);
+        assert!(!info.upstream_gone);
+        assert_eq!(info.commit_count, 1);
+    }
+
+    #[test]
+    fn reports_ahead_and_behind_its_upstream() {
+        let (dir, repo) = setup();
+        fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "one");
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        fs::write(dir.path().join("a.txt"), "2\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "two");
+        // The remote has a different commit on top of `base`.
+        let sig = Signature::now("Bob", "bob@x.dev").unwrap();
+        let theirs = repo
+            .commit(None, &sig, &sig, "theirs", &base.tree().unwrap(), &[&base])
+            .unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        let name = repo.head().unwrap().shorthand().unwrap().to_string();
+        repo.reference(&format!("refs/remotes/origin/{name}"), theirs, true, "test")
+            .unwrap();
+        repo.find_branch(&name, git2::BranchType::Local)
+            .unwrap()
+            .set_upstream(Some(&format!("origin/{name}")))
+            .unwrap();
+
+        let info = project_info(&repo).unwrap();
+        assert_eq!(info.upstream, Some(format!("origin/{name}")));
+        assert_eq!((info.ahead, info.behind), (1, 1));
+        assert!(!info.upstream_gone);
+
+        // The remote branch disappears: reported as gone.
+        repo.find_reference(&format!("refs/remotes/origin/{name}"))
+            .unwrap()
+            .delete()
+            .unwrap();
+        let info = project_info(&repo).unwrap();
+        assert!(info.upstream_gone);
+        assert_eq!(info.upstream, None);
+        assert_eq!((info.ahead, info.behind), (0, 0));
+    }
+
+    #[test]
+    fn counts_conflicted_files_separately() {
+        let (dir, repo) = setup();
+        let root = dir.path();
+        fs::write(root.join("a.txt"), "base\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "base");
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        fs::write(root.join("a.txt"), "ours\n").unwrap();
+        commit_all(&repo, "Ann", "ann@x.dev", "ours");
+        // A sibling commit changing the same line, merged in.
+        let sig = Signature::now("Bob", "bob@x.dev").unwrap();
+        let mut idx = repo.index().unwrap();
+        let theirs_blob = repo.blob(b"theirs\n").unwrap();
+        let mut tb = repo.treebuilder(Some(&base.tree().unwrap())).unwrap();
+        tb.insert("a.txt", theirs_blob, 0o100644).unwrap();
+        let theirs_tree = repo.find_tree(tb.write().unwrap()).unwrap();
+        let theirs = repo
+            .commit(None, &sig, &sig, "theirs", &theirs_tree, &[&base])
+            .unwrap();
+        let annotated = repo.find_annotated_commit(theirs).unwrap();
+        repo.merge(&[&annotated], None, None).unwrap();
+        idx.read(true).unwrap();
+        assert!(idx.has_conflicts());
+        fs::write(root.join("new.txt"), "x\n").unwrap();
+
+        let info = project_info(&repo).unwrap();
+        assert_eq!(info.conflicted, 1);
+        assert_eq!(info.untracked, 1);
+        assert_eq!((info.staged, info.modified), (0, 0));
+    }
+
+    #[test]
+    fn committers_merge_names_across_emails_and_keep_the_top_five() {
+        let (dir, repo) = setup();
+        let mut n = 0;
+        let mut commit_as = |name: &str, email: &str, times: usize| {
+            for _ in 0..times {
+                n += 1;
+                fs::write(dir.path().join("f.txt"), format!("{n}\n")).unwrap();
+                commit_all(&repo, name, email, "c");
+            }
+        };
+        // Ann commits from two addresses (3 + 2), so she's one committer.
+        commit_as("Ann", "ann@work.dev", 3);
+        commit_as("Ann", "ann@home.dev", 2);
+        commit_as("Bob", "bob@x.dev", 4);
+        commit_as("Cat", "cat@x.dev", 1);
+        commit_as("Dan", "dan@x.dev", 1);
+        commit_as("Eve", "eve@x.dev", 1);
+        commit_as("Fay", "fay@x.dev", 1);
+
+        let info = project_info(&repo).unwrap();
+        assert_eq!(info.commit_count, 13);
+        assert_eq!(info.committer_count, 6);
+        let top: Vec<(&str, usize)> = info
+            .committers
+            .iter()
+            .map(|c| (c.name.as_str(), c.commits))
+            .collect();
+        // Most commits first, ties by name; only five are kept.
+        assert_eq!(
+            top,
+            vec![("Ann", 5), ("Bob", 4), ("Cat", 1), ("Dan", 1), ("Eve", 1)]
+        );
+    }
+
+    #[test]
+    fn readme_lookup_ranks_names_and_ignores_folders() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(find_readme(dir.path()), None);
+
+        // A folder called README doesn't count.
+        fs::create_dir(dir.path().join("README")).unwrap();
+        assert_eq!(find_readme(dir.path()), None);
+
+        fs::write(dir.path().join("README.rst"), "").unwrap();
+        assert_eq!(find_readme(dir.path()).as_deref(), Some("README.rst"));
+        fs::write(dir.path().join("readme.TXT"), "").unwrap();
+        assert_eq!(find_readme(dir.path()).as_deref(), Some("readme.TXT"));
+        fs::write(dir.path().join("Readme.markdown"), "").unwrap();
+        assert_eq!(find_readme(dir.path()).as_deref(), Some("Readme.markdown"));
+        fs::write(dir.path().join("README.MD"), "").unwrap();
+        assert_eq!(find_readme(dir.path()).as_deref(), Some("README.MD"));
+        // Not README-ish.
+        fs::write(dir.path().join("READMEFIRST"), "").unwrap();
+        assert_eq!(find_readme(dir.path()).as_deref(), Some("README.MD"));
+    }
+
+    #[test]
+    fn read_readme_is_none_without_one_or_in_a_bare_repo() {
+        let (_dir, repo) = setup();
+        assert_eq!(read_readme(&repo).unwrap(), None);
+        let bare_dir = TempDir::new().unwrap();
+        let bare = Repository::init_bare(bare_dir.path()).unwrap();
+        assert_eq!(read_readme(&bare).unwrap(), None);
+    }
+
+    #[test]
+    fn read_readme_replaces_invalid_utf8() {
+        let (dir, repo) = setup();
+        fs::write(dir.path().join("README"), b"caf\xe9\n").unwrap();
+        let readme = read_readme(&repo).unwrap().unwrap();
+        assert_eq!(readme.name, "README");
+        assert_eq!(readme.content, "caf\u{FFFD}\n");
+    }
+
+    #[test]
+    fn languages_come_from_special_names_and_case_insensitive_extensions() {
+        assert_eq!(language_of("Makefile"), Some("Makefile"));
+        assert_eq!(language_of("Dockerfile"), Some("Dockerfile"));
+        assert_eq!(language_of("MAIN.RS"), Some("Rust"));
+        assert_eq!(language_of("App.tsx"), Some("TSX"));
+        assert_eq!(language_of("a.b.py"), Some("Python"));
+        assert_eq!(language_of("LICENSE"), None);
+        assert_eq!(language_of(".bashrc"), None);
+        assert_eq!(language_of("notes.unknownext"), None);
+        assert!(is_lock_file("Cargo.lock"));
+        assert!(is_lock_file("package-lock.json"));
+        assert!(!is_lock_file("package.json"));
+    }
+
+    #[test]
+    fn line_counts_fold_languages_past_the_top_six_into_other() {
+        let (dir, repo) = setup();
+        // Seven languages with 7..1 lines, plus an unknown extension.
+        let files = [
+            ("a.rs", 7),
+            ("b.ts", 6),
+            ("c.py", 5),
+            ("d.go", 4),
+            ("e.rb", 3),
+            ("f.lua", 2),
+            ("g.zig", 1),
+            ("h.weird", 1),
+        ];
+        for (name, lines) in files {
+            fs::write(dir.path().join(name), "x\n".repeat(lines)).unwrap();
+        }
+        commit_all(&repo, "A", "a@x", "init");
+
+        let counts = line_counts(&repo).unwrap();
+        assert_eq!(counts.total_lines, 29);
+        assert_eq!(counts.files, 8);
+        assert!(!counts.capped);
+        let names: Vec<&str> = counts.languages.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Rust", "TypeScript", "Python", "Go", "Ruby", "Lua", "Other"]
+        );
+        assert_eq!(
+            counts.languages.last().unwrap(),
+            &LanguageLines {
+                name: "Other".into(),
+                files: 2,
+                lines: 2
+            }
+        );
+    }
+
+    #[test]
+    fn line_counts_skip_deleted_large_and_nested_lock_files() {
+        let (dir, repo) = setup();
+        let root = dir.path();
+        fs::write(root.join("keep.rs"), "1\n2\n").unwrap();
+        fs::write(root.join("gone.rs"), "1\n2\n3\n").unwrap();
+        fs::create_dir_all(root.join("web")).unwrap();
+        fs::write(root.join("web/package-lock.json"), "{\n}\n").unwrap();
+        fs::write(
+            root.join("big.rs"),
+            "x\n".repeat((LINE_COUNT_MAX_FILE_BYTES / 2) as usize + 1),
+        )
+        .unwrap();
+        commit_all(&repo, "A", "a@x", "init");
+        fs::remove_file(root.join("gone.rs")).unwrap();
+
+        let counts = line_counts(&repo).unwrap();
+        assert_eq!(counts.total_lines, 2);
+        assert_eq!(counts.files, 1);
+        assert_eq!(
+            counts.languages,
+            vec![LanguageLines {
+                name: "Rust".into(),
+                files: 1,
+                lines: 2
+            }]
+        );
+    }
+
+    #[test]
+    fn line_counts_of_a_bare_repo_are_empty() {
+        let dir = TempDir::new().unwrap();
+        let bare = Repository::init_bare(dir.path()).unwrap();
+        let counts = line_counts(&bare).unwrap();
+        assert_eq!(counts.total_lines, 0);
+        assert_eq!(counts.files, 0);
+        assert!(counts.languages.is_empty());
+        assert!(!counts.capped);
     }
 }

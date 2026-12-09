@@ -3,7 +3,9 @@
  * `role="radiogroup"` inside the node (theme tiles, accents, fonts, segmented
  * controls): the group is one Tab stop (its checked radio, else its first),
  * and ←/→/↑/↓ move to the previous / next radio and choose it, Home / End the
- * first / last. ← / ↑ on the first radio is left unhandled, for the page.
+ * first / last. In a group that wraps onto several rows (theme tiles), ↑/↓
+ * move to the nearest radio in the row above / below instead. ← / ↑ on the
+ * first radio (or ↑ in the top row) is left unhandled, for the page.
  * Groups added later (a section switch) are picked up too.
  */
 
@@ -27,6 +29,34 @@ function syncTabStops(root: HTMLElement) {
   }
 }
 
+/** The radios laid out in rows, top to bottom (one row when they don't wrap,
+ *  or nothing has a layout). */
+function rowsOf(radios: HTMLElement[]): HTMLElement[][] {
+  const rows = new Map<number, HTMLElement[]>();
+  for (const r of radios) {
+    const top = Math.round(r.getBoundingClientRect().top);
+    const key = [...rows.keys()].find((k) => Math.abs(k - top) < 4) ?? top;
+    rows.set(key, [...(rows.get(key) ?? []), r]);
+  }
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row);
+}
+
+/** ↑/↓ in a wrapped group: the radio in the next row nearest across. `null`
+ *  past the top row (left to the page); the same radio past the bottom. */
+function verticalTarget(radios: HTMLElement[], radio: HTMLElement, down: boolean) {
+  const rows = rowsOf(radios);
+  if (rows.length < 2) return undefined;
+  const at = rows.findIndex((row) => row.includes(radio));
+  const to = rows[at + (down ? 1 : -1)];
+  if (!to) return down ? radio : null;
+  const centre = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return r.left + r.width / 2;
+  };
+  const x = centre(radio);
+  return to.reduce((best, r) => (Math.abs(centre(r) - x) < Math.abs(centre(best) - x) ? r : best));
+}
+
 export function radioGroups(node: HTMLElement) {
   function onKeydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -36,6 +66,19 @@ export function radioGroups(node: HTMLElement) {
     const radios = radiosOf(group);
     const at = radios.indexOf(radio);
     let next = -1;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const to = verticalTarget(radios, radio, e.key === 'ArrowDown');
+      if (to === null) return;
+      if (to) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (to !== radio) {
+          to.focus();
+          to.click();
+        }
+        return;
+      }
+    }
     // No wrapping: ← / ↑ off the first one is left to the page (Settings
     // goes back to its section list).
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = Math.min(radios.length - 1, at + 1);

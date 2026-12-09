@@ -231,6 +231,15 @@ export function markResolved(path: string, file: string): Promise<void> {
   return invoke('mark_resolved', { path, file });
 }
 
+/** Resolve a conflicted file by keeping one side's whole version (binary too). */
+export function takeConflictSide(
+  path: string,
+  file: string,
+  side: 'ours' | 'theirs',
+): Promise<void> {
+  return invoke('take_conflict_side', { path, file, side });
+}
+
 export function continueOperation(path: string): Promise<string> {
   return invoke<string>('continue_operation', { path });
 }

@@ -25,7 +25,7 @@
   import ChevronIcon from '$lib/components/icons/ChevronIcon.svelte';
   import ProjectCard from '$lib/components/ProjectCard.svelte';
   import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
-  import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
+  import { useProjectInfo, errorText } from '$lib/stores/projectInfo.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import { onMount, tick, untrack } from 'svelte';
@@ -475,6 +475,27 @@
   export function fetchSelected() {
     if (current) void fetchPaths([current.path], current.name);
   }
+  /** Pull a repository's current branch from its upstream, then say how it went. */
+  async function pullProject(p: RecentRepo) {
+    try {
+      const outcome = await projectInfo.pullRepo(p.path);
+      const message = {
+        upToDate: `${p.name} is already up to date.`,
+        fastForwarded: `Pulled ${p.name}.`,
+        merged: `Pulled and merged into ${p.name}.`,
+        conflicts: `Pulling ${p.name} stopped on conflicts. Open it to resolve them.`,
+      }[outcome];
+      if (outcome === 'conflicts')
+        toast.addToast(message, 'error', 8000, { label: 'Open', onClick: () => activate(p.path) });
+      else toast.addToast(message, 'success', 2500);
+    } catch (e) {
+      toast.addToast(`Couldn't pull ${p.name}: ${errorText(e)}`, 'error', 6000);
+    }
+  }
+  /** Pull the selected repository (⌘↓, as in a repository). */
+  export function pullSelected() {
+    if (current) void pullProject(current);
+  }
   function fetchSection(s: Section) {
     void fetchPaths(
       s.projects.map((p) => p.path),
@@ -759,6 +780,9 @@
                   fetching={!!projectInfo.fetching[project.path]}
                   fetchChord={kb.chordFor('fetch')}
                   onFetch={() => void fetchPaths([project.path], project.name)}
+                  pulling={!!projectInfo.pulling[project.path]}
+                  pullChord={kb.chordFor('pull')}
+                  onPull={() => void pullProject(project)}
                 />
               </div>
             {:else}
@@ -780,6 +804,7 @@
       <span><Kbd single chord="Space" /> README</span>
       <span><Kbd single chord="Mod+g" /> Move to group</span>
       <span><Kbd single chord={kb.chordFor('fetch')} /> Fetch</span>
+      <span><Kbd single chord={kb.chordFor('pull')} /> Pull</span>
       <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
       {#if groupBy === 'groups'}
         <span
@@ -800,6 +825,7 @@
 
 {#if cardMenu}
   {@const p = cardMenu.project}
+  {@const pi = projectInfo.info[p.path]?.value}
   <ContextMenu x={cardMenu.x} y={cardMenu.y} open onclose={() => (cardMenu = null)}>
     <CtxItem
       onclick={() => {
@@ -832,6 +858,14 @@
         void fetchPaths([p.path], p.name);
         cardMenu = null;
       }}>Fetch</CtxItem
+    >
+    <CtxItem
+      disabled={!pi?.upstream || !!projectInfo.pulling[p.path] || !!projectInfo.fetching[p.path]}
+      shortcut={kb.chordFor('pull')}
+      onclick={() => {
+        void pullProject(p);
+        cardMenu = null;
+      }}>Pull{pi?.behind ? ` ↓${pi.behind}` : ''}</CtxItem
     >
     <CtxSep />
     <CtxItem

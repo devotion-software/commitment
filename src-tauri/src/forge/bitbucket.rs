@@ -1,4 +1,11 @@
-//! Bitbucket Cloud forge provider — REST 2.0 API.
+//! Bitbucket forge provider: Bitbucket Cloud (REST 2.0, bitbucket.org) and
+//! Bitbucket Server / Data Center (REST 1.0 on the company's own host).
+//!
+//! The two APIs share little beyond the name: Server keeps repositories
+//! under projects (`/projects/{KEY}/repos/{slug}`), names fields differently,
+//! gives dates in milliseconds, keeps build statuses in a separate API keyed
+//! by commit, lists a pull request's comments in its activity feed, and wants
+//! the pull request's version to merge it.
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -12,14 +19,25 @@ use crate::git::dto::FileDiff;
 
 pub struct BitbucketProvider {
     api_base: String,
+    /// Bitbucket Server / Data Center rather than Cloud.
+    server: bool,
+    /// Server only: `https://{host}`, for the build-status API.
+    host_base: String,
+    /// Cloud: the workspace. Server: the project key (or `~user` for a
+    /// personal repository).
     workspace: String,
     repo: String,
     token: String,
 }
 
-/// REST API base for a Bitbucket host (Cloud only for now).
+/// Whether `host` is Bitbucket Cloud (empty means Cloud).
+pub fn is_cloud(host: &str) -> bool {
+    host.is_empty() || host == "bitbucket.org"
+}
+
+/// REST API base for a Bitbucket host.
 pub fn api_base(host: &str) -> String {
-    if host.is_empty() || host == "bitbucket.org" {
+    if is_cloud(host) {
         "https://api.bitbucket.org/2.0".to_string()
     } else {
         // Bitbucket Server / Data Center.
@@ -27,21 +45,52 @@ pub fn api_base(host: &str) -> String {
     }
 }
 
+/// A Server repository's project from the owner part of its remote URL:
+/// https remotes put `scm/` in front (`/scm/proj/repo.git`), and project keys
+/// are upper case (`proj` → `PROJ`); personal repositories keep `~user`.
+pub fn server_project(owner: &str) -> String {
+    let key = owner.strip_prefix("scm/").unwrap_or(owner);
+    if key.starts_with('~') {
+        key.to_string()
+    } else {
+        key.to_ascii_uppercase()
+    }
+}
+
 impl BitbucketProvider {
     pub fn new(host: &str, owner: &str, repo: &str, token: &str) -> Self {
+        let server = !is_cloud(host);
         Self {
             api_base: api_base(host),
-            workspace: owner.to_string(),
+            server,
+            host_base: format!("https://{host}"),
+            workspace: if server {
+                server_project(owner)
+            } else {
+                owner.to_string()
+            },
             repo: repo.to_string(),
             token: token.to_string(),
         }
     }
 
     fn repo_url(&self, suffix: &str) -> String {
-        format!(
-            "{}/repositories/{}/{}{suffix}",
-            self.api_base, self.workspace, self.repo
-        )
+        if self.server {
+            format!(
+                "{}/projects/{}/repos/{}{suffix}",
+                self.api_base, self.workspace, self.repo
+            )
+        } else {
+            format!(
+                "{}/repositories/{}/{}{suffix}",
+                self.api_base, self.workspace, self.repo
+            )
+        }
+    }
+
+    /// Server: a pull request's URL (`…/pull-requests/{n}{suffix}`).
+    fn server_pr_url(&self, number: u64, suffix: &str) -> String {
+        self.repo_url(&format!("/pull-requests/{number}{suffix}"))
     }
 
     fn auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -162,6 +211,173 @@ pub fn parse_ci(statuses: &Value) -> CiStatus {
     CiStatus { state, checks }
 }
 
+// ── Bitbucket Server ─────────────────────────────────────────────────────────
+
+/// An ISO-8601 UTC time from Server's milliseconds since the epoch.
+pub fn iso_from_millis(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil from days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn millis_field(v: &Value, key: &str) -> String {
+    v.get(key)
+        .and_then(Value::as_i64)
+        .map(iso_from_millis)
+        .unwrap_or_default()
+}
+
+/// A Server user's name: `displayName`, else the login `name`.
+fn server_user(u: Option<&Value>) -> String {
+    u.and_then(|u| u.get("displayName").or_else(|| u.get("name")))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Map a Bitbucket Server pull request to our DTO.
+pub fn parse_server_pull(v: &Value) -> PullRequest {
+    let state = match v.get("state").and_then(Value::as_str).unwrap_or("OPEN") {
+        "MERGED" => "merged",
+        "DECLINED" => "closed",
+        _ => "open",
+    };
+    let branch = |side: &str| {
+        v.get(side)
+            .and_then(|r| r.get("displayId"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    PullRequest {
+        number: v.get("id").and_then(Value::as_u64).unwrap_or(0),
+        title: v
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        state: state.to_string(),
+        author: server_user(v.get("author").and_then(|a| a.get("user"))),
+        source_branch: branch("fromRef"),
+        target_branch: branch("toRef"),
+        web_url: v
+            .get("links")
+            .and_then(|l| l.get("self"))
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(|h| h.get("href"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        draft: v.get("draft").and_then(Value::as_bool).unwrap_or(false),
+        body: v
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        created_at: millis_field(v, "createdDate"),
+        updated_at: millis_field(v, "updatedDate"),
+        labels: Vec::new(),
+        requested_reviewers: v
+            .get("reviewers")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|r| server_user(r.get("user")))
+                    .filter(|n| !n.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        comment_count: v
+            .get("properties")
+            .and_then(|p| p.get("commentCount"))
+            .and_then(Value::as_u64),
+        has_conflicts: None,
+    }
+}
+
+/// Map Server build statuses (`/rest/build-status/1.0/commits/{sha}`): the
+/// same shape as Cloud's, but a status may have only a `key`.
+pub fn parse_server_ci(statuses: &Value) -> CiStatus {
+    let mut v = statuses.clone();
+    if let Some(arr) = v.get_mut("values").and_then(Value::as_array_mut) {
+        for s in arr {
+            if s.get("name").and_then(Value::as_str).is_none() {
+                if let Some(key) = s.get("key").cloned() {
+                    s["name"] = key;
+                }
+            }
+        }
+    }
+    parse_ci(&v)
+}
+
+/// A pull request's comments from its Server activity feed (oldest first;
+/// the feed runs newest first). Replies are flattened in after their comment.
+pub fn parse_server_comments(activities: &Value) -> Vec<ReviewComment> {
+    fn push(c: &Value, anchor: Option<&Value>, out: &mut Vec<ReviewComment>) {
+        out.push(ReviewComment {
+            system: false,
+            id: c
+                .get("id")
+                .and_then(Value::as_u64)
+                .map(|x| x.to_string())
+                .unwrap_or_default(),
+            author: server_user(c.get("author")),
+            body: c
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            path: anchor
+                .and_then(|a| a.get("path"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            line: anchor.and_then(|a| a.get("line")).and_then(Value::as_u64),
+            created_at: millis_field(c, "createdDate"),
+        });
+        for reply in c
+            .get("comments")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            push(reply, anchor, out);
+        }
+    }
+    let mut out = Vec::new();
+    let mut activities: Vec<&Value> = activities
+        .get("values")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    activities.reverse();
+    for a in activities {
+        if a.get("action").and_then(Value::as_str) != Some("COMMENTED") {
+            continue;
+        }
+        if let Some(c) = a.get("comment") {
+            push(c, a.get("commentAnchor"), &mut out);
+        }
+    }
+    out
+}
+
 fn normalise_state(s: &str) -> String {
     match s {
         "SUCCESSFUL" => "success",
@@ -169,6 +385,39 @@ fn normalise_state(s: &str) -> String {
         _ => "pending",
     }
     .to_string()
+}
+
+/// Server's id for a merge strategy.
+fn server_strategy(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "ff-only",
+        MergeMethod::Merge => "no-ff",
+    }
+}
+
+/// The body Server wants to open a pull request: both refs in full, each
+/// naming its repository.
+fn server_create_payload(
+    project: &str,
+    repo: &str,
+    title: &str,
+    body: &str,
+    source: &str,
+    target: &str,
+) -> Value {
+    let side = |branch: &str| {
+        serde_json::json!({
+            "id": format!("refs/heads/{branch}"),
+            "repository": { "slug": repo, "project": { "key": project } },
+        })
+    };
+    serde_json::json!({
+        "title": title,
+        "description": body,
+        "fromRef": side(source),
+        "toRef": side(target),
+    })
 }
 
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
@@ -191,6 +440,9 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
 #[async_trait]
 impl ForgeProvider for BitbucketProvider {
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+        if self.server {
+            return self.list_pull_requests_in("open").await;
+        }
         let client = http_client()?;
         let v = get_json(self.auth(client.get(self.repo_url("/pullrequests?state=OPEN")))).await?;
         Ok(v.get("values")
@@ -209,6 +461,15 @@ impl ForgeProvider for BitbucketProvider {
             _ => "OPEN",
         };
         let client = http_client()?;
+        if self.server {
+            let url = self.repo_url(&format!("/pull-requests?state={bb}&order=NEWEST&limit=100"));
+            let v = get_json(self.auth(client.get(url))).await?;
+            return Ok(v
+                .get("values")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(parse_server_pull).collect())
+                .unwrap_or_default());
+        }
         let url = self.repo_url(&format!("/pullrequests?state={bb}&sort=-updated_on"));
         let v = get_json(self.auth(client.get(url))).await?;
         Ok(v.get("values")
@@ -219,7 +480,11 @@ impl ForgeProvider for BitbucketProvider {
 
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError> {
         let client = http_client()?;
-        let url = self.repo_url(&format!("/pullrequests/{number}/diff"));
+        let url = if self.server {
+            self.server_pr_url(number, ".diff")
+        } else {
+            self.repo_url(&format!("/pullrequests/{number}/diff"))
+        };
         let resp = self
             .auth(client.get(url))
             .send()
@@ -241,12 +506,34 @@ impl ForgeProvider for BitbucketProvider {
 
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
+        if self.server {
+            // Build statuses are kept by commit: find the ref's tip first.
+            let url = self.repo_url(&format!("/commits?until={git_ref}&limit=1"));
+            let commits = get_json(self.auth(client.get(url))).await?;
+            let Some(sha) = commits
+                .pointer("/values/0/id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            else {
+                return Ok(parse_server_ci(&Value::Null));
+            };
+            let url = format!("{}/rest/build-status/1.0/commits/{sha}", self.host_base);
+            return Ok(parse_server_ci(
+                &get_json(self.auth(client.get(url))).await?,
+            ));
+        }
         let url = self.repo_url(&format!("/commit/{git_ref}/statuses"));
         Ok(parse_ci(&get_json(self.auth(client.get(url))).await?))
     }
 
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
         let client = http_client()?;
+        if self.server {
+            let url = self.server_pr_url(number, "/activities?limit=500");
+            return Ok(parse_server_comments(
+                &get_json(self.auth(client.get(url))).await?,
+            ));
+        }
         let url = self.repo_url(&format!("/pullrequests/{number}/comments"));
         let v = get_json(self.auth(client.get(url))).await?;
         Ok(v.get("values")
@@ -254,6 +541,7 @@ impl ForgeProvider for BitbucketProvider {
             .map(|arr| {
                 arr.iter()
                     .map(|c| ReviewComment {
+                        system: false,
                         id: c
                             .get("id")
                             .and_then(Value::as_u64)
@@ -293,6 +581,13 @@ impl ForgeProvider for BitbucketProvider {
 
     async fn post_comment(&self, number: u64, body: &str) -> Result<(), CommitmentError> {
         let client = http_client()?;
+        if self.server {
+            let url = self.server_pr_url(number, "/comments");
+            let payload = serde_json::json!({ "text": body });
+            return get_json(self.auth(client.post(url)).json(&payload))
+                .await
+                .map(|_| ());
+        }
         let url = self.repo_url(&format!("/pullrequests/{number}/comments"));
         let payload = serde_json::json!({ "content": { "raw": body } });
         get_json(self.auth(client.post(url)).json(&payload))
@@ -307,6 +602,16 @@ impl ForgeProvider for BitbucketProvider {
             MergeMethod::Merge => "merge_commit",
         };
         let client = http_client()?;
+        if self.server {
+            // Server refuses a merge without the pull request's current version.
+            let pr = get_json(self.auth(client.get(self.server_pr_url(number, "")))).await?;
+            let version = pr.get("version").and_then(Value::as_i64).unwrap_or(0);
+            let url = self.server_pr_url(number, &format!("/merge?version={version}"));
+            let payload = serde_json::json!({ "strategyId": server_strategy(method) });
+            return get_json(self.auth(client.post(url)).json(&payload))
+                .await
+                .map(|_| ());
+        }
         let url = self.repo_url(&format!("/pullrequests/{number}/merge"));
         let payload = serde_json::json!({ "merge_strategy": strategy });
         get_json(self.auth(client.post(url)).json(&payload))
@@ -322,6 +627,14 @@ impl ForgeProvider for BitbucketProvider {
         target: &str,
     ) -> Result<PullRequest, CommitmentError> {
         let client = http_client()?;
+        if self.server {
+            let url = self.repo_url("/pull-requests");
+            let payload =
+                server_create_payload(&self.workspace, &self.repo, title, body, source, target);
+            return Ok(parse_server_pull(
+                &get_json(self.auth(client.post(url)).json(&payload)).await?,
+            ));
+        }
         let url = self.repo_url("/pullrequests");
         let payload = serde_json::json!({
             "title": title,
@@ -399,5 +712,268 @@ mod tests {
         assert_eq!(normalise_state("SUCCESSFUL"), "success");
         assert_eq!(normalise_state("FAILED"), "failure");
         assert_eq!(normalise_state("INPROGRESS"), "pending");
+        assert_eq!(normalise_state("STOPPED"), "failure");
+        assert_eq!(normalise_state("something-new"), "pending");
+    }
+
+    #[test]
+    fn api_base_defaults_to_cloud_for_an_empty_host() {
+        assert_eq!(api_base(""), "https://api.bitbucket.org/2.0");
+    }
+
+    #[test]
+    fn parse_pull_maps_every_field() {
+        let v = serde_json::json!({
+            "id": 42,
+            "title": "Add search",
+            "state": "OPEN",
+            "author": { "display_name": "Dana", "nickname": "dana" },
+            "source": { "branch": { "name": "feature/search" } },
+            "destination": { "branch": { "name": "develop" } },
+            "links": { "html": { "href": "https://bitbucket.org/t/r/pull-requests/42" } },
+            "summary": { "raw": "Adds a search box.\n\nCloses #7" },
+            "created_on": "2026-11-01T09:00:00.000000+00:00",
+            "updated_on": "2026-11-02T09:00:00.000000+00:00",
+            "reviewers": [
+                { "display_name": "Eve" },
+                { "nickname": "no-display-name" },
+                { "display_name": "Frank" }
+            ],
+            "comment_count": 5
+        });
+        let pr = parse_pull(&v);
+        assert_eq!(
+            pr,
+            PullRequest {
+                number: 42,
+                title: "Add search".into(),
+                state: "open".into(),
+                author: "Dana".into(),
+                source_branch: "feature/search".into(),
+                target_branch: "develop".into(),
+                web_url: "https://bitbucket.org/t/r/pull-requests/42".into(),
+                draft: false,
+                body: "Adds a search box.\n\nCloses #7".into(),
+                created_at: "2026-11-01T09:00:00.000000+00:00".into(),
+                updated_at: "2026-11-02T09:00:00.000000+00:00".into(),
+                labels: vec![],
+                requested_reviewers: vec!["Eve".into(), "Frank".into()],
+                comment_count: Some(5),
+                has_conflicts: None,
+            }
+        );
+    }
+
+    #[test]
+    fn parse_pull_declined_and_superseded_are_closed() {
+        for s in ["DECLINED", "SUPERSEDED"] {
+            assert_eq!(
+                parse_pull(&serde_json::json!({ "state": s })).state,
+                "closed"
+            );
+        }
+        // Unknown or missing states read as open.
+        assert_eq!(
+            parse_pull(&serde_json::json!({ "state": "WEIRD" })).state,
+            "open"
+        );
+        assert_eq!(parse_pull(&serde_json::json!({})).state, "open");
+    }
+
+    #[test]
+    fn parse_pull_author_falls_back_to_nickname() {
+        let v = serde_json::json!({ "author": { "nickname": "carol99" } });
+        assert_eq!(parse_pull(&v).author, "carol99");
+    }
+
+    #[test]
+    fn parse_pull_tolerates_an_empty_object() {
+        let pr = parse_pull(&serde_json::json!({}));
+        assert_eq!(pr.number, 0);
+        assert_eq!(pr.title, "");
+        assert_eq!(pr.author, "");
+        assert_eq!(pr.source_branch, "");
+        assert_eq!(pr.web_url, "");
+        assert!(pr.requested_reviewers.is_empty());
+        assert_eq!(pr.comment_count, None);
+    }
+
+    #[test]
+    fn parse_ci_with_no_statuses_is_none() {
+        let ci = parse_ci(&serde_json::json!({ "values": [] }));
+        assert_eq!(ci.state, "none");
+        assert!(ci.checks.is_empty());
+        assert_eq!(parse_ci(&serde_json::json!({})).state, "none");
+    }
+
+    #[test]
+    fn parse_ci_pending_beats_success_but_not_failure() {
+        let v = serde_json::json!({ "values": [
+            { "name": "build", "state": "SUCCESSFUL" },
+            { "name": "deploy", "state": "INPROGRESS" }
+        ]});
+        assert_eq!(parse_ci(&v).state, "pending");
+        let v = serde_json::json!({ "values": [
+            { "name": "a", "state": "SUCCESSFUL" },
+            { "name": "b", "state": "SUCCESSFUL" }
+        ]});
+        assert_eq!(parse_ci(&v).state, "success");
+        let v = serde_json::json!({ "values": [
+            { "name": "a", "state": "INPROGRESS" },
+            { "name": "b", "state": "STOPPED" }
+        ]});
+        assert_eq!(parse_ci(&v).state, "failure");
+    }
+
+    #[test]
+    fn parse_ci_fills_defaults_for_missing_fields() {
+        let ci = parse_ci(&serde_json::json!({ "values": [ {} ] }));
+        assert_eq!(
+            ci.checks,
+            vec![CiCheck {
+                name: "build".into(),
+                status: "pending".into(),
+                url: None,
+                summary: None,
+                duration_secs: None,
+            }]
+        );
+        assert_eq!(ci.state, "pending");
+        let ci = parse_ci(&serde_json::json!({ "values": [
+            { "name": "p", "state": "FAILED", "url": "https://bitbucket.org/t/r/pipelines/1" }
+        ]}));
+        assert_eq!(
+            ci.checks[0].url.as_deref(),
+            Some("https://bitbucket.org/t/r/pipelines/1")
+        );
+    }
+
+    // ── Bitbucket Server ──────────────────────────────────────────────────
+
+    #[test]
+    fn server_urls_use_projects_and_repos() {
+        let p = BitbucketProvider::new("git.corp.com", "scm/proj", "web", "t");
+        assert!(p.server);
+        assert_eq!(
+            p.repo_url("/pull-requests"),
+            "https://git.corp.com/rest/api/1.0/projects/PROJ/repos/web/pull-requests"
+        );
+        assert_eq!(
+            p.server_pr_url(7, ".diff"),
+            "https://git.corp.com/rest/api/1.0/projects/PROJ/repos/web/pull-requests/7.diff"
+        );
+        // Cloud is unchanged.
+        let c = BitbucketProvider::new("bitbucket.org", "team", "web", "t");
+        assert!(!c.server);
+        assert_eq!(
+            c.repo_url("/pullrequests"),
+            "https://api.bitbucket.org/2.0/repositories/team/web/pullrequests"
+        );
+    }
+
+    #[test]
+    fn server_project_keys_from_remote_owners() {
+        assert_eq!(server_project("proj"), "PROJ");
+        assert_eq!(server_project("scm/Proj"), "PROJ");
+        assert_eq!(server_project("~jsmith"), "~jsmith");
+        assert_eq!(server_project("scm/~jsmith"), "~jsmith");
+    }
+
+    #[test]
+    fn millis_become_iso_utc_times() {
+        assert_eq!(iso_from_millis(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_from_millis(1_709_164_800_999), "2024-02-29T00:00:00Z");
+        assert_eq!(iso_from_millis(1_796_818_186_000), "2026-12-09T12:09:46Z");
+        let t = "2026-12-09T12:09:46Z";
+        assert_eq!(super::super::iso_secs(t), Some(1_796_818_186));
+    }
+
+    #[test]
+    fn parses_a_server_pull_request() {
+        let v = serde_json::json!({
+            "id": 12, "version": 3, "title": "Add login", "description": "Fixes #4",
+            "state": "OPEN", "draft": true,
+            "author": { "user": { "name": "jsmith", "displayName": "Jo Smith" } },
+            "fromRef": { "id": "refs/heads/feature/login", "displayId": "feature/login" },
+            "toRef": { "id": "refs/heads/main", "displayId": "main" },
+            "links": { "self": [{ "href": "https://git.corp.com/projects/P/repos/web/pull-requests/12" }] },
+            "createdDate": 0_i64, "updatedDate": 1_796_818_186_000_i64,
+            "reviewers": [ { "user": { "displayName": "Al" } }, { "user": { "name": "bo" } }, {} ],
+            "properties": { "commentCount": 5 }
+        });
+        let pr = parse_server_pull(&v);
+        assert_eq!(pr.number, 12);
+        assert_eq!(pr.title, "Add login");
+        assert_eq!(pr.body, "Fixes #4");
+        assert_eq!(pr.state, "open");
+        assert!(pr.draft);
+        assert_eq!(pr.author, "Jo Smith");
+        assert_eq!(pr.source_branch, "feature/login");
+        assert_eq!(pr.target_branch, "main");
+        assert!(pr.web_url.ends_with("/pull-requests/12"));
+        assert_eq!(pr.created_at, "1970-01-01T00:00:00Z");
+        assert_eq!(pr.updated_at, "2026-12-09T12:09:46Z");
+        assert_eq!(pr.requested_reviewers, vec!["Al", "bo"]);
+        assert_eq!(pr.comment_count, Some(5));
+
+        let state = |s: &str| parse_server_pull(&serde_json::json!({ "state": s })).state;
+        assert_eq!(state("MERGED"), "merged");
+        assert_eq!(state("DECLINED"), "closed");
+        assert_eq!(state("WHATEVER"), "open");
+        let empty = parse_server_pull(&serde_json::json!({}));
+        assert_eq!((empty.number, empty.created_at.as_str()), (0, ""));
+    }
+
+    #[test]
+    fn server_comments_come_from_the_activity_feed_oldest_first() {
+        let v = serde_json::json!({ "values": [
+            { "action": "COMMENTED",
+              "comment": { "id": 3, "text": "Inline", "author": { "displayName": "Bo" },
+                           "createdDate": 2000_i64 },
+              "commentAnchor": { "path": "src/a.rs", "line": 14 } },
+            { "action": "APPROVED", "user": { "displayName": "Al" } },
+            { "action": "COMMENTED",
+              "comment": { "id": 1, "text": "First", "author": { "name": "al" },
+                           "createdDate": 1000_i64,
+                           "comments": [ { "id": 2, "text": "Reply", "author": { "displayName": "Bo" } } ] } }
+        ]});
+        let c = parse_server_comments(&v);
+        let ids: Vec<&str> = c.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["1", "2", "3"]);
+        assert_eq!(c[0].author, "al");
+        assert_eq!(c[0].body, "First");
+        assert_eq!(c[0].created_at, "1970-01-01T00:00:01Z");
+        assert_eq!((c[1].body.as_str(), c[1].path.as_deref()), ("Reply", None));
+        assert_eq!(c[2].path.as_deref(), Some("src/a.rs"));
+        assert_eq!(c[2].line, Some(14));
+        assert!(parse_server_comments(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn server_build_statuses_fall_back_to_their_key_for_a_name() {
+        let v = serde_json::json!({ "values": [
+            { "key": "ci-unit", "state": "SUCCESSFUL", "url": "https://ci/1" },
+            { "name": "Lint", "key": "lint", "state": "INPROGRESS" }
+        ]});
+        let ci = parse_server_ci(&v);
+        assert_eq!(ci.state, "pending");
+        assert_eq!(ci.checks[0].name, "ci-unit");
+        assert_eq!(ci.checks[0].status, "success");
+        assert_eq!(ci.checks[1].name, "Lint");
+        assert_eq!(parse_server_ci(&Value::Null).state, "none");
+    }
+
+    #[test]
+    fn server_create_and_merge_bodies() {
+        let v = server_create_payload("PROJ", "web", "T", "B", "feature/x", "main");
+        assert_eq!(v["title"], "T");
+        assert_eq!(v["description"], "B");
+        assert_eq!(v["fromRef"]["id"], "refs/heads/feature/x");
+        assert_eq!(v["toRef"]["id"], "refs/heads/main");
+        assert_eq!(v["toRef"]["repository"]["slug"], "web");
+        assert_eq!(v["fromRef"]["repository"]["project"]["key"], "PROJ");
+        assert_eq!(server_strategy(MergeMethod::Squash), "squash");
+        assert_eq!(server_strategy(MergeMethod::Rebase), "ff-only");
+        assert_eq!(server_strategy(MergeMethod::Merge), "no-ff");
     }
 }

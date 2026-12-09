@@ -28,6 +28,8 @@ struct BisectSession {
     original: OriginalHead,
     current: Option<Oid>,
     first_bad: Option<Oid>,
+    /// Skipped commits that could be the first bad one instead.
+    possibly_first_bad: Vec<Oid>,
 }
 
 /// Manages bisect sessions across open repos (keyed by canonical path).
@@ -69,6 +71,7 @@ impl BisectManager {
             original,
             current: None,
             first_bad: None,
+            possibly_first_bad: Vec::new(),
         };
         let state = self.advance(repo, &mut session)?;
         self.sessions.insert(key.to_string(), session);
@@ -124,12 +127,14 @@ impl BisectManager {
                 current: s.current.map(|o| o.to_string()),
                 remaining: 0,
                 first_bad: s.first_bad.map(|o| o.to_string()),
+                possibly_first_bad: hex(&s.possibly_first_bad),
             },
             None => BisectState {
                 in_progress: false,
                 current: None,
                 remaining: 0,
                 first_bad: None,
+                possibly_first_bad: Vec::new(),
             },
         }
     }
@@ -144,8 +149,15 @@ impl BisectManager {
         testable.retain(|o| *o != session.bad);
 
         if testable.is_empty() {
-            // The current `bad` is the first bad commit. Restore the original HEAD.
+            // The current `bad` is the first bad commit, unless it's one of the
+            // skipped commits still between it and the good ones. Restore the
+            // original HEAD.
+            let possibly: Vec<Oid> = candidates(repo, &session.good, session.bad, &HashSet::new())?
+                .into_iter()
+                .filter(|o| session.skipped.contains(o))
+                .collect();
             session.first_bad = Some(session.bad);
+            session.possibly_first_bad = possibly;
             session.current = None;
             restore_head(repo, &session.original)?;
             return Ok(BisectState {
@@ -153,6 +165,7 @@ impl BisectManager {
                 current: None,
                 remaining: 0,
                 first_bad: Some(session.bad.to_string()),
+                possibly_first_bad: hex(&session.possibly_first_bad),
             });
         }
 
@@ -164,8 +177,13 @@ impl BisectManager {
             current: Some(mid.to_string()),
             remaining: testable.len(),
             first_bad: None,
+            possibly_first_bad: Vec::new(),
         })
     }
+}
+
+fn hex(oids: &[Oid]) -> Vec<String> {
+    oids.iter().map(Oid::to_string).collect()
 }
 
 /// Commits reachable from `bad` but not from any `good`, minus `skipped`.
@@ -260,6 +278,7 @@ mod tests {
         }
 
         assert_eq!(state.first_bad.as_deref(), Some(oids[4].as_str()));
+        assert!(state.possibly_first_bad.is_empty());
     }
 
     #[test]
@@ -281,5 +300,218 @@ mod tests {
         mgr.reset(&repo, "repo").unwrap();
         assert!(!repo.head_detached().unwrap());
         assert_eq!(repo.head().unwrap().target().unwrap(), original_head);
+    }
+
+    /// Linear history c0..c{n-1} on one file, returning the commit ids.
+    fn linear(repo: &Repository, n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| commit_file(repo, "f.txt", &format!("v{i}\n"), &format!("c{i}")))
+            .collect()
+    }
+
+    fn file_text(repo: &Repository) -> String {
+        std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap()
+    }
+
+    #[test]
+    fn start_checks_out_the_midpoint_and_reports_candidates() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 5);
+
+        let mgr = BisectManager::new();
+        let state = mgr.start(&repo, "k", &oids[0], &oids[4]).unwrap();
+        // Candidates other than bad: c1, c2, c3 (newest first) → midpoint c2.
+        assert!(state.in_progress);
+        assert_eq!(state.remaining, 3);
+        assert_eq!(state.current.as_deref(), Some(oids[2].as_str()));
+        assert_eq!(state.first_bad, None);
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), oids[2]);
+        assert_eq!(file_text(&repo), "v2\n");
+    }
+
+    #[test]
+    fn adjacent_good_and_bad_concludes_immediately_without_moving_head() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 3);
+        let branch_ref = repo.head().unwrap().name().unwrap().to_string();
+
+        let mgr = BisectManager::new();
+        let state = mgr.start(&repo, "k", &oids[1], &oids[2]).unwrap();
+        assert!(!state.in_progress);
+        assert_eq!(state.current, None);
+        assert_eq!(state.first_bad.as_deref(), Some(oids[2].as_str()));
+        // Back on the branch it started from.
+        assert!(!repo.head_detached().unwrap());
+        assert_eq!(repo.head().unwrap().name().unwrap(), branch_ref);
+        // The finished session is still reported until reset.
+        let snapshot = mgr.state("k");
+        assert!(!snapshot.in_progress);
+        assert_eq!(snapshot.first_bad.as_deref(), Some(oids[2].as_str()));
+    }
+
+    #[test]
+    fn start_accepts_revspecs_and_rejects_unknown_ones() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 4);
+
+        let mgr = BisectManager::new();
+        assert!(mgr.start(&repo, "k", "no-such-rev", "HEAD").is_err());
+        assert!(mgr.start(&repo, "k", &oids[0], "nope").is_err());
+        // A failed start leaves no session and HEAD on its branch.
+        assert!(!mgr.state("k").in_progress);
+        assert!(!repo.head_detached().unwrap());
+
+        let state = mgr.start(&repo, "k", "HEAD~3", "HEAD").unwrap();
+        assert!(state.in_progress);
+        assert_eq!(state.remaining, 2);
+    }
+
+    #[test]
+    fn mark_without_a_session_or_with_a_bad_verdict_is_an_error() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 5);
+        let mgr = BisectManager::new();
+
+        let err = mgr.mark(&repo, "k", "good").unwrap_err();
+        assert!(err.to_string().contains("no bisect in progress"));
+
+        mgr.start(&repo, "k", &oids[0], &oids[4]).unwrap();
+        let before = mgr.current_oid("k");
+        let err = mgr.mark(&repo, "k", "maybe").unwrap_err();
+        assert!(err.to_string().contains("invalid bisect mark: maybe"));
+        // The bad verdict didn't change anything.
+        assert_eq!(mgr.current_oid("k"), before);
+        assert!(mgr.state("k").in_progress);
+    }
+
+    #[test]
+    fn mark_after_the_search_concluded_is_an_error() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 2);
+        let mgr = BisectManager::new();
+        mgr.start(&repo, "k", &oids[0], &oids[1]).unwrap();
+
+        let err = mgr.mark(&repo, "k", "bad").unwrap_err();
+        assert!(err.to_string().contains("no commit under test"));
+    }
+
+    #[test]
+    fn skipping_moves_to_another_candidate_and_still_finds_the_culprit() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 7);
+        let mgr = BisectManager::new();
+
+        // c0 good, c6 bad; the bug arrives at c2. The first midpoint (c3)
+        // is skipped.
+        let first = mgr.start(&repo, "k", &oids[0], &oids[6]).unwrap();
+        let skipped = first.current.clone().unwrap();
+        let next = mgr.mark(&repo, "k", "skip").unwrap();
+        assert!(next.in_progress);
+        assert_ne!(next.current.as_deref(), Some(skipped.as_str()));
+        assert_eq!(next.remaining, first.remaining - 1);
+
+        let mut state = next;
+        for _ in 0..20 {
+            if !state.in_progress {
+                break;
+            }
+            let cur = state.current.clone().unwrap();
+            assert_ne!(cur, skipped, "a skipped commit is never offered again");
+            let idx = oids.iter().position(|o| *o == cur).unwrap();
+            state = mgr
+                .mark(&repo, "k", if idx >= 2 { "bad" } else { "good" })
+                .unwrap();
+        }
+        assert_eq!(state.first_bad.as_deref(), Some(oids[2].as_str()));
+    }
+
+    /// Documents current behaviour: when the culprit itself is skipped, the
+    /// search reports the next bad commit after it as the first bad one
+    /// (git would say "the first bad commit could be any of" both).
+    #[test]
+    fn skipping_the_culprit_says_it_could_be_the_first_bad_one() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 7);
+        let mgr = BisectManager::new();
+
+        // The bug arrives at c3, which is the first midpoint; skip it.
+        let first = mgr.start(&repo, "k", &oids[0], &oids[6]).unwrap();
+        assert_eq!(first.current.as_deref(), Some(oids[3].as_str()));
+        let mut state = mgr.mark(&repo, "k", "skip").unwrap();
+        for _ in 0..20 {
+            if !state.in_progress {
+                break;
+            }
+            let cur = state.current.clone().unwrap();
+            let idx = oids.iter().position(|o| *o == cur).unwrap();
+            state = mgr
+                .mark(&repo, "k", if idx >= 3 { "bad" } else { "good" })
+                .unwrap();
+        }
+        assert_eq!(state.first_bad.as_deref(), Some(oids[4].as_str()));
+        assert_eq!(state.possibly_first_bad, vec![oids[3].clone()]);
+        assert_eq!(mgr.state("k").possibly_first_bad, vec![oids[3].clone()]);
+    }
+
+    #[test]
+    fn each_session_is_kept_separately_by_key() {
+        let (_t1, p1) = init_repo();
+        let (_t2, p2) = init_repo();
+        let r1 = Repository::open(&p1).unwrap();
+        let r2 = Repository::open(&p2).unwrap();
+        let a = linear(&r1, 5);
+        let b = linear(&r2, 3);
+
+        let mgr = BisectManager::new();
+        mgr.start(&r1, "one", &a[0], &a[4]).unwrap();
+        mgr.start(&r2, "two", &b[0], &b[2]).unwrap();
+        assert_eq!(mgr.current_oid("one").as_deref(), Some(a[2].as_str()));
+        assert_eq!(mgr.current_oid("two").as_deref(), Some(b[1].as_str()));
+
+        mgr.reset(&r1, "one").unwrap();
+        assert!(!mgr.state("one").in_progress);
+        assert!(mgr.state("two").in_progress);
+        assert!(!r1.head_detached().unwrap());
+        assert!(r2.head_detached().unwrap());
+    }
+
+    #[test]
+    fn reset_without_a_session_is_a_no_op() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        linear(&repo, 2);
+        let head = repo.head().unwrap().target().unwrap();
+        let mgr = BisectManager::new();
+        mgr.reset(&repo, "k").unwrap();
+        assert_eq!(repo.head().unwrap().target().unwrap(), head);
+        let s = mgr.state("k");
+        assert!(!s.in_progress && s.current.is_none() && s.first_bad.is_none());
+    }
+
+    #[test]
+    fn reset_returns_to_a_detached_start_and_restores_files() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let oids = linear(&repo, 6);
+        // Start from a detached HEAD at c5.
+        let start = git2::Oid::from_str(&oids[5]).unwrap();
+        repo.set_head_detached(start).unwrap();
+
+        let mgr = BisectManager::new();
+        mgr.start(&repo, "k", &oids[0], &oids[5]).unwrap();
+        assert_ne!(file_text(&repo), "v5\n");
+
+        mgr.reset(&repo, "k").unwrap();
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(repo.head().unwrap().target().unwrap(), start);
+        assert_eq!(file_text(&repo), "v5\n");
     }
 }

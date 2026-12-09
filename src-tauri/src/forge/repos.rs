@@ -263,4 +263,151 @@ mod tests {
         assert_eq!(r.ssh_url, "git@bitbucket.org:team/site.git");
         assert!(!r.private);
     }
+
+    #[test]
+    fn github_repo_maps_every_field() {
+        let r = parse_github(&json!({
+            "name": "hello", "full_name": "acme/hello", "owner": { "login": "acme" },
+            "description": "Says hi", "private": false,
+            "clone_url": "https://github.com/acme/hello.git",
+            "ssh_url": "git@github.com:acme/hello.git",
+            "html_url": "https://github.com/acme/hello",
+            "pushed_at": "2026-12-01T10:00:00Z", "updated_at": "2026-11-01T10:00:00Z"
+        }));
+        assert_eq!(
+            r,
+            RemoteRepo {
+                owner: "acme".into(),
+                name: "hello".into(),
+                full_name: "acme/hello".into(),
+                description: Some("Says hi".into()),
+                private: false,
+                https_url: "https://github.com/acme/hello.git".into(),
+                ssh_url: "git@github.com:acme/hello.git".into(),
+                web_url: "https://github.com/acme/hello".into(),
+                updated_at: Some("2026-12-01T10:00:00Z".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn github_repo_never_pushed_falls_back_to_updated_at() {
+        let r = parse_github(&json!({
+            "name": "empty", "description": null, "pushed_at": null,
+            "updated_at": "2026-10-10T00:00:00Z"
+        }));
+        assert_eq!(r.updated_at.as_deref(), Some("2026-10-10T00:00:00Z"));
+        assert_eq!(r.description, None);
+        // Missing `private` reads as public; missing strings as empty.
+        assert!(!r.private);
+        assert_eq!(r.owner, "");
+        assert_eq!(r.https_url, "");
+        assert_eq!(parse_github(&json!({})).updated_at, None);
+    }
+
+    #[test]
+    fn gitlab_visibility_decides_private() {
+        let public = parse_gitlab(&json!({ "visibility": "public" }));
+        assert!(!public.private);
+        assert!(parse_gitlab(&json!({ "visibility": "private" })).private);
+        // `simple=true` projects may omit visibility: treated as private.
+        assert!(parse_gitlab(&json!({})).private);
+    }
+
+    #[test]
+    fn gitlab_project_maps_urls_and_activity() {
+        let r = parse_gitlab(&json!({
+            "path": "web", "path_with_namespace": "me/web",
+            "namespace": { "full_path": "me" }, "description": "  The site  ",
+            "visibility": "public",
+            "http_url_to_repo": "https://gl.corp.io/me/web.git",
+            "ssh_url_to_repo": "ssh://git@gl.corp.io:2222/me/web.git",
+            "web_url": "https://gl.corp.io/me/web",
+            "last_activity_at": "2026-11-30T09:00:00.000Z"
+        }));
+        assert_eq!(r.https_url, "https://gl.corp.io/me/web.git");
+        assert_eq!(r.ssh_url, "ssh://git@gl.corp.io:2222/me/web.git");
+        assert_eq!(r.web_url, "https://gl.corp.io/me/web");
+        assert_eq!(r.full_name, "me/web");
+        // Non-blank descriptions are kept as they are.
+        assert_eq!(r.description.as_deref(), Some("  The site  "));
+        assert_eq!(r.updated_at.as_deref(), Some("2026-11-30T09:00:00.000Z"));
+    }
+
+    #[test]
+    fn strip_userinfo_only_drops_credentials_in_the_authority() {
+        assert_eq!(
+            strip_userinfo("https://me@bitbucket.org/t/r.git"),
+            "https://bitbucket.org/t/r.git"
+        );
+        assert_eq!(
+            strip_userinfo("https://me:pw@bitbucket.org/t/r.git"),
+            "https://bitbucket.org/t/r.git"
+        );
+        // An @ in the path (after a /) is not userinfo.
+        assert_eq!(
+            strip_userinfo("https://bitbucket.org/t/r@v2.git"),
+            "https://bitbucket.org/t/r@v2.git"
+        );
+        assert_eq!(
+            strip_userinfo("https://bitbucket.org/t/r.git"),
+            "https://bitbucket.org/t/r.git"
+        );
+        // Not a URL with a scheme: unchanged.
+        assert_eq!(
+            strip_userinfo("git@bitbucket.org:t/r.git"),
+            "git@bitbucket.org:t/r.git"
+        );
+        assert_eq!(strip_userinfo(""), "");
+    }
+
+    #[test]
+    fn bitbucket_repo_without_clone_links() {
+        let r = parse_bitbucket(&json!({
+            "slug": "x", "full_name": "team/x", "is_private": true,
+            "links": { "clone": [ { "name": "ftp", "href": "ftp://nope" } ] },
+            "description": ""
+        }));
+        assert_eq!(r.https_url, "");
+        assert_eq!(r.ssh_url, "");
+        assert_eq!(r.web_url, "");
+        assert!(r.private);
+        assert_eq!(r.description, None);
+        let r = parse_bitbucket(&json!({ "slug": "y" }));
+        assert_eq!(r.https_url, "");
+        assert!(!r.private);
+        assert_eq!(r.updated_at, None);
+    }
+
+    #[test]
+    fn remote_repo_serializes_camel_case() {
+        let v = serde_json::to_value(parse_github(&json!({
+            "full_name": "a/b", "clone_url": "https://h/a/b.git", "ssh_url": "git@h:a/b.git",
+            "html_url": "https://h/a/b"
+        })))
+        .unwrap();
+        assert_eq!(v["fullName"], "a/b");
+        assert_eq!(v["httpsUrl"], "https://h/a/b.git");
+        assert_eq!(v["sshUrl"], "git@h:a/b.git");
+        assert_eq!(v["webUrl"], "https://h/a/b");
+        assert!(v["updatedAt"].is_null());
+    }
+
+    // These return before any request is sent.
+    #[tokio::test]
+    async fn generic_hosts_list_nothing() {
+        assert!(list_repos(Provider::Generic, "git.example.com", "t")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn bitbucket_server_listing_is_refused() {
+        let err = list_repos(Provider::Bitbucket, "bb.corp.com", "t")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CommitmentError::Refused(_)));
+        assert!(err.to_string().contains("Bitbucket Server"));
+    }
 }

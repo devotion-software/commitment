@@ -281,18 +281,22 @@
   <div class="controls">
     <section class="block">
       <h4>Theme</h4>
-      <div class="tiles" role="radiogroup" aria-label="Theme">
-        {#each MAIN_THEMES as t (t)}
-          {@render themeTile(t)}
-        {/each}
-      </div>
-      <div class="tiles small" role="radiogroup" aria-label="More themes">
-        {#each GLASS_THEMES as t (t)}
-          {@render themeTile(t)}
-        {/each}
-        {#each theme.customThemes as c (c.name)}
-          {@render themeTile(c.name)}
-        {/each}
+      <!-- One choice, so one group across both rows: ←/→ run on from one
+           row into the next and ↑/↓ move between them. -->
+      <div class="theme-group" role="radiogroup" aria-label="Theme">
+        <div class="tiles">
+          {#each MAIN_THEMES as t (t)}
+            {@render themeTile(t)}
+          {/each}
+        </div>
+        <div class="tiles small">
+          {#each GLASS_THEMES as t (t)}
+            {@render themeTile(t)}
+          {/each}
+          {#each theme.customThemes as c (c.name)}
+            {@render themeTile(c.name)}
+          {/each}
+        </div>
       </div>
     </section>
 
@@ -606,6 +610,11 @@
   }
   .grow {
     flex: 1;
+  }
+  .theme-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .tiles {
     display: grid;

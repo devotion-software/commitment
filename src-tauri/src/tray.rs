@@ -128,6 +128,13 @@ pub struct RepoLine {
 pub fn repo_line(path: &str) -> Option<RepoLine> {
     let repo = Repository::open(Path::new(path)).ok()?;
     let (branch, detached) = status::current_branch(&repo).ok()?;
+    // The menu and the popover name a detached HEAD and a repository with no
+    // commits themselves: `current_branch` gives "HEAD" for the one and the
+    // unborn branch's name for the other.
+    let unborn = repo
+        .head()
+        .is_err_and(|e| e.code() == git2::ErrorCode::UnbornBranch);
+    let branch = branch.filter(|_| !detached && !unborn);
     let (upstream, ahead, behind) = status::upstream_divergence(&repo).unwrap_or((None, 0, 0));
     let mut opts = StatusOptions::new();
     opts.include_untracked(true).recurse_untracked_dirs(false);
@@ -463,6 +470,8 @@ fn create_popover(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .visible_on_all_workspaces(true);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    float_over_full_screen(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::Focused(false) = event {
@@ -470,6 +479,29 @@ fn create_popover(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         }
     });
     Ok(window)
+}
+
+/// Let the popover show over another app's full-screen window. On its own,
+/// a window that joins every Space still stays out of full-screen ones, so a
+/// click on the icon there showed nothing: it needs the "full-screen
+/// auxiliary" behaviour, and a level above the full-screen window (the one
+/// menus use).
+#[cfg(target_os = "macos")]
+fn float_over_full_screen(window: &WebviewWindow) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        use objc2_app_kit::{NSPopUpMenuWindowLevel, NSWindow, NSWindowCollectionBehavior};
+        let Ok(ptr) = w.ns_window() else { return };
+        // SAFETY: `ns_window` is the window's live NSWindow, used on the main thread.
+        let ns_window: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
+        ns_window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Transient
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        ns_window.setLevel(NSPopUpMenuWindowLevel);
+    });
 }
 
 fn hide_popover(app: &AppHandle) {
@@ -743,5 +775,315 @@ mod tests {
             (2, 3, Some("main"))
         );
         assert!(!RepoSummary::new("/x".into(), "x".into(), None, false).readable);
+    }
+    fn plain_line() -> RepoLine {
+        RepoLine {
+            branch: Some("main".into()),
+            detached: false,
+            has_upstream: false,
+            upstream_gone: false,
+            merged: false,
+            ahead: 0,
+            behind: 0,
+            changes: 0,
+        }
+    }
+
+    #[test]
+    fn a_new_repo_has_no_commits_yet_and_says_nothing_else() {
+        let empty = RepoLine {
+            branch: None,
+            ..plain_line()
+        };
+        assert_eq!(line_label("new", Some(&empty)), "new — no commits yet");
+        let detached = RepoLine {
+            branch: None,
+            detached: true,
+            ..plain_line()
+        };
+        // Detached with nothing changed: just the name and where it is.
+        assert_eq!(line_label("r", Some(&detached)), "r — detached");
+        // Detached but tracking something can still be up to date.
+        let tracking = RepoLine {
+            has_upstream: true,
+            ..detached
+        };
+        assert_eq!(
+            line_label("r", Some(&tracking)),
+            "r — detached   ✓ up to date"
+        );
+    }
+
+    #[test]
+    fn push_and_pull_counts_win_over_every_other_state() {
+        // Ahead of a branch whose remote is gone: the count is what matters.
+        let l = RepoLine {
+            upstream_gone: true,
+            merged: true,
+            ahead: 1,
+            ..plain_line()
+        };
+        assert_eq!(line_label("r", Some(&l)), "r — main   ↑1");
+        let behind = RepoLine {
+            has_upstream: true,
+            behind: 4,
+            changes: 2,
+            ..plain_line()
+        };
+        assert_eq!(line_label("r", Some(&behind)), "r — main   ↓4 · 2 changed");
+        // Tracked and level beats merged / gone flags.
+        let level = RepoLine {
+            has_upstream: true,
+            upstream_gone: true,
+            merged: true,
+            ..plain_line()
+        };
+        assert_eq!(line_label("r", Some(&level)), "r — main   ✓ up to date");
+        // Unpublished with changes.
+        let local = RepoLine {
+            changes: 12,
+            ..plain_line()
+        };
+        assert_eq!(
+            line_label("r", Some(&local)),
+            "r — main   not published · 12 changed"
+        );
+    }
+
+    #[test]
+    fn tooltip_covers_unpublished_detached_and_one_way_states() {
+        let a = ActiveRepo {
+            path: "/x/web".into(),
+            name: "web".into(),
+            branch: Some("feat".into()),
+            upstream: None,
+            ahead: 3,
+            behind: 0,
+        };
+        // No upstream: its counts don't mean anything yet.
+        assert_eq!(tooltip(Some(&a)), "web · feat: not on a remote yet");
+        let pushing = ActiveRepo {
+            upstream: Some("origin/feat".into()),
+            ..a.clone()
+        };
+        assert_eq!(tooltip(Some(&pushing)), "web · feat: 3 to push");
+        let pulling = ActiveRepo {
+            ahead: 0,
+            behind: 5,
+            ..pushing.clone()
+        };
+        assert_eq!(tooltip(Some(&pulling)), "web · feat: 5 to pull");
+        let detached = ActiveRepo {
+            branch: None,
+            ..pulling
+        };
+        assert_eq!(tooltip(Some(&detached)), "web · detached: 5 to pull");
+    }
+
+    #[test]
+    fn the_popover_stays_inside_the_left_edge_and_any_screen_origin() {
+        let size = (340.0, 400.0);
+        // An icon near the left edge: pushed right to the gap.
+        assert_eq!(
+            popover_position(
+                (10.0, 0.0, 20.0, 24.0),
+                size,
+                Some((0.0, 0.0, 1000.0, 800.0)),
+                6.0
+            ),
+            (6.0, 30.0)
+        );
+        // A second monitor to the right, offset vertically: clamped to it.
+        let second = Some((1000.0, 100.0, 800.0, 600.0));
+        assert_eq!(
+            popover_position((1005.0, 100.0, 20.0, 24.0), size, second, 6.0),
+            (1006.0, 130.0)
+        );
+        assert_eq!(
+            popover_position((1790.0, 100.0, 20.0, 24.0), size, second, 6.0).0,
+            1800.0 - 340.0 - 6.0
+        );
+        // A monitor to the left (negative coordinates).
+        let left = Some((-1000.0, 0.0, 1000.0, 800.0));
+        assert_eq!(
+            popover_position((-20.0, 0.0, 20.0, 24.0), size, left, 6.0).0,
+            -346.0
+        );
+    }
+
+    #[test]
+    fn without_a_screen_the_popover_is_just_centred_under_the_icon() {
+        assert_eq!(
+            popover_position((5.0, 0.0, 20.0, 24.0), (340.0, 400.0), None, 6.0),
+            (-155.0, 30.0)
+        );
+        assert_eq!(
+            popover_position((500.0, 900.0, 20.0, 24.0), (340.0, 400.0), None, 6.0),
+            (340.0, 930.0)
+        );
+    }
+
+    #[test]
+    fn the_popover_handles_screens_smaller_than_itself() {
+        // Narrower than the popover: pinned to the left gap rather than
+        // panicking on an inverted clamp range.
+        let narrow = Some((0.0, 0.0, 300.0, 800.0));
+        assert_eq!(
+            popover_position((140.0, 0.0, 20.0, 24.0), (340.0, 400.0), narrow, 6.0),
+            (6.0, 30.0)
+        );
+        // Too short to fit above or below: kept at the top of the screen.
+        let short = Some((0.0, 0.0, 1000.0, 300.0));
+        assert_eq!(
+            popover_position((500.0, 0.0, 20.0, 24.0), (340.0, 400.0), short, 6.0).1,
+            0.0
+        );
+        // Exactly fits below: stays below.
+        let exact = Some((0.0, 0.0, 1000.0, 430.0));
+        assert_eq!(
+            popover_position((500.0, 0.0, 20.0, 24.0), (340.0, 400.0), exact, 6.0).1,
+            30.0
+        );
+    }
+
+    #[test]
+    fn a_summary_of_an_unreadable_repo_is_all_defaults() {
+        let s = RepoSummary::new("/x".into(), "x".into(), None, true);
+        assert_eq!(
+            s,
+            RepoSummary {
+                path: "/x".into(),
+                name: "x".into(),
+                readable: false,
+                branch: None,
+                detached: false,
+                has_upstream: false,
+                upstream_gone: false,
+                merged: false,
+                ahead: 0,
+                behind: 0,
+                changes: 0,
+                open: true,
+            }
+        );
+        let gone = RepoLine {
+            branch: None,
+            detached: true,
+            upstream_gone: true,
+            merged: true,
+            behind: 7,
+            ..plain_line()
+        };
+        let s = RepoSummary::new("/g".into(), "g".into(), Some(&gone), false);
+        assert!(s.readable && s.detached && s.upstream_gone && s.merged && !s.open);
+        assert_eq!((s.branch, s.behind), (None, 7));
+    }
+
+    #[test]
+    fn summaries_serialise_in_camel_case_for_the_popover() {
+        let s = RepoSummary::new("/r".into(), "r".into(), Some(&plain_line()), false);
+        let v = serde_json::to_value(&s).unwrap();
+        for key in ["hasUpstream", "upstreamGone", "readable", "changes", "open"] {
+            assert!(v.get(key).is_some(), "{key} missing from {v}");
+        }
+        assert!(v.get("has_upstream").is_none());
+    }
+
+    #[test]
+    fn the_active_repo_parses_from_the_frontend() {
+        let a: ActiveRepo = serde_json::from_str(
+            r#"{"path":"/x","name":"x","branch":null,"upstream":"origin/main","ahead":1,"behind":2}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            a,
+            ActiveRepo {
+                path: "/x".into(),
+                name: "x".into(),
+                branch: None,
+                upstream: Some("origin/main".into()),
+                ahead: 1,
+                behind: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn reads_an_empty_repo_and_a_detached_head() {
+        let (_tmp, path) = init_repo();
+        let empty = repo_line(&path).unwrap();
+        assert_eq!(empty.changes, 0);
+        assert!(!empty.detached && !empty.has_upstream && !empty.upstream_gone);
+        assert_eq!(empty.branch, None);
+        assert_eq!(line_label("e", Some(&empty)), "e — no commits yet");
+
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "1\n", "one");
+        commit_file(&repo, "a.txt", "2\n", "two");
+        repo.set_head_detached(git2::Oid::from_str(&first).unwrap())
+            .unwrap();
+        let line = repo_line(&path).unwrap();
+        assert!(line.detached);
+        assert_eq!(line.branch, None);
+        assert_eq!(line_label("r", Some(&line)), "r — detached   1 changed");
+        // HEAD moved but the working tree didn't: a.txt differs from it.
+        assert_eq!(line.changes, 1);
+    }
+
+    #[test]
+    fn untracked_folders_count_once() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "1\n", "one");
+        for f in ["new/a", "new/b", "new/deep/c"] {
+            write_file(Path::new(&path), f, "x\n");
+        }
+        write_file(Path::new(&path), "loose.txt", "x\n");
+        assert_eq!(repo_line(&path).unwrap().changes, 2);
+    }
+
+    #[test]
+    fn reads_push_and_pull_counts_against_the_remote_branch() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let base = commit_file(&repo, "a.txt", "1\n", "base");
+        let branch = repo.head().unwrap().shorthand().unwrap().to_string();
+        // A remote-tracking branch one commit ahead of the base, and a local
+        // branch one commit ahead the other way.
+        let base_commit = repo
+            .find_commit(git2::Oid::from_str(&base).unwrap())
+            .unwrap();
+        let tree = base_commit.tree().unwrap();
+        let sig = crate::git::test_support::sig();
+        let theirs = repo
+            .commit(None, &sig, &sig, "theirs", &tree, &[&base_commit])
+            .unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.reference(
+            &format!("refs/remotes/origin/{branch}"),
+            theirs,
+            true,
+            "test",
+        )
+        .unwrap();
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str(&format!("branch.{branch}.remote"), "origin")
+            .unwrap();
+        cfg.set_str(
+            &format!("branch.{branch}.merge"),
+            &format!("refs/heads/{branch}"),
+        )
+        .unwrap();
+        commit_file(&repo, "b.txt", "2\n", "ours");
+        commit_file(&repo, "c.txt", "3\n", "ours again");
+
+        let line = repo_line(&path).unwrap();
+        assert!(line.has_upstream);
+        assert!(!line.upstream_gone);
+        assert_eq!((line.ahead, line.behind), (2, 1));
+        assert_eq!(
+            line_label("r", Some(&line)),
+            format!("r — {branch}   ↑2 ↓1")
+        );
     }
 }

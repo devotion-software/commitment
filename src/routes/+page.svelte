@@ -582,6 +582,18 @@
       else void remoteAction('push');
     },
     'merge-branch': () => branchAction('merge'),
+    'rebase-onto': async () => {
+      const repo = activeRepo();
+      if (!repo || showHome) return;
+      if (repo.view !== 'branches') {
+        // From anywhere else: onto main, in Branches (where the dialog lives).
+        void repo.setView('branches');
+        await tick();
+        branchAction('rebase-base');
+        return;
+      }
+      branchAction('rebase');
+    },
     'stash-to-branch': () => {
       const repo = activeRepo();
       if (repo && !showHome && repo.view === 'stashes') repo.stashBranchRequest++;
@@ -602,7 +614,13 @@
       branchAction('clean-up');
     },
     'force-push': () => void remoteAction('force-push'),
-    pull: () => void remoteAction('pull'),
+    pull: () => {
+      if ((showHome && homePage === 'repos') || !tabs.active) {
+        projectsHome?.pullSelected();
+        return;
+      }
+      void remoteAction('pull');
+    },
     'clone-repo': () => (cloneOpen = true),
     'fetch-all-repos': () => {
       if (showHome || !tabs.active) projectsHome?.fetchAll();
@@ -779,7 +797,9 @@
 
   /** Hand a commit action to the History view (it acts on the selected
    *  commit); only while History is showing. */
-  function branchAction(kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up') {
+  function branchAction(
+    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up' | 'rebase' | 'rebase-base',
+  ) {
     const repo = activeRepo();
     if (!repo || showHome) return;
     if (repo.view !== 'branches') {
@@ -848,7 +868,7 @@
     // needs a word here.
     try {
       if (kind === 'force-push') {
-        forcePush = { path: repo.path, branch, remote };
+        repo.requestForcePush();
       } else if (kind === 'push') {
         await repo.push(remote);
         toast.addToast(`Pushed ${branch} to ${remote}.`, 'success', 2500);
@@ -870,6 +890,16 @@
       // Already surfaced via repo.error.
     }
   }
+
+  // Force push asked for from a button or a toast: confirm it here.
+  $effect(() => {
+    const repo = activeRepo();
+    const pending = repo?.forcePushPending;
+    if (repo && pending) {
+      forcePush = { path: repo.path, ...pending };
+      repo.forcePushPending = null;
+    }
+  });
 
   async function confirmForcePush() {
     const target = forcePush;

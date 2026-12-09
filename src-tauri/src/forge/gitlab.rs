@@ -280,6 +280,7 @@ pub fn parse_discussions(v: &Value) -> Vec<super::ReviewThread> {
                 comments: notes
                     .iter()
                     .map(|n| ReviewComment {
+                        system: n.get("system").and_then(Value::as_bool).unwrap_or(false),
                         id: n
                             .get("id")
                             .and_then(Value::as_u64)
@@ -415,6 +416,36 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
 
 #[async_trait]
 impl ForgeProvider for GitlabProvider {
+    async fn fetch_image(&self, url: &str) -> Result<super::FetchedImage, CommitmentError> {
+        let web = self.api_base.trim_end_matches("/api/v4");
+        let client = http_client()?;
+        // Uploads are written relative to the project ("/uploads/<secret>/<file>")
+        // and private projects only hand them over through the API.
+        if let Some(rest) = url.strip_prefix("/uploads/") {
+            if let Some((secret, file)) = rest.split_once('/') {
+                let api = self.project_url(&format!("/uploads/{secret}/{file}"));
+                if let Ok(img) = super::download_image(self.auth(client.get(&api))).await {
+                    return Ok(img);
+                }
+            }
+            let project = self.project.replace("%2F", "/");
+            let page = format!("{web}/{project}{url}");
+            return super::download_image(self.auth(client.get(&page))).await;
+        }
+        if url.starts_with('/') {
+            return super::download_image(self.auth(client.get(format!("{web}{url}")))).await;
+        }
+        if url.starts_with(&format!("{web}/")) {
+            return super::download_image(self.auth(client.get(url))).await;
+        }
+        if !url.starts_with("https://") {
+            return Err(CommitmentError::Refused(format!(
+                "Can't load the image at {url}."
+            )));
+        }
+        super::download_image(client.get(url)).await
+    }
+
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
         let client = http_client()?;
         let url = self.project_url("/merge_requests?state=opened&per_page=50");
@@ -716,6 +747,7 @@ impl ForgeProvider for GitlabProvider {
                 arr.iter()
                     .filter(|n| !n.get("system").and_then(Value::as_bool).unwrap_or(false))
                     .map(|n| ReviewComment {
+                        system: n.get("system").and_then(Value::as_bool).unwrap_or(false),
                         id: n
                             .get("id")
                             .and_then(Value::as_u64)

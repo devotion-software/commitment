@@ -462,4 +462,245 @@ mod tests {
         mgr.unwatch("/definitely/not/watched");
         assert_eq!(mgr.len(), 0);
     }
+    #[test]
+    fn git_bookkeeping_doesnt_count_but_state_does() {
+        let root = Path::new("/r");
+        let none = GitDirs::default();
+        let c = |p: &str| classify(root, &none, Path::new(p), |_: &Path| false);
+        // The .git folder itself: nothing to say what changed in it.
+        assert_eq!(c("/r/.git"), Change::None);
+        for p in [
+            "/r/.git/COMMIT_EDITMSG",
+            "/r/.git/hooks/pre-commit",
+            "/r/.git/info/exclude",
+            "/r/.git/description",
+            "/r/.git/gc.log",
+            "/r/.git/logs/refs/heads/main",
+            "/r/.git/logs/refs/remotes/origin/main",
+            "/r/.git/config.lock",
+            "/r/.git/HEAD.lock",
+            "/r/.git/rebase-merge/done.lock",
+        ] {
+            assert_eq!(c(p), Change::None, "{p}");
+        }
+        for p in [
+            "/r/.git/config",
+            "/r/.git/FETCH_HEAD",
+            "/r/.git/ORIG_HEAD",
+            "/r/.git/refs/stash",
+            "/r/.git/refs/tags/v1",
+            "/r/.git/refs/remotes/origin/main",
+            "/r/.git/rebase-merge/done",
+            "/r/.git/CHERRY_PICK_HEAD",
+            "/r/.git/BISECT_LOG",
+        ] {
+            assert_eq!(c(p), Change::Refs, "{p}");
+        }
+        // A working-tree file whose name merely looks like git's.
+        assert_eq!(c("/r/src/.git-keep"), Change::Files);
+        assert_eq!(c("/r/docs/index"), Change::Files);
+        assert_eq!(c("/r/build.lock"), Change::Files);
+    }
+
+    #[test]
+    fn the_ignore_check_sees_paths_relative_to_the_root_and_only_for_the_tree() {
+        let root = Path::new("/r");
+        let none = GitDirs::default();
+        let mut asked = Vec::new();
+        let mut ignored = |rel: &Path| {
+            asked.push(rel.to_path_buf());
+            rel.starts_with("node_modules")
+        };
+        assert_eq!(
+            classify(
+                root,
+                &none,
+                Path::new("/r/node_modules/x/y.js"),
+                &mut ignored
+            ),
+            Change::None
+        );
+        assert_eq!(
+            classify(root, &none, Path::new("/r/src/a.rs"), &mut ignored),
+            Change::Files
+        );
+        // Git's own files, the root and paths elsewhere never ask.
+        classify(root, &none, Path::new("/r/.git/HEAD"), &mut ignored);
+        classify(root, &none, Path::new("/r"), &mut ignored);
+        classify(root, &none, Path::new("/other/a"), &mut ignored);
+        assert_eq!(
+            asked,
+            vec![
+                PathBuf::from("node_modules/x/y.js"),
+                PathBuf::from("src/a.rs")
+            ]
+        );
+    }
+
+    #[test]
+    fn only_branches_tags_stash_and_config_of_a_shared_git_folder_count() {
+        let root = Path::new("/wt");
+        let dirs = GitDirs {
+            git_dir: Some(PathBuf::from("/main/.git/worktrees/wt")),
+            common_dir: Some(PathBuf::from("/main/.git")),
+        };
+        let c = |p: &str| classify(root, &dirs, Path::new(p), |_: &Path| true);
+        assert_eq!(c("/main/.git/config"), Change::Refs);
+        assert_eq!(c("/main/.git/refs/tags/v1"), Change::Refs);
+        assert_eq!(c("/main/.git/refs/stash"), Change::Refs);
+        assert_eq!(c("/main/.git/refs/heads/main.lock"), Change::None);
+        assert_eq!(c("/main/.git/config.lock"), Change::None);
+        assert_eq!(c("/main/.git/logs/HEAD"), Change::None);
+        assert_eq!(c("/main/.git/logs/refs/heads/main"), Change::None);
+        assert_eq!(c("/main/.git/FETCH_HEAD"), Change::None);
+        assert_eq!(c("/main/.git/MERGE_HEAD"), Change::None);
+        assert_eq!(c("/main/.git"), Change::None);
+        assert_eq!(c("/main/src/a.rs"), Change::None);
+        // Its own git folder isn't subject to the ignore rules.
+        assert_eq!(c("/main/.git/worktrees/wt/index"), Change::Files);
+        assert_eq!(c("/main/.git/worktrees/wt/rebase-merge/done"), Change::Refs);
+        assert_eq!(c("/main/.git/worktrees/wt"), Change::None);
+        // The working tree still goes through them.
+        assert_eq!(c("/wt/src/a.rs"), Change::None);
+    }
+
+    #[test]
+    fn classifies_a_lone_submodules_git_folder() {
+        let root = Path::new("/parent/sub");
+        let dirs = GitDirs {
+            git_dir: Some(PathBuf::from("/parent/.git/modules/sub")),
+            common_dir: None,
+        };
+        assert_eq!(dirs.watched(), Some(Path::new("/parent/.git/modules/sub")));
+        let c = |p: &str| classify(root, &dirs, Path::new(p), |_: &Path| false);
+        assert_eq!(c("/parent/.git/modules/sub/index"), Change::Files);
+        assert_eq!(c("/parent/.git/modules/sub/HEAD"), Change::Refs);
+        assert_eq!(c("/parent/.git/modules/sub/objects/ab/cd"), Change::None);
+        assert_eq!(c("/parent/.git/modules/sub/logs/refs/stash"), Change::Refs);
+        assert_eq!(c("/parent/.git/index"), Change::None);
+        assert_eq!(c("/parent/sub/file.txt"), Change::Files);
+    }
+
+    #[test]
+    fn a_worktree_watches_the_shared_folder() {
+        let dirs = GitDirs {
+            git_dir: Some(PathBuf::from("/main/.git/worktrees/wt")),
+            common_dir: Some(PathBuf::from("/main/.git")),
+        };
+        assert_eq!(dirs.watched(), Some(Path::new("/main/.git")));
+        assert_eq!(GitDirs::default().watched(), None);
+    }
+
+    #[test]
+    fn finds_a_separate_git_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let git_dir = dir.path().join("store.git");
+        let work = dir.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let mut opts = git2::RepositoryInitOptions::new();
+        opts.workdir_path(&work).no_dotgit_dir(true);
+        git2::Repository::init_opts(&git_dir, &opts).unwrap();
+
+        let root = std::fs::canonicalize(&work).unwrap();
+        let repo = git2::Repository::open(&root).unwrap();
+        let dirs = GitDirs::of(&repo, &root);
+        let canon_git = std::fs::canonicalize(&git_dir).unwrap();
+        assert_eq!(dirs.git_dir.as_deref(), Some(canon_git.as_path()));
+        // No `commondir`: nothing shared beyond it.
+        assert_eq!(dirs.common_dir, None);
+        assert_eq!(dirs.watched(), Some(canon_git.as_path()));
+        // And its files classify as git files, not working-tree ones.
+        assert_eq!(
+            classify(&root, &dirs, &canon_git.join("HEAD"), |_: &Path| false),
+            Change::Refs
+        );
+    }
+
+    #[test]
+    fn a_linked_worktree_watches_the_main_git_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        let repo = git2::Repository::init(&main).unwrap();
+        crate::git::test_support::commit_file(&repo, "a.txt", "a\n", "init");
+        let wt_path = dir.path().join("wt");
+        repo.worktree("wt", &wt_path, None).unwrap();
+        let wt_root = std::fs::canonicalize(&wt_path).unwrap();
+        let wt = git2::Repository::open(&wt_root).unwrap();
+        let dirs = GitDirs::of(&wt, &wt_root);
+        let main_git = std::fs::canonicalize(main.join(".git")).unwrap();
+        assert_eq!(dirs.watched(), Some(main_git.as_path()));
+        // A branch made from the main checkout reaches the worktree...
+        assert_eq!(
+            classify(
+                &wt_root,
+                &dirs,
+                &main_git.join("refs/heads/topic"),
+                |_: &Path| false
+            ),
+            Change::Refs
+        );
+        // ...its own staging does too, the main checkout's doesn't.
+        let own = dirs.git_dir.clone().unwrap();
+        assert_eq!(
+            classify(&wt_root, &dirs, &own.join("index"), |_: &Path| false),
+            Change::Files
+        );
+        assert_eq!(
+            classify(&wt_root, &dirs, &main_git.join("index"), |_: &Path| false),
+            Change::None
+        );
+    }
+
+    #[test]
+    fn is_tracked_without_an_index_says_yes_and_ignores_folders() {
+        assert!(is_tracked(None, Path::new("anything")));
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        crate::git::test_support::commit_file(&repo, "sub/dir/f.txt", "x\n", "c");
+        let index = repo.index().unwrap();
+        assert!(is_tracked(Some(&index), Path::new("sub/dir/f.txt")));
+        // Windows-style separators are normalised.
+        assert!(is_tracked(Some(&index), Path::new("sub\\dir\\f.txt")));
+        // A folder isn't an index entry.
+        assert!(!is_tracked(Some(&index), Path::new("sub/dir")));
+        assert!(!is_tracked(Some(&index), Path::new("sub/dir/g.txt")));
+    }
+
+    #[test]
+    fn failures_are_found_by_any_spelling_of_the_path_and_cleared_by_unwatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = std::fs::canonicalize(dir.path()).unwrap();
+        // A spelling with a `.` in it, so it differs from the canonical one.
+        let spelled = dir.path().join(".").to_string_lossy().into_owned();
+        let mgr = WatcherManager::new();
+        assert_eq!(mgr.failure(&spelled), None);
+        mgr.failed
+            .lock()
+            .unwrap()
+            .insert(canonical.clone(), "too many files".into());
+        assert_eq!(mgr.failure(&spelled).as_deref(), Some("too many files"));
+        assert_eq!(
+            mgr.failure(canonical.to_str().unwrap()).as_deref(),
+            Some("too many files")
+        );
+        mgr.unwatch(&spelled);
+        assert_eq!(mgr.failure(&spelled), None);
+    }
+
+    #[test]
+    fn a_vanished_folder_is_still_unwatched_by_its_recorded_path() {
+        let mgr = WatcherManager::new();
+        let gone = PathBuf::from("/definitely/not/here");
+        mgr.failed
+            .lock()
+            .unwrap()
+            .insert(gone.clone(), "deleted".into());
+        // Can't be canonicalised, so it's looked up as given.
+        assert_eq!(
+            mgr.failure("/definitely/not/here").as_deref(),
+            Some("deleted")
+        );
+        mgr.unwatch("/definitely/not/here");
+        assert!(mgr.failed.lock().unwrap().is_empty());
+    }
 }
