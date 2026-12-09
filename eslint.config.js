@@ -35,7 +35,13 @@ export default [
     languageOptions: {
       parser: tsParser,
       parserOptions: { project: './tsconfig.json' },
-      globals: { ...globals.browser, ...vitestGlobals, ...svelte5Runes },
+      globals: {
+        ...globals.browser,
+        ...vitestGlobals,
+        ...svelte5Runes,
+        // Injected by Vite's `define` (vite.config.ts).
+        __APP_VERSION__: 'readonly',
+      },
     },
     plugins: { '@typescript-eslint': ts },
     rules: {
