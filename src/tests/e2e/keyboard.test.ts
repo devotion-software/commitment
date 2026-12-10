@@ -477,6 +477,13 @@ describe('changes view keys', () => {
     expect(repo.changesCommit).toBe('7be03f1bbbb');
     expect(selectCommit).toHaveBeenCalledWith('7be03f1bbbb');
     expect(rows[1]).toHaveAttribute('aria-selected', 'true');
+    expect(usePanels().details).toBe(true);
+    // Clicking it again closes the panel; once more opens it.
+    await fireEvent.click(rows[1]);
+    expect(usePanels().details).toBe(false);
+    expect(rows[1]).toHaveAttribute('aria-selected', 'true');
+    await fireEvent.click(rows[1]);
+    expect(usePanels().details).toBe(true);
     // ↑ shows the one above.
     await fireEvent.keyDown(rows[1], { key: 'ArrowUp' });
     await tick();

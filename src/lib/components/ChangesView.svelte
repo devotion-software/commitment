@@ -864,6 +864,17 @@
     enterCommits(i);
     panels.setDetails(true);
   }
+  /** A click: the commit in the right panel, or, when it's already there,
+   *  the panel closed. */
+  function clickCommit(i: number) {
+    const c = repo.unpushed[i];
+    if (c && panels.details && repo.changesCommit === c.oid && !repo.selection) {
+      commitCursor = i;
+      panels.setDetails(false);
+      return;
+    }
+    openCommit(i);
+  }
   /** ⇧⏎: the commit in History. */
   async function commitInHistory(i: number) {
     const c = repo.unpushed[i];
@@ -1265,8 +1276,8 @@
                     aria-selected={commitCursor === i}
                     data-nav-index={i}
                     tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
-                    title="{c.summary} — see its files (⇧⏎ opens it in History)"
-                    onclick={() => openCommit(i)}
+                    title="{c.summary} — see its files (again to close them; ⇧⏎ opens it in History)"
+                    onclick={() => clickCommit(i)}
                   >
                     <span class="summary">{c.summary}</span>
                     <span class="sha mono">{c.shortOid}</span>
