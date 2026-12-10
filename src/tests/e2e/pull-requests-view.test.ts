@@ -92,6 +92,7 @@ vi.mock('$lib/commands/credentials', () => ({
 import PullRequestsView from '$lib/components/PullRequestsView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { __resetPanelsStore } from '$lib/stores/panels.svelte';
+import * as forgeCmd from '$lib/commands/forge';
 
 function pr(over: Partial<PullRequest> & { number: number }): PullRequest {
   return {
@@ -312,5 +313,24 @@ describe('PullRequestsView', () => {
     expect(checkoutPr).toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledWith('origin');
     expect(await screen.findByRole('dialog', { name: /onto origin\/main/ })).toBeInTheDocument();
+  });
+
+  it('shows a thread’s comments once, though the comment list has them again (GitLab)', async () => {
+    // GitLab's notes list holds the thread's note too, with no file or line.
+    vi.mocked(forgeCmd.getPrComments).mockResolvedValueOnce([
+      { id: '9', author: 'tom', body: 'Rename this', path: null, line: null, createdAt: '' },
+      {
+        id: '10',
+        author: 'mei',
+        body: 'Looks good overall',
+        path: null,
+        line: null,
+        createdAt: '',
+      },
+    ] as never);
+    setup();
+    const panel = await screen.findByRole('complementary', { name: 'Pull request details' });
+    await waitFor(() => expect(within(panel).getByText('Looks good overall')).toBeTruthy());
+    expect(within(panel).getAllByText('Rename this')).toHaveLength(1);
   });
 });

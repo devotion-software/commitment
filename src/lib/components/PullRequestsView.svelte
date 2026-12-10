@@ -254,11 +254,14 @@
   const threads = $derived(details?.threadsSupported ? details.threads : []);
   const openThreads = $derived(threads.filter((t) => !t.resolved));
   const doneThreads = $derived(threads.filter((t) => t.resolved));
+  /** The comments the threads show: GitLab's notes list has every one of
+   *  them again, with no file or line to tell them apart. */
+  const inThreads = $derived(new Set(threads.flatMap((t) => t.comments.map((c) => c.id))));
   /** Comments not attached to a thread (with thread support), or all of them. */
   const generalComments = $derived(
     loaded
       ? details?.threadsSupported
-        ? repo.prComments.filter((c) => !c.path)
+        ? repo.prComments.filter((c) => !c.path && !inThreads.has(c.id))
         : repo.prComments
       : [],
   );
