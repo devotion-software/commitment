@@ -1164,6 +1164,9 @@
     color: var(--color-danger);
   }
   .description {
+    /* .detail-scroll is a flex column: without this, a clamped (overflow:
+     * hidden) description is squashed to a sliver when the panel is full. */
+    flex-shrink: 0;
     margin: 0 20px;
     padding: 10px 12px;
     border: 1px solid var(--color-border);
