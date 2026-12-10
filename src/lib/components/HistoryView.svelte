@@ -30,6 +30,7 @@
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, forgeFromUrl, plural, remoteLabel, statusWord } from '$lib/util/wording';
   import { fullTime, historyTime } from '$lib/util/time';
+  import { tooltip } from '$lib/actions/tooltip';
   import { onMount, tick, untrack } from 'svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
@@ -760,7 +761,7 @@
                       >
                     </span>
                     <span class="author" title={commit.authorEmail}>{commit.author}</span>
-                    <span class="when" title={fullTime(commit.timestamp)}
+                    <span class="when" use:tooltip={fullTime(commit.timestamp)}
                       >{historyTime(commit.timestamp)}</span
                     >
                   </button>
