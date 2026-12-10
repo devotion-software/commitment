@@ -238,6 +238,18 @@ export class RepoStore {
     merged: null,
     closed: null,
   });
+  /** Where the next page of each starts (null: no more). */
+  prOtherNext = $state<Record<'merged' | 'closed', string | null>>({
+    merged: null,
+    closed: null,
+  });
+  /** The search each was loaded for. */
+  prOtherQuery = $state<Record<'merged' | 'closed', string>>({ merged: '', closed: '' });
+  prOtherMoreLoading = $state<Record<'merged' | 'closed', boolean>>({
+    merged: false,
+    closed: false,
+  });
+  #prOtherToken: Record<'merged' | 'closed', number> = { merged: 0, closed: 0 };
   /** Checks and size per row, fetched in the background after the list. */
   prRowInfo = $state<Record<number, { ci: CiStatus | null; details: PrDetails | null }>>({});
   /** A pull request to select once the Pull requests view has it (set when
@@ -1523,6 +1535,11 @@ export class RepoStore {
       // Rows keep their last checks and size while fresh ones load.
       this.prSyncedAt = Math.floor(Date.now() / 1000);
       this.prOther = { merged: null, closed: null };
+      this.prOtherNext = { merged: null, closed: null };
+      this.#prOtherToken = {
+        merged: this.#prOtherToken.merged + 1,
+        closed: this.#prOtherToken.closed + 1,
+      };
     } catch (e) {
       const code = (e as AppError | null)?.code;
       if (code === 'NO_ACCOUNT' || code === 'NO_TOKEN') {
@@ -1553,14 +1570,54 @@ export class RepoStore {
     await this.selectPr(fresh);
   }
 
-  /** Merged or closed PRs (fetched once per sync). */
-  async loadPrState(state: 'merged' | 'closed'): Promise<void> {
-    if (this.prOther[state]) return;
+  /** Merged or closed PRs: the first page (fetched once per sync and
+   *  search), searched on the forge when `query` isn't empty. Null while a
+   *  new search loads. */
+  async loadPrState(state: 'merged' | 'closed', query = ''): Promise<void> {
+    query = query.trim();
+    if (this.prOther[state] && this.prOtherQuery[state] === query) return;
+    const token = ++this.#prOtherToken[state];
+    this.prOtherQuery = { ...this.prOtherQuery, [state]: query };
+    this.prOther = { ...this.prOther, [state]: null };
+    this.prOtherNext = { ...this.prOtherNext, [state]: null };
     try {
-      this.prOther = { ...this.prOther, [state]: await forge.listPullRequests(this.path, state) };
+      const page = await forge.listPullRequestPage(this.path, state, query);
+      if (token !== this.#prOtherToken[state]) return;
+      this.prOther = { ...this.prOther, [state]: page.items };
+      this.prOtherNext = { ...this.prOtherNext, [state]: page.next };
     } catch (e) {
+      if (token !== this.#prOtherToken[state]) return;
       this.error = errorMessage(e);
       this.prOther = { ...this.prOther, [state]: [] };
+    }
+  }
+
+  /** The next page of merged or closed PRs, added to the list. */
+  async loadMorePrs(state: 'merged' | 'closed'): Promise<void> {
+    const cursor = this.prOtherNext[state];
+    const have = this.prOther[state];
+    if (!cursor || !have || this.prOtherMoreLoading[state]) return;
+    const token = this.#prOtherToken[state];
+    this.prOtherMoreLoading = { ...this.prOtherMoreLoading, [state]: true };
+    try {
+      const page = await forge.listPullRequestPage(
+        this.path,
+        state,
+        this.prOtherQuery[state],
+        cursor,
+      );
+      if (token !== this.#prOtherToken[state]) return;
+      const seen = new Set(have.map((p) => p.number));
+      this.prOther = {
+        ...this.prOther,
+        [state]: [...have, ...page.items.filter((p) => !seen.has(p.number))],
+      };
+      this.prOtherNext = { ...this.prOtherNext, [state]: page.next };
+    } catch (e) {
+      if (token === this.#prOtherToken[state]) this.error = errorMessage(e);
+    } finally {
+      if (token === this.#prOtherToken[state])
+        this.prOtherMoreLoading = { ...this.prOtherMoreLoading, [state]: false };
     }
   }
 

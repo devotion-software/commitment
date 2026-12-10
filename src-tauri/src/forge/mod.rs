@@ -46,6 +46,37 @@ pub struct PullRequest {
     pub has_conflicts: Option<bool>,
 }
 
+/// Pull requests per page of a merged / closed list.
+pub const PR_PAGE_SIZE: usize = 50;
+
+/// One page of pull requests, and where the next one starts (none: no more).
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestPage {
+    pub items: Vec<PullRequest>,
+    pub next: Option<String>,
+}
+
+/// The next page number for a forge that pages by number: a full page
+/// suggests there are more.
+pub fn next_page_number(got: usize, page: usize) -> Option<String> {
+    (got >= PR_PAGE_SIZE).then(|| (page + 1).to_string())
+}
+
+/// Whether `pr` matches a search typed in the list (title, number, author or
+/// branch), for forges searched here rather than on the server.
+pub fn pr_matches(pr: &PullRequest, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    let q = q.trim_start_matches('#');
+    pr.title.to_lowercase().contains(q)
+        || pr.number.to_string() == q
+        || pr.author.to_lowercase().contains(q)
+        || pr.source_branch.to_lowercase().contains(q)
+}
+
 /// One reviewer's latest verdict on a PR.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -242,6 +273,26 @@ pub trait ForgeProvider: Send + Sync {
         } else {
             Ok(Vec::new())
         }
+    }
+    /// One page of pull requests in a state, most recently updated first,
+    /// matching `query` when it isn't empty; `cursor` is the previous page's
+    /// `next`. Forges that can't page or search get one page, searched here.
+    async fn list_pull_request_page(
+        &self,
+        state: &str,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<PullRequestPage, CommitmentError> {
+        if cursor.is_some() {
+            return Ok(PullRequestPage::default());
+        }
+        let items = self
+            .list_pull_requests_in(state)
+            .await?
+            .into_iter()
+            .filter(|p| pr_matches(p, query))
+            .collect();
+        Ok(PullRequestPage { items, next: None })
     }
     /// Size, review threads, merge rules and deployments for one PR.
     async fn pr_details(&self, _number: u64) -> Result<PrDetails, CommitmentError> {
@@ -952,6 +1003,58 @@ mod tests {
         for e in refusals {
             assert!(matches!(e, CommitmentError::Refused(_)), "{e}");
         }
+    }
+
+    #[tokio::test]
+    async fn default_page_is_one_page_searched_here() {
+        let page = Minimal
+            .list_pull_request_page("open", "", None)
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.next, None);
+        let none = Minimal
+            .list_pull_request_page("open", "zzz", None)
+            .await
+            .unwrap();
+        assert!(none.items.is_empty());
+        let after = Minimal
+            .list_pull_request_page("open", "", Some("2"))
+            .await
+            .unwrap();
+        assert!(after.items.is_empty());
+    }
+
+    #[test]
+    fn a_full_page_has_a_next_one() {
+        assert_eq!(next_page_number(PR_PAGE_SIZE, 1).as_deref(), Some("2"));
+        assert_eq!(next_page_number(PR_PAGE_SIZE - 1, 1), None);
+    }
+
+    #[test]
+    fn a_search_matches_title_number_author_or_branch() {
+        let pr = PullRequest {
+            number: 42,
+            title: "Fix the Login page".into(),
+            state: "merged".into(),
+            author: "octocat".into(),
+            source_branch: "fix/login".into(),
+            target_branch: "main".into(),
+            web_url: String::new(),
+            draft: false,
+            body: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            labels: vec![],
+            requested_reviewers: vec![],
+            comment_count: None,
+            has_conflicts: None,
+        };
+        for q in ["", "login", "LOGIN", "#42", "42", "octo", "fix/"] {
+            assert!(pr_matches(&pr, q), "{q}");
+        }
+        assert!(!pr_matches(&pr, "4"));
+        assert!(!pr_matches(&pr, "signup"));
     }
 
     #[tokio::test]

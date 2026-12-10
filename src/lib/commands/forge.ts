@@ -21,6 +21,23 @@ export function listPullRequests(path: string, state: PrState = 'open'): Promise
   return invoke<PullRequest[]>('list_pull_requests', { path, state });
 }
 
+/** One page of pull requests, and where the next starts (null: no more). */
+export interface PullRequestPage {
+  items: PullRequest[];
+  next: string | null;
+}
+
+/** One page of merged or closed pull requests, maybe searched on the forge;
+ *  `cursor` is the previous page's `next`. */
+export function listPullRequestPage(
+  path: string,
+  state: PrState,
+  query = '',
+  cursor: string | null = null,
+): Promise<PullRequestPage> {
+  return invoke<PullRequestPage>('list_pull_request_page', { path, state, query, cursor });
+}
+
 /** An image from a pull request's comments, as a `data:` URL (signed in where
  *  the forge needs it). */
 export function fetchForgeImage(path: string, url: string): Promise<{ dataUrl: string }> {

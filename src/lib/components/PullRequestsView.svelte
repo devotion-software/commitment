@@ -102,12 +102,43 @@
 
   // ── Chips and groups ───────────────────────────────────────────────────────
   let chip = $state<PrState>('open');
+  /** The search box: open pull requests are filtered here; merged and
+   *  closed ones are searched on the forge (all of them, not just the pages
+   *  loaded), a moment after typing stops. */
+  let query = $state('');
+  const SEARCH_DELAY_MS = 300;
   function choose(state: PrState) {
     chip = state;
-    if (state !== 'open') void repo.loadPrState(state);
+    if (state !== 'open') void repo.loadPrState(state, query);
   }
-  const prs = $derived(chip === 'open' ? repo.pullRequests : (repo.prOther[chip] ?? []));
+  $effect(() => {
+    const q = query;
+    const state = chip;
+    if (state === 'open') return;
+    if (untrack(() => repo.prOther[state] !== null && repo.prOtherQuery[state] === q.trim()))
+      return;
+    const timer = setTimeout(() => void repo.loadPrState(state, q), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+  /** Whether an open pull request matches the search. */
+  function matches(pr: PullRequest, q: string): boolean {
+    const t = q.trim().toLowerCase().replace(/^#/, '');
+    if (!t) return true;
+    return (
+      pr.title.toLowerCase().includes(t) ||
+      String(pr.number) === t ||
+      pr.author.toLowerCase().includes(t) ||
+      pr.sourceBranch.toLowerCase().includes(t)
+    );
+  }
+  const prs = $derived(
+    chip === 'open'
+      ? repo.pullRequests.filter((p) => matches(p, query))
+      : (repo.prOther[chip] ?? []),
+  );
   const listLoaded = $derived(chip === 'open' ? repo.prLoaded : repo.prOther[chip] !== null);
+  /** More merged / closed ones to load. */
+  const hasMore = $derived(chip !== 'open' && !!repo.prOtherNext[chip]);
   const groups = $derived.by(() => {
     if (chip !== 'open')
       return [{ id: chip, label: chip === 'merged' ? 'Merged' : 'Closed', items: prs }].filter(
@@ -134,7 +165,7 @@
 
   async function refresh() {
     await repo.refreshPullRequests();
-    if (chip !== 'open') void repo.loadPrState(chip);
+    if (chip !== 'open') void repo.loadPrState(chip, query);
   }
 
   // ── Selection ──────────────────────────────────────────────────────────────
@@ -607,11 +638,27 @@
               aria-checked={chip === c.id}
               onclick={() => choose(c.id as PrState)}
               >{c.label}{list && (c.id === 'open' || list.length)
-                ? ` · ${list.length}`
+                ? ` · ${list.length}${c.id !== 'open' && repo.prOtherNext[c.id as 'merged' | 'closed'] ? '+' : ''}`
                 : ''}</button
             >
           {/each}
         </div>
+        <label class="search">
+          <span class="sr-only">Search pull requests</span>
+          <input
+            bind:value={query}
+            placeholder={chip === 'open' ? 'Filter pull requests' : `Search all ${chip}`}
+            autocomplete="off"
+            spellcheck="false"
+            onkeydown={(e) => {
+              if (e.key === 'Escape' && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                query = '';
+              }
+            }}
+          />
+        </label>
         <span class="synced">
           {#if repo.prLoading}
             Syncing with {forge}…
@@ -646,7 +693,11 @@
       {:else if !listLoaded}
         <p class="empty">Loading pull requests…</p>
       {:else if !prs.length}
-        <p class="empty">No {chip} pull requests.</p>
+        <p class="empty">
+          {query.trim()
+            ? `No ${chip} pull requests match “${query.trim()}”.`
+            : `No ${chip} pull requests.`}
+        </p>
       {:else}
         <div
           role="listbox"
@@ -703,6 +754,17 @@
               {/each}
             </section>
           {/each}
+          {#if hasMore && chip !== 'open'}
+            {@const state = chip}
+            <div class="more">
+              <ActionButton
+                size="md"
+                disabled={repo.prOtherMoreLoading[state]}
+                onclick={() => void repo.loadMorePrs(state)}
+                >{repo.prOtherMoreLoading[state] ? 'Loading…' : 'Load more'}</ActionButton
+              >
+            </div>
+          {/if}
         </div>
         <div class="hints">
           <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Pick one</span>
@@ -1127,6 +1189,41 @@
   .chips {
     display: flex;
     gap: var(--spacing-2);
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    width: 200px;
+    height: var(--control-height-sm);
+    padding: 0 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-tertiary);
+  }
+  .search:focus-within {
+    border-color: var(--color-accent-border);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .more {
+    display: flex;
+    justify-content: center;
+    padding: var(--spacing-3) 0;
   }
   .chip {
     display: inline-flex;

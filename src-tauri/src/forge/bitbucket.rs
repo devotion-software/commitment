@@ -12,7 +12,8 @@ use serde_json::Value;
 
 use super::diff::parse_unified_diff;
 use super::{
-    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, ReviewComment,
+    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, PullRequestPage,
+    ReviewComment, PR_PAGE_SIZE,
 };
 use crate::error::CommitmentError;
 use crate::git::dto::FileDiff;
@@ -437,6 +438,28 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
         .map_err(|e| CommitmentError::Network(e.to_string()))
 }
 
+/// Bitbucket Cloud's filter for a search typed in the list: the title, or
+/// the source branch.
+pub fn cloud_search(query: &str) -> String {
+    let q = query.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("title ~ \"{q}\" OR source.branch.name ~ \"{q}\"")
+}
+
+/// A page from Bitbucket Server, with where the next one starts.
+pub fn parse_server_page(v: &Value) -> PullRequestPage {
+    let items = v
+        .get("values")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(parse_server_pull).collect())
+        .unwrap_or_default();
+    let last = v.get("isLastPage").and_then(Value::as_bool).unwrap_or(true);
+    let next = (!last)
+        .then(|| v.get("nextPageStart").and_then(Value::as_u64))
+        .flatten()
+        .map(|n| n.to_string());
+    PullRequestPage { items, next }
+}
+
 #[async_trait]
 impl ForgeProvider for BitbucketProvider {
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
@@ -476,6 +499,49 @@ impl ForgeProvider for BitbucketProvider {
             .and_then(Value::as_array)
             .map(|a| a.iter().map(parse_pull).collect())
             .unwrap_or_default())
+    }
+
+    async fn list_pull_request_page(
+        &self,
+        state: &str,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<PullRequestPage, CommitmentError> {
+        let bb = match state {
+            "merged" => "MERGED",
+            "closed" => "DECLINED",
+            _ => "OPEN",
+        };
+        let query = query.trim();
+        let client = http_client()?;
+        if self.server {
+            let start: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+            let url = self.repo_url(&format!(
+                "/pull-requests?state={bb}&order=NEWEST&limit={PR_PAGE_SIZE}&start={start}"
+            ));
+            let mut req = client.get(url);
+            if !query.is_empty() {
+                req = req.query(&[("filterText", query)]);
+            }
+            let v = get_json(self.auth(req)).await?;
+            return Ok(parse_server_page(&v));
+        }
+        let page: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(1);
+        let url = self.repo_url(&format!(
+            "/pullrequests?state={bb}&sort=-updated_on&pagelen={PR_PAGE_SIZE}&page={page}"
+        ));
+        let mut req = client.get(url);
+        if !query.is_empty() {
+            req = req.query(&[("q", cloud_search(query))]);
+        }
+        let v = get_json(self.auth(req)).await?;
+        let items = v
+            .get("values")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(parse_pull).collect())
+            .unwrap_or_default();
+        let next = v.get("next").is_some().then(|| (page + 1).to_string());
+        Ok(PullRequestPage { items, next })
     }
 
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError> {
@@ -656,6 +722,22 @@ impl ForgeProvider for BitbucketProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cloud_search_matches_title_or_branch_and_escapes_quotes() {
+        assert_eq!(
+            cloud_search(r#"say "hi""#),
+            r#"title ~ "say \"hi\"" OR source.branch.name ~ "say \"hi\"""#
+        );
+    }
+
+    #[test]
+    fn a_server_page_says_where_the_next_starts() {
+        let more = serde_json::json!({ "values": [], "isLastPage": false, "nextPageStart": 50 });
+        assert_eq!(parse_server_page(&more).next.as_deref(), Some("50"));
+        let last = serde_json::json!({ "values": [], "isLastPage": true, "nextPageStart": 50 });
+        assert_eq!(parse_server_page(&last).next, None);
+    }
 
     #[test]
     fn api_base_cloud_and_server() {

@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::diff::file_diff_from_parts;
 use super::{
-    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, ReviewComment,
+    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, PullRequestPage,
+    ReviewComment, PR_PAGE_SIZE,
 };
 use crate::error::CommitmentError;
 use crate::git::dto::{FileDiff, FileStatus};
@@ -472,6 +473,35 @@ impl ForgeProvider for GitlabProvider {
         Ok(v.as_array()
             .map(|a| a.iter().map(parse_mr).collect())
             .unwrap_or_default())
+    }
+
+    async fn list_pull_request_page(
+        &self,
+        state: &str,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<PullRequestPage, CommitmentError> {
+        let gl = match state {
+            "merged" => "merged",
+            "closed" => "closed",
+            _ => "opened",
+        };
+        let page: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(1);
+        let client = http_client()?;
+        let url = self.project_url(&format!(
+            "/merge_requests?state={gl}&order_by=updated_at&per_page={PR_PAGE_SIZE}&page={page}"
+        ));
+        let mut req = client.get(url);
+        if !query.trim().is_empty() {
+            req = req.query(&[("search", query.trim())]);
+        }
+        let v = get_json(self.auth(req)).await?;
+        let items: Vec<PullRequest> = v
+            .as_array()
+            .map(|a| a.iter().map(parse_mr).collect())
+            .unwrap_or_default();
+        let next = super::next_page_number(items.len(), page);
+        Ok(PullRequestPage { items, next })
     }
 
     async fn pr_details(&self, number: u64) -> Result<super::PrDetails, CommitmentError> {

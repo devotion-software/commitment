@@ -215,6 +215,7 @@ pub fn run() {
             // Forge (PR/MR/CI)
             commands::forge::has_forge,
             commands::forge::list_pull_requests,
+            commands::forge::list_pull_request_page,
             commands::forge::get_pr_diff,
             commands::forge::get_ci_status,
             commands::forge::my_pull_requests,

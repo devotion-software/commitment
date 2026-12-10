@@ -8,7 +8,7 @@ use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 use crate::forge::{
     build_provider, detect_provider, parse_slug, CiJob, CiRun, CiStatus, ForgeConfig,
-    ForgeProvider, MergeMethod, PullRequest, ReviewComment,
+    ForgeProvider, MergeMethod, PullRequest, PullRequestPage, ReviewComment,
 };
 use crate::git::dto::FileDiff;
 use crate::git::{remote, RepoRegistry};
@@ -79,6 +79,24 @@ pub async fn list_pull_requests(
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
     let state = state.unwrap_or_else(|| "open".into());
     Ok(provider.list_pull_requests_in(&state).await?)
+}
+
+/// One page of merged / closed pull requests, maybe searched; `cursor` is the
+/// previous page's `next`.
+#[tauri::command]
+pub async fn list_pull_request_page(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    state: String,
+    query: Option<String>,
+    cursor: Option<String>,
+) -> AppResult<PullRequestPage> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    Ok(provider
+        .list_pull_request_page(&state, query.as_deref().unwrap_or(""), cursor.as_deref())
+        .await?)
 }
 
 #[tauri::command]

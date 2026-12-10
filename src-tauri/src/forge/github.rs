@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use super::diff::parse_unified_diff;
 use super::{
-    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, ReviewComment,
+    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, PullRequestPage,
+    ReviewComment, PR_PAGE_SIZE,
 };
 use crate::error::CommitmentError;
 use crate::git::dto::FileDiff;
@@ -245,6 +246,101 @@ pub fn aggregate(checks: &[CiCheck]) -> String {
     } else {
         "success".to_string()
     }
+}
+
+/// The fields of a pull request in a list, for `parse_pull_node`.
+const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft url body createdAt updatedAt author{login} headRefName baseRefName labels(first:20){nodes{name}} comments{totalCount}}";
+/// One page of a state's pull requests, most recently updated first.
+const PULLS_PAGE_QUERY: &str = "query($owner:String!,$repo:String!,$states:[PullRequestState!],$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:$states,first:$n,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{...F}}}}";
+/// One page of a search across all of them.
+const PULLS_SEARCH_QUERY: &str = "query($q:String!,$n:Int!,$after:String){search(query:$q,type:ISSUE,first:$n,after:$after){pageInfo{hasNextPage endCursor} nodes{...F}}}";
+
+/// What GitHub's search is asked for: this repository's pull requests in
+/// `state` matching the words typed.
+pub fn search_terms(owner: &str, repo: &str, state: &str, query: &str) -> String {
+    let state = match state {
+        "merged" => "is:merged",
+        "closed" => "is:closed is:unmerged",
+        _ => "is:open",
+    };
+    format!(
+        "repo:{owner}/{repo} is:pr {state} sort:updated-desc {}",
+        query.trim()
+    )
+}
+
+/// A pull request from the GraphQL API (a list or search result).
+pub fn parse_pull_node(v: &Value) -> PullRequest {
+    let s = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let draft = v.get("isDraft").and_then(Value::as_bool).unwrap_or(false);
+    let state = match v.get("state").and_then(Value::as_str).unwrap_or("OPEN") {
+        "MERGED" => "merged",
+        "CLOSED" => "closed",
+        _ if draft => "draft",
+        _ => "open",
+    };
+    PullRequest {
+        number: v.get("number").and_then(Value::as_u64).unwrap_or(0),
+        title: s("title"),
+        state: state.to_string(),
+        author: v
+            .pointer("/author/login")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        source_branch: s("headRefName"),
+        target_branch: s("baseRefName"),
+        web_url: s("url"),
+        draft,
+        body: s("body"),
+        created_at: s("createdAt"),
+        updated_at: s("updatedAt"),
+        labels: v
+            .pointer("/labels/nodes")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|l| l.get("name").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        requested_reviewers: Vec::new(),
+        comment_count: v.pointer("/comments/totalCount").and_then(Value::as_u64),
+        has_conflicts: None,
+    }
+}
+
+/// A page of pull requests from a `pullRequests` or `search` connection.
+pub fn parse_pull_page(conn: Option<&Value>) -> PullRequestPage {
+    let Some(conn) = conn else {
+        return PullRequestPage::default();
+    };
+    let items = conn
+        .get("nodes")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                // A search can return issues too: only pull requests have a head.
+                .filter(|n| n.get("headRefName").is_some())
+                .map(parse_pull_node)
+                .collect()
+        })
+        .unwrap_or_default();
+    let more = conn
+        .pointer("/pageInfo/hasNextPage")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let next = more
+        .then(|| conn.pointer("/pageInfo/endCursor").and_then(Value::as_str))
+        .flatten()
+        .map(str::to_string);
+    PullRequestPage { items, next }
 }
 
 const DETAILS_QUERY: &str = "query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){additions deletions changedFiles headRefOid baseRefName commits{totalCount} mergeable baseRef{branchProtectionRule{requiredApprovingReviewCount}} reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}";
@@ -587,6 +683,41 @@ impl ForgeProvider for GithubProvider {
             .unwrap_or_default())
     }
 
+    async fn list_pull_request_page(
+        &self,
+        state: &str,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<PullRequestPage, CommitmentError> {
+        if query.trim().is_empty() {
+            let states = match state {
+                "merged" => "MERGED",
+                "closed" => "CLOSED",
+                _ => "OPEN",
+            };
+            let v = self
+                .graphql(
+                    &format!("{PULLS_PAGE_QUERY}{PULL_FIELDS}"),
+                    serde_json::json!({
+                        "owner": self.owner, "repo": self.repo, "states": [states],
+                        "n": PR_PAGE_SIZE, "after": cursor,
+                    }),
+                )
+                .await?;
+            return Ok(parse_pull_page(v.pointer("/data/repository/pullRequests")));
+        }
+        let v = self
+            .graphql(
+                &format!("{PULLS_SEARCH_QUERY}{PULL_FIELDS}"),
+                serde_json::json!({
+                    "q": search_terms(&self.owner, &self.repo, state, query),
+                    "n": PR_PAGE_SIZE, "after": cursor,
+                }),
+            )
+            .await?;
+        Ok(parse_pull_page(v.pointer("/data/search")))
+    }
+
     async fn pr_details(&self, number: u64) -> Result<super::PrDetails, CommitmentError> {
         let v = self
             .graphql(
@@ -902,6 +1033,49 @@ impl ForgeProvider for GithubProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_terms_ask_for_this_repos_prs_in_the_state() {
+        assert_eq!(
+            search_terms("o", "r", "merged", " login "),
+            "repo:o/r is:pr is:merged sort:updated-desc login"
+        );
+        assert!(search_terms("o", "r", "closed", "x").contains("is:closed is:unmerged"));
+    }
+
+    #[test]
+    fn a_page_of_graphql_pulls_parses_with_its_next_cursor() {
+        let conn = serde_json::json!({
+            "pageInfo": { "hasNextPage": true, "endCursor": "abc" },
+            "nodes": [
+                {
+                    "number": 7, "title": "Fix login", "state": "MERGED", "isDraft": false,
+                    "url": "https://github.com/o/r/pull/7", "body": "b",
+                    "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z",
+                    "author": { "login": "octocat" },
+                    "headRefName": "fix/login", "baseRefName": "main",
+                    "labels": { "nodes": [{ "name": "bug" }] },
+                    "comments": { "totalCount": 3 }
+                },
+                // An issue in a search result: skipped.
+                { "number": 8, "title": "An issue" }
+            ]
+        });
+        let page = parse_pull_page(Some(&conn));
+        assert_eq!(page.next.as_deref(), Some("abc"));
+        assert_eq!(page.items.len(), 1);
+        let pr = &page.items[0];
+        assert_eq!(pr.number, 7);
+        assert_eq!(pr.state, "merged");
+        assert_eq!(pr.author, "octocat");
+        assert_eq!(pr.source_branch, "fix/login");
+        assert_eq!(pr.labels, vec!["bug".to_string()]);
+        assert_eq!(pr.comment_count, Some(3));
+
+        let last = serde_json::json!({ "pageInfo": { "hasNextPage": false, "endCursor": "z" }, "nodes": [] });
+        assert_eq!(parse_pull_page(Some(&last)).next, None);
+        assert_eq!(parse_pull_page(None), PullRequestPage::default());
+    }
 
     #[test]
     fn api_base_github_com() {

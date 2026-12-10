@@ -61,6 +61,7 @@ vi.mock('$lib/commands/forge', async (orig) => ({
   resolvePrThread: vi.fn().mockResolvedValue(undefined),
   fetchForgeImage: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA' }),
   listPullRequests: vi.fn().mockResolvedValue([]),
+  listPullRequestPage: vi.fn().mockResolvedValue({ items: [], next: null }),
   getPrReviews: vi
     .fn()
     .mockResolvedValue([
@@ -252,13 +253,70 @@ describe('PullRequestsView', () => {
 
   it('shows merged pull requests under the Merged chip', async () => {
     const forge = await import('$lib/commands/forge');
-    vi.mocked(forge.listPullRequests).mockResolvedValue([
-      pr({ number: 300, title: 'Old work', state: 'merged' }),
-    ]);
+    vi.mocked(forge.listPullRequestPage).mockResolvedValue({
+      items: [pr({ number: 300, title: 'Old work', state: 'merged' })],
+      next: null,
+    });
     setup();
     await fireEvent.click(screen.getByRole('radio', { name: /Merged/ }));
     expect((await screen.findAllByText('Old work')).length).toBeGreaterThan(0);
     expect(screen.getByRole('radio', { name: 'Merged · 1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('loads merged pull requests 50 at a time, then the next page on request', async () => {
+    const forge = await import('$lib/commands/forge');
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        pr({ number: from + i, title: `Merged ${from + i}`, state: 'merged' }),
+      );
+    vi.mocked(forge.listPullRequestPage).mockReset();
+    vi.mocked(forge.listPullRequestPage)
+      .mockResolvedValueOnce({ items: page(1000, 50), next: 'c1' })
+      .mockResolvedValueOnce({ items: page(1050, 3), next: null });
+    setup();
+    await fireEvent.click(screen.getByRole('radio', { name: /Merged/ }));
+    expect(await screen.findByRole('radio', { name: 'Merged · 50+' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('radio', { name: 'Merged · 53' })).toBeTruthy();
+    expect(vi.mocked(forge.listPullRequestPage)).toHaveBeenLastCalledWith(
+      '/repo',
+      'merged',
+      '',
+      'c1',
+    );
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('searches all merged pull requests on the forge, and filters open ones here', async () => {
+    const forge = await import('$lib/commands/forge');
+    vi.mocked(forge.listPullRequestPage).mockReset();
+    vi.mocked(forge.listPullRequestPage).mockImplementation(async (_p, _s, q) =>
+      q
+        ? {
+            items: [pr({ number: 12, title: 'Login fix from long ago', state: 'merged' })],
+            next: null,
+          }
+        : { items: [pr({ number: 300, title: 'Old work', state: 'merged' })], next: null },
+    );
+    setup();
+    const search = screen.getByRole('textbox', { name: 'Search pull requests' });
+    // Open: filtered here.
+    await fireEvent.input(search, { target: { value: 'footer' } });
+    await waitFor(() => expect(screen.queryAllByText('Checkout flow')).toHaveLength(0));
+    expect(screen.getAllByText('Fix the footer').length).toBeGreaterThan(0);
+    // Merged: asked of the forge with the search, once typing stops.
+    await fireEvent.input(search, { target: { value: '' } });
+    await fireEvent.click(screen.getByRole('radio', { name: /Merged/ }));
+    expect((await screen.findAllByText('Old work')).length).toBeGreaterThan(0);
+    await fireEvent.input(search, { target: { value: 'login' } });
+    expect((await screen.findAllByText('Login fix from long ago')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Old work')).toHaveLength(0);
+    expect(vi.mocked(forge.listPullRequestPage)).toHaveBeenLastCalledWith(
+      '/repo',
+      'merged',
+      'login',
+    );
   });
 
   it('m replies (r is left for Repos)', async () => {
