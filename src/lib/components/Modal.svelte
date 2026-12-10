@@ -39,6 +39,7 @@
     '.btn--danger',
     'button.primary',
     '.btn.primary',
+    'button.danger',
   ];
 
   const visible = (el: HTMLElement) => !el.closest('[hidden], [inert]');

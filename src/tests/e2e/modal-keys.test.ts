@@ -5,6 +5,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+import DeleteBranchesDialog from '$lib/components/DeleteBranchesDialog.svelte';
+import type { BranchStats } from '$lib/types';
 
 function setup(props: Record<string, unknown> = {}) {
   // Something on the page had focus and listens for keys.
@@ -97,5 +99,28 @@ describe('Modal keyboard', () => {
     );
     expect(screen.getByRole('button', { name: /Cancel/ })).toHaveAttribute('data-modal-key', 'esc');
     cleanup();
+  });
+
+  it('Enter in the delete-branch dialog deletes the branch (its main button is a danger one)', async () => {
+    const ondelete = vi.fn();
+    const oncancel = vi.fn();
+    render(DeleteBranchesDialog, {
+      props: {
+        branches: [{ name: 'feature/x', upstream: null } as unknown as BranchStats],
+        forge: 'GitHub',
+        ondelete,
+        oncancel,
+      },
+    });
+    const del = screen.getByRole('button', { name: /^Delete/ });
+    // Focus starts on Delete, not Cancel.
+    await waitFor(() => expect(document.activeElement).toBe(del));
+    // Return wherever the focus is, even on Cancel, deletes.
+    const cancel = screen.getByRole('button', { name: /Cancel/ });
+    cancel.focus();
+    await fireEvent.keyDown(cancel, { key: 'Enter' });
+    expect(ondelete).toHaveBeenCalledWith([{ local: 'feature/x', remote: undefined }]);
+    expect(oncancel).not.toHaveBeenCalled();
+    expect(del.getAttribute('data-modal-key')).toBe('↵');
   });
 });

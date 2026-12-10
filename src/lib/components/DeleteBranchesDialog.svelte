@@ -184,7 +184,9 @@
     </div>
     <div class="footer">
       <button class="btn" onclick={oncancel}>Cancel</button>
-      <button class="btn danger" disabled={!chosen.length} onclick={confirm}>{confirmText}</button>
+      <button class="btn danger" data-modal-confirm disabled={!chosen.length} onclick={confirm}
+        >{confirmText}</button
+      >
     </div>
   </div>
 </Modal>
