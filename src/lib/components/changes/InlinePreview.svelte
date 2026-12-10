@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { FileDiff, DiffLine } from '$lib/types';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
+  import { highlightBlock, languageForPath } from '$lib/highlight';
 
   interface Props {
     /** The file's diff, or null while it loads. */
@@ -29,6 +30,15 @@
     return all.slice(start, start + PREVIEW_LINES);
   });
 
+  const html = $derived(
+    highlightBlock(
+      lines.map((l) => l.content.replace(/\n$/, '')),
+      diff ? languageForPath(diff.path) : null,
+    ),
+  );
+  /** A wholly new or deleted file: its lines stay plain, not all green. */
+  const wholeFile = $derived(diff?.status === 'new' || diff?.status === 'deleted');
+
   const marker = (l: DiffLine) => (l.kind === 'addition' ? '+' : l.kind === 'deletion' ? '−' : ' ');
 </script>
 
@@ -40,11 +50,11 @@
   {:else if lines.length === 0}
     <p class="note">No line changes.</p>
   {:else}
-    <div class="code" aria-label="Diff preview">
+    <div class="code code-hl" class:whole-file={wholeFile} aria-label="Diff preview">
       {#each lines as line, i (i)}
         <div class="line {line.kind}">
           <span class="mark" aria-hidden="true">{marker(line)}</span>
-          <span class="text">{line.content.replace(/\n$/, '')}</span>
+          <span class="text">{@html html[i]}</span>
         </div>
       {/each}
     </div>
@@ -76,17 +86,29 @@
     padding: 0 var(--spacing-4);
     color: var(--color-diff-context-text);
   }
+  /* The tint and the mark say what changed; the code keeps its colours. */
   .line.addition {
     background: var(--color-diff-added-bg);
-    color: var(--color-diff-added-text);
+    color: var(--color-diff-changed-text);
   }
   .line.deletion {
     background: var(--color-diff-removed-bg);
-    color: var(--color-diff-removed-text);
+    color: var(--color-diff-changed-text);
   }
   .mark {
     width: 14px;
     flex-shrink: 0;
+  }
+  .line.addition .mark {
+    color: var(--color-diff-added-text);
+  }
+  .line.deletion .mark {
+    color: var(--color-diff-removed-text);
+  }
+  .whole-file .line.addition,
+  .whole-file .line.deletion {
+    background: none;
+    color: var(--color-diff-context-text);
   }
   .text {
     white-space: pre;

@@ -277,3 +277,73 @@ li:has(> [data-nav-index][aria-selected='true']),
   opacity: 0.55;
   vertical-align: middle;
 }
+
+/* ── Syntax highlighting (lib/highlight.ts) ──────────────────────────────────
+   highlight.js's token classes, in the theme's syntax colours, inside any
+   .code-hl (the diff viewer, the Changes preview). */
+.code-hl .hljs-keyword,
+.code-hl .hljs-selector-tag,
+.code-hl .hljs-built_in,
+.code-hl .hljs-doctag {
+  color: var(--syntax-keyword);
+}
+.code-hl .hljs-string,
+.code-hl .hljs-regexp,
+.code-hl .hljs-template-tag,
+.code-hl .hljs-char\.escape_ {
+  color: var(--syntax-string);
+}
+.code-hl .hljs-number,
+.code-hl .hljs-literal,
+.code-hl .hljs-symbol,
+.code-hl .hljs-bullet {
+  color: var(--syntax-number);
+}
+.code-hl .hljs-comment,
+.code-hl .hljs-quote {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+.code-hl .hljs-title,
+.code-hl .hljs-title\.function_,
+.code-hl .hljs-section {
+  color: var(--syntax-function);
+}
+.code-hl .hljs-type,
+.code-hl .hljs-title\.class_,
+.code-hl .hljs-title\.class_\.inherited__ {
+  color: var(--syntax-type);
+}
+.code-hl .hljs-attr,
+.code-hl .hljs-attribute,
+.code-hl .hljs-property,
+.code-hl .hljs-selector-class,
+.code-hl .hljs-selector-id {
+  color: var(--syntax-property);
+}
+.code-hl .hljs-name,
+.code-hl .hljs-selector-pseudo {
+  color: var(--syntax-tag);
+}
+.code-hl .hljs-variable,
+.code-hl .hljs-template-variable,
+.code-hl .hljs-params {
+  color: var(--syntax-variable);
+}
+.code-hl .hljs-meta,
+.code-hl .hljs-tag,
+.code-hl .hljs-punctuation {
+  color: var(--syntax-meta);
+}
+.code-hl .hljs-addition {
+  color: var(--color-diff-added-text);
+}
+.code-hl .hljs-deletion {
+  color: var(--color-diff-removed-text);
+}
+.code-hl .hljs-emphasis {
+  font-style: italic;
+}
+.code-hl .hljs-strong {
+  font-weight: var(--font-weight-semibold);
+}

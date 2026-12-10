@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DiffHunk, DiffLine, DiffViewerActions, FileDiff } from '$lib/types';
-  import { languageForPath, highlightLine } from '$lib/highlight';
+  import { languageForPath, highlightBlock } from '$lib/highlight';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
@@ -51,6 +51,37 @@
   } = $props();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
+  /** A file that's all new or all gone: every line would be green (or red),
+   *  which says nothing, so its lines are drawn plain. */
+  /** Each hunk's lines as highlighted HTML, by line index. Each side (old:
+   *  context and removed lines, new: context and added) is highlighted as one
+   *  block, so a comment or string over several lines stays coloured. */
+  const highlighted = $derived.by(() => {
+    if (!diff) return [];
+    const lang = language;
+    return diff.hunks.map((hunk) => {
+      const text = (l: DiffLine) => l.content.replace(/\n$/, '');
+      const oldIdx: number[] = [];
+      const newIdx: number[] = [];
+      hunk.lines.forEach((l, i) => {
+        if (l.kind !== 'addition') oldIdx.push(i);
+        if (l.kind !== 'deletion') newIdx.push(i);
+      });
+      const out: string[] = new Array(hunk.lines.length).fill('');
+      const oldHtml = highlightBlock(
+        oldIdx.map((i) => text(hunk.lines[i])),
+        lang,
+      );
+      oldIdx.forEach((i, k) => (out[i] = oldHtml[k]));
+      const newHtml = highlightBlock(
+        newIdx.map((i) => text(hunk.lines[i])),
+        lang,
+      );
+      newIdx.forEach((i, k) => (out[i] = newHtml[k]));
+      return out;
+    });
+  });
+  const wholeFile = $derived(diff?.status === 'new' || diff?.status === 'deleted');
 
   // Line-number columns are sized to the widest number in this file (digits in
   // the monospace font), not a fixed width, so the gutter stays compact.
@@ -596,8 +627,9 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="diff-viewer selectable"
+  class="diff-viewer code-hl selectable"
   class:stageable={!!actions}
+  class:whole-file={wholeFile}
   class:no-wrap={scrollMode}
   class:split-view={view === 'split'}
   style:--sx-old="{sideScroll.old}px"
@@ -623,6 +655,9 @@
         >
           {#if parts.dir}<span class="dir">{parts.dir}/</span>{/if}<b>{parts.name}</b>
         </span>
+        {#if wholeFile}<span class="whole-note"
+            >{diff.status === 'new' ? 'New file' : 'Deleted'}</span
+          >{/if}
       {/if}
       {#if diff && actions && stagedSummary.total}
         <span class="panel-count">
@@ -654,6 +689,9 @@
     {:else if !onClose && showHeader}
       <div class="diff-header">
         <span class="mono">{diff.path}</span>
+        {#if wholeFile}<span class="whole-note"
+            >{diff.status === 'new' ? 'New file' : 'Deleted'}</span
+          >{/if}
       </div>
     {/if}
 
@@ -721,10 +759,7 @@
                       class:unstaged={isUnstaged(hi, row.left)}
                       oncontextmenu={(e) =>
                         row.left && openLineMenu(e, hi, row.left.index, row.left.line)}
-                      >{#if row.left}{@html highlightLine(
-                          row.left.line.content.replace(/\n$/, ''),
-                          language,
-                        )}{/if}</td
+                      >{#if row.left}{@html highlighted[hi]?.[row.left.index] ?? ''}{/if}</td
                     >
                     {@render gutter(hi, row.right, 'new', nk)}
                     <td
@@ -732,10 +767,7 @@
                       class:unstaged={isUnstaged(hi, row.right)}
                       oncontextmenu={(e) =>
                         row.right && openLineMenu(e, hi, row.right.index, row.right.line)}
-                      >{#if row.right}{@html highlightLine(
-                          row.right.line.content.replace(/\n$/, ''),
-                          language,
-                        )}{/if}</td
+                      >{#if row.right}{@html highlighted[hi]?.[row.right.index] ?? ''}{/if}</td
                     >
                   </tr>
                 {/each}
@@ -765,9 +797,7 @@
                     oncontextmenu={(e) => openLineMenu(e, hi, li, line)}
                   >
                     {@render gutter(hi, { line, index: li }, unifiedNumbers, nk)}
-                    <td class="line"
-                      >{@html highlightLine(line.content.replace(/\n$/, ''), language)}</td
-                    >
+                    <td class="line">{@html highlighted[hi]?.[li] ?? ''}</td>
                   </tr>
                 {/each}
               </tbody>
@@ -1367,49 +1397,54 @@
   .line.addition {
     background: var(--color-diff-added-bg);
   }
+  /* The text keeps its own (syntax) colours: the tint and the +/− mark say
+     what changed. */
   .line-row.addition .line,
-  .line.addition {
-    color: var(--color-diff-added-text);
+  .line.addition,
+  .line-row.deletion .line,
+  .line.deletion {
+    color: var(--color-diff-changed-text);
   }
 
   .line-row.deletion,
   .line.deletion {
     background: var(--color-diff-removed-bg);
   }
-  .line-row.deletion .line,
-  .line.deletion {
-    color: var(--color-diff-removed-text);
-  }
 
   .line.empty {
     background: var(--color-bg-secondary);
   }
+  .whole-note {
+    flex: none;
+    margin-left: var(--spacing-2);
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-control);
+    color: var(--color-text-tertiary);
+    font-family: var(--font-family-ui);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+  }
+
+  /* A wholly new or deleted file: no green or red on every line. The header
+     says what happened; the lines stay plain, with just the +/− marks in green
+     or red (fading still marks what isn't staged). */
+  .whole-file .line-row.addition,
+  .whole-file .line-row.deletion,
+  .whole-file .line.addition,
+  .whole-file .line.deletion,
+  .whole-file .gutter.addition,
+  .whole-file .gutter.deletion {
+    background: transparent;
+  }
+  .whole-file .line-row.addition .line,
+  .whole-file .line-row.deletion .line,
+  .whole-file .line.addition,
+  .whole-file .line.deletion {
+    color: var(--color-diff-context-text);
+  }
 
   .mono {
     font-family: var(--font-family-mono);
-  }
-
-  /* highlight.js token colours mapped onto our theme tokens. */
-  :global(.diff-viewer .hljs-keyword),
-  :global(.diff-viewer .hljs-selector-tag),
-  :global(.diff-viewer .hljs-built_in) {
-    color: var(--color-accent);
-  }
-  :global(.diff-viewer .hljs-string),
-  :global(.diff-viewer .hljs-attr) {
-    color: var(--color-success);
-  }
-  :global(.diff-viewer .hljs-number),
-  :global(.diff-viewer .hljs-literal) {
-    color: var(--color-warning);
-  }
-  :global(.diff-viewer .hljs-comment) {
-    color: var(--color-text-muted);
-    font-style: italic;
-  }
-  :global(.diff-viewer .hljs-title),
-  :global(.diff-viewer .hljs-function .hljs-title),
-  :global(.diff-viewer .hljs-type) {
-    color: var(--color-ref-remote-text);
   }
 </style>

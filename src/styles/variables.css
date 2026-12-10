@@ -26,6 +26,21 @@
   --color-diff-hunk-header-bg: rgba(124, 92, 255, 0.08);
   --color-diff-hunk-header-text: var(--color-text-muted);
   --color-diff-context-text: var(--color-text-secondary);
+  /* Code on an added or removed line: the line's tint and +/− say what
+     changed, so the text keeps its syntax colours. */
+  --color-diff-changed-text: var(--color-text-primary);
+
+  /* ── Syntax colours (highlight.js tokens, .code-hl in base.css) ─────────── */
+  --syntax-keyword: #cf222e;
+  --syntax-string: #0a3069;
+  --syntax-number: #0550ae;
+  --syntax-comment: #6e7781;
+  --syntax-function: #8250df;
+  --syntax-type: #953800;
+  --syntax-property: #0550ae;
+  --syntax-tag: #116329;
+  --syntax-variable: #953800;
+  --syntax-meta: #57606a;
 
   /* ── Conflict colours (3-way merge editor) ──────────────────────────────── */
   --color-conflict-ours-bg: rgba(67, 97, 238, 0.12);
@@ -155,5 +170,36 @@
     --duration-reveal: 0ms;
     --duration-panel: 0ms;
     --duration-menu: 0ms;
+  }
+}
+
+/* Syntax colours for the dark themes (and System when the Mac is dark). */
+:root[data-theme='dark'],
+:root[data-theme='espresso'],
+:root[data-theme='graphite'],
+:root[data-theme='high-contrast'] {
+  --syntax-keyword: #ff7b72;
+  --syntax-string: #a5d6ff;
+  --syntax-number: #79c0ff;
+  --syntax-comment: #8b949e;
+  --syntax-function: #d2a8ff;
+  --syntax-type: #ffa657;
+  --syntax-property: #79c0ff;
+  --syntax-tag: #7ee787;
+  --syntax-variable: #ffa657;
+  --syntax-meta: #9ba5b0;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] {
+    --syntax-keyword: #ff7b72;
+    --syntax-string: #a5d6ff;
+    --syntax-number: #79c0ff;
+    --syntax-comment: #8b949e;
+    --syntax-function: #d2a8ff;
+    --syntax-type: #ffa657;
+    --syntax-property: #79c0ff;
+    --syntax-tag: #7ee787;
+    --syntax-variable: #ffa657;
+    --syntax-meta: #9ba5b0;
   }
 }
