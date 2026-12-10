@@ -10,6 +10,8 @@
   import type { RepoStore, ChangesSection } from '$lib/stores/repo.svelte';
   import type { StatusEntry } from '$lib/types';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import MoveCommitsDialog from '$lib/components/MoveCommitsDialog.svelte';
+  import type { MovedCommits } from '$lib/commands/advanced';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
@@ -553,6 +555,25 @@
     const summary = repo.undoableCommit?.summary;
     if (await repo.undoLastCommit())
       toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+  }
+
+  /** The Move commits dialog, with the commits ticked to begin with: the
+   *  one open in the panel, else the latest. */
+  let moving = $state<string[] | null>(null);
+  function openMove() {
+    const open = repo.changesCommit;
+    const first = repo.unpushed.find((c) => c.oid === open) ?? repo.unpushed[0];
+    if (first) moving = [first.oid];
+  }
+  function moved(r: MovedCommits) {
+    moving = null;
+    const what = plural(r.moved, 'commit');
+    toast.addToast(
+      `Moved ${what} to ${r.created ? 'a new branch, ' : ''}${r.branch}.`,
+      'success',
+      6000,
+      { label: `Switch to ${r.branch}`, onClick: () => void repo.checkout(r.branch) },
+    );
   }
 
   let composer = $state<{ focusSummary: () => boolean }>();
@@ -1228,6 +1249,13 @@
               onclick={undoLast}>Undo last</ActionButton
             >
           {/if}
+          {#if repo.unpushed.length && !mergedGone && !status?.detached}
+            <ActionButton
+              disabled={repo.busy}
+              title="Move commits that aren't pushed yet to another branch, or a new one"
+              onclick={openMove}>Move…</ActionButton
+            >
+          {/if}
           {#if pushCount > 0 && status?.upstream && repo.currentComparison?.base === status.upstream}
             {@const c = repo.currentComparison}
             <ActionButton
@@ -1644,6 +1672,10 @@
       }}>Copy path</CtxItem
     >
   </ContextMenu>
+{/if}
+
+{#if moving}
+  <MoveCommitsDialog {repo} initial={moving} onclose={() => (moving = null)} ondone={moved} />
 {/if}
 
 {#if pendingDiscard}

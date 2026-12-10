@@ -157,6 +157,21 @@ pub fn cherry_pick_onto(
     })?)
 }
 
+/// Move unpushed commits to another branch, or a new one (Changes ›
+/// Committed › Move…).
+#[tauri::command(async)]
+pub fn move_commits(
+    registry: State<RepoRegistry>,
+    path: String,
+    oids: Vec<String>,
+    branch: String,
+    create: bool,
+) -> AppResult<crate::git::move_commits::MovedCommits> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::move_commits::move_commits(repo, &oids, &branch, create)
+    })?)
+}
+
 // ── Worktrees ─────────────────────────────────────────────────────────────────
 
 #[tauri::command(async)]

@@ -30,6 +30,7 @@ pub mod history;
 pub mod hunk;
 pub mod lfs;
 pub mod memo;
+pub mod move_commits;
 pub mod project_info;
 pub mod rebase;
 pub mod remote;

@@ -96,6 +96,25 @@ export function cherryPickOnto(path: string, oid: string, branch: string): Promi
   return invoke<string | null>('cherry_pick_onto', { path, oid, branch });
 }
 
+export interface MovedCommits {
+  moved: number;
+  branch: string;
+  /** The branch was made for them. */
+  created: boolean;
+}
+
+/** Move unpushed commits off the current branch onto `branch` (made first,
+ *  from where they began, when `create`). Nothing changes if it would
+ *  conflict or overwrite uncommitted changes. */
+export function moveCommits(
+  path: string,
+  oids: string[],
+  branch: string,
+  create: boolean,
+): Promise<MovedCommits> {
+  return invoke<MovedCommits>('move_commits', { path, oids, branch, create });
+}
+
 // ── Worktrees ─────────────────────────────────────────────────────────────────
 
 export function listWorktrees(path: string): Promise<WorktreeInfo[]> {

@@ -1425,6 +1425,26 @@ export class RepoStore {
     return result;
   }
 
+  /** Move unpushed commits to `branch` (made for them when `create`). Null
+   *  if it was refused (the reason shows as the error). */
+  async moveCommits(
+    oids: string[],
+    branch: string,
+    create: boolean,
+  ): Promise<adv.MovedCommits | null> {
+    let result: adv.MovedCommits | null = null;
+    this.resetSections();
+    try {
+      await this.mutate(async () => {
+        result = await adv.moveCommits(this.path, oids, branch, create);
+        if (this.changesCommit && oids.includes(this.changesCommit)) this.changesCommit = null;
+      });
+    } catch {
+      return null;
+    }
+    return result;
+  }
+
   /** Run an interactive rebase; reloads the graph afterwards. */
   async runRebase(base: string, todos: RebaseTodo[]): Promise<RebaseResult> {
     let result!: RebaseResult;

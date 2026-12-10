@@ -153,6 +153,7 @@ pub fn run() {
             commands::advanced::revert_commit,
             commands::advanced::undo_last_commit,
             commands::advanced::cherry_pick_onto,
+            commands::advanced::move_commits,
             // Worktrees
             commands::advanced::list_worktrees,
             commands::advanced::add_worktree,

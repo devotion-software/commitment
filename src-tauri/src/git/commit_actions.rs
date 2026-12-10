@@ -78,7 +78,7 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<Option<String>,
 
 /// Whether `oid` is on a remote: on the branch's upstream, or (with none) on
 /// any remote-tracking branch.
-fn is_pushed(repo: &Repository, oid: Oid) -> Result<bool, CommitmentError> {
+pub(crate) fn is_pushed(repo: &Repository, oid: Oid) -> Result<bool, CommitmentError> {
     let head = repo.head()?;
     let upstream = head
         .shorthand()
