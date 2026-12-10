@@ -5,6 +5,7 @@
   import ChangesView from './ChangesView.svelte';
   import ChecksView from './ChecksView.svelte';
   import DiffViewer from './DiffViewer.svelte';
+  import CommitPeek from './changes/CommitPeek.svelte';
   import type { DiffViewerActions } from '$lib/types';
   import HistoryView from './HistoryView.svelte';
   import ConflictView from './ConflictView.svelte';
@@ -57,7 +58,7 @@
   // ⌘I: the details panel on the right of the view (the diff in Changes).
   // With no files changed there's nothing to diff, so it stays hidden (the
   // ⌘I setting is kept and it returns once a file changes).
-  const showDiff = $derived(panels.details && !repo.nothingToDiff);
+  const showDiff = $derived(panels.details && (!repo.nothingToDiff || !!repo.changesCommit));
 
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.
@@ -100,19 +101,27 @@
               <PanelResizer panel="diff" edge="left" label="Resize diff panel" />
             {/if}
             <div class="diff-body">
-              <DiffViewer
-                diff={repo.diff}
-                repoPath={tab.path}
-                view={repo.diffView}
-                actions={diffActions}
-                busy={repo.busy}
-                onClose={() => panels.setDetails(false)}
-                onOpen={repo.selection
-                  ? () => void repo.openInExternalEditor(repo.selection!.file)
-                  : undefined}
-                openLabel={repo.selection ? openWith.label(repo.selection.file) : 'Open'}
-                openChord={kb.chordFor('open-file')}
-              />
+              {#if repo.changesCommit && !repo.selection}
+                <CommitPeek
+                  {repo}
+                  oid={repo.changesCommit}
+                  onClose={() => panels.setDetails(false)}
+                />
+              {:else}
+                <DiffViewer
+                  diff={repo.diff}
+                  repoPath={tab.path}
+                  view={repo.diffView}
+                  actions={diffActions}
+                  busy={repo.busy}
+                  onClose={() => panels.setDetails(false)}
+                  onOpen={repo.selection
+                    ? () => void repo.openInExternalEditor(repo.selection!.file)
+                    : undefined}
+                  openLabel={repo.selection ? openWith.label(repo.selection.file) : 'Open'}
+                  openChord={kb.chordFor('open-file')}
+                />
+              {/if}
             </div>
           </div>
         {/if}

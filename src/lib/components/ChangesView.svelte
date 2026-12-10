@@ -822,8 +822,10 @@
   );
 
   // Committed rows share the page's one keyboard focus with the file lists:
-  // the cursor is null while a file is selected. ↑/↓ move, ⏎ or a click
-  // opens the commit in History; ↑ off the top goes back to the files.
+  // the cursor is null while a file is selected. ↑/↓ move, and the commit
+  // under the cursor shows in the right panel (its files and their diffs), as
+  // a file's diff does; ⏎ or a click opens the panel, ⇧⏎ opens the commit in
+  // History; ↑ off the top goes back to the files.
   let commitCursor = $state<number | null>(null);
   const commitsOpen = $derived(
     repo.remotes.length > 0 &&
@@ -849,18 +851,36 @@
   function enterCommits(i: number) {
     repo.clearSelection();
     commitCursor = i;
+    const c = repo.unpushed[i];
+    if (c) void repo.peekCommit(c.oid);
     void tick().then(() =>
       focusListItem(rootEl?.querySelector<HTMLElement>('[data-commit-list]'), i),
     );
   }
 
-  async function openCommit(i: number) {
+  /** ⏎ or a click: the commit in the right panel. */
+  function openCommit(i: number) {
+    if (!repo.unpushed[i]) return;
+    enterCommits(i);
+    panels.setDetails(true);
+  }
+  /** ⇧⏎: the commit in History. */
+  async function commitInHistory(i: number) {
     const c = repo.unpushed[i];
     if (!c) return;
     commitCursor = i;
     await repo.setView('history');
     await repo.selectCommit(c.oid);
   }
+  // A commit that's gone (pushed, undone) leaves the panel.
+  $effect(() => {
+    const oid = repo.changesCommit;
+    if (oid && !repo.unpushed.some((c) => c.oid === oid))
+      untrack(() => {
+        repo.changesCommit = null;
+        commitCursor = null;
+      });
+  });
   function onCommitsKeydown(e: KeyboardEvent) {
     const i = Math.min(commitCursor ?? 0, repo.unpushed.length - 1);
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -874,11 +894,16 @@
         return;
       }
     }
+    if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      void commitInHistory(i);
+      return;
+    }
     handleListKeydown(e, {
       count: repo.unpushed.length,
       index: i,
       select: (j) => enterCommits(j),
-      activate: (j) => void openCommit(j),
+      activate: (j) => openCommit(j),
     });
   }
 
@@ -1239,7 +1264,7 @@
                     aria-selected={commitCursor === i}
                     data-nav-index={i}
                     tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
-                    title="{c.summary} — open in History"
+                    title="{c.summary} — see its files (⇧⏎ opens it in History)"
                     onclick={() => openCommit(i)}
                   >
                     <span class="summary">{c.summary}</span>

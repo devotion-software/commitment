@@ -1,0 +1,97 @@
+/**
+ * A local commit on the Changes page, in the right panel: its message, its
+ * files (the first open, with its diff), Show in History and Close.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import type { FileDiff } from '$lib/types';
+import CommitPeek from '$lib/components/changes/CommitPeek.svelte';
+import { RepoStore } from '$lib/stores/repo.svelte';
+
+const diff: FileDiff = {
+  path: 'src/a.ts',
+  oldPath: null,
+  status: 'modified',
+  binary: false,
+  hunks: [
+    {
+      header: '@@ -1 +1 @@',
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      lines: [
+        {
+          kind: 'addition',
+          oldLineno: null,
+          newLineno: 1,
+          content: 'const x = 1;\n',
+          staged: false,
+        },
+      ],
+    },
+  ],
+};
+
+function setup() {
+  const repo = new RepoStore('/repo');
+  const peek = vi.spyOn(repo, 'peekCommit').mockImplementation(async (oid) => {
+    repo.changesCommit = oid;
+    repo.selectedCommit = oid;
+    repo.commitDetail = {
+      info: {
+        oid,
+        shortOid: oid.slice(0, 7),
+        summary: 'Validate postcode format',
+        body: 'Rejects blanks.',
+        author: 'Priya',
+        authorEmail: 'p@example.com',
+        timestamp: 1_700_000_000,
+        parents: [],
+      },
+      files: [
+        { path: 'src/a.ts', oldPath: null, status: 'modified', additions: 1, deletions: 0 },
+        { path: 'src/b.ts', oldPath: null, status: 'new', additions: 3, deletions: 0 },
+      ],
+      signature: null,
+    } as never;
+  });
+  const load = vi.spyOn(repo, 'loadCommitFileDiff').mockImplementation(async (file) => {
+    repo.commitFileDiffs = { ...repo.commitFileDiffs, [file]: { ...diff, path: file } };
+  });
+  const setView = vi.spyOn(repo, 'setView').mockResolvedValue();
+  vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+  const onClose = vi.fn();
+  render(CommitPeek, { props: { repo, oid: 'a41c9e2aaaa', onClose } });
+  return { repo, peek, load, setView, onClose };
+}
+
+describe('CommitPeek', () => {
+  it('shows the commit, its files, and the first file’s diff', async () => {
+    const { peek, load } = setup();
+    expect(peek).toHaveBeenCalledWith('a41c9e2aaaa');
+    expect(await screen.findByText('Validate postcode format')).toBeInTheDocument();
+    expect(screen.getByText('Rejects blanks.')).toBeInTheDocument();
+    expect(screen.getByText('2 files changed')).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledWith('src/a.ts'));
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('td.line')).some(
+          (td) => td.textContent === 'const x = 1;',
+        ),
+      ).toBe(true),
+    );
+    expect(load).not.toHaveBeenCalledWith('src/b.ts');
+    await fireEvent.click(screen.getByRole('button', { name: /b\.ts/ }));
+    await waitFor(() => expect(load).toHaveBeenCalledWith('src/b.ts'));
+  });
+
+  it('Show in History and Close', async () => {
+    const { setView, onClose } = setup();
+    await screen.findByText('Validate postcode format');
+    await fireEvent.click(screen.getByRole('button', { name: /Show in History/ }));
+    expect(setView).toHaveBeenCalledWith('history');
+    await fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

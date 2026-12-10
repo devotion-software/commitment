@@ -1,0 +1,289 @@
+<!--
+  CommitPeek — a local commit picked on the Changes page, in its right panel:
+  its message, author and time, and the files it changed, each opening into
+  its diff. History has the rest (Show in History, ⇧⏎).
+-->
+<script lang="ts">
+  import type { RepoStore } from '$lib/stores/repo.svelte';
+  import type { FileDiff } from '$lib/types';
+  import DiffViewer from '$lib/components/DiffViewer.svelte';
+  import ActionButton from '$lib/components/ui/ActionButton.svelte';
+  import { fileParts, plural, statusWord } from '$lib/util/wording';
+  import { fullTime } from '$lib/util/time';
+  import { reveal } from '$lib/util/motion';
+  import { untrack } from 'svelte';
+
+  interface Props {
+    repo: RepoStore;
+    oid: string;
+    onClose: () => void;
+  }
+  let { repo, oid, onClose }: Props = $props();
+
+  // History may have moved on to another commit since: load this one again.
+  $effect(() => {
+    const want = oid;
+    if (repo.selectedCommit !== want) untrack(() => void repo.peekCommit(want));
+  });
+
+  const detail = $derived(repo.commitDetail?.info.oid === oid ? repo.commitDetail : null);
+
+  /** The open files; the first opens by itself. */
+  let open = $state<Set<string>>(new Set());
+  let firstFor = '';
+  $effect(() => {
+    if (!detail || firstFor === oid) return;
+    firstFor = oid;
+    const first = detail.files[0]?.path;
+    open = new Set(first ? [first] : []);
+  });
+  $effect(() => {
+    const paths = [...open];
+    untrack(() => {
+      for (const p of paths) void repo.loadCommitFileDiff(p);
+    });
+  });
+  function toggle(path: string) {
+    const next = new Set(open);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    open = next;
+  }
+  function diffOf(path: string): FileDiff | 'error' | null {
+    return repo.commitFileDiffs[path] ?? null;
+  }
+
+  async function showInHistory() {
+    await repo.setView('history');
+    await repo.selectCommit(oid);
+  }
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      void showInHistory();
+    }
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="peek" aria-label="Commit details" onkeydown={onKeydown}>
+  <div class="head">
+    <span class="kicker">Commit, not pushed yet</span>
+    <span class="grow"></span>
+    <ActionButton chord="Shift+Enter" onclick={showInHistory}>Show in History</ActionButton>
+    <ActionButton chord="Escape" title="Close the panel" onclick={onClose}>Close</ActionButton>
+  </div>
+  {#if !detail}
+    <p class="wait">Loading…</p>
+  {:else}
+    <div class="scroll">
+      <div class="info selectable">
+        <h2 class="title">{detail.info.summary}</h2>
+        {#if detail.info.body}<pre class="body">{detail.info.body}</pre>{/if}
+        <div class="meta">
+          <span title={detail.info.authorEmail}>{detail.info.author}</span>
+          <span>{fullTime(detail.info.timestamp)}</span>
+          <span class="mono" title={detail.info.oid}>{detail.info.shortOid}</span>
+        </div>
+      </div>
+      <div class="label">{plural(detail.files.length, 'file')} changed</div>
+      <div class="files">
+        {#each detail.files as f (f.path)}
+          {@const word = statusWord(f.status)}
+          {@const parts = fileParts(f.path)}
+          {@const isOpen = open.has(f.path)}
+          <div class="file" class:open={isOpen}>
+            <button
+              class="file-row"
+              aria-expanded={isOpen}
+              title={f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path}
+              onclick={() => toggle(f.path)}
+            >
+              <svg
+                class="chev"
+                class:shut={!isOpen}
+                width="10"
+                height="10"
+                viewBox="0 0 10 10"
+                aria-hidden="true"
+              >
+                <path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.5" fill="none" />
+              </svg>
+              <span class="word {word.tone}">{word.label}</span>
+              <span class="name">
+                {parts.name}{#if parts.dir}<span class="dir">{parts.dir}</span>{/if}
+              </span>
+              <span class="stat">
+                {#if f.additions}<span class="add">+{f.additions}</span>{/if}
+                {#if f.deletions}<span class="del">−{f.deletions}</span>{/if}
+              </span>
+            </button>
+            {#if isOpen}
+              {@const d = diffOf(f.path)}
+              <div class="file-diff" transition:reveal>
+                {#if d && d !== 'error'}
+                  <DiffViewer diff={d} repoPath={repo.path} showHeader={false} />
+                {:else}
+                  <p class="wait">
+                    {d === 'error' ? "Couldn't load this file's diff." : 'Loading…'}
+                  </p>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .peek {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .kicker {
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .grow {
+    flex: 1;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .info {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .title {
+    margin: 0;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .body {
+    margin: 0;
+    font-family: inherit;
+    font-size: var(--font-size-md);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--color-text-secondary);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .mono {
+    font-family: var(--font-family-mono);
+  }
+  .label {
+    padding: 14px 18px 6px;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-faint);
+  }
+  .file + .file {
+    border-top: 1px solid var(--color-divider);
+  }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+    width: 100%;
+    min-height: var(--row-height);
+    padding: 0 18px;
+    text-align: left;
+    font-size: var(--font-size-md);
+    background: none;
+  }
+  .file-row:hover {
+    background: var(--color-bg-row-hover);
+  }
+  .chev {
+    flex: none;
+    color: var(--color-text-muted);
+    transition: transform var(--duration-state) var(--ease-out);
+  }
+  .chev.shut {
+    transform: rotate(-90deg);
+  }
+  .word {
+    width: 58px;
+    flex-shrink: 0;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+  .word.warning {
+    color: var(--color-warning);
+  }
+  .word.success {
+    color: var(--color-success);
+  }
+  .word.danger {
+    color: var(--color-danger);
+  }
+  .word.muted {
+    color: var(--color-text-muted);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dir {
+    margin-left: 8px;
+    color: var(--color-text-muted);
+  }
+  .stat {
+    flex: none;
+    display: flex;
+    gap: 6px;
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .add {
+    color: var(--color-diff-added-text);
+  }
+  .del {
+    color: var(--color-diff-removed-text);
+  }
+  .file-diff {
+    border-top: 1px solid var(--color-divider);
+    overflow: hidden;
+  }
+  .wait {
+    margin: 0;
+    padding: 10px 18px;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-faint);
+  }
+</style>

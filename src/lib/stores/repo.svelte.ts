@@ -470,6 +470,17 @@ export class RepoStore {
     }
   }
 
+  /** A local commit picked on the Changes page, shown in its right panel
+   *  (in place of a file's diff) without going to History. */
+  changesCommit = $state<string | null>(null);
+
+  /** Show `oid` in the Changes page's panel, loading it like History does. */
+  async peekCommit(oid: string): Promise<void> {
+    this.changesCommit = oid;
+    if (this.selectedCommit === oid && this.commitDetail?.info.oid === oid) return;
+    await this.selectCommit(oid);
+  }
+
   /** Diffs of the selected commit's files, by path, as they're opened. */
   commitFileDiffs = $state.raw<Record<string, FileDiff | 'error'>>({});
 
@@ -804,11 +815,13 @@ export class RepoStore {
   /** Select a file and load its diff (staged or unstaged side). */
   async select(file: string, staged: boolean): Promise<void> {
     this.selection = { file, staged };
+    this.changesCommit = null;
     await this.reloadDiff();
   }
 
   clearSelection(): void {
     this.selection = null;
+    this.changesCommit = null;
     this.diff = null;
   }
 

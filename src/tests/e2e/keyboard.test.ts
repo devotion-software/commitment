@@ -429,7 +429,7 @@ describe('changes view keys', () => {
     expect(screen.getByText(/Partly staged · 12 of 16 lines/)).toBeInTheDocument();
   });
 
-  it('Committed lists the commits to push; a click opens one in History', async () => {
+  it('Committed lists the commits to push; a click shows one in the panel, ⇧⏎ in History', async () => {
     const repo = new RepoStore('/repo');
     repo.status = {
       branch: 'main',
@@ -471,9 +471,19 @@ describe('changes view keys', () => {
     expect(rows[1]).toHaveTextContent('−44');
 
     await fireEvent.click(rows[1]);
-    expect(setView).toHaveBeenCalledWith('history');
     await tick();
+    // The panel shows it, here on Changes.
+    expect(setView).not.toHaveBeenCalled();
+    expect(repo.changesCommit).toBe('7be03f1bbbb');
     expect(selectCommit).toHaveBeenCalledWith('7be03f1bbbb');
+    expect(rows[1]).toHaveAttribute('aria-selected', 'true');
+    // ↑ shows the one above.
+    await fireEvent.keyDown(rows[1], { key: 'ArrowUp' });
+    await tick();
+    expect(repo.changesCommit).toBe('a41c9e2aaaa');
+    // ⇧⏎: in History.
+    await fireEvent.keyDown(rows[0], { key: 'Enter', shiftKey: true });
+    expect(setView).toHaveBeenCalledWith('history');
 
     await fireEvent.click(screen.getByRole('button', { name: /Push 2/ }));
     expect(push).toHaveBeenCalledWith('origin');
