@@ -5,6 +5,7 @@ import type {
   FileDiff,
   PullRequest,
   RemoteInfo,
+  RemoteOverview,
   RepoStatus,
 } from '$lib/types';
 
@@ -889,5 +890,49 @@ describe('switch to main', () => {
     ]);
     await repo.loadBranchStats();
     expect(mocked.checkBranchMerges).not.toHaveBeenCalled();
+  });
+});
+
+describe('currentComparison', () => {
+  const status = (over: Partial<RepoStatus>): RepoStatus =>
+    ({
+      branch: 'main',
+      upstream: 'origin/main',
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+      ...over,
+    }) as RepoStatus;
+  const overview = (onBase: boolean) =>
+    ({
+      latest: null,
+      base: 'main',
+      baseRef: 'origin/main',
+      onBase,
+      baseBehind: 0,
+      baseAhead: 0,
+      lastFetched: null,
+    }) as RemoteOverview;
+
+  it('compares a feature branch with main', () => {
+    const repo = new RepoStore('/r');
+    repo.status = status({ branch: 'feature/x', upstream: 'origin/feature/x', ahead: 1 });
+    repo.remoteOverview = overview(false);
+    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'feature/x' });
+  });
+
+  it('compares main with its remote copy when it has commits to push or pull', () => {
+    const repo = new RepoStore('/r');
+    repo.remoteOverview = overview(true);
+    repo.status = status({ ahead: 3 });
+    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
+    repo.status = status({ behind: 1 });
+    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
+    repo.status = status({});
+    expect(repo.currentComparison).toBeNull();
+    repo.status = status({ ahead: 3, detached: true });
+    expect(repo.currentComparison).toBeNull();
   });
 });

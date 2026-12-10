@@ -120,4 +120,34 @@ describe('On GitHub card', () => {
     const button = within(card).getByRole('button', { name: /^Compare…/ });
     expect(button.querySelector('.kbd')).toHaveAttribute('aria-label', expect.stringMatching(/C$/));
   });
+
+  it('on main with unpushed commits, Committed has Compare…: main against origin/main', async () => {
+    const { repo } = setup(0);
+    repo.status = {
+      branch: 'main',
+      upstream: 'origin/main',
+      ahead: 2,
+      behind: 0,
+      detached: false,
+      staged: [],
+      unstaged: [],
+    } as RepoStatus;
+    repo.remoteOverview = { ...repo.remoteOverview!, onBase: true, baseAhead: 0, baseBehind: 0 };
+    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    // In the Committed card, beside Push.
+    const card = (await screen.findByRole('button', { name: 'Show or hide Committed' })).closest(
+      'section',
+    ) as HTMLElement;
+    const buttons = await within(card).findAllByRole('button', { name: /^Compare…/ });
+    expect(buttons).toHaveLength(1);
+    await fireEvent.click(buttons[0]);
+    expect(open).toHaveBeenCalledWith('origin/main', 'main');
+  });
+
+  it('on main and level with origin/main, there is nothing to compare', async () => {
+    const { repo } = setup(0);
+    repo.status = { ...repo.status!, branch: 'main', upstream: 'origin/main', ahead: 0 };
+    repo.remoteOverview = { ...repo.remoteOverview!, onBase: true };
+    expect(repo.currentComparison).toBeNull();
+  });
 });

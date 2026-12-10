@@ -1228,6 +1228,14 @@
               onclick={undoLast}>Undo last</ActionButton
             >
           {/if}
+          {#if pushCount > 0 && status?.upstream && repo.currentComparison?.base === status.upstream}
+            {@const c = repo.currentComparison}
+            <ActionButton
+              chord={kb.chordFor('compare-branches')}
+              title="Every file that differs between {c.compare} and {c.base}: what you'd push"
+              onclick={() => void repo.openComparison(c.base, c.compare)}>Compare…</ActionButton
+            >
+          {/if}
           {#if repo.needsForcePush}
             <ActionButton
               chord={kb.chordFor('force-push')}

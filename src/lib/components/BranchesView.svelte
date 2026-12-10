@@ -475,11 +475,12 @@
   const baseStat = $derived(stats.find((b) => !b.remoteOnly && isBase(b)) ?? null);
 
   /** What a branch is compared with: the branch you're on, or — for the
-   *  current branch itself — main (its remote copy when it has one). */
+   *  current branch itself — main (its remote copy when it has one), or for
+   *  main its own remote copy, to see what isn't pushed. */
   function compareBase(b: BranchStats): string | null {
     if (!b.isHead) return currentName ?? 'HEAD';
-    if (!b.base || isBase(b)) return null;
-    return repo.remoteOverview?.baseRef ?? b.base;
+    if (b.base && !isBase(b)) return repo.remoteOverview?.baseRef ?? b.base;
+    return repo.currentComparison?.base ?? null;
   }
   function compare(b: BranchStats) {
     const base = compareBase(b);

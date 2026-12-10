@@ -1157,6 +1157,22 @@ export class RepoStore {
     }
   }
 
+  /** What comparing the branch you're on means: a feature branch against
+   *  main (its remote copy when it has one); main itself — or a branch with
+   *  no main to compare with — against its own remote copy, when they differ,
+   *  so its unpushed commits (and any it hasn't pulled) show. Null when
+   *  there's nothing to compare. */
+  get currentComparison(): { base: string; compare: string } | null {
+    const st = this.status;
+    const branch = st?.detached ? null : st?.branch;
+    if (!branch) return null;
+    const ov = this.remoteOverview;
+    if (ov?.baseRef && !ov.onBase) return { base: ov.baseRef, compare: branch };
+    if (st?.upstream && (st.ahead > 0 || st.behind > 0))
+      return { base: st.upstream, compare: branch };
+    return null;
+  }
+
   /** Compare `branch` against the current HEAD (HEAD is the base). */
   compareWith(branch: string): Promise<void> {
     return this.openComparison('HEAD', branch);

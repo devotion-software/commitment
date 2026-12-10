@@ -593,10 +593,10 @@
         branchAction('compare');
         return;
       }
-      // Elsewhere: the branch you're on, against main.
-      const ov = repo.remoteOverview;
-      const branch = repo.status?.branch;
-      if (branch && ov?.baseRef && !ov.onBase) void repo.openComparison(ov.baseRef, branch);
+      // Elsewhere: the branch you're on, against main (or main against its
+      // remote copy, for its unpushed commits).
+      const c = repo.currentComparison;
+      if (c) void repo.openComparison(c.base, c.compare);
       else toast.addToast('Open Branches and pick a branch to compare.', 'info', 3000);
     },
     'clean-up-branches': async () => {
