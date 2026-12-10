@@ -49,7 +49,7 @@
   import { useToast } from '$lib/stores/toast.svelte';
   import type { AppError } from '$lib/types';
   import { provideOpenRepo } from '$lib/stores/openRepoContext';
-  import { setTrayStatus } from '$lib/commands/tray';
+  import { trackTrayStatus } from '$lib/stores/trayStatus.svelte';
 
   const tabs = useTabs();
   const projects = useProjects();
@@ -139,33 +139,7 @@
   provideOpenRepo(openRepoHere);
 
   // The menu bar shows the open repository's ↑push ↓pull counts.
-  let lastTray = '';
-  $effect(() => {
-    const path = tabs.active?.path ?? null;
-    const st = path ? useRepo(path).status : null;
-    const info =
-      path && st
-        ? {
-            path,
-            name:
-              path
-                .replace(/[\\/]+$/, '')
-                .split(/[\\/]/)
-                .pop() ?? path,
-            branch: st.detached ? null : st.branch,
-            upstream: st.upstream,
-            ahead: st.ahead,
-            behind: st.behind,
-          }
-        : null;
-    // Only when it changed (the status refreshes on every file save).
-    const key = JSON.stringify(info);
-    if (key === lastTray) return;
-    lastTray = key;
-    setTrayStatus(info).catch(() => {
-      // No backend (browser preview, tests).
-    });
-  });
+  trackTrayStatus(() => tabs.active?.path ?? null);
 
   /** R / the repo name: show the Repositories page, or go back from it. */
   function toggleRepositories() {
