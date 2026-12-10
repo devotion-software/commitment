@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import type { RepoStatus, StatusEntry } from '$lib/types';
 
 vi.mock('$lib/commands/credentials', () => ({
@@ -103,5 +104,79 @@ describe('One list for changes', () => {
     expect(repo.selection).toMatchObject({ file: 'b.ts', staged: true });
     await fireEvent.keyDown(rows[1], { key: ' ' });
     expect(unstage).toHaveBeenCalledWith('b.ts');
+  });
+
+  const selectedTitles = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole('option')
+      .filter((o) => o.getAttribute('aria-selected') === 'true')
+      .map((o) => o.getAttribute('title'));
+
+  it('⇧↓ selects several files, and Space stages them all', async () => {
+    const { repo } = setup(true);
+    const stageAll = vi.spyOn(repo, 'stageAll').mockResolvedValue();
+    repo.selection = { file: 'a.ts', staged: false };
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await tick();
+    await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
+    await tick();
+    expect(selectedTitles(list)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+    expect(screen.getByRole('button', { name: /^Stage 3/ })).toBeInTheDocument();
+    await fireEvent.keyDown(list, { key: ' ' });
+    expect(stageAll).toHaveBeenCalledWith(['a.ts', 'b.ts', 'c.ts']);
+    // A plain arrow ends the range.
+    await fireEvent.keyDown(list, { key: 'ArrowUp' });
+    await tick();
+    expect(selectedTitles(list)).toEqual(['b.ts']);
+  });
+
+  it('⌘A selects every file; Space unstages them when all are staged', async () => {
+    const { repo } = setup(true);
+    repo.status = {
+      ...repo.status!,
+      unstaged: [],
+      staged: [entry('a.ts', true), entry('b.ts', true)],
+    };
+    const unstageAll = vi.spyOn(repo, 'unstageAll').mockResolvedValue();
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    await fireEvent.keyDown(list, { key: 'a', metaKey: true });
+    await tick();
+    expect(selectedTitles(list)).toEqual(['a.ts', 'b.ts']);
+    await fireEvent.keyDown(list, { key: ' ' });
+    expect(unstageAll).toHaveBeenCalledWith(['a.ts', 'b.ts']);
+  });
+
+  it('⇧-click makes a range from the selected file', async () => {
+    const { repo } = setup(true);
+    repo.selection = { file: 'a.ts', staged: false };
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    await fireEvent.click(within(list).getByRole('option', { name: /c\.ts/ }), { shiftKey: true });
+    await tick();
+    expect(selectedTitles(list)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+  });
+
+  it('dragging down the ticks stages every file it passes, in one go', async () => {
+    const { repo, stage, select } = setup(true);
+    const stageAll = vi.spyOn(repo, 'stageAll').mockResolvedValue();
+    select.mockClear();
+    const rows = within(screen.getByRole('listbox', { name: 'Changed files' })).getAllByRole(
+      'option',
+    );
+    // a.ts isn't staged, so the drag stages; b.ts already is, c.ts partly.
+    await fireEvent.pointerDown(rows[0].querySelector('.tick')!, { button: 0 });
+    await fireEvent.pointerEnter(rows[1]);
+    await fireEvent.pointerEnter(rows[2]);
+    // While held, the ticks show what they'll be.
+    expect(rows.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true']);
+    expect(stageAll).not.toHaveBeenCalled();
+    await fireEvent.pointerUp(window);
+    await fireEvent.click(rows[2].querySelector('.tick')!); // the release's click
+    expect(stageAll).toHaveBeenCalledWith(['a.ts', 'c.ts']);
+    expect(stage).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
   });
 });

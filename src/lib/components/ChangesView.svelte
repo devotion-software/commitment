@@ -82,6 +82,7 @@
 
   function runDiscard(files: StatusEntry[], stagedToo: boolean): Promise<void> {
     range = null;
+    allRange = null;
     if (files.length === 1 && !stagedToo) return repo.discard(files[0].path);
     // A rename's old path goes back too.
     const paths = [
@@ -137,14 +138,86 @@
   const combinedIdx = $derived(allFiles.findIndex((e) => repo.selection?.file === e.path));
   const combinedEl = () => rootEl?.querySelector<HTMLElement>('[data-file-list="all"]') ?? null;
 
-  async function selectCombined(i: number) {
+  async function selectCombined(i: number, keepRange = false) {
     const e = allFiles[i];
     if (!e) return;
     range = null;
+    if (!keepRange) allRange = null;
     focusListItem(combinedEl(), i);
     await repo.select(e.path, sideOf(e.path) === 'staged');
     await tick();
     focusListItem(combinedEl(), i);
+  }
+
+  // Several files at once, as in the two lists: ⇧↑ / ⇧↓ / ⇧-click grow a
+  // range from where it started, ⌘A takes every file; Space ticks or unticks
+  // them all, ⌫ discards them. A plain move or click ends it.
+  let allRange = $state<number | null>(null);
+  const allBounds = $derived.by((): [number, number] | null => {
+    if (allRange === null || combinedIdx < 0 || combinedIdx === allRange) return null;
+    return [Math.min(allRange, combinedIdx), Math.max(allRange, combinedIdx)];
+  });
+  const allRangeEntries = $derived(
+    allBounds ? allFiles.slice(allBounds[0], allBounds[1] + 1) : null,
+  );
+  const inAllRange = (i: number) => !!allBounds && i >= allBounds[0] && i <= allBounds[1];
+  /** Untick them all when every one is staged, else tick them all. */
+  const allRangeStaged = $derived(!!allRangeEntries?.every((e) => stageState(e.path) === 'staged'));
+  async function toggleRange() {
+    const files = allRangeEntries?.map((e) => e.path);
+    if (!files || repo.busy) return;
+    if (allRangeStaged) await repo.unstageAll(files);
+    else await repo.stageAll(files);
+  }
+  function extendCombined(i: number) {
+    if (combinedIdx < 0) return void selectCombined(i);
+    if (allRange === null) allRange = combinedIdx;
+    void selectCombined(i, true);
+  }
+  function selectAllCombined() {
+    if (!allFiles.length) return;
+    allRange = allFiles.length > 1 ? 0 : null;
+    void selectCombined(allFiles.length - 1, true);
+  }
+
+  // Drag down the ticks, as down the diff's line ticks: pressing one sets
+  // what they'll all be (the opposite of that file's), every tick the pointer
+  // passes over while held shows it, and letting go applies it in one go.
+  let tickDrag = $state<{ stage: boolean; paths: Set<string> } | null>(null);
+  /** The click that follows a press-and-release was handled by the drag. */
+  let tickClickDone = false;
+  const shownState = (path: string) =>
+    tickDrag?.paths.has(path) ? (tickDrag.stage ? 'staged' : 'unstaged') : stageState(path);
+  function tickDown(ev: PointerEvent, path: string) {
+    if (ev.button > 0 || repo.busy) return;
+    ev.preventDefault(); // no text selection, and the row keeps its focus
+    tickDrag = { stage: stageState(path) !== 'staged', paths: new Set([path]) };
+    window.addEventListener('pointerup', endTickDrag, { once: true });
+  }
+  function tickEnter(path: string) {
+    if (!tickDrag || tickDrag.paths.has(path)) return;
+    tickDrag = { stage: tickDrag.stage, paths: new Set(tickDrag.paths).add(path) };
+  }
+  async function endTickDrag() {
+    const d = tickDrag;
+    if (!d) return;
+    tickClickDone = true;
+    setTimeout(() => (tickClickDone = false));
+    const paths = [...d.paths].filter((p) =>
+      d.stage ? stageState(p) !== 'staged' : stageState(p) !== 'unstaged',
+    );
+    try {
+      if (paths.length === 1) await toggleStaged(paths[0]);
+      else if (paths.length && d.stage) await repo.stageAll(paths);
+      else if (paths.length) await repo.unstageAll(paths);
+    } finally {
+      tickDrag = null;
+    }
+  }
+  function tickClick(ev: MouseEvent, path: string) {
+    ev.stopPropagation();
+    if (tickClickDone) return;
+    void toggleStaged(path);
   }
 
   /** Tick or untick: stage the whole file, or unstage it all. */
@@ -162,14 +235,40 @@
     const i = combinedIdx;
     const cur = allFiles[i];
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (isSelectAll(e)) {
+      e.preventDefault();
+      selectAllCombined();
+      return;
+    }
     if (cur && e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       openFull(sideOf(cur.path), cur);
       return;
     }
+    const shiftOnly = e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (cur && shiftOnly && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      const next = i + (e.key === 'ArrowDown' ? 1 : -1);
+      if (next >= 0 && next < allFiles.length) extendCombined(next);
+      return;
+    }
+    if ((e.key === ' ' || e.key === 'Spacebar') && allRangeEntries) {
+      e.preventDefault();
+      void toggleRange();
+      return;
+    }
+    if (e.key === 'Escape' && allRange !== null) {
+      e.preventDefault();
+      allRange = null;
+      return;
+    }
     if (cur && plain && !repo.busy && DISCARD_KEYS.includes(e.key)) {
       e.preventDefault();
-      requestDiscard([cur], stagedByPath.has(cur.path));
+      const files = allRangeEntries ?? [cur];
+      requestDiscard(
+        files,
+        files.some((f) => stagedByPath.has(f.path)),
+      );
       return;
     }
     if (plain && e.key === 'ArrowDown' && i === allFiles.length - 1 && commitsOpen) {
@@ -277,6 +376,7 @@
 
   function choose(side: Side, e: StatusEntry) {
     range = null;
+    allRange = null;
     void repo.select(e.path, isStagedSide(side));
     if (panels.details) return;
     const key = keyOf(side, e);
@@ -924,7 +1024,11 @@
           fade={!allEmpty}
         >
           {#snippet actions()}
-            {#if combinedIdx >= 0}
+            {#if allRangeEntries}
+              <ActionButton chord="Space" disabled={repo.busy} onclick={toggleRange}
+                >{allRangeStaged ? 'Unstage' : 'Stage'} {allRangeEntries.length}</ActionButton
+              >
+            {:else if combinedIdx >= 0}
               {@const cur = allFiles[combinedIdx]}
               <ActionButton
                 chord="Space"
@@ -1262,6 +1366,7 @@
       class="rows"
       role="listbox"
       aria-label="Changed files"
+      aria-multiselectable="true"
       data-file-list="all"
       onkeydown={onCombinedKeydown}
     >
@@ -1269,19 +1374,20 @@
         {@const side = sideOf(e.path)}
         {@const word = statusWord(e.status)}
         {@const parts = fileParts(e.path)}
-        {@const state = stageState(e.path)}
+        {@const state = shownState(e.path)}
         {@const all = changedByPath.get(e.path)}
         {@const both = stagedByPath.get(e.path)}
         <li class="row-item" oncontextmenu={(ev) => openFileMenu(ev, side, i, e.path)}>
           <button
             class="row"
             role="option"
-            aria-selected={repo.selection?.file === e.path}
+            aria-selected={repo.selection?.file === e.path || inAllRange(i)}
             aria-checked={state === 'staged' ? 'true' : state === 'partly' ? 'mixed' : 'false'}
             data-nav-index={i}
             tabindex={(combinedIdx >= 0 ? combinedIdx : 0) === i && commitCursor === null ? 0 : -1}
             title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
-            onclick={() => choose(side, e)}
+            onclick={(ev) => (ev.shiftKey ? extendCombined(i) : choose(side, e))}
+            onpointerenter={() => tickEnter(e.path)}
           >
             <span
               class="tick {state}"
@@ -1290,11 +1396,9 @@
                 ? 'Staged: untick to unstage'
                 : state === 'partly'
                   ? 'Partly staged: tick to stage the rest'
-                  : 'Not staged: tick to stage'}
-              onclick={(ev) => {
-                ev.stopPropagation();
-                void toggleStaged(e.path);
-              }}
+                  : 'Not staged: tick to stage (or drag down the ticks)'}
+              onpointerdown={(ev) => tickDown(ev, e.path)}
+              onclick={(ev) => tickClick(ev, e.path)}
             >
               {#if state === 'staged'}<CheckboxCheckIcon />{:else if state === 'partly'}<span
                   class="dash"
@@ -1607,7 +1711,9 @@
     font-size: var(--font-size-md);
     transition: background-color var(--duration-state) var(--ease-out);
   }
-  .row:hover {
+  /* Hover never paints over a selected row (the row behind carries the
+     selection's colour). */
+  .row:not([aria-selected='true']):hover {
     background: var(--color-bg-row-hover);
   }
   /* One list: the staged tick at the start of each row. */
