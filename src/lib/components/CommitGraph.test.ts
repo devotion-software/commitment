@@ -45,7 +45,7 @@ describe('CommitGraph', () => {
     vi.useFakeTimers();
     const { container } = render(CommitGraph, { props: { graph, rowHeight: 28, base: 'main' } });
     expect(container.querySelector('title')).toBeNull();
-    const hit = container.querySelector<SVGPathElement>('.hit[data-branch="feature"]')!;
+    const hit = container.querySelector<SVGPathElement>('.hit[data-chain="1"]')!;
     await fireEvent.pointerOver(hit, { clientX: 20, clientY: 40 });
     vi.advanceTimersByTime(500);
     const tip = document.querySelector<HTMLElement>('.app-tooltip')!;
@@ -67,5 +67,31 @@ describe('CommitGraph', () => {
     expect(tip.hidden).toBe(true);
     expect(container.querySelector('.front')).toBeNull();
     expect(container.querySelector('.faded')).toBeNull();
+  });
+
+  it("a branch's fork line keeps to its own lane and colour until just above where it forked", () => {
+    // f1 (column 1) forked off m1, three rows down in column 0.
+    const g = {
+      commits: [
+        commit('m3', ['m2'], [{ name: 'main', kind: 'localBranch' }]),
+        commit('f1', ['m1'], [{ name: 'feature', kind: 'localBranch' }], 1),
+        commit('m2', ['m1']),
+        commit('m1', []),
+      ],
+      edges: [
+        { fromRow: 0, fromColumn: 0, toRow: 2, toColumn: 0 },
+        { fromRow: 1, fromColumn: 1, toRow: 3, toColumn: 0 },
+        { fromRow: 2, fromColumn: 0, toRow: 3, toColumn: 0 },
+      ],
+      columns: 2,
+    } as Graph;
+    const { container } = render(CommitGraph, {
+      props: { graph: g, rowHeight: 20, colWidth: 10, base: 'main' },
+    });
+    const fork = container.querySelectorAll('.line')[1];
+    // Down column 1 (x 15) to the row above m1 (y 50), then into column 0.
+    expect(fork.getAttribute('d')).toMatch(/^M 15 30 L 15 50 C 15 60, 5 60, 5 70$/);
+    expect(fork.getAttribute('stroke')).toBe('var(--color-graph-line-2)');
+    expect(container.querySelectorAll('.hit')[1].getAttribute('data-chain')).toBe('1');
   });
 });
