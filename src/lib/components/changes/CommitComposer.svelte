@@ -12,6 +12,7 @@
   findings appear between the two.
 -->
 <script lang="ts">
+  import { anchoredMenu } from '$lib/actions/anchoredMenu';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -323,6 +324,7 @@
 
   // ── Co-authors ─────────────────────────────────────────────────────────────
   let coOpen = $state(false);
+  let coButtonEl = $state<HTMLButtonElement>();
   let coFilter = $state('');
   let people = $state<Contributor[]>([]);
 
@@ -503,6 +505,7 @@
           aria-label="Commit as"
           bind:this={menuEl}
           onkeydown={onMenuKeydown}
+          use:anchoredMenu={{ anchor: chipEl, preferUp: true }}
           use:closeOnOutside={() => (repo.accountMenuOpen = false)}
         >
           <div class="menu-head">Commit as…</div>
@@ -553,6 +556,7 @@
 
     <div class="pop-anchor">
       <button
+        bind:this={coButtonEl}
         class="square"
         aria-label="Add co-author"
         title="Add co-author"
@@ -575,6 +579,7 @@
           class="menu co"
           role="dialog"
           aria-label="Add co-author"
+          use:anchoredMenu={{ anchor: coButtonEl, preferUp: true }}
           use:closeOnOutside={() => (coOpen = false)}
         >
           <!-- svelte-ignore a11y_autofocus -->
@@ -921,12 +926,11 @@
     color: var(--color-text-on-accent);
   }
 
-  /* ── Menus (open upwards from the footer) ── */
+  /* ── Menus: above the footer while they fit, never off the window
+     (placed by the anchoredMenu action, which fixes them to the body) ── */
   .menu {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 6px);
-    z-index: 20;
+    position: fixed;
+    z-index: 1000;
     display: flex;
     flex-direction: column;
     gap: 2px;

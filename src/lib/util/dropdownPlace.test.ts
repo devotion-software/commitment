@@ -38,3 +38,28 @@ describe('placeDropdown', () => {
     expect(p.top + p.maxHeight).toBeLessThanOrEqual(400 - EDGE);
   });
 });
+
+describe('placeDropdown, preferring to open up (a footer menu)', () => {
+  const view = { width: 800, height: 600 };
+  const chip = { top: 500, bottom: 540, left: 20, width: 200 };
+
+  it('opens above while it fits there', () => {
+    const p = placeDropdown(chip, { width: 400, height: 200 }, view, 560, true);
+    expect(p.openUp).toBe(true);
+    expect(p.top).toBe(500 - 4 - 200);
+  });
+
+  it('never runs off the top: a tall menu is capped and scrolls', () => {
+    const p = placeDropdown(chip, { width: 400, height: 900 }, view, 900, true);
+    expect(p.openUp).toBe(true);
+    expect(p.top).toBeGreaterThanOrEqual(8);
+    expect(p.maxHeight).toBe(500 - 4 - 8);
+  });
+
+  it('opens below when the control is near the top', () => {
+    const near = { top: 40, bottom: 80, left: 20, width: 200 };
+    const p = placeDropdown(near, { width: 400, height: 200 }, view, 560, true);
+    expect(p.openUp).toBe(false);
+    expect(p.top).toBe(84);
+  });
+});

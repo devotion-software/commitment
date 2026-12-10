@@ -18,7 +18,8 @@ export interface DropdownPlace {
  * never runs off the window in any direction: below the control, or above it
  * when there's more room there; nudged left from the control's left edge when
  * it would overflow the right side; and capped in height / width to the room
- * there is.
+ * there is. `preferUp` (a menu opening from a footer) opens above while it
+ * fits there, or when there's more room above than below.
  */
 export function placeDropdown(
   anchor: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width'>,
@@ -28,11 +29,12 @@ export function placeDropdown(
     height: window.innerHeight,
   },
   maxH = 260,
+  preferUp = false,
 ): DropdownPlace {
   const wanted = Math.min(content.height, maxH);
   const below = view.height - anchor.bottom - GAP - EDGE;
   const above = anchor.top - GAP - EDGE;
-  const openUp = below < wanted && above > below;
+  const openUp = preferUp ? above >= wanted || above > below : below < wanted && above > below;
   const maxHeight = Math.max(0, Math.min(maxH, openUp ? above : below));
   const height = Math.min(wanted, maxHeight);
   const top = openUp ? anchor.top - GAP - height : anchor.bottom + GAP;
