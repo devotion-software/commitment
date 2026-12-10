@@ -327,38 +327,85 @@ pub fn list_tree_files(repo: &Repository, limit: usize) -> Result<Vec<String>, C
     Ok(files)
 }
 
-/// Compare two branches: how many commits `compare` is ahead/behind `base`,
-/// plus the ahead commits.
+/// Commits listed per side of a comparison.
+const COMPARE_COMMIT_LIMIT: usize = 200;
+
+/// Commits on `from` and not on `hide`, newest first (at most the limit).
+fn commits_between(
+    repo: &Repository,
+    from: Oid,
+    hide: Oid,
+) -> Result<Vec<CommitInfo>, CommitmentError> {
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    walk.push(from)?;
+    walk.hide(hide)?;
+    let mut out = Vec::new();
+    for oid in walk.take(COMPARE_COMMIT_LIMIT) {
+        out.push(commit_info(&repo.find_commit(oid?)?));
+    }
+    Ok(out)
+}
+
+/// The diff a comparison shows. `since_split`: what `compare` changed since
+/// it and `base` split (a pull request's view: the merge base against
+/// `compare`); otherwise `base`'s tip against `compare`'s, which also undoes
+/// whatever `base` gained since.
+fn comparison_diff<'r>(
+    repo: &'r Repository,
+    base: &str,
+    compare: &str,
+    since_split: bool,
+) -> Result<(git2::Diff<'r>, Oid, Oid, Option<Oid>), CommitmentError> {
+    let base_oid = repo.revparse_single(base)?.peel_to_commit()?.id();
+    let compare_oid = repo.revparse_single(compare)?.peel_to_commit()?.id();
+    let merge_base = repo.merge_base(base_oid, compare_oid).ok();
+    let from = if since_split {
+        merge_base.unwrap_or(base_oid)
+    } else {
+        base_oid
+    };
+    let old = repo.find_commit(from)?.tree()?;
+    let new = repo.find_commit(compare_oid)?.tree()?;
+    let diff = tree_diff(repo, Some(&old), &new)?;
+    Ok((diff, base_oid, compare_oid, merge_base))
+}
+
+/// Compare two branches (or any revisions): the commits each has that the
+/// other doesn't, and the files that differ — see [`comparison_diff`].
 pub fn compare_branches(
     repo: &Repository,
     base: &str,
     compare: &str,
+    since_split: bool,
 ) -> Result<BranchComparison, CommitmentError> {
-    let base_oid = repo.revparse_single(base)?.peel_to_commit()?.id();
-    let compare_oid = repo.revparse_single(compare)?.peel_to_commit()?.id();
+    let (diff, base_oid, compare_oid, merge_base) =
+        comparison_diff(repo, base, compare, since_split)?;
     let (ahead, behind) = repo.graph_ahead_behind(compare_oid, base_oid)?;
-
-    // Collect the ahead commits (compare..base excluded).
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    walk.push(compare_oid)?;
-    walk.hide(base_oid)?;
-    let mut ahead_commits = Vec::new();
-    for oid in walk {
-        let oid = oid?;
-        ahead_commits.push(commit_info(&repo.find_commit(oid)?));
-        if ahead_commits.len() >= 200 {
-            break;
-        }
-    }
-
     Ok(BranchComparison {
         base: base.to_string(),
         compare: compare.to_string(),
         ahead,
         behind,
-        ahead_commits,
+        ahead_commits: commits_between(repo, compare_oid, base_oid)?,
+        behind_commits: commits_between(repo, base_oid, compare_oid)?,
+        merge_base: merge_base.map(|o| o.to_string()),
+        since_split,
+        files: diff_files(&diff)?,
     })
+}
+
+/// One file's diff in a comparison.
+pub fn compare_file_diff(
+    repo: &Repository,
+    base: &str,
+    compare: &str,
+    since_split: bool,
+    file: &str,
+) -> Result<FileDiff, CommitmentError> {
+    let (diff, ..) = comparison_diff(repo, base, compare, since_split)?;
+    build_file_diff(&diff, file)?
+        .ok_or_else(|| CommitmentError::InvalidPath(format!("{file} doesn't differ")))
 }
 
 /// Commits on HEAD that aren't on its remote yet, newest first: those not in
@@ -443,6 +490,7 @@ pub fn remote_overview(repo: &Repository) -> Result<RemoteOverview, CommitmentEr
     let empty = RemoteOverview {
         latest: None,
         base: None,
+        base_ref: None,
         on_base: false,
         base_behind: None,
         base_ahead: None,
@@ -472,15 +520,19 @@ pub fn remote_overview(repo: &Repository) -> Result<RemoteOverview, CommitmentEr
         .as_ref()
         .and_then(|b| b.name().ok().flatten().map(str::to_string));
     let on_base = base.is_some() && base == current;
-    let base_oid = base
+    // The base's remote copy when it has one, else the base itself.
+    let base_branch = base
         .as_deref()
-        .and_then(|b| repo.find_branch(b, git2::BranchType::Local).ok())
-        .and_then(|b| {
-            b.upstream()
-                .ok()
-                .and_then(|u| u.get().target())
-                .or_else(|| b.get().target())
-        });
+        .and_then(|b| repo.find_branch(b, git2::BranchType::Local).ok());
+    let base_upstream = base_branch.as_ref().and_then(|b| b.upstream().ok());
+    let base_oid = base_upstream
+        .as_ref()
+        .and_then(|u| u.get().target())
+        .or_else(|| base_branch.as_ref().and_then(|b| b.get().target()));
+    let base_ref = base_upstream
+        .as_ref()
+        .and_then(|u| u.name().ok().flatten().map(str::to_string))
+        .or_else(|| base.clone());
     let (base_ahead, base_behind) = match base_oid {
         Some(b) if !on_base => match repo.graph_ahead_behind(head_oid, b) {
             Ok((ahead, behind)) => (Some(ahead), Some(behind)),
@@ -492,6 +544,7 @@ pub fn remote_overview(repo: &Repository) -> Result<RemoteOverview, CommitmentEr
     Ok(RemoteOverview {
         latest,
         base,
+        base_ref,
         on_base,
         base_behind,
         base_ahead,
@@ -520,9 +573,18 @@ fn commit_diff<'r>(repo: &'r Repository, oid_str: &str) -> Result<git2::Diff<'r>
         Ok(parent) => Some(parent.tree()?),
         Err(_) => None,
     };
+    tree_diff(repo, parent_tree.as_ref(), &tree)
+}
+
+/// Two trees' diff, with renames detected.
+fn tree_diff<'r>(
+    repo: &'r Repository,
+    old: Option<&git2::Tree<'_>>,
+    new: &git2::Tree<'_>,
+) -> Result<git2::Diff<'r>, CommitmentError> {
     let mut opts = git2::DiffOptions::new();
     opts.context_lines(3).max_size(COMMIT_DIFF_MAX_FILE_BYTES);
-    let mut diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
+    let mut diff = repo.diff_tree_to_tree(old, Some(new), Some(&mut opts))?;
     // Detect renames/copies so a moved file shows as a single Renamed entry
     // (with its old path) rather than an add + delete pair. Bounded, so a
     // huge commit doesn't compare every add with every delete.
@@ -534,7 +596,11 @@ fn commit_diff<'r>(repo: &'r Repository, oid_str: &str) -> Result<git2::Diff<'r>
 
 /// The files a commit changed, with their +/− counts (History's file list).
 pub fn get_commit_files(repo: &Repository, oid: &str) -> Result<Vec<CommitFile>, CommitmentError> {
-    let diff = commit_diff(repo, oid)?;
+    diff_files(&commit_diff(repo, oid)?)
+}
+
+/// Each file a diff touches, with its +/− counts.
+fn diff_files(diff: &git2::Diff<'_>) -> Result<Vec<CommitFile>, CommitmentError> {
     let mut out = Vec::with_capacity(diff.deltas().len());
     for (idx, delta) in diff.deltas().enumerate() {
         let new_path = delta
@@ -545,7 +611,7 @@ pub fn get_commit_files(repo: &Repository, oid: &str) -> Result<Vec<CommitFile>,
             .old_file()
             .path()
             .map(|p| p.to_string_lossy().into_owned());
-        let (binary, additions, deletions) = match git2::Patch::from_diff(&diff, idx)? {
+        let (binary, additions, deletions) = match git2::Patch::from_diff(diff, idx)? {
             Some(patch) => {
                 let binary = patch.delta().flags().contains(git2::DiffFlags::BINARY);
                 let (_, add, del) = patch.line_stats()?;
@@ -581,6 +647,7 @@ pub fn get_commit_file_diff(
 mod tests {
     use super::*;
     use crate::git::branch::{checkout_branch, create_branch};
+    use crate::git::dto::{DiffLineKind, FileStatus};
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
 
@@ -951,11 +1018,77 @@ mod tests {
         commit_file(&repo, "f1.txt", "1", "feature 1");
         commit_file(&repo, "f2.txt", "2", "feature 2");
 
-        let cmp = compare_branches(&repo, &base_branch, "feature").unwrap();
+        let cmp = compare_branches(&repo, &base_branch, "feature", true).unwrap();
         assert_eq!(cmp.ahead, 2);
         assert_eq!(cmp.behind, 0);
         assert_eq!(cmp.ahead_commits.len(), 2);
         // Newest first.
         assert_eq!(cmp.ahead_commits[0].summary, "feature 2");
+    }
+
+    /// main gains m.txt after feature splits off; feature edits base.txt and
+    /// adds f.txt.
+    fn split_branches() -> (tempfile::TempDir, Repository, String) {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "base.txt", "one\n", "base");
+        let main = current_branch(&repo).unwrap().0.unwrap();
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "base.txt", "one\ntwo\n", "edit base");
+        commit_file(&repo, "f.txt", "f\n", "add f");
+        checkout_branch(&repo, &main).unwrap();
+        commit_file(&repo, "m.txt", "m\n", "add m on main");
+        (tmp, repo, main)
+    }
+
+    #[test]
+    fn a_comparison_lists_what_the_branch_changed_since_it_split() {
+        let (_tmp, repo, main) = split_branches();
+        let cmp = compare_branches(&repo, &main, "feature", true).unwrap();
+        assert_eq!((cmp.ahead, cmp.behind), (2, 1));
+        assert_eq!(cmp.behind_commits[0].summary, "add m on main");
+        assert!(cmp.merge_base.is_some());
+        let files: Vec<_> = cmp
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.status))
+            .collect();
+        assert_eq!(
+            files,
+            vec![
+                ("base.txt", FileStatus::Modified),
+                ("f.txt", FileStatus::New)
+            ]
+        );
+        let base = cmp.files.iter().find(|f| f.path == "base.txt").unwrap();
+        assert_eq!((base.additions, base.deletions), (1, 0));
+    }
+
+    #[test]
+    fn tip_to_tip_also_shows_what_the_base_gained() {
+        let (_tmp, repo, main) = split_branches();
+        let cmp = compare_branches(&repo, &main, "feature", false).unwrap();
+        let files: Vec<_> = cmp
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.status))
+            .collect();
+        assert!(files.contains(&("m.txt", FileStatus::Deleted)));
+        assert_eq!(files.len(), 3);
+    }
+
+    #[test]
+    fn a_comparison_serves_each_file_diff() {
+        let (_tmp, repo, main) = split_branches();
+        let d = compare_file_diff(&repo, &main, "feature", true, "base.txt").unwrap();
+        let added: Vec<_> = d.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Addition)
+            .map(|l| l.content.trim_end().to_string())
+            .collect();
+        assert_eq!(added, vec!["two"]);
+        assert!(compare_file_diff(&repo, &main, "feature", true, "m.txt").is_err());
     }
 }

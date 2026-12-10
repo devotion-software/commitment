@@ -604,6 +604,19 @@
       if (repo?.view === 'prs') repo.newPrRequest++;
     },
     'copy-branch-name': () => branchAction('copy-name'),
+    'compare-branches': () => {
+      const repo = activeRepo();
+      if (!repo || showHome) return;
+      if (repo.view === 'branches') {
+        branchAction('compare');
+        return;
+      }
+      // Elsewhere: the branch you're on, against main.
+      const ov = repo.remoteOverview;
+      const branch = repo.status?.branch;
+      if (branch && ov?.baseRef && !ov.onBase) void repo.openComparison(ov.baseRef, branch);
+      else toast.addToast('Open Branches and pick a branch to compare.', 'info', 3000);
+    },
     'clean-up-branches': async () => {
       const repo = activeRepo();
       if (!repo || showHome) return;
@@ -798,7 +811,15 @@
   /** Hand a commit action to the History view (it acts on the selected
    *  commit); only while History is showing. */
   function branchAction(
-    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up' | 'rebase' | 'rebase-base',
+    kind:
+      | 'merge'
+      | 'push'
+      | 'open-pr'
+      | 'copy-name'
+      | 'clean-up'
+      | 'rebase'
+      | 'rebase-base'
+      | 'compare',
   ) {
     const repo = activeRepo();
     if (!repo || showHome) return;

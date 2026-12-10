@@ -472,6 +472,18 @@
   /** You can rebase the branch you're on onto any other branch. */
   const canRebaseOnto = (b: BranchStats) => !b.isHead && !!currentName && !repo.status?.detached;
   const baseStat = $derived(stats.find((b) => !b.remoteOnly && isBase(b)) ?? null);
+
+  /** What a branch is compared with: the branch you're on, or — for the
+   *  current branch itself — main (its remote copy when it has one). */
+  function compareBase(b: BranchStats): string | null {
+    if (!b.isHead) return currentName ?? 'HEAD';
+    if (!b.base || isBase(b)) return null;
+    return repo.remoteOverview?.baseRef ?? b.base;
+  }
+  function compare(b: BranchStats) {
+    const base = compareBase(b);
+    if (base) void repo.openComparison(base, b.name);
+  }
   function askRebase(b: BranchStats) {
     if (!canRebaseOnto(b)) return;
     rebaseName = b.name;
@@ -564,6 +576,9 @@
         else rebaseRequest(a.kind === 'rebase-base');
       } else if (a.kind === 'clean-up') {
         pendingCleanup = true;
+      } else if (a.kind === 'compare') {
+        const target = b ?? ordered.find((x) => x.isHead);
+        if (target) compare(target);
       } else if (a.kind === 'copy-name') {
         const target = b ?? ordered.find((x) => x.isHead);
         if (target) copyName(target);
@@ -911,6 +926,16 @@
             () => pullOther(b),
           )}
         {/if}
+        {#if compareBase(b)}
+          {@const base = compareBase(b) ?? ''}
+          {@render action(
+            `Compare with ${base === 'HEAD' ? 'this commit' : base}…`,
+            'Every file that differs, and the commits each has',
+            kb.chordFor('compare-branches'),
+            false,
+            () => compare(b),
+          )}
+        {/if}
         {#if !b.isHead && currentName && !isMerged(b)}
           {@render action(
             `Merge into ${currentName}…`,
@@ -1034,6 +1059,11 @@
     {#if !b.isHead && !elsewhere(b)}
       <CtxItem disabled={repo.busy} onclick={fromMenu(() => (addingWorktree = { branch: b.name }))}
         >Check out in a new worktree…</CtxItem
+      >
+    {/if}
+    {#if compareBase(b)}
+      <CtxItem shortcut={kb.chordFor('compare-branches')} onclick={fromMenu(() => compare(b))}
+        >Compare with {compareBase(b) === 'HEAD' ? 'this commit' : compareBase(b)}…</CtxItem
       >
     {/if}
     {#if canRebaseOnto(b) || (!b.isHead && currentName && !isMerged(b)) || (b.isHead && baseStat && canRebaseOnto(baseStat))}

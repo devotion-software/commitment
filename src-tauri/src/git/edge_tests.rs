@@ -260,7 +260,7 @@ fn compare_identical_branches_is_zero() {
     let repo = Repository::open(&path).unwrap();
     commit_file(&repo, "a", "1", "c1");
     let head = status::current_branch(&repo).unwrap().0.unwrap();
-    let cmp = history::compare_branches(&repo, &head, &head).unwrap();
+    let cmp = history::compare_branches(&repo, &head, &head, true).unwrap();
     assert_eq!(cmp.ahead, 0);
     assert_eq!(cmp.behind, 0);
     assert!(cmp.ahead_commits.is_empty());
@@ -284,7 +284,7 @@ fn compare_diverged_branches_both_ways() {
     commit_file(&repo, "m1", "1", "m1");
 
     // compare feature against default (base=default).
-    let cmp = history::compare_branches(&repo, &default, "feature").unwrap();
+    let cmp = history::compare_branches(&repo, &default, "feature", true).unwrap();
     assert_eq!(cmp.ahead, 2, "feature is ahead by 2");
     assert_eq!(cmp.behind, 1, "feature is behind by 1 (default's m1)");
     assert_eq!(cmp.ahead_commits.len(), 2);

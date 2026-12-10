@@ -33,6 +33,7 @@ vi.mock('$lib/commands/git', () => ({
   checkoutBranch: vi.fn(),
   createBranch: vi.fn(),
   compareBranches: vi.fn(),
+  compareFileDiff: vi.fn(),
   fetch: vi.fn(),
   pull: vi.fn(),
   push: vi.fn(),
@@ -755,13 +756,37 @@ describe('RepoStore', () => {
       ahead: 2,
       behind: 1,
       aheadCommits: [],
+      behindCommits: [],
+      mergeBase: null,
+      sinceSplit: true,
+      files: [],
     });
     const store = new RepoStore('/repo');
     await store.compareWith('feature');
-    expect(mocked.compareBranches).toHaveBeenCalledWith('/repo', 'HEAD', 'feature');
+    expect(mocked.compareBranches).toHaveBeenCalledWith('/repo', 'HEAD', 'feature', true);
     expect(store.comparison?.ahead).toBe(2);
     store.closeComparison();
     expect(store.comparison).toBeNull();
+    expect(store.comparing).toBeNull();
+  });
+
+  it('a comparison loads each file diff once, and drops a stale result', async () => {
+    mocked.compareFileDiff.mockResolvedValue({ path: 'a.ts' } as never);
+    let resolveFirst!: (v: never) => void;
+    mocked.compareBranches
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce({ base: 'main', compare: 'b', files: [] } as never);
+    const store = new RepoStore('/repo');
+    const first = store.openComparison('main', 'a');
+    await store.openComparison('main', 'b', false);
+    resolveFirst({ base: 'main', compare: 'a', files: [] } as never);
+    await first;
+    expect(store.comparison?.compare).toBe('b');
+    await store.loadComparisonDiff('a.ts');
+    await store.loadComparisonDiff('a.ts');
+    expect(mocked.compareFileDiff).toHaveBeenCalledTimes(1);
+    expect(mocked.compareFileDiff).toHaveBeenCalledWith('/repo', 'main', 'b', false, 'a.ts');
+    expect(store.comparisonDiffs['a.ts']).toEqual({ path: 'a.ts' });
   });
 
   it('useRepo returns a stable per-path instance', () => {
@@ -793,6 +818,7 @@ describe('switch to main', () => {
     repo.remoteOverview = {
       latest: null,
       base: 'trunk',
+      baseRef: 'trunk',
       onBase: false,
       baseBehind: 0,
       baseAhead: 0,

@@ -120,6 +120,7 @@ pub fn run() {
             commands::history::search_commits,
             commands::history::list_tree_files,
             commands::history::compare_branches,
+            commands::history::compare_file_diff,
             commands::history::unpushed_commits,
             commands::history::remote_overview,
             // Session / config

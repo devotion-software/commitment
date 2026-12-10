@@ -38,6 +38,7 @@ function setup(behind: number, unstaged: StatusEntry[] = []) {
       parents: [],
     },
     base: 'main',
+    baseRef: 'origin/main',
     onBase: false,
     baseBehind: 8,
     baseAhead: 2,
@@ -105,5 +106,12 @@ describe('On GitHub card', () => {
     setup(2);
     expect(screen.queryByText('All up to date')).toBeNull();
     expect(document.querySelectorAll('section').length).toBeGreaterThan(0);
+  });
+
+  it('Compare… opens the comparison of the branch with main (its remote copy)', async () => {
+    const { repo, card } = setup(3);
+    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    await fireEvent.click(within(card).getByRole('button', { name: 'Compare…' }));
+    expect(open).toHaveBeenCalledWith('origin/main', 'feature/checkout');
   });
 });

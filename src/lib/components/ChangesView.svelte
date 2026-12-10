@@ -33,6 +33,8 @@
   } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord } from '$lib/util/wording';
   import { fullTime, relTime, shortTime } from '$lib/util/time';
+  import { tooltip } from '$lib/actions/tooltip';
+  import { displayChord } from '$lib/keybindings/keymap';
   import { onMount, tick, untrack } from 'svelte';
 
   let {
@@ -1221,6 +1223,16 @@
                 {:else if ov.baseBehind}
                   <span class="behind">{ov.baseBehind} behind {ov.base}</span>
                 {/if}
+                {#if !ov.onBase && ov.baseRef && status?.branch && (ov.baseAhead || ov.baseBehind)}
+                  {@const baseRef = ov.baseRef}
+                  {@const branch = status.branch}
+                  {@const compareChord = kb.chordFor('compare-branches')}
+                  <button
+                    class="compare-link"
+                    use:tooltip={`Every file that differs between ${branch} and ${ov.base}${compareChord ? ` (${displayChord(compareChord)})` : ''}`}
+                    onclick={() => void repo.openComparison(baseRef, branch)}>Compare…</button
+                  >
+                {/if}
               </dd>
             </div>
           {/if}
@@ -1752,6 +1764,14 @@
   }
   .behind {
     color: var(--color-warning-text);
+  }
+  .compare-link {
+    margin-left: var(--spacing-2);
+    color: var(--color-accent-text);
+    font-size: inherit;
+  }
+  .compare-link:hover {
+    text-decoration: underline;
   }
   /* A commit message wraps rather than being cut off: the label keeps to
      one line and the message fills the rest of the row. */

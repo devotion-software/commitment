@@ -97,19 +97,22 @@ describe('git command wrappers', () => {
     });
   });
 
-  it('compareBranches passes base and compare', async () => {
-    mockInvoke.mockResolvedValue({
-      base: 'HEAD',
-      compare: 'x',
-      ahead: 0,
-      behind: 0,
-      aheadCommits: [],
-    });
+  it('compareBranches passes base and compare, since the split by default', async () => {
+    mockInvoke.mockResolvedValue({});
     await git.compareBranches('/repo', 'HEAD', 'feature');
     expect(mockInvoke).toHaveBeenCalledWith('compare_branches', {
       path: '/repo',
       base: 'HEAD',
       compare: 'feature',
+      sinceSplit: true,
+    });
+    await git.compareFileDiff('/repo', 'main', 'feature', false, 'a.ts');
+    expect(mockInvoke).toHaveBeenCalledWith('compare_file_diff', {
+      path: '/repo',
+      base: 'main',
+      compare: 'feature',
+      sinceSplit: false,
+      file: 'a.ts',
     });
   });
 

@@ -318,6 +318,25 @@ describe('BranchesView', () => {
     expect(document.activeElement).toBe(now);
   });
 
+  it('compares a branch with the current one, and the current one with main', async () => {
+    const repo = setup();
+    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    await fireEvent.click(row('spike/apple-pay'));
+    const panel = screen.getByRole('complementary', { name: 'Branch details' });
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: /Compare with feature\/checkout/ }),
+    );
+    expect(open).toHaveBeenLastCalledWith('feature/checkout', 'spike/apple-pay');
+    await fireEvent.click(row('feature/checkout'));
+    await fireEvent.click(within(panel).getByRole('button', { name: /Compare with main/ }));
+    expect(open).toHaveBeenLastCalledWith('main', 'feature/checkout');
+    // From the keymap (⌘⌥C), for the selected branch.
+    await fireEvent.click(row('fix/cart'));
+    repo.branchAction = { kind: 'compare', n: 1 };
+    await tick();
+    expect(open).toHaveBeenLastCalledWith('feature/checkout', 'fix/cart');
+  });
+
   it("a teammate's branch switches via a local copy", async () => {
     const repo = setup();
     const sw = vi.spyOn(repo, 'switchToRemoteBranch').mockResolvedValue('feature/gift-cards');

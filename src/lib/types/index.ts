@@ -230,6 +230,9 @@ export interface RemoteOverview {
   latest: CommitInfo | null;
   /** The base branch HEAD is compared with (`main`), if any. */
   base: string | null;
+  /** The ref that comparison uses: the base's remote copy (`origin/main`)
+   *  when it has one, else the base. */
+  baseRef: string | null;
   /** HEAD is the base branch itself. */
   onBase: boolean;
   /** Commits on the base (its remote copy when there is one) not on HEAD. */
@@ -348,12 +351,22 @@ export interface CommitGraph {
   columns: number;
 }
 
+/** Two branches (or any revisions) compared: `compare` against `base`. */
 export interface BranchComparison {
   base: string;
   compare: string;
   ahead: number;
   behind: number;
+  /** Commits on `compare` not on `base`, newest first (at most 200). */
   aheadCommits: CommitInfo[];
+  /** Commits on `base` not on `compare`, newest first (at most 200). */
+  behindCommits: CommitInfo[];
+  /** Where the two split; null for unrelated histories. */
+  mergeBase: string | null;
+  /** The files are what `compare` changed since the split, else tip to tip. */
+  sinceSplit: boolean;
+  /** The files that differ. */
+  files: CommitFile[];
 }
 
 // ── Advanced operations (M4) ──────────────────────────────────────────────────

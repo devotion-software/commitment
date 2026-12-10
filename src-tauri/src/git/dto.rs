@@ -285,6 +285,9 @@ pub struct RemoteOverview {
     pub latest: Option<CommitInfo>,
     /// The base branch HEAD is compared with (`main`), if any.
     pub base: Option<String>,
+    /// The ref the comparison uses: the base's remote copy (`origin/main`)
+    /// when it has one, else the base.
+    pub base_ref: Option<String>,
     /// HEAD is the base branch itself.
     pub on_base: bool,
     /// Commits on the base (its remote copy when there is one) not on HEAD.
@@ -333,8 +336,16 @@ pub struct BranchComparison {
     pub ahead: usize,
     /// Commits in `base` not in `compare` (behind).
     pub behind: usize,
-    /// The commits `compare` is ahead by (newest first).
+    /// The commits `compare` is ahead by (newest first, at most 200).
     pub ahead_commits: Vec<CommitInfo>,
+    /// The commits `compare` is behind by (newest first, at most 200).
+    pub behind_commits: Vec<CommitInfo>,
+    /// Where the two split (None for unrelated histories).
+    pub merge_base: Option<String>,
+    /// The files are what `compare` changed since the split (else tip to tip).
+    pub since_split: bool,
+    /// The files that differ.
+    pub files: Vec<CommitFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -354,10 +354,25 @@ export function unpushedCommits(path: string, limit?: number): Promise<UnpushedC
   return invoke<UnpushedCommit[]>('unpushed_commits', { path, limit });
 }
 
+/** Compare `compare` with `base`. `sinceSplit` (the default): the files are
+ *  what `compare` changed since the two split, as a pull request shows them;
+ *  otherwise tip to tip. */
 export function compareBranches(
   path: string,
   base: string,
   compare: string,
+  sinceSplit = true,
 ): Promise<BranchComparison> {
-  return invoke<BranchComparison>('compare_branches', { path, base, compare });
+  return invoke<BranchComparison>('compare_branches', { path, base, compare, sinceSplit });
+}
+
+/** One file's diff in a comparison (see `compareBranches`). */
+export function compareFileDiff(
+  path: string,
+  base: string,
+  compare: string,
+  sinceSplit: boolean,
+  file: string,
+): Promise<FileDiff> {
+  return invoke<FileDiff>('compare_file_diff', { path, base, compare, sinceSplit, file });
 }

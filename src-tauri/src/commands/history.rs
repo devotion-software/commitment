@@ -129,14 +129,33 @@ pub async fn remote_overview(
     Ok(registry.detached(&path, history::remote_overview).await?)
 }
 
-#[tauri::command(async)]
-pub fn compare_branches(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn compare_branches(
+    registry: State<'_, RepoRegistry>,
     path: String,
     base: String,
     compare: String,
+    since_split: Option<bool>,
 ) -> AppResult<BranchComparison> {
-    Ok(registry.with_repo(&path, |repo| {
-        history::compare_branches(repo, &base, &compare)
-    })?)
+    Ok(registry
+        .detached(&path, move |repo| {
+            history::compare_branches(repo, &base, &compare, since_split.unwrap_or(true))
+        })
+        .await?)
+}
+
+#[tauri::command]
+pub async fn compare_file_diff(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+    base: String,
+    compare: String,
+    since_split: Option<bool>,
+    file: String,
+) -> AppResult<FileDiff> {
+    Ok(registry
+        .detached(&path, move |repo| {
+            history::compare_file_diff(repo, &base, &compare, since_split.unwrap_or(true), &file)
+        })
+        .await?)
 }

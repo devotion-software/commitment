@@ -382,7 +382,15 @@ export class RepoStore {
   branchAction = $state<{
     /** `rebase`: onto the selected branch (else the base); `rebase-base`:
      *  onto the base branch, whatever is selected. */
-    kind: 'merge' | 'push' | 'open-pr' | 'copy-name' | 'clean-up' | 'rebase' | 'rebase-base';
+    kind:
+      | 'merge'
+      | 'push'
+      | 'open-pr'
+      | 'copy-name'
+      | 'clean-up'
+      | 'rebase'
+      | 'rebase-base'
+      | 'compare';
     n: number;
   } | null>(null);
   /** Stage all / unstage all from the keymap (⌘⇧S / ⌘⇧U), handled by the
@@ -1092,21 +1100,55 @@ export class RepoStore {
     return this.mutate(() => git.renameBranch(this.path, oldName, newName));
   }
 
-  // Branch comparison state.
-  comparison = $state<BranchComparison | null>(null);
+  // ── Branch comparison (the Compare view) ─────────────────────────────────
 
-  /** Compare `branch` against the current HEAD (HEAD is the base). */
-  async compareWith(branch: string): Promise<void> {
+  /** What the Compare view shows: `compare` against `base`. Null when shut. */
+  comparing = $state.raw<{ base: string; compare: string; sinceSplit: boolean } | null>(null);
+  /** Its result, once loaded (null while loading or on failure). */
+  comparison = $state.raw<BranchComparison | null>(null);
+  comparisonError = $state<string | null>(null);
+  /** Diffs of the comparison's files, by path, as they're opened. */
+  comparisonDiffs = $state.raw<Record<string, FileDiff | 'error'>>({});
+
+  /** Open the Compare view on `compare` against `base` (or change what it
+   *  compares). */
+  async openComparison(base: string, compare: string, sinceSplit = true): Promise<void> {
+    const want = { base, compare, sinceSplit };
+    this.comparing = want;
+    this.comparison = null;
+    this.comparisonError = null;
+    this.comparisonDiffs = {};
     try {
-      this.comparison = await git.compareBranches(this.path, 'HEAD', branch);
+      const result = await git.compareBranches(this.path, base, compare, sinceSplit);
+      if (this.comparing === want) this.comparison = result;
     } catch (e) {
-      this.error = errorMessage(e);
-      this.comparison = null;
+      if (this.comparing === want) this.comparisonError = errorMessage(e);
     }
   }
 
+  /** Compare `branch` against the current HEAD (HEAD is the base). */
+  compareWith(branch: string): Promise<void> {
+    return this.openComparison('HEAD', branch);
+  }
+
+  /** Load one of the comparison's file diffs (once). */
+  async loadComparisonDiff(file: string): Promise<void> {
+    const c = this.comparing;
+    if (!c || this.comparisonDiffs[file]) return;
+    let diff: FileDiff | 'error';
+    try {
+      diff = await git.compareFileDiff(this.path, c.base, c.compare, c.sinceSplit, file);
+    } catch {
+      diff = 'error';
+    }
+    if (this.comparing === c) this.comparisonDiffs = { ...this.comparisonDiffs, [file]: diff };
+  }
+
   closeComparison(): void {
+    this.comparing = null;
     this.comparison = null;
+    this.comparisonError = null;
+    this.comparisonDiffs = {};
   }
 
   addRemote(name: string, url: string): Promise<void> {

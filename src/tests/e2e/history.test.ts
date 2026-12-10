@@ -74,6 +74,7 @@ function setup(columns = 2, withDetail = false) {
   repo.remoteOverview = {
     latest: null,
     base: 'main',
+    baseRef: 'origin/main',
     onBase: false,
     baseBehind: 0,
     baseAhead: 1,

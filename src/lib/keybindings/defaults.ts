@@ -164,6 +164,13 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Alt+r',
   },
   {
+    id: 'compare-branches',
+    label:
+      'Compare Branches… (the selected branch with the current one, else the current one with main)',
+    category: 'Branches',
+    defaultChord: 'Mod+Alt+c',
+  },
+  {
     id: 'clean-up-branches',
     label: 'Clean Up Branches (delete merged / deleted-on-remote ones)',
     category: 'Branches',
