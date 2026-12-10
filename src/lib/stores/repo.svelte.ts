@@ -554,14 +554,18 @@ export class RepoStore {
         if (this.selection) await this.reloadDiff();
         return;
       }
-      const [status, branches, remotes, stashes] = await Promise.all([
-        git.getStatus(this.path),
+      const [, branches, remotes, stashes] = await Promise.all([
+        // The status as soon as it's read, not once the branches (slow in a
+        // big repository) are too: the file lists and the menu bar's ↑↓
+        // follow it, and a newly opened repository has none until then.
+        git.getStatus(this.path).then((status) => {
+          if (current()) this.status = status;
+        }),
         git.listBranches(this.path),
         git.listRemotes(this.path),
         adv.stashList(this.path),
       ]);
       if (!current()) return;
-      this.status = status;
       this.branches = branches;
       this.remotes = remotes;
       this.stashes = stashes;

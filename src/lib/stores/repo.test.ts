@@ -217,6 +217,18 @@ describe('RepoStore', () => {
     expect(store.error).toBeNull();
   });
 
+  it('the status shows as soon as it is read, without waiting for the branches', async () => {
+    let branchesDone: (b: BranchInfo[]) => void = () => {};
+    mocked.listBranches.mockReturnValueOnce(new Promise((r) => (branchesDone = r)));
+    const store = new RepoStore('/repo');
+    const done = store.refresh();
+    // The branches are still being listed; the menu bar's ↑↓ needs the status.
+    await vi.waitFor(() => expect(store.status?.branch).toBe('main'));
+    expect(store.branches).toHaveLength(0);
+    branchesDone([]);
+    await done;
+  });
+
   it('a refresh leaves a hidden History graph out of date until History shows again', async () => {
     mocked.getCommitGraph.mockResolvedValue({ commits: [], edges: [], columns: 0 });
     const store = new RepoStore('/repo');
