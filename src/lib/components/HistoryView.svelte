@@ -29,7 +29,7 @@
   import { copyText } from '$lib/util/os';
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, forgeFromUrl, plural, remoteLabel, statusWord } from '$lib/util/wording';
-  import { fullTime, historyTime } from '$lib/util/time';
+  import { fullTime, historyTime, timeTip } from '$lib/util/time';
   import { personName } from '$lib/util/people';
   import { tooltip } from '$lib/actions/tooltip';
   import { onMount, tick, untrack } from 'svelte';
@@ -765,7 +765,7 @@
                     <span class="author" title="{commit.author} <{commit.authorEmail}>"
                       >{personName(commit.author)}</span
                     >
-                    <span class="when" use:tooltip={fullTime(commit.timestamp)}
+                    <span class="when" use:tooltip={timeTip(commit.timestamp)}
                       >{historyTime(commit.timestamp)}</span
                     >
                   </button>

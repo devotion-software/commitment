@@ -565,6 +565,9 @@
       const repo = useRepo(tabs.active.path);
       if (repo.view === 'changes' && repo.selection)
         void repo.openInExternalEditor(repo.selection.file);
+      // The file open in the Changes page's commit panel.
+      else if (repo.view === 'changes' && repo.changesCommit && repo.changesCommitFile)
+        void repo.openInExternalEditor(repo.changesCommitFile);
       else if (repo.view === 'history') historyAction('open-file');
     },
     'toggle-projects': toggleRepositories,
@@ -651,7 +654,12 @@
     'undo-last-commit': () => void undoLastCommit(),
     'copy-to-branch': () => historyAction('copy-to-branch'),
     'copy-sha': () => historyAction('copy-sha'),
-    'file-history': () => historyAction('file-history'),
+    'file-history': () => {
+      const repo = activeRepo();
+      if (repo?.view === 'changes' && repo.changesCommit && repo.changesCommitFile && !showHome)
+        void repo.showFileHistory(repo.changesCommitFile);
+      else historyAction('file-history');
+    },
     'new-group': () => {
       if (showHome || !tabs.active) void projectsHome?.newGroup();
     },
@@ -987,7 +995,8 @@
     const region = active.closest<HTMLElement>('[data-focus-region]')?.dataset.focusRegion;
     if (!region || !LIST_REGIONS.has(region)) return false;
     const repo = useRepo(tabs.active.path);
-    if (repo.inConflict || (repo.view === 'changes' && repo.nothingToDiff)) return false;
+    if (repo.inConflict || (repo.view === 'changes' && repo.nothingToDiff && !repo.changesCommit))
+      return false;
     panels.setDetails(true);
     void tick().then(() => {
       if (workspaceEl && document.activeElement === active) {

@@ -1,6 +1,7 @@
 /**
  * A local commit on the Changes page, in the right panel: its message, its
- * files (the first open, with its diff), Show in History and Close.
+ * files (the first open, with its diff), Show in History; Esc closes it (the
+ * title bar's details button shows and hides it).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
@@ -86,13 +87,12 @@ describe('CommitPeek', () => {
     await waitFor(() => expect(load).toHaveBeenCalledWith('src/b.ts'));
   });
 
-  it('Show in History and Close', async () => {
-    const { setView, onClose } = setup();
+  it('Show in History; no Close button (the title bar toggles the panel)', async () => {
+    const { setView } = setup();
     await screen.findByText('Validate postcode format');
     await fireEvent.click(screen.getByRole('button', { name: /Show in History/ }));
     expect(setView).toHaveBeenCalledWith('history');
-    await fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
-    expect(onClose).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Close/ })).toBeNull();
   });
 
   it('works by keyboard from the commit list: ] / [ step through the files, Esc closes', async () => {
@@ -119,5 +119,20 @@ describe('CommitPeek', () => {
     await fireEvent.keyDown(row, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
     list.remove();
+  });
+
+  it('opens a file in its app, or its history, and tells the page which file it is on', async () => {
+    const { repo } = setup();
+    const open = vi.spyOn(repo, 'openInExternalEditor').mockResolvedValue();
+    const history = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
+    await screen.findByText('Validate postcode format');
+    // The first file is open: E and ⌘⇧H (from the page) act on it.
+    await waitFor(() => expect(repo.changesCommitFile).toBe('src/a.ts'));
+    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+    expect(open).toHaveBeenCalledWith('src/a.ts');
+    await fireEvent.click(screen.getByRole('button', { name: /^File history/ }));
+    expect(history).toHaveBeenCalledWith('src/a.ts');
+    await fireEvent.keyDown(document.body, { key: ']' });
+    await waitFor(() => expect(repo.changesCommitFile).toBe('src/b.ts'));
   });
 });

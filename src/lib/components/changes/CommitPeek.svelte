@@ -14,6 +14,8 @@
   import { reveal } from '$lib/util/motion';
   import { tick, untrack } from 'svelte';
   import { isTextEntry } from '$lib/util/listNav';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { useOpenWith } from '$lib/stores/openWith.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
 
   interface Props {
@@ -61,8 +63,22 @@
     await repo.setView('history');
     await repo.selectCommit(oid);
   }
+  const kb = useKeybindings();
+  const openWith = useOpenWith();
+
   /** The file [ / ] step from: the one last stepped to, else the first open. */
   let current = $state<string | null>(null);
+  /** The file the panel is on: E (open) and ⌘⇧H (file history) act on it. */
+  const focusFile = $derived(
+    current && open.has(current)
+      ? current
+      : (detail?.files.find((f) => open.has(f.path))?.path ?? null),
+  );
+  $effect(() => {
+    const f = focusFile;
+    untrack(() => (repo.changesCommitFile = f));
+    return () => untrack(() => (repo.changesCommitFile = null));
+  });
   /** Open the commit's next / previous file (closing the others), and bring
    *  its row into view, following with the focus when it's in the panel. */
   function stepFile(dir: 1 | -1) {
@@ -114,7 +130,6 @@
     <span class="kicker">Commit, not pushed yet</span>
     <span class="grow"></span>
     <ActionButton chord="Shift+Enter" onclick={showInHistory}>Show in History</ActionButton>
-    <ActionButton chord="Escape" title="Close the panel" onclick={onClose}>Close</ActionButton>
   </div>
   {#if !detail}
     <p class="wait">Loading…</p>
@@ -180,6 +195,19 @@
                     {d === 'error' ? "Couldn't load this file's diff." : 'Loading…'}
                   </p>
                 {/if}
+                <div class="file-foot">
+                  {#if f.status !== 'deleted'}
+                    <ActionButton
+                      chord={focusFile === f.path ? kb.chordFor('open-file') : null}
+                      title={`${openWith.label(f.path)} (the copy in your folder)`}
+                      onclick={() => repo.openInExternalEditor(f.path)}>Open</ActionButton
+                    >
+                  {/if}
+                  <ActionButton
+                    chord={focusFile === f.path ? kb.chordFor('file-history') : null}
+                    onclick={() => repo.showFileHistory(f.path)}>File history</ActionButton
+                  >
+                </div>
               </div>
             {/if}
           </div>
@@ -340,6 +368,13 @@
   .file-diff {
     border-top: 1px solid var(--color-divider);
     overflow: hidden;
+  }
+  .file-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3);
+    border-top: 1px solid var(--color-border);
   }
   .wait {
     margin: 0;

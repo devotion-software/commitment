@@ -33,7 +33,7 @@
     cycleRegionFocus,
   } from '$lib/util/listNav';
   import { fileParts, plural, remoteLabel, statusWord } from '$lib/util/wording';
-  import { fullTime, relTime, shortTime } from '$lib/util/time';
+  import { fullTime, relTime, shortTime, timeTip } from '$lib/util/time';
   import { tooltip } from '$lib/actions/tooltip';
   import { displayChord } from '$lib/keybindings/keymap';
   import { onMount, tick, untrack } from 'svelte';
@@ -1270,7 +1270,7 @@
                   >
                     <span class="summary">{c.summary}</span>
                     <span class="sha mono">{c.shortOid}</span>
-                    <span class="when" title={fullTime(c.timestamp)}>{shortTime(c.timestamp)}</span>
+                    <span class="when" title={timeTip(c.timestamp)}>{shortTime(c.timestamp)}</span>
                     <span class="stat wide">
                       {#if c.additions}<span class="add">+{c.additions}</span>{/if}
                       {#if c.deletions}<span class="del">−{c.deletions}</span>{/if}
@@ -1370,7 +1370,7 @@
           {/if}
           <div class="fact">
             <dt>Last checked</dt>
-            <dd title={ov?.lastFetched ? fullTime(ov.lastFetched) : undefined}>
+            <dd title={ov?.lastFetched ? timeTip(ov.lastFetched) : undefined}>
               {ov?.lastFetched ? relTime(ov.lastFetched) : 'Never'}
             </dd>
           </div>

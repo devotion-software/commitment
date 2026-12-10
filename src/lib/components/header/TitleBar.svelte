@@ -48,7 +48,7 @@
     !!repo &&
       !repo.inConflict &&
       ((repo.view !== 'prs' && repo.view !== 'checks') || repo.hasForge) &&
-      !(repo.view === 'changes' && repo.nothingToDiff),
+      !(repo.view === 'changes' && repo.nothingToDiff && !repo.changesCommit),
   );
 
   let branchBtn = $state<HTMLButtonElement>();

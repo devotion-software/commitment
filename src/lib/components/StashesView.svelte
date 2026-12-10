@@ -20,7 +20,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, plural, statusWord } from '$lib/util/wording';
-  import { fullTime, relTime } from '$lib/util/time';
+  import { fullTime, relTime, timeTip, relativeTime } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
@@ -379,7 +379,7 @@
                   <span class="line1">
                     <span class="index" title="stash@{'{'}{s.index}{'}'}">{s.index}</span>
                     <span class="msg">{s.summary}</span>
-                    <span class="when" title={fullTime(s.timestamp)}>{relTime(s.timestamp)}</span>
+                    <span class="when" title={timeTip(s.timestamp)}>{relTime(s.timestamp)}</span>
                   </span>
                   <span class="line2">
                     {#if s.branch}<span class="branch mono">{s.branch}</span>{/if}
@@ -445,7 +445,7 @@
         <dl class="facts">
           <div class="kv">
             <dt>Made</dt>
-            <dd>{fullTime(s.timestamp)} · {relTime(s.timestamp)}</dd>
+            <dd>{fullTime(s.timestamp)} · {relativeTime(s.timestamp)}</dd>
           </div>
           <div class="kv">
             <dt>On branch</dt>

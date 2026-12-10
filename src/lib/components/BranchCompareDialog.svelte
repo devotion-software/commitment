@@ -20,7 +20,7 @@
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import { handleListKeydown } from '$lib/util/listNav';
   import { fileParts, plural, statusWord } from '$lib/util/wording';
-  import { historyTime } from '$lib/util/time';
+  import { historyTime, timeTip } from '$lib/util/time';
   import { tooltip } from '$lib/actions/tooltip';
   import { tick } from 'svelte';
 
@@ -95,7 +95,10 @@
       <li class="commit">
         <span class="short mono" use:tooltip={c.oid}>{c.shortOid}</span>
         <span class="summary">{c.summary}</span>
-        <span class="by">{personName(c.author)} · {historyTime(c.timestamp)}</span>
+        <span class="by"
+          >{personName(c.author)} ·
+          <span title={timeTip(c.timestamp)}>{historyTime(c.timestamp)}</span></span
+        >
       </li>
     {/each}
   </ul>

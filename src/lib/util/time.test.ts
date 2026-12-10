@@ -25,3 +25,17 @@ describe('Settings › Exact Dates and Times', () => {
     __resetPreferencesStore();
   });
 });
+
+describe('timeTip', () => {
+  it('is the exact time, or how long ago when lists show exact times', async () => {
+    const { timeTip, fullTime } = await import('./time');
+    const { usePreferences, __resetPreferencesStore } =
+      await import('$lib/stores/preferences.svelte');
+    __resetPreferencesStore();
+    const t = Math.floor(Date.now() / 1000) - 3 * 3600;
+    expect(timeTip(t)).toBe(fullTime(t));
+    usePreferences().current = { ...usePreferences().current, absoluteTimes: true };
+    expect(timeTip(t)).toBe('3h ago');
+    __resetPreferencesStore();
+  });
+});

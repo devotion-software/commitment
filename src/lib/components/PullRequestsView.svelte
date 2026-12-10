@@ -33,7 +33,7 @@
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
   import { checksSummary } from '$lib/util/checks';
-  import { relTime } from '$lib/util/time';
+  import { relTime, timeTip } from '$lib/util/time';
   import { openExternal } from '$lib/util/os';
   import { onMount, tick, untrack } from 'svelte';
 
@@ -221,6 +221,11 @@
   const when = (iso: string) => {
     const t = epoch(iso);
     return t === null ? '' : relTime(t);
+  };
+  /** The tooltip on a time: exact, or how long ago when times show exact. */
+  const whenTip = (iso: string) => {
+    const t = Date.parse(iso);
+    return isNaN(t) ? undefined : timeTip(Math.floor(t / 1000));
   };
   function duration(s: number | null): string {
     if (s == null) return '';
@@ -662,7 +667,7 @@
                   <span class="line1">
                     <span class="pill {p.tone}">{p.label}</span>
                     <span class="title" title={pr.title}>{pr.title}</span>
-                    <span class="when">{when(pr.updatedAt)}</span>
+                    <span class="when" title={whenTip(pr.updatedAt)}>{when(pr.updatedAt)}</span>
                   </span>
                   <span class="line2">
                     <span class="meta">#{pr.number} · {personName(pr.author)}</span>
@@ -873,7 +878,7 @@
                       ? 'Asked for changes'
                       : 'Commented'}</span
                 >
-                <span class="meta">{when(r.submittedAt)}</span>
+                <span class="meta" title={whenTip(r.submittedAt)}>{when(r.submittedAt)}</span>
               </div>
             {/each}
             {#each pr.requestedReviewers.filter((w) => !reviews.some((r) => r.author === w)) as who (who)}
@@ -931,7 +936,8 @@
                     <div class="system-note">
                       <span class="who" title={c.author}>{personName(c.author)}</span>
                       <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} compact />
-                      <span class="meta when">{when(c.createdAt)}</span>
+                      <span class="meta when" title={whenTip(c.createdAt)}>{when(c.createdAt)}</span
+                      >
                     </div>
                   {:else}
                     <div class="thread-reply">
@@ -939,7 +945,9 @@
                         <span class="avatar small">{initials(c.author)}</span>
                         <span class="who" title={c.author}>{personName(c.author)}</span>
                         <span class="grow"></span>
-                        <span class="meta when">{when(c.createdAt)}</span>
+                        <span class="meta when" title={whenTip(c.createdAt)}
+                          >{when(c.createdAt)}</span
+                        >
                       </div>
                       <div class="comment-body">
                         <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} />
@@ -995,7 +1003,7 @@
                       title={where}>{where}</span
                     >{/if}
                   <span class="grow"></span>
-                  <span class="meta when">{when(c.createdAt)}</span>
+                  <span class="meta when" title={whenTip(c.createdAt)}>{when(c.createdAt)}</span>
                 </div>
                 <div class="comment-body">
                   <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} />

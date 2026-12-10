@@ -6,7 +6,7 @@
 <script lang="ts">
   import type { RecentRepo } from '$lib/commands/config';
   import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
-  import { relTime, fullTime } from '$lib/util/time';
+  import { relTime, timeTip } from '$lib/util/time';
   import { compactNumber, shortRemote, tildePath } from '$lib/util/projectFormat';
   import { forgeFromUrl, plural } from '$lib/util/wording';
   import { revealPath } from '$lib/util/os';
@@ -197,7 +197,7 @@
       <span class="who">
         {plural(i.committerCount, 'committer')}
         {#if i.lastCommitTime != null}
-          · last commit <span title={fullTime(i.lastCommitTime)}>{relTime(i.lastCommitTime)}</span>
+          · last commit <span title={timeTip(i.lastCommitTime)}>{relTime(i.lastCommitTime)}</span>
           by {firstName(i.lastCommitAuthor)}
         {:else}
           · no commits yet

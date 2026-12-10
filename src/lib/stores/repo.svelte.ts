@@ -473,6 +473,8 @@ export class RepoStore {
   /** A local commit picked on the Changes page, shown in its right panel
    *  (in place of a file's diff) without going to History. */
   changesCommit = $state<string | null>(null);
+  /** The file the Changes commit panel is on (for Open / File history). */
+  changesCommitFile = $state<string | null>(null);
 
   /** Show `oid` in the Changes page's panel, loading it like History does. */
   async peekCommit(oid: string): Promise<void> {

@@ -19,7 +19,7 @@
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl } from '$lib/util/wording';
-  import { relTime } from '$lib/util/time';
+  import { relTime, timeTip } from '$lib/util/time';
   import { copyText, openExternal } from '$lib/util/os';
 
   let {
@@ -253,6 +253,11 @@
     const t = Date.parse(iso);
     return isNaN(t) ? '' : relTime(Math.floor(t / 1000));
   };
+  /** The tooltip on a time: exact, or how long ago when times show exact. */
+  const whenTip = (iso: string) => {
+    const t = Date.parse(iso);
+    return isNaN(t) ? undefined : timeTip(Math.floor(t / 1000));
+  };
   function duration(s: number | null): string {
     if (s == null) return '';
     if (s < 60) return `${s}s`;
@@ -354,7 +359,7 @@
                 <span class="line1">
                   <span class="pill {s.tone}">{s.label}</span>
                   <span class="title">{run.title || label(run)}</span>
-                  <span class="when">{when(run.createdAt)}</span>
+                  <span class="when" title={whenTip(run.createdAt)}>{when(run.createdAt)}</span>
                 </span>
                 <span class="line2">
                   <span class="meta">{label(run)}</span>

@@ -296,6 +296,12 @@ describe('TitleBar', () => {
     expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
   });
 
+  it('…but a local commit open in its panel brings the toggle back', async () => {
+    const { repo } = setup('changes', []);
+    repo.changesCommit = 'a41c9e2aaaa';
+    expect(await screen.findByRole('button', { name: /details/ })).toBeInTheDocument();
+  });
+
   describe('branch right-click menu', () => {
     function openMenu(over: Partial<RepoStatus> = {}) {
       const repo = new RepoStore('/repo');

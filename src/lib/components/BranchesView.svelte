@@ -34,7 +34,7 @@
   import { displayChord } from '$lib/keybindings/keymap';
   import CopyIcon from '$lib/components/icons/CopyIcon.svelte';
   import PinIcon from '$lib/components/icons/PinIcon.svelte';
-  import { relTime } from '$lib/util/time';
+  import { relTime, timeTip } from '$lib/util/time';
   import { onMount, tick, untrack } from 'svelte';
 
   let { repo }: { repo: RepoStore } = $props();
@@ -1212,7 +1212,9 @@
             {b.lastCommitTime ? relTime(b.lastCommitTime) : ''}{b.lastCommitSummary
               ? ` · ${b.lastCommitSummary}`
               : ''}
-            {#if b.createdTime}<span class="dim"> · created {relTime(b.createdTime)}</span>{/if}
+            {#if b.createdTime}<span class="dim" title={timeTip(b.createdTime)}>
+                · created {relTime(b.createdTime)}</span
+              >{/if}
           </span>
         </span>
         <span class="c-by people">

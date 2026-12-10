@@ -9,6 +9,11 @@ function absolute(): boolean {
 /** Compact relative time for a unix-seconds timestamp: `5m ago`, `3d ago`. */
 export function relTime(epochSeconds: number, now = Date.now()): string {
   if (absolute()) return dateTime(epochSeconds);
+  return relativeTime(epochSeconds, now);
+}
+
+/** `5m ago`, whatever the setting (for a tooltip beside an exact time). */
+export function relativeTime(epochSeconds: number, now = Date.now()): string {
   const secs = Math.floor(now / 1000) - epochSeconds;
   if (secs < 60) return 'just now';
   const mins = Math.floor(secs / 60);
@@ -68,4 +73,10 @@ export function dateTime(epochSeconds: number): string {
   const d = new Date(epochSeconds * 1000);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** A time's tooltip: the exact date and time, or — when the list already
+ *  shows exact times (Settings › Exact Dates and Times) — how long ago. */
+export function timeTip(epochSeconds: number): string {
+  return absolute() ? relativeTime(epochSeconds) : fullTime(epochSeconds);
 }
