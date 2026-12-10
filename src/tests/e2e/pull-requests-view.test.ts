@@ -145,6 +145,18 @@ describe('PullRequestsView', () => {
     expect(rows[2].textContent).toContain('Has conflicts');
   });
 
+  it("shows the pull request's description, as Markdown; none when it has none", async () => {
+    const repo = setup();
+    const panel = await screen.findByRole('complementary', { name: 'Pull request details' });
+    expect(within(panel).queryByText('Description')).toBeNull();
+    repo.pullRequests = [
+      pr({ number: 482, title: 'Checkout flow', body: 'Adds **Apple Pay** to checkout.' }),
+      ...repo.pullRequests.slice(1),
+    ];
+    await waitFor(() => expect(within(panel).getByText('Description')).toBeTruthy());
+    expect(within(panel).getByText('Apple Pay').tagName).toBe('STRONG');
+  });
+
   it('builds the verdict and checklist for the selected pull request', async () => {
     setup();
     await waitFor(() => expect(screen.getByText("Can't merge yet: 2 things to fix")).toBeTruthy());

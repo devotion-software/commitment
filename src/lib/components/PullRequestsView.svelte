@@ -261,6 +261,22 @@
    *  ones only when shown) and plain comments together. Oldest first, like a
    *  chat, unless switched (remembered). */
   let showResolved = $state(false);
+  // ── Description ───────────────────────────────────────────────────────────
+  /** A long description shows its first few lines until opened. */
+  let descriptionOpen = $state(false);
+  let descriptionEl = $state<HTMLDivElement>();
+  let descriptionLong = $state(false);
+  $effect(() => {
+    void selectedNumber;
+    descriptionOpen = false;
+  });
+  $effect(() => {
+    void selected?.body;
+    const el = descriptionEl;
+    if (!el || descriptionOpen) return;
+    descriptionLong = el.scrollHeight > el.clientHeight + 1;
+  });
+
   let newestFirst = $state(localStorage.getItem('prs.newestFirst') === '1');
   function toggleOrder() {
     newestFirst = !newestFirst;
@@ -721,6 +737,25 @@
           </div>
         </div>
 
+        {#if pr.body.trim()}
+          <div class="label label-row">
+            <span>Description</span>
+            {#if descriptionLong || descriptionOpen}
+              <button class="link" onclick={() => (descriptionOpen = !descriptionOpen)}
+                >{descriptionOpen ? 'Show less' : 'Show all'}</button
+              >
+            {/if}
+          </div>
+          <div
+            class="description"
+            class:clamped={!descriptionOpen}
+            class:faded={descriptionLong && !descriptionOpen}
+            bind:this={descriptionEl}
+          >
+            <Markdown source={pr.body} repoPath={repo.path} pageUrl={pr.webUrl} />
+          </div>
+        {/if}
+
         <div class="verdict" class:ok={mergeable || pr.state === 'merged'} class:bad={!!toFix}>
           <div class="verdict-line">{verdict}</div>
           {#if blockers.length}
@@ -1108,6 +1143,23 @@
   }
   .del {
     color: var(--color-danger);
+  }
+  .description {
+    margin: 0 20px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-card);
+    min-width: 0;
+  }
+  /* About ten lines, then Show all. */
+  .description.clamped {
+    max-height: 15em;
+    overflow: hidden;
+  }
+  .description.faded {
+    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
   }
   .label-row {
     display: flex;
@@ -1544,6 +1596,7 @@
     color: var(--color-danger-text);
   }
   .comment {
+    min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
@@ -1560,8 +1613,10 @@
   .comment-head .when {
     flex-shrink: 0;
   }
-  /* A long file path gives way first, keeping its end in view. */
+  /* A long file path gives way first, keeping its end in view (it shrinks,
+     unlike other .meta text, so it can't widen the panel). */
   .comment-head .where {
+    flex-shrink: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
