@@ -12,7 +12,9 @@
   import { fileParts, plural, statusWord } from '$lib/util/wording';
   import { fullTime } from '$lib/util/time';
   import { reveal } from '$lib/util/motion';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { isTextEntry } from '$lib/util/listNav';
+  import Kbd from '$lib/components/ui/Kbd.svelte';
 
   interface Props {
     repo: RepoStore;
@@ -35,6 +37,7 @@
   $effect(() => {
     if (!detail || firstFor === oid) return;
     firstFor = oid;
+    current = null;
     const first = detail.files[0]?.path;
     open = new Set(first ? [first] : []);
   });
@@ -58,19 +61,55 @@
     await repo.setView('history');
     await repo.selectCommit(oid);
   }
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented) {
+  /** The file [ / ] step from: the one last stepped to, else the first open. */
+  let current = $state<string | null>(null);
+  /** Open the commit's next / previous file (closing the others), and bring
+   *  its row into view, following with the focus when it's in the panel. */
+  function stepFile(dir: 1 | -1) {
+    const files = detail?.files ?? [];
+    if (!files.length) return;
+    const from = current ?? files.find((f) => open.has(f.path))?.path ?? null;
+    const i = files.findIndex((f) => f.path === from);
+    const next = files[Math.min(files.length - 1, Math.max(0, i < 0 ? 0 : i + dir))];
+    current = next.path;
+    open = new Set([next.path]);
+    const follow = !!peekEl?.contains(document.activeElement);
+    void tick().then(() => {
+      const row = peekEl?.querySelector<HTMLElement>(`[data-file-row="${CSS.escape(next.path)}"]`);
+      if (follow) row?.focus({ preventScroll: true });
+      row?.scrollIntoView?.({ block: 'start' });
+    });
+  }
+
+  let peekEl = $state<HTMLElement>();
+  /**
+   * The panel's keys work from the panel and from the Changes page's commit
+   * list (where the focus usually is, having picked the commit there): Esc
+   * closes it, [ / ] step through the files, ⇧⏎ shows it in History.
+   */
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || isTextEntry(target)) return;
+    const inPeek = !!peekEl?.contains(target);
+    const fromList = !!target.closest?.('[data-commit-list]');
+    if (!inPeek && !fromList && target !== document.body) return;
+    if (e.key === 'Escape' && !e.shiftKey) {
       e.preventDefault();
       onClose();
-    } else if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    } else if ((e.key === '[' || e.key === ']') && !e.shiftKey) {
+      e.preventDefault();
+      stepFile(e.key === ']' ? 1 : -1);
+    } else if (inPeek && e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       void showInHistory();
     }
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="peek" aria-label="Commit details" onkeydown={onKeydown}>
+<svelte:window onkeydown={onWindowKeydown} />
+
+<section class="peek" aria-label="Commit details" bind:this={peekEl}>
   <div class="head">
     <span class="kicker">Commit, not pushed yet</span>
     <span class="grow"></span>
@@ -92,7 +131,10 @@
           <span class="mono" title={detail.info.oid}>{detail.info.shortOid}</span>
         </div>
       </div>
-      <div class="label">{plural(detail.files.length, 'file')} changed</div>
+      <div class="label">
+        <span>{plural(detail.files.length, 'file')} changed</span>
+        <span class="hint"><Kbd single chord="[" /> <Kbd single chord="]" /> prev / next file</span>
+      </div>
       <div class="files">
         {#each detail.files as f (f.path)}
           {@const word = statusWord(f.status)}
@@ -101,9 +143,13 @@
           <div class="file" class:open={isOpen}>
             <button
               class="file-row"
+              data-file-row={f.path}
               aria-expanded={isOpen}
               title={f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path}
-              onclick={() => toggle(f.path)}
+              onclick={() => {
+                current = f.path;
+                toggle(f.path);
+              }}
             >
               <svg
                 class="chev"
@@ -205,12 +251,24 @@
     font-family: var(--font-family-mono);
   }
   .label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     padding: 14px 18px 6px;
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--color-text-faint);
+  }
+  .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    letter-spacing: normal;
+    text-transform: none;
+    font-weight: normal;
   }
   .file + .file {
     border-top: 1px solid var(--color-divider);

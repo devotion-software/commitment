@@ -94,4 +94,30 @@ describe('CommitPeek', () => {
     await fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('works by keyboard from the commit list: ] / [ step through the files, Esc closes', async () => {
+    const { load, onClose } = setup();
+    await screen.findByText('Validate postcode format');
+    // The Changes page's commit list, where the focus is after picking one.
+    const list = document.createElement('ul');
+    list.setAttribute('data-commit-list', '');
+    const row = document.createElement('button');
+    list.appendChild(row);
+    document.body.appendChild(list);
+    row.focus();
+    await fireEvent.keyDown(row, { key: ']' });
+    await waitFor(() => expect(load).toHaveBeenCalledWith('src/b.ts'));
+    expect(screen.getByRole('button', { name: /b\.ts/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /a\.ts/ })).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.keyDown(row, { key: '[' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /a\.ts/ })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      ),
+    );
+    await fireEvent.keyDown(row, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    list.remove();
+  });
 });
