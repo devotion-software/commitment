@@ -5,6 +5,8 @@ vi.mock('$lib/commands/git', () => ({
   projectLineCounts: vi.fn(),
   fetch: vi.fn(),
   pull: vi.fn(),
+  push: vi.fn(),
+  pushBranch: vi.fn(),
 }));
 
 import * as git from '$lib/commands/git';
@@ -119,6 +121,43 @@ describe('ProjectInfoStore', () => {
     expect(mocked.pull).toHaveBeenCalledWith('/a', 'team/x');
     expect(store.pulling['/a']).toBe(false);
     expect(mocked.projectInfo).toHaveBeenCalledTimes(2);
+  });
+
+  it('pushes a repository to the remote its branch tracks, then reloads it', async () => {
+    mocked.projectInfo.mockResolvedValue({
+      branch: 'main',
+      upstream: 'team/x/main',
+      remotes: [
+        { name: 'origin', url: 'u' },
+        { name: 'team/x', url: 'v' },
+      ],
+    } as ProjectInfo);
+    mocked.push.mockResolvedValue();
+    const store = new ProjectInfoStore();
+    expect(await store.pushRepo('/a')).toEqual({ remote: 'team/x', published: false });
+    expect(mocked.push).toHaveBeenCalledWith('/a', 'team/x');
+    expect(store.pushing['/a']).toBe(false);
+    expect(mocked.projectInfo).toHaveBeenCalledTimes(2);
+  });
+
+  it('publishes a branch that tracks nothing to origin; refuses with no remote', async () => {
+    mocked.projectInfo.mockResolvedValue({
+      branch: 'wip',
+      upstream: null,
+      remotes: [
+        { name: 'fork', url: 'u' },
+        { name: 'origin', url: 'v' },
+      ],
+    } as never);
+    mocked.pushBranch.mockResolvedValue();
+    const store = new ProjectInfoStore();
+    expect(await store.pushRepo('/a')).toEqual({ remote: 'origin', published: true });
+    expect(mocked.pushBranch).toHaveBeenCalledWith('/a', 'origin', 'wip');
+
+    mocked.projectInfo.mockResolvedValue({ branch: 'wip', upstream: null, remotes: [] } as never);
+    const lonely = new ProjectInfoStore();
+    await expect(lonely.pushRepo('/b')).rejects.toThrow('no remote');
+    expect(lonely.pushing['/b']).toBe(false);
   });
 
   it("won't pull a branch that tracks nothing", async () => {

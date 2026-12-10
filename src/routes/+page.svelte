@@ -581,6 +581,10 @@
     commit: () => void openCommit('staged'),
     'commit-all': () => void openCommit('all'),
     push: () => {
+      if ((showHome && homePage === 'repos') || !tabs.active) {
+        projectsHome?.pushSelected();
+        return;
+      }
       // On Branches, ⌘↑ publishes the selected local-only branch (or pushes).
       if (activeRepo()?.view === 'branches' && !showHome) branchAction('push');
       else void remoteAction('push');

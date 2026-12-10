@@ -27,6 +27,9 @@
     pulling = false,
     pullChord = null,
     onPull,
+    pushing = false,
+    pushChord = null,
+    onPush,
   }: {
     project: RecentRepo;
     /** The repository open behind the page. */
@@ -47,6 +50,11 @@
     /** Pull's shortcut, shown while the card is selected. */
     pullChord?: string | null;
     onPull?: () => void;
+    /** Its current branch is being pushed. */
+    pushing?: boolean;
+    /** Push's shortcut, shown while the card is selected. */
+    pushChord?: string | null;
+    onPush?: () => void;
   } = $props();
 
   const store = useProjectInfo();
@@ -55,6 +63,12 @@
   const i = $derived(info?.value ?? null);
   /** Behind its upstream: the card offers Pull in place of Fetch. */
   const canPull = $derived(!!onPull && !!i?.upstream && i.behind > 0);
+  /** Commits its remote hasn't got (and none to pull first): Push. A branch
+   *  that tracks nothing but has somewhere to go: Publish. */
+  const canPush = $derived(
+    !!onPush && !!i?.branch && !!i.remotes.length && (i.upstream ? i.ahead > 0 && !i.behind : true),
+  );
+  const busy = $derived(fetching || pulling || pushing);
 
   type Tone = 'warning' | 'accent' | 'info' | 'success' | 'danger' | 'muted';
   const pills = $derived.by((): { label: string; tone: Tone }[] => {
@@ -218,10 +232,23 @@
     >
       README <Kbd single chord="Space" />
     </button>
+    {#if canPush && onPush}
+      <button
+        class="btn"
+        disabled={busy}
+        title={i?.upstream
+          ? `Push ${plural(i?.ahead ?? 0, 'commit')} to ${i.upstream}`
+          : `Publish ${i?.branch} to ${i?.remotes.some((r) => r.name === 'origin') ? 'origin' : i?.remotes[0]?.name}`}
+        onclick={(e) => (stop(e), onPush())}
+      >
+        {pushing ? 'Pushing…' : i?.upstream ? `Push ↑${i?.ahead}` : 'Publish'}
+        {#if selected && pushChord}<Kbd single chord={pushChord} />{/if}
+      </button>
+    {/if}
     {#if canPull && onPull}
       <button
         class="btn"
-        disabled={pulling || fetching}
+        disabled={busy}
         title={`Pull ${plural(i?.behind ?? 0, 'commit')} from ${i?.upstream}`}
         onclick={(e) => (stop(e), onPull())}
       >
@@ -231,7 +258,7 @@
     {:else if onFetch && (!i || i.remotes.length)}
       <button
         class="btn"
-        disabled={fetching || pulling}
+        disabled={busy}
         title="Fetch its remotes, to see what's new"
         onclick={(e) => (stop(e), onFetch())}
       >

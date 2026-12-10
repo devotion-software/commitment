@@ -492,6 +492,24 @@
       toast.addToast(`Couldn't pull ${p.name}: ${errorText(e)}`, 'error', 6000);
     }
   }
+  /** Push a repository's current branch (publishing one that tracks
+   *  nothing), then say how it went. */
+  async function pushProject(p: RecentRepo) {
+    try {
+      const { remote, published } = await projectInfo.pushRepo(p.path);
+      toast.addToast(
+        published ? `Published ${p.name} to ${remote}.` : `Pushed ${p.name}.`,
+        'success',
+        2500,
+      );
+    } catch (e) {
+      toast.addToast(`Couldn't push ${p.name}: ${errorText(e)}`, 'error', 6000);
+    }
+  }
+  /** Push the selected repository (⌘↑, as in a repository). */
+  export function pushSelected() {
+    if (current) void pushProject(current);
+  }
   /** Pull the selected repository (⌘↓, as in a repository). */
   export function pullSelected() {
     if (current) void pullProject(current);
@@ -783,6 +801,9 @@
                   pulling={!!projectInfo.pulling[project.path]}
                   pullChord={kb.chordFor('pull')}
                   onPull={() => void pullProject(project)}
+                  pushing={!!projectInfo.pushing[project.path]}
+                  pushChord={kb.chordFor('push')}
+                  onPush={() => void pushProject(project)}
                 />
               </div>
             {:else}
@@ -805,6 +826,7 @@
       <span><Kbd single chord="Mod+g" /> Move to group</span>
       <span><Kbd single chord={kb.chordFor('fetch')} /> Fetch</span>
       <span><Kbd single chord={kb.chordFor('pull')} /> Pull</span>
+      <span><Kbd single chord={kb.chordFor('push')} /> Push</span>
       <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
       {#if groupBy === 'groups'}
         <span
@@ -866,6 +888,21 @@
         void pullProject(p);
         cardMenu = null;
       }}>Pull{pi?.behind ? ` ↓${pi.behind}` : ''}</CtxItem
+    >
+    <CtxItem
+      disabled={!pi?.branch ||
+        !pi.remotes.length ||
+        !!projectInfo.pushing[p.path] ||
+        !!projectInfo.pulling[p.path] ||
+        !!projectInfo.fetching[p.path]}
+      shortcut={kb.chordFor('push')}
+      onclick={() => {
+        void pushProject(p);
+        cardMenu = null;
+      }}
+      >{pi && !pi.upstream && pi.branch ? 'Publish' : 'Push'}{pi?.ahead
+        ? ` ↑${pi.ahead}`
+        : ''}</CtxItem
     >
     <CtxSep />
     <CtxItem

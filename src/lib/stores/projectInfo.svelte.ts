@@ -1,6 +1,8 @@
 import {
   fetch as gitFetch,
   pull as gitPull,
+  push as gitPush,
+  pushBranch as gitPushBranch,
   projectInfo,
   projectLineCounts,
   type PullOutcome,
@@ -42,6 +44,8 @@ export class ProjectInfoStore {
   fetching = $state<Record<string, boolean>>({});
   /** Repositories being pulled from the Repos page. */
   pulling = $state<Record<string, boolean>>({});
+  /** Repositories being pushed from the Repos page. */
+  pushing = $state<Record<string, boolean>>({});
   /** What the line counts were taken at (HEAD + uncommitted file count). */
   private linesKey: Record<string, string> = {};
 
@@ -110,7 +114,8 @@ export class ProjectInfoStore {
    *  throws when it can't pull (no upstream, detached, a pull that would
    *  overwrite uncommitted edits, …). */
   async pullRepo(path: string): Promise<PullOutcome> {
-    if (this.fetching[path] || this.pulling[path]) throw new Error('Already fetching');
+    if (this.fetching[path] || this.pulling[path] || this.pushing[path])
+      throw new Error('Already fetching');
     this.pulling[path] = true;
     try {
       if (!this.info[path]?.value) await this.loadInfo(path);
@@ -126,6 +131,35 @@ export class ProjectInfoStore {
       return await gitPull(path, remote);
     } finally {
       this.pulling[path] = false;
+      await this.loadInfo(path);
+    }
+  }
+
+  /** Push the current branch of the repository at `path` (without opening
+   *  it) to its upstream; a branch that tracks nothing is published to
+   *  `origin` (else the first remote) and tracks it from then on. Resolves
+   *  to the remote it went to; throws when it can't (no remote, detached,
+   *  rejected because the remote has commits it hasn't, …). */
+  async pushRepo(path: string): Promise<{ remote: string; published: boolean }> {
+    if (this.fetching[path] || this.pulling[path] || this.pushing[path])
+      throw new Error('Already busy');
+    this.pushing[path] = true;
+    try {
+      if (!this.info[path]?.value) await this.loadInfo(path);
+      const i = this.info[path]?.value;
+      if (!i?.branch) throw new Error('Not on a branch');
+      const names = i.remotes.map((r) => r.name);
+      if (i.upstream) {
+        const remote = upstreamRemote(i.upstream, names);
+        await gitPush(path, remote);
+        return { remote, published: false };
+      }
+      const remote = names.includes('origin') ? 'origin' : names[0];
+      if (!remote) throw new Error('It has no remote to push to');
+      await gitPushBranch(path, remote, i.branch);
+      return { remote, published: true };
+    } finally {
+      this.pushing[path] = false;
       await this.loadInfo(path);
     }
   }
