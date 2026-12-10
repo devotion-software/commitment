@@ -376,13 +376,15 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
-    let show_changes = MenuItem::with_id(app, "show-changes", "Show Changes", true, Some("cmd+1"))?;
-    let show_history = MenuItem::with_id(app, "show-history", "Show History", true, Some("cmd+2"))?;
-    let show_branches =
-        MenuItem::with_id(app, "show-branches", "Show Branches", true, Some("cmd+3"))?;
-    let show_stashes = MenuItem::with_id(app, "show-stashes", "Show Stashes", true, Some("cmd+4"))?;
-    let show_prs = MenuItem::with_id(app, "show-prs", "Show Pull Requests", true, Some("cmd+5"))?;
-    let show_checks = MenuItem::with_id(app, "show-checks", "Show Checks", true, Some("cmd+6"))?;
+    // The views' own keys: single letters, which only switch while you aren't
+    // typing (in-app keybindings). The menu shows them but leaves the keys to
+    // the page — see `view_menu_shortcuts_display_only`.
+    let show_changes = MenuItem::with_id(app, "show-changes", "Show Changes", true, Some("c"))?;
+    let show_history = MenuItem::with_id(app, "show-history", "Show History", true, Some("h"))?;
+    let show_branches = MenuItem::with_id(app, "show-branches", "Show Branches", true, Some("b"))?;
+    let show_stashes = MenuItem::with_id(app, "show-stashes", "Show Stashes", true, Some("s"))?;
+    let show_prs = MenuItem::with_id(app, "show-prs", "Show Pull Requests", true, Some("p"))?;
+    let show_checks = MenuItem::with_id(app, "show-checks", "Show Checks", true, Some("k"))?;
     let command_palette = MenuItem::with_id(
         app,
         "command-palette",
@@ -469,5 +471,90 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
     app.set_menu(menu)?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.run_on_main_thread(|| view_menu_shortcuts_display_only("View"));
+    }
     Ok(())
+}
+
+/// Let the menu titled `title` show its items' shortcuts without taking the
+/// keys. A menu shortcut takes its key before the page sees it, so a plain
+/// letter there (the View menu's C, H, B…) would stop that letter being typed
+/// in the commit message or a filter. The menu's delegate claims no key
+/// equivalents, so every key reaches the page, where the in-app keybindings
+/// (which step aside while you're typing, and which the menu's ⌘K and ⇧⌘T
+/// share) act on it. Choosing the items from the menu still works.
+#[cfg(target_os = "macos")]
+fn view_menu_shortcuts_display_only(title: &str) {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, Sel};
+    use objc2::{msg_send, sel, ClassType};
+    use std::ffi::CStr;
+    use std::sync::OnceLock;
+
+    struct Class(&'static AnyClass);
+    // SAFETY: a registered class is immutable and lives for the whole process.
+    unsafe impl Send for Class {}
+    unsafe impl Sync for Class {}
+    static CLASS: OnceLock<Option<Class>> = OnceLock::new();
+
+    extern "C-unwind" fn no_key_equivalent(
+        _: &AnyObject,
+        _: Sel,
+        _menu: *mut AnyObject,
+        _event: *mut AnyObject,
+        // `id *` and `SEL *` (unused, so untyped here).
+        _target: *mut std::ffi::c_void,
+        _action: *mut std::ffi::c_void,
+    ) -> Bool {
+        Bool::NO
+    }
+
+    let Some(class) = CLASS
+        .get_or_init(|| {
+            let mut builder =
+                ClassBuilder::new(c"CommitmentDisplayOnlyShortcuts", NSObject::class())?;
+            // SAFETY: matches NSMenuDelegate's
+            // `- (BOOL)menuHasKeyEquivalent:forEvent:target:action:`.
+            unsafe {
+                builder.add_method(
+                    sel!(menuHasKeyEquivalent:forEvent:target:action:),
+                    no_key_equivalent as extern "C-unwind" fn(_, _, _, _, _, _) -> _,
+                );
+            }
+            Some(Class(builder.register()))
+        })
+        .as_ref()
+    else {
+        return;
+    };
+
+    // SAFETY: plain AppKit calls on the main thread (run_on_main_thread); the
+    // delegate object is leaked on purpose (NSMenu holds its delegate weakly).
+    unsafe {
+        let Some(ns_app) = AnyClass::get(c"NSApplication") else {
+            return;
+        };
+        let app: *mut AnyObject = msg_send![ns_app, sharedApplication];
+        let main: *mut AnyObject = msg_send![app, mainMenu];
+        if main.is_null() {
+            return;
+        }
+        let count: isize = msg_send![main, numberOfItems];
+        for i in 0..count {
+            let item: *mut AnyObject = msg_send![main, itemAtIndex: i];
+            let name: *mut AnyObject = msg_send![item, title];
+            let utf8: *const std::ffi::c_char = msg_send![name, UTF8String];
+            if utf8.is_null() || CStr::from_ptr(utf8).to_str() != Ok(title) {
+                continue;
+            }
+            let submenu: *mut AnyObject = msg_send![item, submenu];
+            if submenu.is_null() {
+                return;
+            }
+            let delegate: *mut AnyObject = msg_send![class.0, new];
+            let _: () = msg_send![submenu, setDelegate: delegate];
+            return;
+        }
+    }
 }
