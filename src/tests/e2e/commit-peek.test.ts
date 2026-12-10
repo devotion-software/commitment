@@ -135,4 +135,13 @@ describe('CommitPeek', () => {
     await fireEvent.keyDown(document.body, { key: ']' });
     await waitFor(() => expect(repo.changesCommitFile).toBe('src/b.ts'));
   });
+
+  it('Esc inside a file’s diff closes the panel too', async () => {
+    const { onClose } = setup();
+    await screen.findByText('Validate postcode format');
+    await waitFor(() => expect(document.querySelector('.diff-viewer')).not.toBeNull());
+    const diffEl = document.querySelector<HTMLElement>('.diff-viewer')!;
+    await fireEvent.keyDown(diffEl, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
 });

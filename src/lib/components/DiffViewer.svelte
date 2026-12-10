@@ -24,6 +24,7 @@
     busy = false,
     showHeader = true,
     onClose,
+    onEscape,
     onOpen,
     openLabel = 'Open',
     openChord = null,
@@ -40,6 +41,9 @@
      *  becomes the panel header (path, staged-lines count, Close) and Esc
      *  closes the panel. Unified / split is a setting (⌘⇧D). */
     onClose?: () => void;
+    /** Esc out of the diff, for a diff with no panel header of its own (one
+     *  inside another panel, which closes then). */
+    onEscape?: () => void;
     /** The panel header's Open button: the file in its app. */
     onOpen?: () => void;
     /** Its tooltip ("Open in Visual Studio Code"). */
@@ -509,7 +513,7 @@
       if (anchorKey) anchorKey = null;
       else {
         stepBack();
-        onClose?.();
+        (onClose ?? onEscape)?.();
       }
       return;
     }

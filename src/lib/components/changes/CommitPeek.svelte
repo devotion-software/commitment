@@ -189,7 +189,7 @@
               {@const d = diffOf(f.path)}
               <div class="file-diff" transition:reveal>
                 {#if d && d !== 'error'}
-                  <DiffViewer diff={d} repoPath={repo.path} showHeader={false} />
+                  <DiffViewer diff={d} repoPath={repo.path} showHeader={false} onEscape={onClose} />
                 {:else}
                   <p class="wait">
                     {d === 'error' ? "Couldn't load this file's diff." : 'Loading…'}
