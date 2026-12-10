@@ -22,6 +22,10 @@ export interface AppPreferences {
   /** Changes page: one list of files, each with a tickbox for staged,
    *  instead of separate Changed and Staged lists. */
   combineChangeLists: boolean;
+  /** Show every date and time as DD/MM/YY HH:mm, not "5m ago" / "Mon". */
+  absoluteTimes: boolean;
+  /** Show people by their first name only ("Joe", not "Joe Herbert"). */
+  firstNamesOnly: boolean;
   /** Hide the views sidebar altogether (views stay on ⌘1–5 and the palette). */
   hideSidebar: boolean;
   /** Folder new clones go into (empty: ask each time). */
@@ -71,6 +75,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   confirmBeforeDiscard: true,
   showCommitGraph: true,
   combineChangeLists: false,
+  absoluteTimes: false,
+  firstNamesOnly: false,
   hideSidebar: false,
   cloneLocation: '',
   cloneProtocol: 'https',

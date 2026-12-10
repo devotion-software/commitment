@@ -9,6 +9,7 @@
   branches as they are now, so it also shows what the base gained since.
 -->
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { CommitFile, CommitInfo } from '$lib/types';
   import Modal from '$lib/components/Modal.svelte';
@@ -94,7 +95,7 @@
       <li class="commit">
         <span class="short mono" use:tooltip={c.oid}>{c.shortOid}</span>
         <span class="summary">{c.summary}</span>
-        <span class="by">{c.author} · {historyTime(c.timestamp)}</span>
+        <span class="by">{personName(c.author)} · {historyTime(c.timestamp)}</span>
       </li>
     {/each}
   </ul>

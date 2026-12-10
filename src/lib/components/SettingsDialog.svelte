@@ -234,6 +234,8 @@
       prefs.isDefault('diffLongLines') &&
       prefs.isDefault('showCommitGraph') &&
       prefs.isDefault('combineChangeLists') &&
+      prefs.isDefault('absoluteTimes') &&
+      prefs.isDefault('firstNamesOnly') &&
       prefs.isDefault('hideSidebar') &&
       prefs.isDefault('cloneLocation') &&
       prefs.isDefault('cloneProtocol'),
@@ -249,6 +251,8 @@
     await prefs.reset('diffLongLines');
     await prefs.reset('showCommitGraph');
     await prefs.reset('combineChangeLists');
+    await prefs.reset('absoluteTimes');
+    await prefs.reset('firstNamesOnly');
     await prefs.reset('hideSidebar');
     await prefs.reset('cloneLocation');
     await prefs.reset('cloneProtocol');
@@ -437,6 +441,33 @@
                   aria-label="One List for Changes"
                   checked={prefs.current.combineChangeLists}
                   onchange={(c) => prefs.set('combineChangeLists', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Exact Dates and Times</span>
+                  <span class="label-hint"
+                    >Show every time as DD/MM/YY HH:mm, instead of "5m ago", "Yesterday" or "Mon"</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Exact Dates and Times"
+                  checked={prefs.current.absoluteTimes}
+                  onchange={(c) => prefs.set('absoluteTimes', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">First Names Only</span>
+                  <span class="label-hint"
+                    >Show people by their first name ("Joe Herbert" as "Joe") wherever commit
+                    authors and reviewers are listed</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="First Names Only"
+                  checked={prefs.current.firstNamesOnly}
+                  onchange={(c) => prefs.set('firstNamesOnly', c)}
                 />
               </div>
               <div class="setting-row">

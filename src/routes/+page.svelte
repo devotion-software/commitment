@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
   import { onMount } from 'svelte';
@@ -352,7 +353,7 @@
     const commitItems = commits.map((c) => ({
       id: `commit:${c.oid}`,
       title: c.summary,
-      subtitle: `${c.shortOid} · ${c.author}`,
+      subtitle: `${c.shortOid} · ${personName(c.author)}`,
       group: 'Commits',
       run: () => {
         repo.setView('history');

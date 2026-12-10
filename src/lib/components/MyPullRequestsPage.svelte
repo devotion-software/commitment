@@ -5,6 +5,7 @@
   opens it in its repository's Pull requests view.
 -->
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import { onMount, tick } from 'svelte';
   import { open as openShell } from '@tauri-apps/plugin-shell';
   import type { CiStatus, MyPullRequest, PrDetails, Review } from '$lib/types';
@@ -254,7 +255,7 @@
                     {:else if item.role === 'author'}
                       <span class="meta">No checks</span>
                     {:else}
-                      <span class="meta">by {item.pr.author}</span>
+                      <span class="meta">by {personName(item.pr.author)}</span>
                     {/if}
                   </span>
                 </span>
@@ -290,7 +291,7 @@
       <div class="detail-head">
         <div class="head-line">
           <span class="pill {p.tone}">{p.label}</span>
-          <span class="meta">{current.repoName} #{pr.number} · by {pr.author}</span>
+          <span class="meta">{current.repoName} #{pr.number} · by {personName(pr.author)}</span>
         </div>
         <div class="detail-title">{pr.title}</div>
         <div class="head-line">
@@ -361,14 +362,14 @@
           <div class="check">
             <span class="mark {w.tone}">{w.tone === 'ok' ? '✓' : w.tone === 'bad' ? '✕' : '·'}</span
             >
-            <span class="grow">{r.author} {w.text}</span>
+            <span class="grow">{personName(r.author)} {w.text}</span>
             <span class="meta">{since(r.submittedAt)}</span>
           </div>
         {/each}
         {#each pr.requestedReviewers as who (who)}
           <div class="check">
             <span class="mark wait">◐</span>
-            <span class="grow">{who} hasn’t reviewed yet</span>
+            <span class="grow">{personName(who)} hasn’t reviewed yet</span>
           </div>
         {/each}
       </div>

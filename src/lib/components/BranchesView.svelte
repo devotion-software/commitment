@@ -7,6 +7,7 @@
   sense for it.
 -->
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -837,7 +838,9 @@
         </div>
         <div class="kv">
           <dt>Commits by</dt>
-          <dd>{b.authors.map((a) => a.name).join(', ') || '—'}</dd>
+          <dd title={b.authors.map((a) => a.name).join(', ')}>
+            {b.authors.map((a) => personName(a.name)).join(', ') || '—'}
+          </dd>
         </div>
         <div class="kv">
           <dt>Created</dt>

@@ -4,6 +4,7 @@
   its diff. History has the rest (Show in History, ⇧⏎).
 -->
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff } from '$lib/types';
   import DiffViewer from '$lib/components/DiffViewer.svelte';
@@ -84,7 +85,9 @@
         <h2 class="title">{detail.info.summary}</h2>
         {#if detail.info.body}<pre class="body">{detail.info.body}</pre>{/if}
         <div class="meta">
-          <span title={detail.info.authorEmail}>{detail.info.author}</span>
+          <span title="{detail.info.author} <{detail.info.authorEmail}>"
+            >{personName(detail.info.author)}</span
+          >
           <span>{fullTime(detail.info.timestamp)}</span>
           <span class="mono" title={detail.info.oid}>{detail.info.shortOid}</span>
         </div>

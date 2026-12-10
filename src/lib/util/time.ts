@@ -1,5 +1,14 @@
+import { usePreferences } from '$lib/stores/preferences.svelte';
+
+/** Settings › Absolute Times: every time shown as `DD/MM/YY HH:mm`. Read
+ *  from the reactive preferences, so lists redraw when it changes. */
+function absolute(): boolean {
+  return usePreferences().current.absoluteTimes;
+}
+
 /** Compact relative time for a unix-seconds timestamp: `5m ago`, `3d ago`. */
 export function relTime(epochSeconds: number, now = Date.now()): string {
+  if (absolute()) return dateTime(epochSeconds);
   const secs = Math.floor(now / 1000) - epochSeconds;
   if (secs < 60) return 'just now';
   const mins = Math.floor(secs / 60);
@@ -26,6 +35,7 @@ const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 /** A short clock-style time: `10:42` today, `3 Dec` this year, else
  *  `3 Dec 2025`. */
 export function shortTime(epochSeconds: number, now = new Date()): string {
+  if (absolute()) return dateTime(epochSeconds);
   const d = new Date(epochSeconds * 1000);
   if (d.toDateString() === now.toDateString()) {
     return CLOCK.format(d);
@@ -36,6 +46,7 @@ export function shortTime(epochSeconds: number, now = new Date()): string {
 /** History's "when" column: `10:42` today, `Yesterday`, a weekday within
  *  the week (`Mon`), else a short date. */
 export function historyTime(epochSeconds: number, now = new Date()): string {
+  if (absolute()) return dateTime(epochSeconds);
   const d = new Date(epochSeconds * 1000);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(now) - day(d)) / 86_400_000);
@@ -50,4 +61,11 @@ export function fullTime(epochSeconds: number): string {
   const d = new Date(epochSeconds * 1000);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Compact exact local date and time: `DD/MM/YY HH:mm`. */
+export function dateTime(epochSeconds: number): string {
+  const d = new Date(epochSeconds * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

@@ -1254,6 +1254,7 @@
               role="listbox"
               aria-label="Commits not on {remote} yet"
               data-commit-list
+              class:exact-times={prefs.current.absoluteTimes}
               onkeydown={onCommitsKeydown}
             >
               {#each repo.unpushed as c, i (c.oid)}
@@ -1865,6 +1866,12 @@
   .when {
     flex-shrink: 0;
     width: 48px;
+    font-variant-numeric: tabular-nums;
+  }
+  .exact-times .when {
+    width: 104px;
+  }
+  .when {
     text-align: right;
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);

@@ -30,6 +30,7 @@
   import { handleListKeydown, focusListItem, mayGrabFocus } from '$lib/util/listNav';
   import { fileParts, forgeFromUrl, plural, remoteLabel, statusWord } from '$lib/util/wording';
   import { fullTime, historyTime } from '$lib/util/time';
+  import { personName } from '$lib/util/people';
   import { tooltip } from '$lib/actions/tooltip';
   import { onMount, tick, untrack } from 'svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
@@ -728,6 +729,7 @@
               class="rows"
               class:hide-author={rowRoom < 420}
               class:hide-when={rowRoom < 300}
+              class:exact-times={prefs.current.absoluteTimes}
               style:--graph-w="{graphWidth}px"
               role="listbox"
               aria-label="Commit history"
@@ -760,7 +762,9 @@
                         >{commit.summary}</span
                       >
                     </span>
-                    <span class="author" title={commit.authorEmail}>{commit.author}</span>
+                    <span class="author" title="{commit.author} <{commit.authorEmail}>"
+                      >{personName(commit.author)}</span
+                    >
                     <span class="when" use:tooltip={fullTime(commit.timestamp)}
                       >{historyTime(commit.timestamp)}</span
                     >
@@ -840,7 +844,9 @@
           <h2 class="detail-title">{detail.info.summary}</h2>
           {#if detail.info.body}<pre class="detail-body">{detail.info.body}</pre>{/if}
           <div class="detail-meta">
-            <span title={detail.info.authorEmail}>{detail.info.author}</span>
+            <span title="{detail.info.author} <{detail.info.authorEmail}>"
+              >{personName(detail.info.author)}</span
+            >
             <span>{fullTime(detail.info.timestamp)}</span>
             <span class="mono" title={detail.info.oid}>{detail.info.shortOid}</span>
             {#if detail.signature?.signed}
@@ -1316,12 +1322,17 @@
   .when {
     flex-shrink: 0;
     width: 76px;
+    font-variant-numeric: tabular-nums;
     color: var(--color-text-muted);
     white-space: nowrap;
   }
   /* Narrow: the message always stays; the author goes first, then the time
      (see rowRoom). */
   .hide-author .author,
+  /* DD/MM/YY HH:mm (Settings › Exact Dates and Times). */
+  .exact-times .when {
+    width: 104px;
+  }
   .hide-when .when {
     display: none;
   }

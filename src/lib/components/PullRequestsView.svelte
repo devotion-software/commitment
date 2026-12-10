@@ -8,6 +8,7 @@
   Merge / Check out / Open on the forge at the foot.
 -->
 <script lang="ts">
+  import { personName } from '$lib/util/people';
   import { panelSlide } from '$lib/util/motion';
   import Select from '$lib/components/ui/Select.svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -317,7 +318,7 @@
     const target = pr.targetBranch;
     if (pr.draft) out.push({ tone: 'bad', text: "It's still a draft" });
     for (const r of reviews.filter((r) => r.state === 'changes_requested'))
-      out.push({ tone: 'bad', text: `${r.author} asked for changes` });
+      out.push({ tone: 'bad', text: `${personName(r.author)} asked for changes` });
     for (const c of failing) out.push({ tone: 'bad', text: `${c.name} is failing` });
     if (conflicts(pr) === true) out.push({ tone: 'bad', text: `Conflicts with ${target}` });
     if (openThreads.length)
@@ -337,7 +338,10 @@
     }
     const reviewed = new Set(reviews.map((r) => r.author));
     for (const who of pr.requestedReviewers.filter((w) => !reviewed.has(w)))
-      out.push({ tone: required ? 'info' : 'wait', text: `Waiting for a review from ${who}` });
+      out.push({
+        tone: required ? 'info' : 'wait',
+        text: `Waiting for a review from ${personName(who)}`,
+      });
     if (conflicts(pr) === false) out.push({ tone: 'ok', text: `No conflicts with ${target}` });
     const behind = details?.behindBy;
     if (behind === 0) out.push({ tone: 'ok', text: `Up to date with ${target}` });
@@ -661,7 +665,7 @@
                     <span class="when">{when(pr.updatedAt)}</span>
                   </span>
                   <span class="line2">
-                    <span class="meta">#{pr.number} · {pr.author}</span>
+                    <span class="meta">#{pr.number} · {personName(pr.author)}</span>
                     <span class="meta mono branch-text" title={pr.sourceBranch}
                       >{pr.sourceBranch}</span
                     >
@@ -711,7 +715,9 @@
         <div class="detail-head">
           <div class="detail-title">{pr.title}</div>
           <div class="head-line">
-            <span class="meta">#{pr.number} · opened {when(pr.createdAt)} by {pr.author}</span>
+            <span class="meta"
+              >#{pr.number} · opened {when(pr.createdAt)} by {personName(pr.author)}</span
+            >
           </div>
           <div class="head-line">
             <span class="branch mono">{pr.sourceBranch}</span>
@@ -854,7 +860,7 @@
               <div class="reviewer">
                 <span class="avatar">{initials(r.author)}</span>
                 <span class="grow">
-                  <span>{r.author}</span>
+                  <span title={r.author}>{personName(r.author)}</span>
                   {#if r.body}<span class="quote">{r.body}</span>{/if}
                 </span>
                 <span
@@ -873,7 +879,7 @@
             {#each pr.requestedReviewers.filter((w) => !reviews.some((r) => r.author === w)) as who (who)}
               <div class="reviewer">
                 <span class="avatar">{initials(who)}</span>
-                <span class="grow">{who}</span>
+                <span class="grow" title={who}>{personName(who)}</span>
                 <span class="state">Not reviewed yet</span>
               </div>
             {/each}
@@ -909,7 +915,7 @@
               <div class="comment" class:resolved={t.resolved}>
                 <div class="comment-head">
                   <span class="avatar">{initials(first?.author ?? '?')}</span>
-                  <span class="who">{first?.author ?? ''}</span>
+                  <span class="who" title={first?.author}>{personName(first?.author ?? '')}</span>
                   {#if t.path}{@const where = `${t.path}${t.line ? `:${t.line}` : ''}`}<span
                       class="mono meta where"
                       title={where}>{where}</span
@@ -923,7 +929,7 @@
                 {#each t.comments.slice(1) as c (c.id)}
                   {#if c.system}
                     <div class="system-note">
-                      <span class="who">{c.author}</span>
+                      <span class="who" title={c.author}>{personName(c.author)}</span>
                       <Markdown source={c.body} repoPath={repo.path} pageUrl={pr.webUrl} compact />
                       <span class="meta when">{when(c.createdAt)}</span>
                     </div>
@@ -931,7 +937,7 @@
                     <div class="thread-reply">
                       <div class="comment-head">
                         <span class="avatar small">{initials(c.author)}</span>
-                        <span class="who">{c.author}</span>
+                        <span class="who" title={c.author}>{personName(c.author)}</span>
                         <span class="grow"></span>
                         <span class="meta when">{when(c.createdAt)}</span>
                       </div>
@@ -983,7 +989,7 @@
               <div class="comment">
                 <div class="comment-head">
                   <span class="avatar">{initials(c.author)}</span>
-                  <span class="who">{c.author}</span>
+                  <span class="who" title={c.author}>{personName(c.author)}</span>
                   {#if c.path}{@const where = `${c.path}${c.line ? `:${c.line}` : ''}`}<span
                       class="mono meta where"
                       title={where}>{where}</span
