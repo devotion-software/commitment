@@ -3,8 +3,15 @@
   moves into it (an autofocus field, else its main button, else the first
   control), Tab stays inside, Esc cancels (as a backdrop click does) and Enter
   presses its main button — the one marked `data-modal-confirm`, else the
-  primary / danger one — unless something inside handled the key already.
-  Keys never reach the page behind it.
+  primary / danger one — wherever the focus is, as Return does in a Mac dialog
+  (Space presses the focused button). Only a control that uses Enter itself (a
+  text area, a list, a dropdown) keeps it, unless ⌘ is held; and nothing
+  happens if something inside handled the key already. Keys never reach the
+  page behind it.
+
+  The main button shows ↵ and the cancel button (marked `data-modal-cancel`,
+  else the one saying Cancel / Close / Not now) esc, unless it shows a key of
+  its own.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -65,17 +72,65 @@
     return () => cancelAnimationFrame(id);
   });
 
-  /** Keys that would be typed or chosen inside the control, not "confirm". */
+  /** Keys that would be typed or chosen inside the control, not "confirm".
+   *  A plain button doesn't: Return is the dialog's main button, as on a Mac
+   *  (Space presses the focused one) — so Enter on a focused Cancel no longer
+   *  cancels. */
   function ownsEnter(el: HTMLElement): boolean {
     return (
-      el instanceof HTMLButtonElement ||
       el instanceof HTMLTextAreaElement ||
       el instanceof HTMLSelectElement ||
       el instanceof HTMLAnchorElement ||
       el.isContentEditable ||
-      !!el.closest('[role="listbox"], [role="combobox"], [role="menu"], [role="option"]')
+      el.hasAttribute('aria-haspopup') ||
+      !!el.closest(
+        '[role="listbox"], [role="combobox"], [role="menu"], [role="option"], [role="tablist"]',
+      )
     );
   }
+
+  // ── Key hints on the main and cancel buttons ───────────────────────────────
+  const CANCEL_WORDS = /^(cancel|close|not now|keep editing)$/i;
+  /** Shows a key of its own already (an ActionButton's chord). */
+  const hasKey = (b: HTMLElement) => !!b.querySelector('.kbd, kbd');
+  function cancelButton(): HTMLButtonElement | null {
+    const all = Array.from(node?.querySelectorAll<HTMLButtonElement>('button') ?? []).filter(
+      visible,
+    );
+    return (
+      all.find((b) => b.hasAttribute('data-modal-cancel')) ??
+      all.find((b) => CANCEL_WORDS.test(b.textContent?.trim() ?? '')) ??
+      null
+    );
+  }
+  function markKeys() {
+    if (!node) return;
+    const want = new Map<HTMLElement, string>();
+    const confirm = confirmButton();
+    if (confirm && !hasKey(confirm)) want.set(confirm, '↵');
+    const cancel = onbackdropclick ? cancelButton() : null;
+    if (cancel && cancel !== confirm && !hasKey(cancel)) want.set(cancel, 'esc');
+    for (const el of node.querySelectorAll<HTMLElement>('[data-modal-key]')) {
+      if (!want.has(el)) el.removeAttribute('data-modal-key');
+    }
+    for (const [el, key] of want) {
+      if (el.getAttribute('data-modal-key') !== key) el.setAttribute('data-modal-key', key);
+    }
+  }
+  onMount(() => {
+    markKeys();
+    // Buttons come and go (and get enabled) as the dialog changes.
+    const observer = new MutationObserver(markKeys);
+    if (node) {
+      observer.observe(node, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['disabled', 'class', 'hidden'],
+      });
+    }
+    return () => observer.disconnect();
+  });
 
   function onKeydown(e: KeyboardEvent) {
     // Whatever happens here, the page behind (its lists, its single-key

@@ -77,4 +77,25 @@ describe('Modal keyboard', () => {
     expect(onconfirm).toHaveBeenCalledTimes(1);
     cleanup();
   });
+
+  it('Enter presses the main button even with the focus on Cancel, as Return does on a Mac', async () => {
+    const { onconfirm, oncancel, cleanup } = setup({ confirmText: 'Delete' });
+    const cancel = screen.getByRole('button', { name: /Cancel/ });
+    cancel.focus();
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    cancel.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true); // so the focused button's own click doesn't fire
+    expect(onconfirm).toHaveBeenCalledTimes(1);
+    expect(oncancel).not.toHaveBeenCalled();
+    cleanup();
+  });
+
+  it('shows ↵ on the main button and esc on the cancel button', async () => {
+    const { cleanup } = setup({ confirmText: 'Delete' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Delete/ })).toHaveAttribute('data-modal-key', '↵'),
+    );
+    expect(screen.getByRole('button', { name: /Cancel/ })).toHaveAttribute('data-modal-key', 'esc');
+    cleanup();
+  });
 });
