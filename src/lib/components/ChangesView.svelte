@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Kbd from '$lib/components/ui/Kbd.svelte';
   import { reveal } from '$lib/util/motion';
   /**
    * The Changes view (SPEC §3): a centred column of four cards with a down
@@ -1334,7 +1335,8 @@
                   <button
                     class="compare-link"
                     use:tooltip={`Every file that differs between ${branch} and ${ov.base}${compareChord ? ` (${displayChord(compareChord)})` : ''}`}
-                    onclick={() => void repo.openComparison(baseRef, branch)}>Compare…</button
+                    onclick={() => void repo.openComparison(baseRef, branch)}
+                    >Compare…{#if compareChord}<Kbd chord={compareChord} />{/if}</button
                   >
                 {/if}
               </dd>
@@ -1872,6 +1874,9 @@
     color: var(--color-warning-text);
   }
   .compare-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     margin-left: var(--spacing-2);
     color: var(--color-accent-text);
     font-size: inherit;

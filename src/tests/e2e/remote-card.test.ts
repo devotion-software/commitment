@@ -111,7 +111,13 @@ describe('On GitHub card', () => {
   it('Compare… opens the comparison of the branch with main (its remote copy)', async () => {
     const { repo, card } = setup(3);
     const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
-    await fireEvent.click(within(card).getByRole('button', { name: 'Compare…' }));
+    await fireEvent.click(within(card).getByRole('button', { name: /^Compare…/ }));
     expect(open).toHaveBeenCalledWith('origin/main', 'feature/checkout');
+  });
+
+  it('Compare… shows its shortcut', () => {
+    const { card } = setup(3);
+    const button = within(card).getByRole('button', { name: /^Compare…/ });
+    expect(button.querySelector('.kbd')).toHaveAttribute('aria-label', expect.stringMatching(/C$/));
   });
 });
