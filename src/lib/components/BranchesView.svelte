@@ -381,6 +381,7 @@
   }
 
   async function switchTo(b: BranchStats) {
+    const hadFocus = !!rootEl?.contains(document.activeElement);
     try {
       if (b.remoteOnly) {
         const name = await repo.switchToRemoteBranch(b.name);
@@ -388,11 +389,25 @@
         toast.addToast(`Switched to ${name}, a local copy of ${b.name}.`, 'success', 3000);
       } else {
         await repo.checkout(b.name);
+        selectedName = b.name;
         toast.addToast(`Switched to ${b.name}.`, 'success', 2500);
       }
+      await followSwitched(hadFocus);
     } catch {
       // Shown by the store (repo.error).
     }
+  }
+
+  /** The branch you switch to moves up to the top of the list (under the
+   *  pinned ones): follow it there, scrolling it into view and keeping the
+   *  keyboard on it, so it doesn't look as if it vanished. */
+  async function followSwitched(focus: boolean) {
+    await tick();
+    const row = rowEl(selectedIndex);
+    if (!row) return;
+    row.scrollIntoView?.({ block: 'nearest' });
+    // A teammate's branch comes back as a new row (its local copy).
+    if (focus) row.focus({ preventScroll: true });
   }
 
   async function publish(b: BranchStats) {

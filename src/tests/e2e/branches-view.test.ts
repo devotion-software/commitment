@@ -295,6 +295,29 @@ describe('BranchesView', () => {
     expect(checkout).toHaveBeenCalledWith('spike/apple-pay');
   });
 
+  it('the branch Enter switches to moves up the list, and the list follows it there', async () => {
+    const repo = setup();
+    vi.spyOn(repo, 'checkout').mockImplementation(async (name) => {
+      repo.status = { ...repo.status!, branch: name };
+      repo.branchStats = repo.branchStats!.map((b) => ({ ...b, isHead: b.name === name }));
+    });
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const target = row('chore/old');
+    target.focus();
+    await fireEvent.click(target);
+    await fireEvent.keyDown(target, { key: 'Enter' });
+    await vi.waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
+    const names = screen.getAllByRole('option').map((o) => o.querySelector('.name')?.textContent);
+    expect(names.slice(0, 2)).toEqual(['main', 'chore/old']);
+    const now = row('chore/old');
+    expect(scrolled.at(-1)).toBe(now);
+    expect(now).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(now);
+  });
+
   it("a teammate's branch switches via a local copy", async () => {
     const repo = setup();
     const sw = vi.spyOn(repo, 'switchToRemoteBranch').mockResolvedValue('feature/gift-cards');
