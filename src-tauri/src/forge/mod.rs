@@ -299,6 +299,7 @@ pub trait ForgeProvider: Send + Sync {
         body: &str,
         source: &str,
         target: &str,
+        draft: bool,
     ) -> Result<PullRequest, CommitmentError>;
     /// An image from a comment (`url` as the comment has it), signed in where
     /// the forge needs it: images on private repositories aren't public.
@@ -923,6 +924,7 @@ mod tests {
             _: &str,
             _: &str,
             _: &str,
+            _: bool,
         ) -> Result<PullRequest, CommitmentError> {
             Err(unsupported("Creating"))
         }

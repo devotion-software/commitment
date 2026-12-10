@@ -149,7 +149,17 @@
   {#if prUrl}
     <CtxItem
       shortcut={kb.chordFor('open-pull-request')}
-      onclick={act(() => prUrl && openExternal(prUrl))}>Open pull request…</CtxItem
+      onclick={act(() => {
+        // Signed in to the forge: open it here; else on its web page.
+        if (
+          !repo.openNewPr(
+            branch,
+            repo.remoteOverview?.base ?? main,
+            status?.upstream?.split('/')[0],
+          )
+        )
+          openExternal(prUrl!);
+      })}>Open pull request…</CtxItem
     >
   {/if}
   <CtxSep />

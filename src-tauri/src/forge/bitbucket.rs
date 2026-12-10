@@ -625,12 +625,16 @@ impl ForgeProvider for BitbucketProvider {
         body: &str,
         source: &str,
         target: &str,
+        draft: bool,
     ) -> Result<PullRequest, CommitmentError> {
         let client = http_client()?;
         if self.server {
             let url = self.repo_url("/pull-requests");
-            let payload =
+            let mut payload =
                 server_create_payload(&self.workspace, &self.repo, title, body, source, target);
+            if draft {
+                payload["draft"] = Value::Bool(true);
+            }
             return Ok(parse_server_pull(
                 &get_json(self.auth(client.post(url)).json(&payload)).await?,
             ));
@@ -641,6 +645,7 @@ impl ForgeProvider for BitbucketProvider {
             "summary": { "raw": body },
             "source": { "branch": { "name": source } },
             "destination": { "branch": { "name": target } },
+            "draft": draft,
         });
         Ok(parse_pull(
             &get_json(self.auth(client.post(url)).json(&payload)).await?,

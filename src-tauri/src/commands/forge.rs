@@ -303,9 +303,12 @@ pub async fn create_pr(
     body: String,
     source: String,
     target: String,
+    draft: Option<bool>,
 ) -> AppResult<PullRequest> {
     let provider = provider_for(&registry, &config, &keychain, &path).await?;
-    Ok(provider.create_pr(&title, &body, &source, &target).await?)
+    Ok(provider
+        .create_pr(&title, &body, &source, &target, draft.unwrap_or(false))
+        .await?)
 }
 
 /// One of your pull requests, from any saved repository.

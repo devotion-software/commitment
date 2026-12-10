@@ -883,6 +883,7 @@ impl ForgeProvider for GithubProvider {
         body: &str,
         source: &str,
         target: &str,
+        draft: bool,
     ) -> Result<PullRequest, CommitmentError> {
         let client = http_client()?;
         let url = self.repo_url("/pulls");
@@ -891,6 +892,7 @@ impl ForgeProvider for GithubProvider {
             "body": body,
             "head": source,
             "base": target,
+            "draft": draft,
         }));
         let v = get_json(req).await?;
         Ok(parse_pull(&v))

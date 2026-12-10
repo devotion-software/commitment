@@ -598,6 +598,7 @@
       repo.remotes.find((r) => r.name === b.upstream?.split('/')[0]) ??
       repo.remotes.find((r) => r.name === 'origin') ??
       repo.remotes[0];
+    if (repo.hasForge && remote && repo.openNewPr(b.name, b.base, remote.name)) return;
     const url = remote && newPullRequestUrl(remote.url, b.name, b.base ?? 'main');
     if (url) void openExternal(url);
     else toast.addToast(`Couldn't work out where to open a pull request for this remote.`, 'info');

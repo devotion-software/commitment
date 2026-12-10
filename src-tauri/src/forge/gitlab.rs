@@ -806,9 +806,12 @@ impl ForgeProvider for GitlabProvider {
         body: &str,
         source: &str,
         target: &str,
+        draft: bool,
     ) -> Result<PullRequest, CommitmentError> {
         let client = http_client()?;
         let url = self.project_url("/merge_requests");
+        // GitLab marks a draft by its title.
+        let title = draft_title(title, draft);
         let req = self.auth(client.post(url)).json(&serde_json::json!({
             "title": title,
             "description": body,
@@ -819,9 +822,27 @@ impl ForgeProvider for GitlabProvider {
     }
 }
 
+/// A merge request's title, starting "Draft: " when it's a draft (GitLab's
+/// way of marking one), unless it says so already.
+fn draft_title(title: &str, draft: bool) -> String {
+    let lower = title.trim_start().to_ascii_lowercase();
+    if !draft || lower.starts_with("draft:") || lower.starts_with("[draft]") {
+        title.to_string()
+    } else {
+        format!("Draft: {title}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_merge_request_says_so_in_its_title() {
+        assert_eq!(draft_title("Add login", true), "Draft: Add login");
+        assert_eq!(draft_title("Draft: Add login", true), "Draft: Add login");
+        assert_eq!(draft_title("Add login", false), "Add login");
+    }
 
     #[test]
     fn each_pipeline_job_is_a_check() {

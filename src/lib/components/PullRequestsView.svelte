@@ -475,7 +475,12 @@
   }
   function newPullRequest() {
     const branch = repo.status?.branch;
-    const url = origin && branch && newPullRequestUrl(origin.url, branch, 'main');
+    // Signed in to the forge: open it here; else on its web page.
+    if (repo.hasForge && repo.openNewPr(branch)) return;
+    const url =
+      origin &&
+      branch &&
+      newPullRequestUrl(origin.url, branch, repo.remoteOverview?.base ?? 'main');
     if (url) void openExternal(url);
     else toast.addToast(`Couldn't work out where to open a pull request.`, 'info');
   }

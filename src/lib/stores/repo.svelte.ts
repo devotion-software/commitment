@@ -1797,8 +1797,30 @@ export class RepoStore {
     return this.switchToRemoteBranch(r.shorthand);
   }
 
-  createPr(title: string, body: string, source: string, target: string): Promise<PullRequest> {
-    return forge.createPr(this.path, title, body, source, target);
+  createPr(
+    title: string,
+    body: string,
+    source: string,
+    target: string,
+    draft = false,
+  ): Promise<PullRequest> {
+    return forge.createPr(this.path, title, body, source, target, draft);
+  }
+
+  /** The New pull request dialog: `source` into `target` (open while set). */
+  newPr = $state<{ source: string; target: string; remote: string } | null>(null);
+
+  /** Open the New pull request dialog for `source` (the current branch when
+   *  not given) into `target` (main when not known). */
+  openNewPr(source?: string | null, target?: string | null, remote?: string | null): boolean {
+    const branch = source ?? this.status?.branch ?? null;
+    if (!branch) return false;
+    this.newPr = {
+      source: branch,
+      target: target ?? this.remoteOverview?.base ?? 'main',
+      remote: remote ?? this.syncRemote,
+    };
+    return true;
   }
 
   // ── Background notifications ──────────────────────────────────────────────

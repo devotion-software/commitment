@@ -106,8 +106,9 @@ export function createPr(
   body: string,
   source: string,
   target: string,
+  draft = false,
 ): Promise<PullRequest> {
-  return invoke<PullRequest>('create_pr', { path, title, body, source, target });
+  return invoke<PullRequest>('create_pr', { path, title, body, source, target, draft });
 }
 
 /** Your open pull requests, and ones waiting for your review, across every
