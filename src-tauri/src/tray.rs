@@ -481,19 +481,46 @@ fn create_popover(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(window)
 }
 
-/// Let the popover show over another app's full-screen window. On its own,
-/// a window that joins every Space still stays out of full-screen ones, so a
-/// click on the icon there showed nothing: it needs the "full-screen
-/// auxiliary" behaviour, and a level above the full-screen window (the one
-/// menus use).
+/// Let the popover show over another app's full-screen window.
+///
+/// The "full-screen auxiliary" behaviour and a menu-level window level are
+/// needed but not enough: showing a plain window means activating the app,
+/// and macOS answers an activation by leaving the other app's full-screen
+/// Space for one of ours, so the popover never appeared there. A
+/// non-activating panel (what Spotlight and menu bar extras use) takes key
+/// focus without activating the app, so the Space stays put. tao builds an
+/// `NSWindow`, so the window's class is switched to an `NSPanel` subclass
+/// that can still become key (a borderless panel otherwise can't, and the
+/// list needs the keyboard).
 #[cfg(target_os = "macos")]
 fn float_over_full_screen(window: &WebviewWindow) {
     let w = window.clone();
     let _ = window.run_on_main_thread(move || {
-        use objc2_app_kit::{NSPopUpMenuWindowLevel, NSWindow, NSWindowCollectionBehavior};
+        use objc2_app_kit::{
+            NSPanel, NSPopUpMenuWindowLevel, NSWindow, NSWindowCollectionBehavior,
+            NSWindowStyleMask,
+        };
         let Ok(ptr) = w.ns_window() else { return };
         // SAFETY: `ns_window` is the window's live NSWindow, used on the main thread.
         let ns_window: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
+        if let Some(panel_class) = popover_panel_class(ns_window) {
+            // SAFETY: the panel class adds no ivars and NSPanel's instances are
+            // no bigger than this window's (checked in `popover_panel_class`),
+            // so the object's memory fits its new class.
+            unsafe {
+                objc2::ffi::object_setClass(
+                    (ns_window as *const NSWindow).cast_mut().cast(),
+                    panel_class,
+                );
+            }
+            let panel: &NSPanel = unsafe { &*ptr.cast::<NSPanel>() };
+            panel.setStyleMask(panel.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+            panel.setFloatingPanel(true);
+            panel.setBecomesKeyOnlyIfNeeded(false);
+        }
+        // Closing on focus loss already covers this, and the app usually isn't
+        // active while the popover is open.
+        ns_window.setHidesOnDeactivate(false);
         ns_window.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::FullScreenAuxiliary
@@ -502,6 +529,77 @@ fn float_over_full_screen(window: &WebviewWindow) {
         );
         ns_window.setLevel(NSPopUpMenuWindowLevel);
     });
+}
+
+/// `CommitmentPopoverPanel`: an `NSPanel` that can become key but not main.
+/// `None` if the swap wouldn't be safe for this window.
+#[cfg(target_os = "macos")]
+fn popover_panel_class(
+    window: &objc2_app_kit::NSWindow,
+) -> Option<&'static objc2::runtime::AnyClass> {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::{sel, ClassType};
+    use std::sync::OnceLock;
+
+    struct Class(&'static AnyClass);
+    // SAFETY: a registered class is immutable and lives for the whole process.
+    unsafe impl Send for Class {}
+    unsafe impl Sync for Class {}
+    static CLASS: OnceLock<Option<Class>> = OnceLock::new();
+
+    extern "C-unwind" fn yes(_: &AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+    extern "C-unwind" fn no(_: &AnyObject, _: Sel) -> Bool {
+        Bool::NO
+    }
+
+    let class = CLASS
+        .get_or_init(|| {
+            let mut builder =
+                ClassBuilder::new(c"CommitmentPopoverPanel", objc2_app_kit::NSPanel::class())?;
+            // SAFETY: both are `- (BOOL)selector` methods on NSWindow.
+            unsafe {
+                builder.add_method(
+                    sel!(canBecomeKeyWindow),
+                    yes as extern "C-unwind" fn(_, _) -> _,
+                );
+                builder.add_method(
+                    sel!(canBecomeMainWindow),
+                    no as extern "C-unwind" fn(_, _) -> _,
+                );
+            }
+            Some(Class(builder.register()))
+        })
+        .as_ref()?
+        .0;
+    // SAFETY: plain runtime queries on live classes.
+    let fits = unsafe {
+        objc2::ffi::class_getInstanceSize(class)
+            <= objc2::ffi::class_getInstanceSize(window.class())
+    };
+    fits.then_some(class)
+}
+
+/// Show the popover and give it the keyboard without activating the app
+/// (which would leave a full-screen Space; see `float_over_full_screen`).
+#[cfg(target_os = "macos")]
+fn show_popover_window(window: &WebviewWindow) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        use objc2_app_kit::NSWindow;
+        let Ok(ptr) = w.ns_window() else { return };
+        // SAFETY: `ns_window` is the window's live NSWindow, used on the main thread.
+        let ns_window: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
+        ns_window.orderFrontRegardless();
+        ns_window.makeKeyWindow();
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_popover_window(window: &WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 fn hide_popover(app: &AppHandle) {
@@ -584,8 +682,7 @@ fn toggle_popover(app: &AppHandle, rect: Rect) {
         6.0 * scale,
     );
     let _ = window.set_position(PhysicalPosition::new(x, y));
-    let _ = window.show();
-    let _ = window.set_focus();
+    show_popover_window(&window);
     let _ = app.emit_to(POPOVER, POPOVER_SHOWN_EVENT, ());
 }
 
