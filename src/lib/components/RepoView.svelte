@@ -20,6 +20,7 @@
   import NewPullRequestDialog from './NewPullRequestDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import BlameDialog from './BlameDialog.svelte';
+  import ReflogDialog from './ReflogDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useOpenWith } from '$lib/stores/openWith.svelte';
@@ -172,6 +173,7 @@
 <NewPullRequestDialog {repo} />
 <BranchCompareDialog {repo} />
 <BlameDialog {repo} />
+<ReflogDialog {repo} />
 
 <style>
   .repo-view {

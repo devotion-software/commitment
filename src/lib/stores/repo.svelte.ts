@@ -1332,6 +1332,15 @@ export class RepoStore {
     }
   }
 
+  /** The reflog shown (HEAD or a branch's name), or null when shut. */
+  reflogOpen = $state<string | null>(null);
+
+  /** Put `name` (HEAD or a local branch) back at `oid` (reflog Restore, Undo
+   *  last operation). */
+  restoreRef(name: string, oid: string, keepChanges: boolean): Promise<void> {
+    return this.mutate(() => git.restoreRef(this.path, name, oid, keepChanges));
+  }
+
   /** Put the branch back at `oid` (Undo after a merge or rebase). */
   undoTo(oid: string): Promise<void> {
     return this.resetTo(oid, 'hard');

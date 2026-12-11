@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
+  import { undoLastCommitWithNotice, undoLastOperationWithNotice } from '$lib/util/undoNotice';
   import { describeError } from '$lib/errors';
   import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
@@ -655,6 +655,14 @@
     },
     'revert-commit': () => historyAction('revert'),
     'undo-last-commit': () => void undoLastCommit(),
+    'undo-last-operation': () => {
+      const repo = activeRepo();
+      if (repo) void undoLastOperationWithNotice(toast, repo);
+    },
+    'show-reflog': () => {
+      const repo = activeRepo();
+      if (repo) repo.reflogOpen = 'HEAD';
+    },
     'focus-scope-chips': () => {
       // The current view's "Show" chips: focus the chosen one, where ←/→ move.
       const group = document.querySelector<HTMLElement>('[data-scope-chips]');
@@ -987,6 +995,7 @@
     'pull',
     'copy-sha',
     'undo-last-commit',
+    'undo-last-operation',
   ]);
   function yieldToText(commandId: string): boolean {
     if (!TEXT_SAFE.has(commandId)) return false;

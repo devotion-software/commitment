@@ -338,6 +338,48 @@ export function push(path: string, remote: string, force = false): Promise<void>
 
 // ── History / graph ─────────────────────────────────────────────────────────
 
+/** One step in a reflog: where HEAD or a branch pointed, and why. */
+export interface ReflogEntry {
+  index: number;
+  oid: string;
+  /** Where it pointed before (null: the step made it). */
+  oldOid: string | null;
+  /** git's name for the step: "commit", "commit (amend)", "reset", "rebase (finish)"… */
+  action: string;
+  detail: string;
+  summary: string;
+  timestamp: number;
+}
+
+export interface LastOperation {
+  /** The branch it moved (null: a detached HEAD). */
+  branch: string | null;
+  entry: ReflogEntry;
+  /** Undoing it keeps the files (a commit or amend: its changes come back staged). */
+  keepsChanges: boolean;
+}
+
+/** Where `name` (HEAD or a local branch) has pointed, newest first. */
+export function reflog(path: string, name: string, limit = 500): Promise<ReflogEntry[]> {
+  return invoke<ReflogEntry[]>('reflog', { path, name, limit });
+}
+
+/** The last step of the branch checked out, if it can be undone. */
+export function lastOperation(path: string): Promise<LastOperation | null> {
+  return invoke<LastOperation | null>('last_operation', { path });
+}
+
+/** Put `name` (HEAD or a local branch) back at `oid`. The branch checked out
+ *  takes its files along (refused with uncommitted changes), unless `keepChanges`. */
+export function restoreRef(
+  path: string,
+  name: string,
+  oid: string,
+  keepChanges: boolean,
+): Promise<void> {
+  return invoke<void>('restore_ref', { path, name, oid, keepChanges });
+}
+
 /** A run of a file's lines last changed by one commit (blame). */
 export interface BlameHunk {
   /** First line (1-based) and how many. */

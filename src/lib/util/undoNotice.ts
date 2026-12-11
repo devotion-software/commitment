@@ -5,6 +5,8 @@
  */
 import type { useToast } from '$lib/stores/toast.svelte';
 import type { RepoStore } from '$lib/stores/repo.svelte';
+import { lastOperation } from '$lib/commands/git';
+import { describeStep } from '$lib/util/reflog';
 
 type Toasts = ReturnType<typeof useToast>;
 
@@ -38,5 +40,36 @@ export async function undoLastCommitWithNotice(
     'success',
     UNDO_MS,
     undoAction(toast, () => repo.redoCommit(undone.oid, undone.message), `“${summary}” is back.`),
+  );
+}
+
+/** Undo the last thing that moved the branch checked out (a commit, amend,
+ *  reset, rebase, merge, pull…), from its reflog, with Undo to redo it. */
+export async function undoLastOperationWithNotice(toast: Toasts, repo: RepoStore): Promise<void> {
+  let last;
+  try {
+    last = await lastOperation(repo.path);
+  } catch {
+    last = null;
+  }
+  if (!last?.entry.oldOid) {
+    toast.addToast('Nothing to undo: the branch has no earlier step here.');
+    return;
+  }
+  const { entry, keepsChanges } = last;
+  const name = last.branch ?? 'HEAD';
+  const what = describeStep(entry);
+  try {
+    await repo.restoreRef(name, entry.oldOid!, keepsChanges);
+  } catch {
+    return; // Shown by the store.
+  }
+  toast.addToast(
+    keepsChanges
+      ? `Undid ${what}: its changes are staged.`
+      : `Undid ${what}: ${name === 'HEAD' ? 'HEAD' : name} is back where it was.`,
+    'success',
+    UNDO_MS,
+    undoAction(toast, () => repo.restoreRef(name, entry.oid, keepsChanges), `${what} is back.`),
   );
 }

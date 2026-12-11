@@ -208,6 +208,42 @@ pub fn reset_to_commit(
     })?)
 }
 
+/// Where `name` (`HEAD` or a local branch) has pointed, newest first.
+#[tauri::command(async)]
+pub fn reflog(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    limit: usize,
+) -> AppResult<Vec<crate::git::reflog::ReflogEntry>> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::reflog::reflog(repo, &name, limit.clamp(1, 2000))
+    })?)
+}
+
+/// The last step of the branch checked out, if it can be undone.
+#[tauri::command(async)]
+pub fn last_operation(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Option<crate::git::reflog::LastOperation>> {
+    Ok(registry.with_repo(&path, crate::git::reflog::last_operation)?)
+}
+
+/// Put `name` back at `oid` (Restore to here; Undo last operation).
+#[tauri::command(async)]
+pub fn restore_ref(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    oid: String,
+    keep_changes: bool,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::reflog::restore(repo, &name, &oid, keep_changes)
+    })?)
+}
+
 /// Copy a commit onto a branch (History › Copy to branch…).
 #[tauri::command(async)]
 pub fn cherry_pick_onto(

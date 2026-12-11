@@ -425,7 +425,7 @@ pub fn progress(
 }
 
 /// Tracked files with changes (untracked ones don't count: they're left be).
-fn has_uncommitted_changes(repo: &Repository) -> bool {
+pub(crate) fn has_uncommitted_changes(repo: &Repository) -> bool {
     let mut opts = git2::StatusOptions::new();
     opts.include_untracked(false).include_ignored(false);
     repo.statuses(Some(&mut opts))

@@ -752,6 +752,10 @@
         <span><Kbd single chord="g" /> go to branch</span>
         <span><Kbd single chord="/" /> search</span>
       </span>
+      <ActionButton
+        title="Everywhere this branch has been (the reflog), to go back to any step"
+        onclick={() => (repo.reflogOpen = repo.status?.branch ?? 'HEAD')}>Reflog</ActionButton
+      >
     </div>
 
     <HistorySearch {repo} bind:active={searching} />

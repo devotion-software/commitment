@@ -154,6 +154,18 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Alt+z',
   },
   {
+    id: 'undo-last-operation',
+    label: 'Undo Last Operation (the last commit, amend, reset, rebase, merge or pull)',
+    category: 'History',
+    defaultChord: 'Mod+Alt+Shift+z',
+  },
+  {
+    id: 'show-reflog',
+    label: 'Reflog… (everywhere the branch has been, to go back to)',
+    category: 'History',
+    defaultChord: null,
+  },
+  {
     id: 'copy-to-branch',
     label: 'Copy Commit to Branch…',
     category: 'History',

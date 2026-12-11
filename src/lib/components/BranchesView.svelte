@@ -1108,6 +1108,13 @@
         >Compare with {compareBase(b) === 'HEAD' ? 'this commit' : compareBase(b)}…</CtxItem
       >
     {/if}
+    {#if !b.remoteOnly}
+      <CtxItem
+        shortcut={kb.chordFor('show-reflog')}
+        onclick={fromMenu(() => (repo.reflogOpen = b.name))}
+        >Reflog: everywhere it has been…</CtxItem
+      >
+    {/if}
     {#if canRebaseOnto(b) || (!b.isHead && currentName && !isMerged(b)) || (b.isHead && baseStat && canRebaseOnto(baseStat))}
       <CtxSep />
     {/if}
