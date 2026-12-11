@@ -13,9 +13,8 @@ pub struct Identity<'a> {
 }
 
 /// Resolve the committer/author signature. When an explicit `identity` is given
-/// (the user picked an account to commit as) it wins; otherwise fall back to the
-/// repo's `user.name` / `user.email`, then a placeholder so a commit is still
-/// possible when neither is configured.
+/// (the user picked an account to commit as) it wins; otherwise the repo's
+/// `user.name` / `user.email`.
 fn signature(
     repo: &Repository,
     identity: Option<&Identity>,
@@ -23,10 +22,42 @@ fn signature(
     if let Some(id) = identity {
         return Ok(Signature::now(id.name, id.email)?);
     }
+    user_signature(repo)
+}
+
+/// You, from git config, for every commit the app makes (merges, picks,
+/// reverts, rebases…). With no `user.name` / `user.email` this refuses
+/// rather than make commits by a made-up "Commitment <commitment@localhost>"
+/// that would end up pushed under nobody's name.
+pub fn user_signature(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
     match repo.signature() {
         Ok(sig) => Ok(sig.to_owned()),
-        Err(_) => Ok(Signature::now("Commitment", "commitment@localhost")?),
+        Err(_) => Err(CommitmentError::IdentityRequired),
     }
+}
+
+/// Save `name` and `email` as `user.name` / `user.email`: in the user's
+/// global git config (`~/.gitconfig`), or in this repository's only.
+pub fn set_git_identity(
+    repo: &Repository,
+    name: &str,
+    email: &str,
+    global: bool,
+) -> Result<(), CommitmentError> {
+    let (name, email) = (name.trim(), email.trim());
+    if name.is_empty() || email.is_empty() || name.contains('\n') || email.contains('\n') {
+        return Err(CommitmentError::Refused(
+            "Enter both a name and an email.".into(),
+        ));
+    }
+    let mut config = if global {
+        git2::Config::open_default()?.open_global()?
+    } else {
+        repo.config()?.open_level(git2::ConfigLevel::Local)?
+    };
+    config.set_str("user.name", name)?;
+    config.set_str("user.email", email)?;
+    Ok(())
 }
 
 /// The repo's git-config identity (`user.name` / `user.email`), if set — who
@@ -158,6 +189,26 @@ mod tests {
     use crate::git::stage::stage_file;
     use crate::git::status::get_status;
     use crate::git::test_support::{init_repo, write_file};
+
+    #[test]
+    fn set_git_identity_saves_name_and_email_for_this_repo() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        set_git_identity(&repo, " Ada Lovelace ", "ada@example.com", false).unwrap();
+        let who = git_identity(&repo).unwrap();
+        assert_eq!(who.name, "Ada Lovelace");
+        assert_eq!(who.email, "ada@example.com");
+        assert_eq!(user_signature(&repo).unwrap().email(), Some("ada@example.com"));
+        assert!(set_git_identity(&repo, "", "x@y", false).is_err());
+        assert!(set_git_identity(&repo, "A", "  ", false).is_err());
+    }
+
+    #[test]
+    fn identity_required_is_a_plain_sentence_with_its_own_code() {
+        let e: crate::error::AppError = CommitmentError::IdentityRequired.into();
+        assert_eq!(e.code, "IDENTITY_REQUIRED");
+        assert!(e.message.contains("name and email"));
+    }
 
     #[test]
     fn contributors_are_grouped_by_email_most_commits_first() {

@@ -124,6 +124,36 @@ describe('CommitComposer', () => {
     expect(chip).toHaveTextContent('priya@acme.com');
   });
 
+  it('with no git identity, asks for a name and email before committing', async () => {
+    const { repo, commit, summary } = setup();
+    repo.identity = null;
+    repo.identityChecked = true;
+    await tick();
+    const form = screen.getByRole('form', { name: 'Who you commit as' });
+    expect(form).toHaveTextContent("Git doesn't know who you are yet.");
+    await fireEvent.input(summary, { target: { value: 'Add address step' } });
+    expect(screen.getByRole('button', { name: /Commit 2 files/ })).toBeDisabled();
+    await fireEvent.keyDown(summary, { key: 'Enter', metaKey: true });
+    expect(commit).not.toHaveBeenCalled();
+
+    const save = vi.spyOn(repo, 'setIdentity').mockImplementation(async (name, email) => {
+      repo.identity = { name, email };
+    });
+    const saveBtn = within(form).getByRole('button', { name: 'Save' });
+    expect(saveBtn).toBeDisabled();
+    await fireEvent.input(within(form).getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Ada Lovelace' },
+    });
+    await fireEvent.input(within(form).getByRole('textbox', { name: 'Email' }), {
+      target: { value: 'ada@example.com' },
+    });
+    await fireEvent.click(saveBtn);
+    expect(save).toHaveBeenCalledWith('Ada Lovelace', 'ada@example.com', true);
+    await tick();
+    expect(screen.queryByRole('form', { name: 'Who you commit as' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Commit 2 files/ })).toBeEnabled();
+  });
+
   it('the account menu opens upwards, 1–9 pick, and the choice is remembered', async () => {
     const work: Account = {
       id: 'acc-work',

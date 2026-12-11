@@ -181,6 +181,8 @@ export class RepoStore {
   /** The repo's git-config identity: who a commit is authored as when no
    *  account is chosen. */
   identity = $state<import('$lib/types').Person | null>(null);
+  /** The identity has been read (so `identity: null` means none is set). */
+  identityChecked = $state(false);
 
   /** Choose the account to commit as (null: the git-config identity),
    *  remembered for this repo unless that's turned off. */
@@ -693,9 +695,18 @@ export class RepoStore {
   async loadIdentity(): Promise<void> {
     try {
       this.identity = await git.gitIdentity(this.path);
+      this.identityChecked = true;
     } catch {
       this.identity = null;
     }
+  }
+
+  /** Save the name and email commits are made with (git config). */
+  async setIdentity(name: string, email: string, global: boolean): Promise<void> {
+    await this.mutate(async () => {
+      this.identity = await git.setGitIdentity(this.path, name, email, global);
+      this.identityChecked = true;
+    });
   }
 
   /** Load the unpushed commits (best-effort: a failure shows none). */

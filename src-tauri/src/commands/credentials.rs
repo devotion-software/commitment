@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::credentials::accounts::{Account, AuthType, Provider};
 use crate::credentials::identity::Identity;
-use crate::credentials::keychain::{Keychain, KeyringStore, SecretKind};
+use crate::credentials::keychain::{AppStore, Keychain, SecretKind};
 use crate::credentials::oauth::{DeviceCodeResponse, PollResult};
 use crate::credentials::ssh::SshKeyInfo;
 use crate::credentials::{accounts, identity, oauth, ssh, tokens, upload};
@@ -12,7 +12,7 @@ use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 
 /// Managed keychain handle.
-pub type AppKeychain = Keychain<KeyringStore>;
+pub type AppKeychain = Keychain<AppStore>;
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()

@@ -26,10 +26,7 @@ pub struct MovedCommits {
 }
 
 fn committer(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
-    Ok(match repo.signature() {
-        Ok(s) => s.to_owned(),
-        Err(_) => Signature::now("Commitment", "commitment@localhost")?,
-    })
+    super::commit::user_signature(repo)
 }
 
 /// Replay `commits` (oldest first) onto `onto`, in memory. None if one

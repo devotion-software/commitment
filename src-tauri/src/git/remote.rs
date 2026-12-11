@@ -553,10 +553,7 @@ fn normal_merge(
     let mut index = repo.index()?;
     let tree_id = index.write_tree()?;
     let tree = repo.find_tree(tree_id)?;
-    let sig = match repo.signature() {
-        Ok(s) => s.to_owned(),
-        Err(_) => git2::Signature::now("Commitment", "commitment@localhost")?,
-    };
+    let sig = super::commit::user_signature(repo)?;
     let head_commit = repo.head()?.peel_to_commit()?;
     let their_commit = repo.find_commit(fetch_commit.id())?;
     repo.commit(

@@ -8,10 +8,7 @@ use super::cherrypick;
 use crate::error::CommitmentError;
 
 fn committer(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
-    Ok(match repo.signature() {
-        Ok(s) => s.to_owned(),
-        Err(_) => Signature::now("Commitment", "commitment@localhost")?,
-    })
+    super::commit::user_signature(repo)
 }
 
 /// Check out `oid` as a detached HEAD: look at the code as it was, without

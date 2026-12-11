@@ -440,7 +440,11 @@ pub mod test_support {
     /// Returns the TempDir guard (keep it alive) and its path string.
     pub fn init_repo() -> (TempDir, String) {
         let tmp = tempfile::tempdir().unwrap();
-        Repository::init(tmp.path()).unwrap();
+        let repo = Repository::init(tmp.path()).unwrap();
+        // Commits need an identity; don't depend on the machine's git config.
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Tester").unwrap();
+        config.set_str("user.email", "tester@example.com").unwrap();
         let path = tmp.path().to_str().unwrap().to_string();
         (tmp, path)
     }

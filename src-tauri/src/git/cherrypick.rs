@@ -33,10 +33,7 @@ pub fn cherry_pick(repo: &Repository, oid_str: &str) -> Result<Option<String>, C
         return Ok(None);
     }
 
-    let committer = match repo.signature() {
-        Ok(s) => s.to_owned(),
-        Err(_) => git2::Signature::now("Commitment", "commitment@localhost")?,
-    };
+    let committer = super::commit::user_signature(repo)?;
     let message = commit.message().unwrap_or("cherry-pick");
 
     let new_oid = repo.commit(

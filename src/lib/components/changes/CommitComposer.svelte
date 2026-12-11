@@ -88,7 +88,6 @@
   }
 
   const staged = $derived(repo.status?.staged ?? []);
-  const canCommit = $derived(staged.length > 0 && summary.trim().length > 0 && !repo.busy);
 
   async function doCommit(force = false) {
     if (!canCommit && !force) return;
@@ -172,6 +171,25 @@
   const accountKind = (a: Account) => PROVIDERS[a.provider] ?? a.host;
   /** The account type the user gave it ("Work"), else the forge's name. */
   const accountType = (a: Account) => a.label || accountKind(a);
+
+  /** No account chosen and git has no name/email: ask before any commit,
+   *  rather than make one under a made-up name. */
+  const needsIdentity = $derived(!chosen && repo.identityChecked && !repo.identity);
+  let idName = $state('');
+  let idEmail = $state('');
+  let idGlobal = $state(true);
+  const canSaveIdentity = $derived(
+    idName.trim().length > 0 && idEmail.trim().includes('@') && !repo.busy,
+  );
+  const canCommit = $derived(
+    staged.length > 0 && summary.trim().length > 0 && !repo.busy && !needsIdentity,
+  );
+
+  async function saveIdentity(e?: Event) {
+    e?.preventDefault();
+    if (!canSaveIdentity) return;
+    await repo.setIdentity(idName, idEmail, idGlobal);
+  }
 
   /** Who's shown on the chip: the chosen account, else git config. */
   const who = $derived(
@@ -460,6 +478,44 @@
         >
       </div>
     </div>
+  {/if}
+
+  {#if needsIdentity}
+    <form class="warn identity" aria-label="Who you commit as" onsubmit={saveIdentity}>
+      <div class="warn-head">
+        <strong>Git doesn't know who you are yet.</strong>
+        {#if authorAccounts.length > 0}
+          <button type="button" class="link" onclick={() => (repo.accountMenuOpen = true)}
+            >Commit as a linked account…</button
+          >
+        {/if}
+      </div>
+      <p class="identity-why">Commits carry a name and email. Set yours to commit.</p>
+      <div class="identity-fields">
+        <input
+          class="identity-input"
+          aria-label="Name"
+          placeholder="Name"
+          autocomplete="name"
+          bind:value={idName}
+        />
+        <input
+          class="identity-input"
+          aria-label="Email"
+          placeholder="Email"
+          type="email"
+          autocomplete="email"
+          bind:value={idEmail}
+        />
+      </div>
+      <div class="warn-actions">
+        <label class="identity-global">
+          <input type="checkbox" bind:checked={idGlobal} /> For every repository
+        </label>
+        <span class="grow"></span>
+        <button class="small-btn" type="submit" disabled={!canSaveIdentity}>Save</button>
+      </div>
+    </form>
   {/if}
 
   <!-- 2. Footer: who, co-author, Commit -->
@@ -770,6 +826,30 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--color-text-muted);
+  }
+  .identity-why {
+    margin: 4px 0 6px;
+  }
+  .identity-fields {
+    display: flex;
+    gap: var(--spacing-2);
+    margin-bottom: 6px;
+  }
+  .identity-input {
+    flex: 1;
+    min-width: 0;
+    height: var(--control-height-sm);
+    padding: 0 var(--spacing-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-input);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-sm);
+  }
+  .identity-global {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .warn-actions {
     display: flex;

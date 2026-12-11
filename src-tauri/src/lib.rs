@@ -89,6 +89,7 @@ pub fn run() {
             commands::git::checkout_remote_branch,
             commands::git::merge_branch,
             commands::git::git_identity,
+            commands::git::set_git_identity,
             commands::git::contributors,
             commands::git::amend_commit,
             // Branches

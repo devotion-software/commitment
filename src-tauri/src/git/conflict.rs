@@ -288,10 +288,7 @@ fn read_merge_heads(repo: &Repository) -> Result<Vec<git2::Oid>, CommitmentError
 }
 
 fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
-    match repo.signature() {
-        Ok(s) => Ok(s.to_owned()),
-        Err(_) => Ok(git2::Signature::now("Commitment", "commitment@localhost")?),
-    }
+    super::commit::user_signature(repo)
 }
 
 /// Finish the in-progress operation once conflicts are resolved: creates the

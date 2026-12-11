@@ -81,11 +81,51 @@ pub struct Keychain<S: SecretStore> {
     store: S,
 }
 
-impl Keychain<KeyringStore> {
-    /// The production keychain backed by the OS keyring.
+/// The store the app runs on: the OS keychain, or in debug builds a file that
+/// reads the keychain once per secret (see [`super::dev_store`]), so rebuilds
+/// don't ask for the login password every launch.
+pub enum AppStore {
+    Os(KeyringStore),
+    #[cfg(debug_assertions)]
+    Dev(super::dev_store::DevFileStore<KeyringStore>),
+}
+
+impl AppStore {
+    fn inner(&self) -> &dyn SecretStore {
+        match self {
+            AppStore::Os(s) => s,
+            #[cfg(debug_assertions)]
+            AppStore::Dev(s) => s,
+        }
+    }
+}
+
+impl SecretStore for AppStore {
+    fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), CommitmentError> {
+        self.inner().set(service, account, secret)
+    }
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, CommitmentError> {
+        self.inner().get(service, account)
+    }
+    fn delete(&self, service: &str, account: &str) -> Result<(), CommitmentError> {
+        self.inner().delete(service, account)
+    }
+}
+
+impl Keychain<AppStore> {
+    /// The app's keychain: the OS keyring in release builds; in debug builds a
+    /// dev secrets file unless `COMMITMENT_DEV_SECRETS=keychain`.
     pub fn os() -> Self {
+        #[cfg(debug_assertions)]
+        if std::env::var("COMMITMENT_DEV_SECRETS").as_deref() != Ok("keychain") {
+            if let Ok(path) = super::dev_store::default_path() {
+                return Keychain {
+                    store: AppStore::Dev(super::dev_store::DevFileStore::new(path, KeyringStore)),
+                };
+            }
+        }
         Keychain {
-            store: KeyringStore,
+            store: AppStore::Os(KeyringStore),
         }
     }
 }

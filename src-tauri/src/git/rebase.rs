@@ -46,10 +46,7 @@ pub struct RebaseResult {
 }
 
 fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
-    match repo.signature() {
-        Ok(s) => Ok(s.to_owned()),
-        Err(_) => Ok(git2::Signature::now("Commitment", "commitment@localhost")?),
-    }
+    super::commit::user_signature(repo)
 }
 
 /// The commit `rev` names: a commit id, or a branch / ref (`refs/heads/main`,

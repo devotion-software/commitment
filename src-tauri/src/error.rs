@@ -73,6 +73,11 @@ pub enum CommitmentError {
     /// do instead (shown to the user as-is).
     #[error("{0}")]
     Refused(String),
+
+    /// A commit needs a name and email and git has none (`user.name` /
+    /// `user.email` unset, and no linked account chosen).
+    #[error("Git doesn't know who you are yet")]
+    IdentityRequired,
 }
 
 impl From<CommitmentError> for AppError {
@@ -111,6 +116,11 @@ impl From<CommitmentError> for AppError {
                 AppError::new("SERIALISATION_ERROR", e.to_string())
             }
             CommitmentError::Refused(ref msg) => AppError::new("REFUSED", msg.clone()),
+            CommitmentError::IdentityRequired => AppError::new(
+                "IDENTITY_REQUIRED",
+                "Git doesn't know who you are yet. Set your name and email, or commit as a \
+                 linked account.",
+            ),
         }
     }
 }

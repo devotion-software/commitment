@@ -305,6 +305,16 @@ export function gitIdentity(path: string): Promise<Person | null> {
   return invoke<Person | null>('git_identity', { path });
 }
 
+/** Save `user.name` / `user.email`: in the global git config, or this repo's. */
+export function setGitIdentity(
+  path: string,
+  name: string,
+  email: string,
+  global: boolean,
+): Promise<Person> {
+  return invoke<Person>('set_git_identity', { path, name, email, global });
+}
+
 /** Recent authors on HEAD, most commits first (for co-author trailers). */
 export function contributors(path: string): Promise<Contributor[]> {
   return invoke<Contributor[]>('contributors', { path });

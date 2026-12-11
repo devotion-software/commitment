@@ -82,10 +82,7 @@ pub fn merge_into_head(repo: &Repository, branch: &str) -> Result<PullOutcome, C
         return Ok(PullOutcome::Conflicts);
     }
     let tree = repo.find_tree(index.write_tree()?)?;
-    let sig = match repo.signature() {
-        Ok(s) => s.to_owned(),
-        Err(_) => git2::Signature::now("Commitment", "commitment@localhost")?,
-    };
+    let sig = super::commit::user_signature(repo)?;
     let ours = repo.head()?.peel_to_commit()?;
     let their_commit = repo.find_commit(oid)?;
     repo.commit(

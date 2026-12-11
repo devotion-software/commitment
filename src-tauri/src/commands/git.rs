@@ -319,6 +319,22 @@ pub fn git_identity(
     Ok(registry.with_repo(&path, |repo| Ok(commit::git_identity(repo)))?)
 }
 
+/// Save the name and email commits are made with (`user.name` /
+/// `user.email`), globally or for this repository only.
+#[tauri::command(async)]
+pub fn set_git_identity(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    email: String,
+    global: bool,
+) -> AppResult<crate::git::dto::Person> {
+    Ok(registry.with_repo(&path, |repo| {
+        commit::set_git_identity(repo, &name, &email, global)?;
+        commit::git_identity(repo).ok_or(crate::error::CommitmentError::IdentityRequired)
+    })?)
+}
+
 /// Recent authors on HEAD (for co-author trailers).
 #[tauri::command(async)]
 pub fn contributors(
