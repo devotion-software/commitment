@@ -28,6 +28,7 @@
   import RebaseDialog from './RebaseDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import TrackBranchDialog from '$lib/components/TrackBranchDialog.svelte';
+  import TagsSection from '$lib/components/TagsSection.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -770,6 +771,10 @@
         {#if !ordered.length}
           <p class="empty">No branches match.</p>
         {/if}
+        <!-- Mounted always (it loads the tags); shown once there are some. -->
+        <section class="card extras-card" hidden={!repo.tags?.length}>
+          <TagsSection {repo} />
+        </section>
         <section class="card extras-card">
           <div class="card-head extras-head">
             <span class="card-title">Worktrees & submodules</span>

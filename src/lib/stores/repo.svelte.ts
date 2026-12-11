@@ -1354,6 +1354,43 @@ export class RepoStore {
     return this.mutate(() => git.addRemote(this.path, name, url));
   }
 
+  // ── Tags (Branches › Tags; History › New tag…) ─────────────────────────────
+
+  tags = $state.raw<git.TagInfo[] | null>(null);
+
+  async loadTags(): Promise<void> {
+    const latest = this.ticket('tags');
+    try {
+      const tags = await git.listTags(this.path);
+      if (latest()) this.tags = tags;
+    } catch {
+      if (latest()) this.tags = [];
+    }
+  }
+
+  async createTag(name: string, oid: string, message: string | null): Promise<void> {
+    await this.mutate(() => git.createTag(this.path, name, oid, message));
+    await this.loadTags();
+  }
+
+  async deleteTag(name: string): Promise<void> {
+    await this.mutate(() => git.deleteTag(this.path, name));
+    await this.loadTags();
+  }
+
+  /** Look at the code as tagged (a detached HEAD at its commit). */
+  async checkoutTag(name: string): Promise<void> {
+    const from = this.status?.branch ?? this.detachedFrom;
+    this.resetSections();
+    await this.mutate(() => git.checkoutTag(this.path, name));
+    this.detachedFrom = from;
+  }
+
+  /** Push a tag to the sync remote, or delete it there. */
+  pushTag(name: string, del = false): Promise<void> {
+    return this.mutate(() => git.pushTag(this.path, this.syncRemote, name, del));
+  }
+
   /** Rename remote `name` and/or point it at `url` (Repository settings). */
   async editRemote(name: string, newName: string, url: string): Promise<void> {
     const before = this.remotes.find((r) => r.name === name);

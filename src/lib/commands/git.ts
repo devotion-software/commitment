@@ -247,6 +247,44 @@ export function addRemote(path: string, name: string, url: string): Promise<void
   return invoke('add_remote', { path, name, url });
 }
 
+/** A tag (Branches › Tags). */
+export interface TagInfo {
+  name: string;
+  /** The commit it marks. */
+  target: string;
+  annotated: boolean;
+  message: string | null;
+  /** Unix seconds. */
+  timestamp: number;
+}
+
+export function listTags(path: string): Promise<TagInfo[]> {
+  return invoke<TagInfo[]>('list_tags', { path });
+}
+
+/** Annotated when there's a message, lightweight otherwise. */
+export function createTag(
+  path: string,
+  name: string,
+  oid: string,
+  message: string | null,
+): Promise<void> {
+  return invoke('create_tag', { path, name, oid, message });
+}
+
+export function deleteTag(path: string, name: string): Promise<void> {
+  return invoke('delete_tag', { path, name });
+}
+
+export function checkoutTag(path: string, name: string): Promise<void> {
+  return invoke('checkout_tag', { path, name });
+}
+
+/** Push a tag to `remote`, or delete it there. */
+export function pushTag(path: string, remote: string, name: string, del = false): Promise<void> {
+  return invoke('push_tag', { path, remote, name, delete: del });
+}
+
 export function renameRemote(path: string, name: string, newName: string): Promise<void> {
   return invoke('rename_remote', { path, name, newName });
 }

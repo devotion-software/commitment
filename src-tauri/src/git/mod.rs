@@ -41,6 +41,7 @@ pub mod stash;
 pub mod stash_info;
 pub mod status;
 pub mod submodule;
+pub mod tag;
 pub mod worktree;
 
 #[cfg(test)]

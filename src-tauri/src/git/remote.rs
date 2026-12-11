@@ -495,6 +495,50 @@ pub fn push_branch(
     Ok(())
 }
 
+/// Push tag `name` to `remote_name` (it never moves a tag already there).
+pub fn push_tag(
+    repo: &Repository,
+    remote_name: &str,
+    name: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
+    let ref_name = format!("refs/tags/{name}");
+    repo.find_reference(&ref_name)?;
+    if let Some(msg) = push_refspec(
+        repo,
+        remote_name,
+        &format!("{ref_name}:{ref_name}"),
+        creds,
+        None,
+    )? {
+        return Err(CommitmentError::Refused(format!(
+            "{remote_name} refused the tag {name}: {msg}"
+        )));
+    }
+    Ok(())
+}
+
+/// Delete tag `name` on `remote_name`.
+pub fn delete_remote_tag(
+    repo: &Repository,
+    remote_name: &str,
+    name: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
+    if let Some(msg) = push_refspec(
+        repo,
+        remote_name,
+        &format!(":refs/tags/{name}"),
+        creds,
+        None,
+    )? {
+        return Err(CommitmentError::Refused(format!(
+            "{remote_name} refused to delete the tag {name}: {msg}"
+        )));
+    }
+    Ok(())
+}
+
 /// What a force push expects the remote's ref to be before it overwrites it.
 struct Lease {
     ref_name: String,

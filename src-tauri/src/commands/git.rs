@@ -651,6 +651,63 @@ pub async fn push(
         .await?)
 }
 
+// ── Tags ──────────────────────────────────────────────────────────────────────
+
+#[tauri::command(async)]
+pub fn list_tags(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<Vec<crate::git::tag::TagInfo>> {
+    Ok(registry.with_repo(&path, crate::git::tag::list_tags)?)
+}
+
+/// Tag a commit: annotated with a message, else lightweight.
+#[tauri::command(async)]
+pub fn create_tag(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    oid: String,
+    message: Option<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::tag::create_tag(repo, &name, &oid, message.as_deref())
+    })?)
+}
+
+#[tauri::command(async)]
+pub fn delete_tag(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| crate::git::tag::delete_tag(repo, &name))?)
+}
+
+#[tauri::command(async)]
+pub fn checkout_tag(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| crate::git::tag::checkout_tag(repo, &name))?)
+}
+
+/// Push a tag to a remote, or delete it there (`delete`).
+#[tauri::command]
+pub async fn push_tag(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+    name: String,
+    delete: Option<bool>,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    Ok(registry
+        .detached(&path, move |repo| {
+            if delete.unwrap_or(false) {
+                remote::delete_remote_tag(repo, &remote, &name, creds)
+            } else {
+                remote::push_tag(repo, &remote, &name, creds)
+            }
+        })
+        .await?)
+}
+
 /// Push any local branch (the Branches view's "Publish to <forge>").
 #[tauri::command]
 pub async fn push_branch(
