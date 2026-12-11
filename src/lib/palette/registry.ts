@@ -1,6 +1,7 @@
 import type { TabsStore } from '$lib/stores/tabs.svelte';
 import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
 import type { PaletteItem } from './search';
+import type { CommandDef } from '$lib/keybindings/keymap';
 
 /** Context needed to build the palette's actionable items. */
 export interface PaletteContext {
@@ -31,6 +32,33 @@ export interface PaletteContext {
   onShowKeyHelp?: () => void;
   /** Resolve a command id to its raw chord (e.g. `Mod+k`), for the palette. */
   chordFor?: (_commandId: string) => string;
+  /** Every keyboard command: those without an item above are listed too,
+   *  run through `runCommand`, so the palette has them all (SPEC §13). */
+  commands?: CommandDef[];
+  runCommand?: (_commandId: string) => void;
+}
+
+/** Commands the items above already stand for, under another id. */
+const COVERED_ELSEWHERE: Record<string, string> = {
+  'command-palette': '',
+  'toggle-projects': 'action:repositories',
+  'manage-accounts': 'action:accounts',
+};
+
+/** Commands that act on the open repository (shown only with one open). */
+const REPO_CATEGORIES = new Set([
+  'Changes',
+  'History',
+  'Branches',
+  'Stashes',
+  'Pull Requests',
+  'Repository',
+]);
+
+/** "Undo Last Commit (if not pushed: …)" → title and subtitle. */
+function splitLabel(label: string): { title: string; subtitle?: string } {
+  const m = label.match(/^(.*?)\s*\((.*)\)$/);
+  return m ? { title: m[1], subtitle: m[2] } : { title: label };
 }
 
 /**
@@ -343,6 +371,26 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
           repo.setView('changes');
           repo.select(file, staged);
         },
+      });
+    }
+  }
+
+  if (ctx.commands && ctx.runCommand) {
+    const run = ctx.runCommand;
+    const have = new Set(items.map((i) => i.id));
+    for (const c of ctx.commands) {
+      if (c.id in COVERED_ELSEWHERE) continue;
+      if (have.has(`action:${c.id}`)) continue;
+      if (!repo && REPO_CATEGORIES.has(c.category)) continue;
+      const { title, subtitle } = splitLabel(c.label);
+      items.push({
+        id: `action:${c.id}`,
+        title,
+        subtitle,
+        group: 'Actions',
+        shortcut: chord(c.id),
+        keywords: [c.category.toLowerCase(), ...c.id.split('-')],
+        run: () => run(c.id),
       });
     }
   }

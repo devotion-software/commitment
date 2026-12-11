@@ -49,6 +49,7 @@
   import { tick } from 'svelte';
   import { copyText } from '$lib/util/os';
   import { useToast } from '$lib/stores/toast.svelte';
+  import { COMMANDS } from '$lib/keybindings/defaults';
   import type { AppError } from '$lib/types';
   import { provideOpenRepo } from '$lib/stores/openRepoContext';
   import { trackTrayStatus } from '$lib/stores/trayStatus.svelte';
@@ -302,6 +303,8 @@
       onEditKeybindings: () => openSettings('keyboard'),
       onShowKeyHelp: () => (helpOpen = true),
       chordFor: (id) => keybindings.chordFor(id) ?? '',
+      commands: COMMANDS,
+      runCommand: (id) => actions[id]?.(),
     });
   }
 

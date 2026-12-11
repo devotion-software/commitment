@@ -1125,6 +1125,14 @@
                 onclick={() => moveAll('staged')}>Unstage all</ActionButton
               >
             {/if}
+            {#if allFiles.length && !allRangeEntries}
+              <ActionButton
+                chord={kb.chordFor('discard-all')}
+                disabled={repo.busy || repo.inConflict}
+                title="Throw away every uncommitted change, staged or not (asks first)"
+                onclick={() => requestDiscard(everything, true, true)}>Discard all…</ActionButton
+              >
+            {/if}
             <ActionButton
               chord={kb.chordFor('stash')}
               disabled={!allFiles.length || repo.busy || repo.inConflict}
@@ -1178,6 +1186,14 @@
                 disabled={repo.busy}
                 title="Throw away the unstaged changes in the {n} selected files"
                 onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
+              >
+            {/if}
+            {#if (changed.length || staged.length) && !rangeFiles('changed')}
+              <ActionButton
+                chord={kb.chordFor('discard-all')}
+                disabled={repo.busy || repo.inConflict}
+                title="Throw away every uncommitted change, staged or not (asks first)"
+                onclick={() => requestDiscard(everything, true, true)}>Discard all…</ActionButton
               >
             {/if}
             <ActionButton

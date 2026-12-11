@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildItems } from './registry';
+import { COMMANDS } from '$lib/keybindings/defaults';
 import { TabsStore } from '$lib/stores/tabs.svelte';
 import type { RepoStore } from '$lib/stores/repo.svelte';
 import type { BranchInfo } from '$lib/types';
@@ -351,5 +352,49 @@ describe('buildItems', () => {
       projects: [{ path: '/repos/alpha', name: 'alpha' }],
     });
     expect(items.filter((i) => i.group === 'Repos')).toHaveLength(0);
+  });
+
+  it('lists every keyboard command, each once, run by its id', () => {
+    const repo = fakeRepo([branch('main', true)]);
+    const runCommand = vi.fn();
+    const items = buildItems({
+      tabs,
+      repo,
+      onOpenRepo,
+      onToggleTheme,
+      commands: COMMANDS,
+      runCommand,
+    });
+    const ids = items.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of [
+      'merge-branch',
+      'rebase-onto',
+      'force-push',
+      'discard-all',
+      'commit',
+      'revert-commit',
+      'undo-last-commit',
+      'copy-to-branch',
+      'clean-up-branches',
+      'compare-branches',
+    ])
+      expect(ids).toContain(`action:${id}`);
+    const undo = items.find((i) => i.id === 'action:undo-last-commit')!;
+    expect(undo.title).toBe('Undo Last Commit');
+    expect(undo.subtitle).toMatch(/not pushed/);
+    undo.run();
+    expect(runCommand).toHaveBeenCalledWith('undo-last-commit');
+    // Without a repository, only the ones that don't need one.
+    const none = buildItems({
+      tabs,
+      repo: null,
+      onOpenRepo,
+      onToggleTheme,
+      commands: COMMANDS,
+      runCommand,
+    }).map((i) => i.id);
+    expect(none).not.toContain('action:discard-all');
+    expect(none).toContain('action:my-pull-requests');
   });
 });
