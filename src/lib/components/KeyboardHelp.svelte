@@ -64,7 +64,7 @@
           label: 'Into the commit message, from anywhere in Changes',
         },
         { keys: [bound('undo-last-commit')], label: 'Undo the last commit, if not pushed' },
-        { keys: ['u'], label: 'Unstage' },
+        { keys: [bound('unstage-file')], label: 'Unstage the file' },
         { keys: ['Mod+Backspace'], label: 'Discard changes (in Staged: staged ones too)' },
         { keys: [bound('stage-all')], label: 'Stage everything' },
         { keys: [bound('unstage-all')], label: 'Unstage everything' },
@@ -79,7 +79,10 @@
         { keys: ['ArrowUp', 'ArrowDown'], label: 'Move line by line (row by row in split)' },
         { keys: ['Space'], label: 'Stage / unstage the line, or the selected range' },
         { keys: ['Shift+ArrowUp', 'Shift+ArrowDown'], label: 'Select a range of lines' },
-        { keys: ['[', ']'], label: 'Previous / next hunk' },
+        {
+          keys: [bound('previous-hunk'), bound('next-hunk')],
+          label: 'Previous / next hunk (in History, then the previous / next file)',
+        },
         { keys: ['Shift+Space'], label: 'Stage / unstage the whole hunk' },
         { keys: ['Mod+Backspace'], label: 'Discard the line, or the selected range' },
         { keys: ['Mod+Shift+Backspace'], label: 'Discard the whole hunk' },
@@ -94,13 +97,35 @@
       rows: [
         { keys: ['Enter'], label: 'Check out the branch' },
         { keys: ['/'], label: 'Filter branches' },
+        { keys: [bound('rename-item')], label: 'Rename the branch' },
+        { keys: [bound('pin-branch')], label: 'Pin / unpin the branch (keeps it at the top)' },
       ],
     },
     {
       id: 'history',
       title: 'History',
       regions: ['commits', 'detail'],
-      rows: [{ keys: ['ArrowUp', 'ArrowDown'], label: 'Browse commits' }],
+      rows: [
+        { keys: ['ArrowUp', 'ArrowDown'], label: 'Browse commits' },
+        { keys: ['Enter'], label: "Into the commit's files (shows details if hidden)" },
+        { keys: ['Shift+Enter'], label: 'Open the full diff' },
+        { keys: [bound('go-to-branch')], label: "Go to a branch's latest commit" },
+        { keys: ['/'], label: 'Search commits' },
+      ],
+    },
+    {
+      id: 'stashes',
+      title: 'Stashes',
+      regions: [],
+      rows: [
+        {
+          keys: ['Enter'],
+          label: 'Restore the stash, keeping it (switches to its branch first)',
+        },
+        { keys: ['Mod+Enter'], label: 'Restore and delete the stash' },
+        { keys: ['Mod+Backspace'], label: 'Delete the stash (asks first)' },
+        { keys: [bound('rename-item')], label: 'Rename the stash' },
+      ],
     },
     {
       id: 'prs',
@@ -109,6 +134,7 @@
       rows: [
         { keys: [bound('new-pull-request')], label: 'New pull request (on its page)' },
         { keys: [bound('merge-pr')], label: 'Merge the selected pull request (asks first)' },
+        { keys: [bound('reply-pr')], label: 'Reply: the first open conversation, or a comment' },
       ],
     },
     {
@@ -139,8 +165,9 @@
             bound('show-branches'),
             bound('show-stashes'),
             bound('show-prs'),
+            bound('show-checks'),
           ],
-          label: 'Changes / History / Branches / Stashes / Pull requests',
+          label: 'Changes / History / Branches / Stashes / Pull requests / Checks',
         },
         { keys: [bound('toggle-details')], label: 'Show / hide details' },
         { keys: [bound('toggle-projects')], label: 'Repos (Esc goes back)' },

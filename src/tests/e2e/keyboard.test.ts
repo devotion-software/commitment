@@ -32,6 +32,7 @@ vi.mock('$lib/commands/credentials', () => ({
 import { trackInputMode } from '$lib/keyboard/inputMode';
 import { restoreFocus } from '$lib/actions/restoreFocus';
 import KeyboardHelp from '$lib/components/KeyboardHelp.svelte';
+import { useKeybindings, __resetKeybindingsStore } from '$lib/stores/keybindings.svelte';
 import ChangesView from '$lib/components/ChangesView.svelte';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
@@ -87,6 +88,30 @@ describe('keyboard help', () => {
     expect(screen.getAllByText('Push')).toHaveLength(1);
     expect(screen.getAllByText('Command palette')).toHaveLength(1);
     expect(screen.queryByText('Command Palette')).not.toBeInTheDocument();
+  });
+
+  it('has Stashes, the fuller History and Pull requests keys, and Checks among the views', () => {
+    render(KeyboardHelp, { props: { open: true } });
+    const stashes = screen.getByRole('heading', { level: 3, name: 'Stashes' }).closest('section')!;
+    expect(within(stashes).getByText('Restore and delete the stash')).toBeInTheDocument();
+    expect(within(stashes).getByText('Rename the stash')).toBeInTheDocument();
+    const history = screen.getByRole('heading', { level: 3, name: 'History' }).closest('section')!;
+    expect(within(history).getByText(/Go to a branch/)).toBeInTheDocument();
+    expect(within(history).getByText(/Into the commit's files/)).toBeInTheDocument();
+    expect(screen.getByText(/^Reply: the first open conversation/)).toBeInTheDocument();
+    expect(screen.getByText(/Pull requests \/ Checks$/)).toBeInTheDocument();
+    // Described in a section, so not repeated under "More".
+    expect(screen.queryByText(/^Unstage the File \(in the staged list\)/)).toBeNull();
+  });
+
+  it('shows a remapped view key where it is described', async () => {
+    __resetKeybindingsStore();
+    await useKeybindings().rebind('reply-pr', 'Mod+Shift+m');
+    render(KeyboardHelp, { props: { open: true } });
+    const row = screen.getByText(/^Reply: the first open conversation/).closest('.row')!;
+    expect(row).toHaveTextContent(/⌘|Ctrl/);
+    expect(row).not.toHaveTextContent(/^m/);
+    __resetKeybindingsStore();
   });
 
   it('scrolls with the arrow, page and Home / End keys', async () => {
