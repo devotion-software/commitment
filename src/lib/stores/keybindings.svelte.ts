@@ -18,10 +18,13 @@ export class KeybindingsStore {
   overrides = $state<Record<string, string>>({});
   loaded = $state(false);
 
-  /** Effective commandId → chord|null. */
-  get bindings(): Map<string, string | null> {
-    return effectiveBindings(this.commands, this.overrides);
-  }
+  /** Effective commandId → chord|null. Worked out again only when the
+   *  overrides change, not on every key press or chord lookup. */
+  readonly bindings: Map<string, string | null> = $derived(
+    effectiveBindings(this.commands, this.overrides),
+  );
+  /** chord → commandId, for resolving key presses. */
+  readonly #byChord: Map<string, string> = $derived(chordIndex(this.bindings));
 
   /** Chord for a command, or null. */
   chordFor(id: string): string | null {
@@ -32,7 +35,7 @@ export class KeybindingsStore {
   resolve(e: KeyboardEvent): string | null {
     const chord = chordFromEvent(e);
     if (!chord) return null;
-    return chordIndex(this.bindings).get(chord) ?? null;
+    return this.#byChord.get(chord) ?? null;
   }
 
   /** The command that would conflict if `id` were bound to `chord`. */

@@ -104,6 +104,18 @@ describe('KeybindingsStore', () => {
     expect(store.conflictFor('Mod+k', 'refresh')).toBeNull();
   });
 
+  it('builds the lookup once, not on every key press, and again after a rebind', async () => {
+    const store = new KeybindingsStore();
+    const first = store.bindings;
+    store.resolve(key('k', { metaKey: true }));
+    store.resolve(key('k', { metaKey: true }));
+    expect(store.bindings).toBe(first);
+    await store.rebind('command-palette', 'Mod+j');
+    expect(store.bindings).not.toBe(first);
+    expect(store.resolve(key('j', { metaKey: true }))).toBe('command-palette');
+    expect(store.resolve(key('k', { metaKey: true }))).toBeNull();
+  });
+
   it('useKeybindings returns one store until reset', () => {
     const a = useKeybindings();
     expect(useKeybindings()).toBe(a);
