@@ -17,6 +17,7 @@
   import TitleBar from '$lib/components/header/TitleBar.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
   import { useActiveRepo } from '$lib/stores/activeRepo.svelte';
+  import { menuUpdates } from '$lib/keybindings/menu';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
@@ -33,7 +34,7 @@
     closeRepo,
     findParentRepo,
   } from '$lib/commands/repo';
-  import { loadSession, saveSession } from '$lib/commands/config';
+  import { loadSession, saveSession, setMenuItems } from '$lib/commands/config';
   import { searchCommits, listTreeFiles } from '$lib/commands/git';
   import { checkForUpdates } from '$lib/commands/updater';
   import { buildItems } from '$lib/palette/registry';
@@ -453,15 +454,16 @@
             case 'open-repo':
               handleOpenRepo();
               break;
-            case 'init-repo':
-              handleInitRepo();
-              break;
             case 'clone-repo':
               cloneOpen = true;
               break;
             // Repository menu — no-ops when no repo is open.
+            case 'init-repo':
             case 'add-remote':
-              if (repo) repo.addRemoteOpen = true;
+            case 'stash-pop':
+            case 'bisect':
+            case 'repo-settings':
+              actions[e.payload]();
               break;
             // The same as the shortcuts: the repo's sync remote (not always
             // `origin`), fetch-only without an upstream, failures as toasts.
@@ -472,15 +474,6 @@
               break;
             case 'stash':
               repo?.stashSave(null, true);
-              break;
-            case 'stash-pop':
-              repo?.stashPop(null);
-              break;
-            case 'bisect':
-              if (repo) repo.bisectDialogOpen = true;
-              break;
-            case 'repo-settings':
-              if (repo) repo.settingsOpen = true;
               break;
             // View menu.
             case 'command-palette':
@@ -528,6 +521,14 @@
   // position (tao only re-applies it on a later redraw). The open repository is
   // shown in the in-app header instead.
 
+  // The native menu says and shows what the keymap does: its labels and the
+  // keys as bound (again after every remap).
+  $effect(() => {
+    setMenuItems(menuUpdates(keybindings.commands, (id) => keybindings.chordFor(id))).catch(
+      () => {},
+    );
+  });
+
   // Persist the session whenever the open repository changes (after the initial restore).
   $effect(() => {
     const snapshot = current.snapshot();
@@ -554,6 +555,19 @@
       if (!prefs.current.hideSidebar) panels.toggleSidebar();
     },
     refresh: () => current.repo && useRepo(current.repo.path).refresh(),
+    'init-repo': () => void handleInitRepo(),
+    'add-remote': () => {
+      if (current.repo) useRepo(current.repo.path).addRemoteOpen = true;
+    },
+    'stash-pop': () => {
+      if (current.repo) void useRepo(current.repo.path).stashPop(null);
+    },
+    bisect: () => {
+      if (current.repo) useRepo(current.repo.path).bisectDialogOpen = true;
+    },
+    'repo-settings': () => {
+      if (current.repo) useRepo(current.repo.path).settingsOpen = true;
+    },
     'switch-branch': () => {
       if (!current.repo || showHome) return;
       const repo = useRepo(current.repo.path);

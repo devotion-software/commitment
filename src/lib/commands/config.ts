@@ -81,3 +81,10 @@ export function getSetting(key: string): Promise<string | null> {
 export function setSetting(key: string, value: string): Promise<void> {
   return invoke('set_setting', { key, value });
 }
+
+/** Word and key the native menu's items (from the keymap). */
+export function setMenuItems(
+  items: { id: string; text: string; accelerator: string | null }[],
+): Promise<void> {
+  return invoke('set_menu_items', { items });
+}

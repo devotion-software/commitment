@@ -48,7 +48,7 @@ describe('E2E: settings page', () => {
     render(SettingsDialog, { props: { open: true } });
     await fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
     expect(await screen.findByText('Command Palette')).toBeInTheDocument();
-    expect(screen.getByText('Open Repository')).toBeInTheDocument();
+    expect(screen.getByText('Open Repository…')).toBeInTheDocument();
   });
 
   it('Git and Diff & editor hold their settings', async () => {

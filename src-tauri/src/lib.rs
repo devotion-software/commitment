@@ -51,6 +51,7 @@ pub fn run() {
             let _ = app.emit("menu", event.id().0.clone());
         })
         .invoke_handler(tauri::generate_handler![
+            set_menu_items,
             tray::set_tray_status,
             tray::tray_repos,
             tray::tray_action,
@@ -347,8 +348,9 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
 
     // Repository menu — actions operate on the active repo (no-ops on the home
-    // screen). Accelerators mirror the in-app keybindings; on macOS the native
-    // menu intercepts the chord, so there is no double-firing with the webview.
+    // screen). Labels and keys here are only the defaults: the page rewrites
+    // them from the keymap (`set_menu_items`), and the keys themselves are
+    // handled by the page (`menu_shortcuts_display_only`).
     let add_remote = MenuItem::with_id(app, "add-remote", "Add Remote…", true, None::<&str>)?;
     let fetch = MenuItem::with_id(app, "fetch", "Fetch", true, None::<&str>)?;
     let pull = MenuItem::with_id(app, "pull", "Pull", true, None::<&str>)?;
@@ -433,8 +435,6 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    // No native accelerators on the panel toggles: their shortcuts are
-    // user-remappable in-app keybindings, so the menu just mirrors the action.
     let toggle_file_list = MenuItem::with_id(
         app,
         "toggle-file-list",
@@ -499,20 +499,60 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     #[cfg(target_os = "macos")]
     {
-        let _ = app.run_on_main_thread(|| view_menu_shortcuts_display_only("View"));
+        let _ = app.run_on_main_thread(|| {
+            menu_shortcuts_display_only(&["File", "Repository", "View"]);
+        });
     }
     Ok(())
 }
 
-/// Let the menu titled `title` show its items' shortcuts without taking the
-/// keys. A menu shortcut takes its key before the page sees it, so a plain
+/// A native menu item's new wording and key, from the keymap.
+#[derive(serde::Deserialize)]
+struct MenuItemUpdate {
+    id: String,
+    text: String,
+    accelerator: Option<String>,
+}
+
+/// Word and key the menu's items as the keymap does, again after every remap,
+/// so the menu never shows (or, in the app menu, fires) a stale key. A key the
+/// menu can't show is left off; the item still works from the menu.
+#[tauri::command]
+fn set_menu_items<R: tauri::Runtime>(app: tauri::AppHandle<R>, items: Vec<MenuItemUpdate>) {
+    let Some(menu) = app.menu() else {
+        return;
+    };
+    let Ok(menus) = menu.items() else {
+        return;
+    };
+    for update in items {
+        let item = menus.iter().find_map(|kind| match kind {
+            tauri::menu::MenuItemKind::Submenu(sub) => match sub.get(update.id.as_str()) {
+                Some(tauri::menu::MenuItemKind::MenuItem(item)) => Some(item),
+                _ => None,
+            },
+            _ => None,
+        });
+        let Some(item) = item else {
+            continue;
+        };
+        let _ = item.set_text(&update.text);
+        if item.set_accelerator(update.accelerator.as_deref()).is_err() {
+            let _ = item.set_accelerator(None::<&str>);
+        }
+    }
+}
+
+/// Let the menus titled `titles` show their items' shortcuts without taking
+/// the keys. A menu shortcut takes its key before the page sees it, so a plain
 /// letter there (the View menu's C, H, B…) would stop that letter being typed
-/// in the commit message or a filter. The menu's delegate claims no key
-/// equivalents, so every key reaches the page, where the in-app keybindings
-/// (which step aside while you're typing, and which the menu's ⌘K and ⇧⌘T
-/// share) act on it. Choosing the items from the menu still works.
+/// in the commit message or a filter, and a remapped one would still fire.
+/// Their delegate claims no key equivalents, so every key reaches the page,
+/// where the in-app keybindings (which step aside while you're typing, and
+/// which every item in these menus has) act on it. Choosing the items from the
+/// menu still works. The app menu and Edit keep their keys (⌘Q, ⌘C…).
 #[cfg(target_os = "macos")]
-fn view_menu_shortcuts_display_only(title: &str) {
+fn menu_shortcuts_display_only(titles: &[&str]) {
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, Sel};
     use objc2::{msg_send, sel, ClassType};
     use std::ffi::CStr;
@@ -571,16 +611,21 @@ fn view_menu_shortcuts_display_only(title: &str) {
             let item: *mut AnyObject = msg_send![main, itemAtIndex: i];
             let name: *mut AnyObject = msg_send![item, title];
             let utf8: *const std::ffi::c_char = msg_send![name, UTF8String];
-            if utf8.is_null() || CStr::from_ptr(utf8).to_str() != Ok(title) {
+            if utf8.is_null() {
+                continue;
+            }
+            let Ok(title) = CStr::from_ptr(utf8).to_str() else {
+                continue;
+            };
+            if !titles.contains(&title) {
                 continue;
             }
             let submenu: *mut AnyObject = msg_send![item, submenu];
             if submenu.is_null() {
-                return;
+                continue;
             }
             let delegate: *mut AnyObject = msg_send![class.0, new];
             let _: () = msg_send![submenu, setDelegate: delegate];
-            return;
         }
     }
 }

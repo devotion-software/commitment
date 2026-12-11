@@ -254,7 +254,7 @@ describe('buildItems', () => {
       const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:switch-branch');
       run(items, 'action:add-remote');
-      run(items, 'action:settings');
+      run(items, 'action:repo-settings');
       run(items, 'action:bisect');
       expect(repo.branchPickerOpen).toBe(true);
       expect(repo.addRemoteOpen).toBe(true);
@@ -296,7 +296,7 @@ describe('buildItems', () => {
       expect(items.map((i) => i.id)).not.toContain('action:stash-pop');
     });
 
-    it('offers Pop Latest Stash when there is one', () => {
+    it('offers Restore and Delete Latest Stash when there is one', () => {
       const repo = fullRepo({ stashes: [{ index: 0 }] });
       const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:stash-pop');

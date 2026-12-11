@@ -1,6 +1,7 @@
 import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
 import type { PaletteItem } from './search';
 import type { CommandDef } from '$lib/keybindings/keymap';
+import { COMMANDS } from '$lib/keybindings/defaults';
 
 /** Context needed to build the palette's actionable items. */
 export interface PaletteContext {
@@ -43,7 +44,15 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   'command-palette': '',
   'show-repositories': 'action:repositories',
   'manage-accounts': 'action:accounts',
+  // Offered only with a stash to restore, below.
+  'stash-pop': 'action:stash-pop',
 };
+
+/** A command's title and subtitle, worded as in the menu and Settings. */
+function wordingOf(id: string): { title: string; subtitle?: string } {
+  const c = COMMANDS.find((c) => c.id === id);
+  return c ? splitLabel(c.label) : { title: id };
+}
 
 /** Commands that act on the open repository (shown only with one open). */
 const REPO_CATEGORIES = new Set([
@@ -301,7 +310,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
     items.push({
       id: 'action:stash',
-      title: 'Stash All',
+      ...wordingOf('stash'),
       group: 'Actions',
       shortcut: chord('stash'),
       keywords: ['stash', 'wip', 'shelve'],
@@ -310,7 +319,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     if (repo.stashes.length > 0) {
       items.push({
         id: 'action:stash-pop',
-        title: 'Pop Latest Stash',
+        ...wordingOf('stash-pop'),
         group: 'Actions',
         keywords: ['stash', 'unstash', 'restore'],
         run: () => repo.stashPop(null),
@@ -318,7 +327,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     }
     items.push({
       id: 'action:add-remote',
-      title: 'Add Remote',
+      ...wordingOf('add-remote'),
       group: 'Actions',
       keywords: ['remote', 'origin', 'link', 'github', 'gitlab', 'publish', 'url'],
       run: () => {
@@ -326,8 +335,8 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       },
     });
     items.push({
-      id: 'action:settings',
-      title: 'Repository Settings',
+      id: 'action:repo-settings',
+      ...wordingOf('repo-settings'),
       group: 'Actions',
       keywords: ['signing', 'gpg', 'ssh', 'lfs', 'config'],
       run: () => {
@@ -336,7 +345,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     });
     items.push({
       id: 'action:bisect',
-      title: 'Start Bisect',
+      ...wordingOf('bisect'),
       group: 'Actions',
       keywords: ['bisect', 'debug', 'regression'],
       run: () => {

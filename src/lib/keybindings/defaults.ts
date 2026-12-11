@@ -13,7 +13,13 @@ export const COMMANDS: CommandDef[] = [
     category: 'General',
     defaultChord: 'Mod+k',
   },
-  { id: 'open-repo', label: 'Open Repository', category: 'General', defaultChord: 'Mod+o' },
+  { id: 'open-repo', label: 'Open Repository…', category: 'General', defaultChord: 'Mod+o' },
+  {
+    id: 'init-repo',
+    label: 'New Repository… (start one in a folder)',
+    category: 'General',
+    defaultChord: 'Mod+n',
+  },
   { id: 'open-settings', label: 'Settings', category: 'General', defaultChord: 'Mod+,' },
   {
     id: 'my-pull-requests',
@@ -320,8 +326,32 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'stash',
-    label: 'Stash for later',
+    label: 'Stash for Later (all changes, staged or not)',
     category: 'Changes',
     defaultChord: 'Mod+Alt+s',
+  },
+  {
+    id: 'stash-pop',
+    label: 'Restore and Delete Latest Stash',
+    category: 'Stashes',
+    defaultChord: null,
+  },
+  {
+    id: 'add-remote',
+    label: 'Add Remote… (link it to GitHub, GitLab or another server)',
+    category: 'Repository',
+    defaultChord: null,
+  },
+  {
+    id: 'bisect',
+    label: 'Start Bisect… (find the commit that broke something)',
+    category: 'Repository',
+    defaultChord: null,
+  },
+  {
+    id: 'repo-settings',
+    label: 'Repository Settings… (signing, LFS, remotes)',
+    category: 'Repository',
+    defaultChord: null,
   },
 ];
