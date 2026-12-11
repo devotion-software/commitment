@@ -99,15 +99,29 @@
     border: 1px solid var(--color-border-card);
     border-radius: var(--radius-xl);
     background: var(--color-bg-card);
-    transition: opacity var(--duration-state) var(--ease-out);
+    transition:
+      background-color var(--duration-state) var(--ease-out),
+      border-color var(--duration-state) var(--ease-out);
   }
-  /* Nothing to act on: step back, but come forward when pointed at. */
+  /* Nothing to act on: step back, but come forward when pointed at. The
+     card's surface fades, not its text: that stays at the faint text colour
+     or stronger, readable (≥ 4.5:1) in every theme. */
   .card.faded {
-    opacity: 0.5;
+    background: transparent;
+    border-color: var(--color-border);
+  }
+  .card.faded .title,
+  .card.faded .desc {
+    color: var(--color-text-faint);
+  }
+  .card.faded .badge {
+    background: transparent;
+    color: var(--color-text-faint);
   }
   .card.faded:hover,
   .card.faded:focus-within {
-    opacity: 0.9;
+    background: var(--color-bg-card);
+    border-color: var(--color-border-card);
   }
 
   .head {

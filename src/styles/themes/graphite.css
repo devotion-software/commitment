@@ -26,7 +26,7 @@
   --color-text-tertiary: #b4b8bf; /* NEW */
   --color-text-muted: #9ba0a8;
   --color-text-faint: #868b94; /* NEW */
-  --color-text-disabled: #5c6068; /* also line-number gutters */
+  --color-text-disabled: #5c6068;
   --color-text-on-accent: #0b1220;
 
   --color-success: #56d364;

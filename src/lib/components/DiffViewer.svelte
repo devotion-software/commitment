@@ -1203,7 +1203,8 @@
   .gutter {
     white-space: nowrap;
     vertical-align: top;
-    color: var(--color-text-disabled);
+    /* Line numbers are read: text contrast (≥ 4.5:1), not the disabled grey. */
+    color: var(--color-text-faint);
     border-right: 1px solid var(--color-border);
   }
   .gutter--both {
