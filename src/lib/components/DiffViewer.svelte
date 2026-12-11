@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDragEnd } from '$lib/util/pointer';
   import type { DiffHunk, DiffLine, DiffViewerActions, FileDiff } from '$lib/types';
   import { languageForPath, highlightBlock } from '$lib/highlight';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
@@ -245,7 +246,8 @@
       return;
     }
     drag = { target: !shownStaged(hi, li, line), keys: new Set([key(hi, li)]) };
-    window.addEventListener('pointerup', endDrag, { once: true });
+    stopDrag?.();
+    stopDrag = onDragEnd(endDrag, () => (drag = null));
   }
 
   function gutterEnter(hi: number, li: number, line: DiffLine) {
@@ -254,6 +256,9 @@
     if (drag.keys.has(k)) return;
     drag = { target: drag.target, keys: new Set(drag.keys).add(k) };
   }
+
+  /** Stops listening for the end of the drag under way. */
+  let stopDrag: (() => void) | null = null;
 
   function endDrag() {
     const d = drag;

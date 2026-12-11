@@ -375,10 +375,14 @@
   onMount(() => trackInputMode());
 
   onMount(() => {
-    let unlistenChanged: (() => void) | undefined;
-    let unlistenMenu: (() => void) | undefined;
-    let unlistenActivity: (() => void) | undefined;
-    let unlistenTray: (() => void) | undefined;
+    // The listeners come after awaits, so the page can be gone (cleanup run)
+    // before they're set up: one arriving then is removed at once.
+    let disposed = false;
+    const unlistens: (() => void)[] = [];
+    const keep = (unlisten: () => void) => {
+      if (disposed) unlisten();
+      else unlistens.push(unlisten);
+    };
 
     (async () => {
       // Load user keybinding overrides before wiring the keymap.
@@ -414,107 +418,114 @@
       // Optional startup update check.
       if (prefs.current.autoUpdateCheck) autoCheckUpdates();
 
-      unlistenChanged = await listen<{ path: string; refs: boolean }>('repo-changed', (e) => {
-        refreshRepoIfOpen(e.payload.path, e.payload.refs);
-      });
-      unlistenTray = await listen<string>('tray-open-repo', (e) => {
-        if (tabs.active?.path === e.payload) showHome = false;
-        else void openRepoHere(e.payload);
-      });
-      unlistenActivity = await listen<string>('forge-activity', (e) => {
-        // Background monitoring saw PR/CI activity — refresh that repo's PRs.
-        const tab = tabs.tabs.find((t) => t.path === e.payload);
-        if (tab) useRepo(tab.path).loadPullRequests();
-      });
-      unlistenMenu = await listen<string>('menu', (e) => {
-        const active = tabs.active;
-        const repo = active ? useRepo(active.path) : null;
-        switch (e.payload) {
-          // App menu.
-          case 'settings':
-            openSettings('appearance');
-            break;
-          case 'manage-accounts':
-            openSettings('accounts');
-            break;
-          case 'keybindings':
-            openSettings('keyboard');
-            break;
-          case 'check-updates':
-            handleCheckUpdates();
-            break;
-          // File menu.
-          case 'open-repo':
-            handleOpenRepo();
-            break;
-          case 'init-repo':
-            handleInitRepo();
-            break;
-          case 'clone-repo':
-            cloneOpen = true;
-            break;
-          // Repository menu — no-ops when no repo is open.
-          case 'add-remote':
-            if (repo) repo.addRemoteOpen = true;
-            break;
-          // The same as the shortcuts: the repo's sync remote (not always
-          // `origin`), fetch-only without an upstream, failures as toasts.
-          case 'fetch':
-          case 'pull':
-          case 'push':
-            actions[e.payload]();
-            break;
-          case 'stash':
-            repo?.stashSave(null, true);
-            break;
-          case 'stash-pop':
-            repo?.stashPop(null);
-            break;
-          case 'bisect':
-            if (repo) repo.bisectDialogOpen = true;
-            break;
-          case 'repo-settings':
-            if (repo) repo.settingsOpen = true;
-            break;
-          // View menu.
-          case 'command-palette':
-            paletteOpen = true;
-            break;
-          case 'cycle-theme':
-            theme.cycle();
-            break;
-          // Shared with in-app keybindings — delegate to the action map.
-          case 'stage-all':
-          case 'unstage-all':
-          case 'refresh':
-          case 'switch-branch':
-          case 'toggle-projects':
-          case 'toggle-file-list':
-          case 'toggle-details':
-          case 'toggle-sidebar':
-          case 'toggle-diff-layout':
-          case 'show-changes':
-          case 'show-history':
-          case 'show-branches':
-          case 'show-stashes':
-          case 'show-prs':
-          case 'show-checks':
-          case 'force-push':
-            actions[e.payload]?.();
-            break;
-          case 'commit':
-          case 'commit-all':
-            void openCommit(e.payload === 'commit' ? 'staged' : 'all', true);
-            break;
-        }
-      });
+      if (disposed) return;
+      keep(
+        await listen<{ path: string; refs: boolean }>('repo-changed', (e) => {
+          refreshRepoIfOpen(e.payload.path, e.payload.refs);
+        }),
+      );
+      keep(
+        await listen<string>('tray-open-repo', (e) => {
+          if (tabs.active?.path === e.payload) showHome = false;
+          else void openRepoHere(e.payload);
+        }),
+      );
+      keep(
+        await listen<string>('forge-activity', (e) => {
+          // Background monitoring saw PR/CI activity — refresh that repo's PRs.
+          const tab = tabs.tabs.find((t) => t.path === e.payload);
+          if (tab) useRepo(tab.path).loadPullRequests();
+        }),
+      );
+      keep(
+        await listen<string>('menu', (e) => {
+          const active = tabs.active;
+          const repo = active ? useRepo(active.path) : null;
+          switch (e.payload) {
+            // App menu.
+            case 'settings':
+              openSettings('appearance');
+              break;
+            case 'manage-accounts':
+              openSettings('accounts');
+              break;
+            case 'keybindings':
+              openSettings('keyboard');
+              break;
+            case 'check-updates':
+              handleCheckUpdates();
+              break;
+            // File menu.
+            case 'open-repo':
+              handleOpenRepo();
+              break;
+            case 'init-repo':
+              handleInitRepo();
+              break;
+            case 'clone-repo':
+              cloneOpen = true;
+              break;
+            // Repository menu — no-ops when no repo is open.
+            case 'add-remote':
+              if (repo) repo.addRemoteOpen = true;
+              break;
+            // The same as the shortcuts: the repo's sync remote (not always
+            // `origin`), fetch-only without an upstream, failures as toasts.
+            case 'fetch':
+            case 'pull':
+            case 'push':
+              actions[e.payload]();
+              break;
+            case 'stash':
+              repo?.stashSave(null, true);
+              break;
+            case 'stash-pop':
+              repo?.stashPop(null);
+              break;
+            case 'bisect':
+              if (repo) repo.bisectDialogOpen = true;
+              break;
+            case 'repo-settings':
+              if (repo) repo.settingsOpen = true;
+              break;
+            // View menu.
+            case 'command-palette':
+              paletteOpen = true;
+              break;
+            case 'cycle-theme':
+              theme.cycle();
+              break;
+            // Shared with in-app keybindings — delegate to the action map.
+            case 'stage-all':
+            case 'unstage-all':
+            case 'refresh':
+            case 'switch-branch':
+            case 'toggle-projects':
+            case 'toggle-file-list':
+            case 'toggle-details':
+            case 'toggle-sidebar':
+            case 'toggle-diff-layout':
+            case 'show-changes':
+            case 'show-history':
+            case 'show-branches':
+            case 'show-stashes':
+            case 'show-prs':
+            case 'show-checks':
+            case 'force-push':
+              actions[e.payload]?.();
+              break;
+            case 'commit':
+            case 'commit-all':
+              void openCommit(e.payload === 'commit' ? 'staged' : 'all', true);
+              break;
+          }
+        }),
+      );
     })();
 
     return () => {
-      unlistenChanged?.();
-      unlistenMenu?.();
-      unlistenActivity?.();
-      unlistenTray?.();
+      disposed = true;
+      for (const u of unlistens.splice(0)) u();
     };
   });
 

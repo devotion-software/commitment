@@ -51,15 +51,13 @@
     void prefs.load().catch(() => {});
     void theme.loadCustomThemes();
     void refresh();
-    let unlisten: (() => void) | undefined;
-    listen('tray-popover-shown', () => {
+    // Listening starts after the page may already be gone: then stop at once.
+    const listening = listen('tray-popover-shown', () => {
       void refresh().then(() => rows()[0]?.focus());
-    })
-      .then((u) => (unlisten = u))
-      .catch(() => {});
+    }).catch(() => null);
     window.addEventListener('storage', onStorage);
     return () => {
-      unlisten?.();
+      void listening.then((unlisten) => unlisten?.());
       window.removeEventListener('storage', onStorage);
     };
   });

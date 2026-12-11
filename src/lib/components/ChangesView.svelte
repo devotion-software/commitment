@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDragEnd } from '$lib/util/pointer';
   import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { reveal } from '$lib/util/motion';
@@ -203,13 +204,15 @@
   let tickDrag = $state<{ stage: boolean; paths: Set<string> } | null>(null);
   /** The click that follows a press-and-release was handled by the drag. */
   let tickClickDone = false;
+  let stopTickDrag: (() => void) | null = null;
   const shownState = (path: string) =>
     tickDrag?.paths.has(path) ? (tickDrag.stage ? 'staged' : 'unstaged') : stageState(path);
   function tickDown(ev: PointerEvent, path: string) {
     if (ev.button > 0 || repo.busy) return;
     ev.preventDefault(); // no text selection, and the row keeps its focus
     tickDrag = { stage: stageState(path) !== 'staged', paths: new Set([path]) };
-    window.addEventListener('pointerup', endTickDrag, { once: true });
+    stopTickDrag?.();
+    stopTickDrag = onDragEnd(endTickDrag, () => (tickDrag = null));
   }
   function tickEnter(path: string) {
     if (!tickDrag || tickDrag.paths.has(path)) return;
