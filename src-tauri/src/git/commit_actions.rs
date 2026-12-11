@@ -69,7 +69,8 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<Option<String>,
         commit.id()
     );
     let sig = committer(repo)?;
-    let new_oid = repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?;
+    let new_oid =
+        super::signing::write_commit(repo, Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?;
     repo.cleanup_state()?;
     Ok(Some(new_oid.to_string()))
 }
@@ -174,7 +175,8 @@ pub fn cherry_pick_onto(
     if tree.id() == onto.tree_id() {
         return Ok(None);
     }
-    let new_oid = repo.commit(
+    let new_oid = super::signing::write_commit(
+        repo,
         Some(&format!("refs/heads/{branch}")),
         &commit.author(),
         &committer(repo)?,

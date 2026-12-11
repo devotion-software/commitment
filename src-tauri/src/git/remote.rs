@@ -598,7 +598,8 @@ fn normal_merge(
     let sig = super::commit::user_signature(repo)?;
     let head_commit = repo.head()?.peel_to_commit()?;
     let their_commit = repo.find_commit(fetch_commit.id())?;
-    repo.commit(
+    super::signing::write_commit(
+        repo,
         Some("HEAD"),
         &sig,
         &sig,

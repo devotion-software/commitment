@@ -317,7 +317,15 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
             }
             let message = repo.message().unwrap_or_else(|_| "Merge".to_string());
             let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
-            repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &parent_refs)?
+            super::signing::write_commit(
+                repo,
+                Some("HEAD"),
+                &sig,
+                &sig,
+                &message,
+                &tree,
+                &parent_refs,
+            )?
         }
         RepositoryState::CherryPick | RepositoryState::CherryPickSequence => {
             let picked = repo
@@ -334,11 +342,19 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
                     repo.message().unwrap_or_else(|_| "cherry-pick".into()),
                 ),
             };
-            repo.commit(Some("HEAD"), &author, &sig, &message, &tree, &[&head])?
+            super::signing::write_commit(
+                repo,
+                Some("HEAD"),
+                &author,
+                &sig,
+                &message,
+                &tree,
+                &[&head],
+            )?
         }
         RepositoryState::Revert | RepositoryState::RevertSequence => {
             let message = repo.message().unwrap_or_else(|_| "Revert".to_string());
-            repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?
+            super::signing::write_commit(repo, Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?
         }
         _ => {
             return Err(CommitmentError::InvalidPath(

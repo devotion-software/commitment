@@ -125,7 +125,8 @@ pub fn create_commit(
     };
     let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
 
-    let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parent_refs)?;
+    let oid =
+        super::signing::write_commit(repo, Some("HEAD"), &sig, &sig, message, &tree, &parent_refs)?;
     let commit = repo.find_commit(oid)?;
     Ok(commit_info(&commit))
 }
@@ -146,14 +147,23 @@ pub fn amend_commit(
     // `git commit --amend`; the original author is preserved (committer = None
     // would keep the stale committer).
     let committer = signature(repo, identity)?;
-    let new_oid = commit.amend(
-        Some("HEAD"),
+    let parents: Vec<git2::Commit> = commit.parents().collect();
+    let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
+    let message = match message {
+        Some(m) => m.to_string(),
+        None => commit.message().unwrap_or_default().to_string(),
+    };
+    // Not `Some("HEAD")`: HEAD is the commit being replaced, not its parent.
+    let new_oid = super::signing::write_commit(
+        repo,
         None,
-        Some(&committer),
-        None,
-        message,
-        Some(&tree),
+        &commit.author(),
+        &committer,
+        &message,
+        &tree,
+        &parent_refs,
     )?;
+    super::signing::move_ref(repo, "HEAD", new_oid, &message, "commit (amend)")?;
     let new_commit = repo.find_commit(new_oid)?;
     Ok(commit_info(&new_commit))
 }

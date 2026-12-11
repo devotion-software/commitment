@@ -36,7 +36,8 @@ pub fn cherry_pick(repo: &Repository, oid_str: &str) -> Result<Option<String>, C
     let committer = super::commit::user_signature(repo)?;
     let message = commit.message().unwrap_or("cherry-pick");
 
-    let new_oid = repo.commit(
+    let new_oid = super::signing::write_commit(
+        repo,
         Some("HEAD"),
         &commit.author(),
         &committer,

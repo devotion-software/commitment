@@ -48,7 +48,8 @@ fn replay<'r>(
             continue;
         }
         let tree = repo.find_tree(tree_id)?;
-        let oid = repo.commit(
+        let oid = super::signing::write_commit(
+            repo,
             None,
             &c.author(),
             sig,

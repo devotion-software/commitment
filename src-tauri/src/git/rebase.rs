@@ -215,7 +215,15 @@ fn replay<'a>(
                 }
                 let tree = repo.find_tree(index.write_tree_to(repo)?)?;
                 let message = pick_message(todo, &commit);
-                let new_oid = repo.commit(None, &commit.author(), sig, &message, &tree, &[&tip])?;
+                let new_oid = super::signing::write_commit(
+                    repo,
+                    None,
+                    &commit.author(),
+                    sig,
+                    &message,
+                    &tree,
+                    &[&tip],
+                )?;
                 tip = repo.find_commit(new_oid)?;
                 rewritten += 1;
             }
@@ -273,7 +281,8 @@ fn meld<'a>(
             .unwrap_or_else(|| commit.message().unwrap_or("").to_string());
         format!("{}\n\n{}", tip.message().unwrap_or(""), extra)
     };
-    let new_oid = repo.commit(None, &tip.author(), sig, &message, tree, &[&parent])?;
+    let new_oid =
+        super::signing::write_commit(repo, None, &tip.author(), sig, &message, tree, &[&parent])?;
     Ok(repo.find_commit(new_oid)?)
 }
 
@@ -415,7 +424,15 @@ pub fn continue_rebase(repo: &Repository) -> Result<RebaseResult, CommitmentErro
         _ if tree.id() == head.tree_id() && todo.action != RebaseAction::Fixup => head,
         RebaseAction::Pick | RebaseAction::Reword => {
             let message = pick_message(&todo, &commit);
-            let oid = repo.commit(None, &commit.author(), &sig, &message, &tree, &[&head])?;
+            let oid = super::signing::write_commit(
+                repo,
+                None,
+                &commit.author(),
+                &sig,
+                &message,
+                &tree,
+                &[&head],
+            )?;
             rewritten += 1;
             repo.find_commit(oid)?
         }

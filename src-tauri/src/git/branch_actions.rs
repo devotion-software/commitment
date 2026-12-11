@@ -85,7 +85,8 @@ pub fn merge_into_head(repo: &Repository, branch: &str) -> Result<PullOutcome, C
     let sig = super::commit::user_signature(repo)?;
     let ours = repo.head()?.peel_to_commit()?;
     let their_commit = repo.find_commit(oid)?;
-    repo.commit(
+    super::signing::write_commit(
+        repo,
         Some("HEAD"),
         &sig,
         &sig,
