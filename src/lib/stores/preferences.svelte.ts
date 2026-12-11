@@ -17,6 +17,9 @@ export interface AppPreferences {
   autoUpdateCheck: boolean;
   /** Ask for confirmation before discarding a file's changes. */
   confirmBeforeDiscard: boolean;
+  /** Fetch the open repository every this many minutes while the window is
+   *  in front (0: never). */
+  autoFetchMinutes: number;
   /** Draw the branch graph beside the commits in history. */
   showCommitGraph: boolean;
   /** Changes page: one list of files, each with a tickbox for staged,
@@ -73,6 +76,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   restoreSession: true,
   autoUpdateCheck: true,
   confirmBeforeDiscard: true,
+  autoFetchMinutes: 10,
   showCommitGraph: true,
   combineChangeLists: false,
   absoluteTimes: false,

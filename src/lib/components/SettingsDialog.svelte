@@ -228,6 +228,7 @@
   const generalIsDefault = $derived(
     prefs.isDefault('restoreSession') &&
       prefs.isDefault('confirmBeforeDiscard') &&
+      prefs.isDefault('autoFetchMinutes') &&
       prefs.isDefault('autoUpdateCheck') &&
       prefs.isDefault('defaultView') &&
       prefs.isDefault('defaultDiffView') &&
@@ -245,6 +246,7 @@
   async function resetGeneral() {
     await prefs.reset('restoreSession');
     await prefs.reset('confirmBeforeDiscard');
+    await prefs.reset('autoFetchMinutes');
     await prefs.reset('autoUpdateCheck');
     await prefs.reset('defaultView');
     await prefs.reset('defaultDiffView');
@@ -416,6 +418,25 @@
                     { value: 'history', label: 'History' },
                   ]}
                   onchange={(v) => prefs.set('defaultView', v as 'changes' | 'history')}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Fetch Automatically</span>
+                  <span class="label-hint"
+                    >Check the remote for new commits in the background while the window is in front</span
+                  >
+                </div>
+                <Select
+                  value={String(prefs.current.autoFetchMinutes)}
+                  aria-label="Fetch automatically"
+                  options={[
+                    { value: '5', label: 'Every 5 minutes' },
+                    { value: '10', label: 'Every 10 minutes' },
+                    { value: '30', label: 'Every 30 minutes' },
+                    { value: '0', label: 'Never' },
+                  ]}
+                  onchange={(v) => prefs.set('autoFetchMinutes', Number(v))}
                 />
               </div>
               <div class="setting-row">

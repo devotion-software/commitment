@@ -1099,3 +1099,28 @@ describe('currentComparison', () => {
     expect(repo.currentComparison).toBeNull();
   });
 });
+
+describe('autoFetch', () => {
+  it('fetches quietly from the sync remote, and is skipped without a remote or while busy', async () => {
+    const repo = new RepoStore('/repo');
+    const refresh = vi.spyOn(repo, 'requestRefresh').mockImplementation(() => {});
+    vi.mocked(git.fetch)
+      .mockReset()
+      .mockResolvedValue(undefined as never);
+    repo.remotes = [];
+    expect(await repo.autoFetch()).toBe(false);
+    repo.remotes = [{ name: 'upstream', url: 'x' }];
+    repo.busy = true;
+    expect(await repo.autoFetch()).toBe(false);
+    repo.busy = false;
+    expect(await repo.autoFetch()).toBe(true);
+    expect(git.fetch).toHaveBeenCalledWith('/repo', 'upstream');
+    expect(repo.busy).toBe(false);
+    expect(refresh).toHaveBeenCalledWith('all');
+    // A failure says nothing.
+    vi.mocked(git.fetch).mockRejectedValueOnce(new Error('offline'));
+    expect(await repo.autoFetch()).toBe(false);
+    expect(repo.error).toBeNull();
+    expect(repo.autoFetchTriedAt).toBeGreaterThan(0);
+  });
+});

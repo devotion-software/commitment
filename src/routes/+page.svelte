@@ -735,7 +735,26 @@
     if (now - returnedAt < 1000) return;
     returnedAt = now;
     activeRepo()?.refreshOnReturn(now);
+    autoFetchDue(now);
   }
+  // ── Fetching in the background (Settings › Fetch automatically) ──────────
+  // While the window is in front, the open repo is fetched once its last
+  // fetch is older than the setting; checked every minute and on return.
+  function autoFetchDue(now = Date.now()) {
+    const minutes = prefs.current.autoFetchMinutes;
+    const repo = activeRepo();
+    if (!minutes || !repo || document.hidden || !document.hasFocus()) return;
+    const last = repo.remoteOverview?.lastFetched;
+    if (!repo.remoteOverview) return; // Not read yet: it says when.
+    if (last && now - last * 1000 < minutes * 60_000) return;
+    if (now - repo.autoFetchTriedAt < minutes * 60_000) return;
+    void repo.autoFetch();
+  }
+  $effect(() => {
+    const id = setInterval(autoFetchDue, 60_000);
+    return () => clearInterval(id);
+  });
+
   $effect(() => {
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);

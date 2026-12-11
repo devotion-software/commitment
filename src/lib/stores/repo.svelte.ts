@@ -1353,6 +1353,28 @@ export class RepoStore {
     return this.remotes[0]?.name ?? 'origin';
   }
 
+  /** A background fetch (Settings › Fetch automatically): quiet — no busy
+   *  state, no error notice — and skipped while anything else is running or
+   *  there's no remote. Then the remote's state is read again. */
+  async autoFetch(): Promise<boolean> {
+    if (this.busy || this.loading || this.remotes.length === 0 || this.autoFetching) return false;
+    this.autoFetching = true;
+    this.autoFetchTriedAt = Date.now();
+    try {
+      await git.fetch(this.path, this.syncRemote);
+    } catch {
+      return false; // Offline, or asked for a password: try again next time.
+    } finally {
+      this.autoFetching = false;
+    }
+    this.requestRefresh('all');
+    return true;
+  }
+  private autoFetching = false;
+  /** When a background fetch was last tried (a failed one doesn't move
+   *  `lastFetched`, and shouldn't be retried every minute). */
+  autoFetchTriedAt = 0;
+
   fetch(remote = 'origin'): Promise<void> {
     this.resetSections();
     return this.mutate(
