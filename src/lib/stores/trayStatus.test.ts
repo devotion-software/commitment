@@ -3,7 +3,7 @@ import { render, waitFor } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import TrayStatusHost from '../../tests/fixtures/TrayStatusHost.svelte';
-import { __resetRepoStores, useRepo } from './repo.svelte';
+import { __resetRepoStores, peekRepo, useRepo } from './repo.svelte';
 import type { RepoStatus } from '$lib/types';
 
 const mockInvoke = vi.mocked(invoke);
@@ -40,7 +40,7 @@ describe('menu bar status', () => {
     useRepo('/r/a').status = status(1, 0);
     flushSync();
 
-    // Switch: the menu bar's lookup is the first to ask for /r/b's store.
+    // Switch: opening makes /r/b's store; the menu bar only looks it up.
     component.open('/r/b');
     flushSync();
     useRepo('/r/b').status = status(3, 2);
@@ -49,6 +49,15 @@ describe('menu bar status', () => {
     await waitFor(() =>
       expect(trayCalls().at(-1)).toMatchObject({ path: '/r/b', name: 'b', ahead: 3, behind: 2 }),
     );
+  });
+
+  it("never makes a store itself, so a closed repository's isn't brought back", () => {
+    const { component } = render(TrayStatusHost);
+    component.open('/r/a');
+    flushSync();
+    __resetRepoStores(); // as if /r/a were closed meanwhile
+    flushSync();
+    expect(peekRepo('/r/a')).toBeNull();
   });
 
   it('clears when no project is open and skips unchanged reports', () => {

@@ -11,7 +11,7 @@
   import Select from '$lib/components/ui/Select.svelte';
   import { reveal } from '$lib/util/motion';
   import { useProjects } from '$lib/stores/projects.svelte';
-  import { useRepo, type RepoStore } from '$lib/stores/repo.svelte';
+  import { peekRepo, RepoStore } from '$lib/stores/repo.svelte';
   import type { ProjectGroup, RecentRepo } from '$lib/commands/config';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
@@ -449,7 +449,9 @@
   let addMenu = $state<{ x: number; y: number } | null>(null);
 
   function openRepoSettings(path: string) {
-    const repo = useRepo(path);
+    // The open repository's own store; any other gets one just for the
+    // dialog, not kept (it isn't open, so nothing would ever let it go).
+    const repo = peekRepo(path) ?? new RepoStore(path);
     settingsRepo = repo;
     settingsOpen = true;
     if (!repo.loadedOnce) repo.loadAdvanced();

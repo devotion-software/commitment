@@ -1,4 +1,5 @@
 import type { RepoTab } from '$lib/types';
+import { useRepo } from './repo.svelte';
 
 /** Derive a display name from a repository path (its basename). */
 export function repoNameFromPath(path: string): string {
@@ -16,6 +17,9 @@ export class ActiveRepoStore {
    *  to close. */
   open(path: string): RepoTab | null {
     if (this.repo?.path === path) return null;
+    // Its store exists before anything follows the open repository, so
+    // followers only look it up (peekRepo) and never make one.
+    useRepo(path);
     const previous = this.repo;
     this.repo = { path, name: repoNameFromPath(path) };
     return previous;

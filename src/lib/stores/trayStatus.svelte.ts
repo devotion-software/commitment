@@ -1,6 +1,6 @@
 import { setTrayStatus, type TrayRepo } from '$lib/commands/tray';
 import type { RepoStatus } from '$lib/types';
-import { useRepo } from './repo.svelte';
+import { peekRepo } from './repo.svelte';
 
 /** What the menu bar shows for `path` in its current `status`. */
 export function trayInfo(path: string, st: RepoStatus): TrayRepo {
@@ -29,7 +29,7 @@ export function trayInfo(path: string, st: RepoStatus): TrayRepo {
 export function trackTrayStatus(activePath: () => string | null): void {
   const repo = $derived.by(() => {
     const path = activePath();
-    return path ? useRepo(path) : null;
+    return path ? peekRepo(path) : null;
   });
   let last = '';
   $effect(() => {

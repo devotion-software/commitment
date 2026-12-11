@@ -2527,6 +2527,14 @@ export function useRepo(path: string): RepoStore {
   return store;
 }
 
+/** The store for a repository that's open, or null: never makes one. For
+ *  everything that follows a repository (the menu bar, background events, a
+ *  late reply) rather than opens it, so a closed repository's store isn't
+ *  quietly made again. */
+export function peekRepo(path: string): RepoStore | null {
+  return stores.get(path) ?? null;
+}
+
 /** Drop a repo's store when its tab closes. */
 export function disposeRepo(path: string): void {
   stores.delete(path);

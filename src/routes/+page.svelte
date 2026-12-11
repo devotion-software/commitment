@@ -36,7 +36,7 @@
   import { usePanels, FOCUS_PANELS, type FocusPanel } from '$lib/stores/panels.svelte';
   import type { ViewMode } from '$lib/stores/repo.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-  import { disposeRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
+  import { disposeRepo, peekRepo, refreshRepoIfOpen, useRepo } from '$lib/stores/repo.svelte';
   import {
     openRepoDialog,
     openRepo,
@@ -211,7 +211,9 @@
     showHome = false;
     homePage = 'repos';
     await tick();
-    const repo = useRepo(path);
+    // Switched away meanwhile: don't bring the store back.
+    const repo = peekRepo(path);
+    if (!repo || current.repo?.path !== path) return;
     repo.prToSelect = item.pr.number;
     if (repo.view !== 'prs') await repo.setView('prs');
   }
@@ -494,7 +496,7 @@
       keep(
         await listen<string>('forge-activity', (e) => {
           // Background monitoring saw PR/CI activity — refresh that repo's PRs.
-          if (current.repo?.path === e.payload) useRepo(e.payload).loadPullRequests();
+          if (current.repo?.path === e.payload) peekRepo(e.payload)?.loadPullRequests();
         }),
       );
       keep(
