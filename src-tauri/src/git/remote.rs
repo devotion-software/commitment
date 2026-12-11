@@ -562,15 +562,19 @@ pub fn push_branch(
 ) -> Result<(), CommitmentError> {
     let ref_name = format!("refs/heads/{branch_name}");
     repo.find_reference(&ref_name)?;
+    // Where it goes: the branch it tracks on that remote, even under another
+    // name (feature → origin/main), else the same name.
+    let dest = push_destination(repo, remote_name, branch_name);
+    let dest_short = dest.trim_start_matches("refs/heads/").to_string();
     let plus = if force { "+" } else { "" };
-    let refspec = format!("{plus}{ref_name}:{ref_name}");
+    let refspec = format!("{plus}{ref_name}:{dest}");
     // A force push only overwrites what we last saw there
     // (`--force-with-lease`): our remote-tracking ref, or nothing at all for a
     // branch we have never fetched.
     let lease = force.then(|| Lease {
-        ref_name: ref_name.clone(),
+        ref_name: dest.clone(),
         expected: repo
-            .refname_to_id(&format!("refs/remotes/{remote_name}/{branch_name}"))
+            .refname_to_id(&format!("refs/remotes/{remote_name}/{dest_short}"))
             .unwrap_or_else(|_| git2::Oid::zero()),
     });
 
@@ -579,7 +583,7 @@ pub fn push_branch(
 
     if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, lease)? {
         return Err(CommitmentError::Refused(format!(
-            "{remote_name} refused the push to {branch_name}: {msg}"
+            "{remote_name} refused the push to {dest_short}: {msg}"
         )));
     }
 
@@ -591,6 +595,21 @@ pub fn push_branch(
         }
     }
     Ok(())
+}
+
+/// The remote ref a push of `branch_name` to `remote_name` updates: its
+/// upstream's branch when it tracks one there (`branch.<name>.merge`, which
+/// may have another name), else `refs/heads/<branch_name>`.
+pub(crate) fn push_destination(repo: &Repository, remote_name: &str, branch_name: &str) -> String {
+    let same = format!("refs/heads/{branch_name}");
+    let Ok(cfg) = repo.config() else { return same };
+    let tracks_here = cfg
+        .get_string(&format!("branch.{branch_name}.remote"))
+        .is_ok_and(|r| r == remote_name);
+    match cfg.get_string(&format!("branch.{branch_name}.merge")) {
+        Ok(merge) if tracks_here && merge.starts_with("refs/heads/") => merge,
+        _ => same,
+    }
 }
 
 /// Push tag `name` to `remote_name` (it never moves a tag already there).
@@ -1431,6 +1450,31 @@ mod tests {
         assert_eq!(
             side.upstream().unwrap().name().unwrap(),
             Some("origin/side")
+        );
+    }
+
+    #[test]
+    fn push_goes_to_the_upstream_even_under_another_name() {
+        let s = server();
+        let tip = s.clone.head().unwrap().peel_to_commit().unwrap();
+        let mut local = s.clone.branch("feature", &tip, false).unwrap();
+        // feature tracks origin/<main>.
+        local
+            .set_upstream(Some(&format!("origin/{}", s.main)))
+            .unwrap();
+        s.clone.set_head("refs/heads/feature").unwrap();
+        let new = commit_file(&s.clone, "c.txt", "three\n", "on feature");
+        push_branch(&s.clone, "origin", "feature", None, false).unwrap();
+        assert_eq!(
+            s.bare
+                .refname_to_id(&format!("refs/heads/{}", s.main))
+                .unwrap()
+                .to_string(),
+            new
+        );
+        assert!(
+            s.bare.refname_to_id("refs/heads/feature").is_err(),
+            "no new branch made"
         );
     }
 
