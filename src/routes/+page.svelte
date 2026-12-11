@@ -18,6 +18,7 @@
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { heldByOverlay, overlayOpen } from '$lib/keybindings/overlay';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels, FOCUS_PANELS, type FocusPanel } from '$lib/stores/panels.svelte';
   import type { ViewMode } from '$lib/stores/repo.svelte';
@@ -1063,9 +1064,6 @@
   }
 
   /** Anything modal (dialog, menu, popover) that owns the keyboard right now. */
-  function overlayOpen(): boolean {
-    return !!document.querySelector('[aria-modal="true"], .ctx-menu, .picker');
-  }
 
   // ── Focus recovery ──────────────────────────────────────────────────────────
   // When the focused element disappears (a committed or discarded file's row,
@@ -1197,6 +1195,8 @@
     if (handleRegionNav(e)) return;
     if (forwardFromSidebar(e)) return;
     const commandId = keybindings.resolve(e);
+    // A dialog, the palette or a menu is open: its keys, not the app's.
+    if (commandId && heldByOverlay(commandId)) return;
     const run =
       commandId && !yieldToText(commandId) && !yieldBareKey(e) ? actions[commandId] : undefined;
     if (run) {
