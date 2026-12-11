@@ -19,6 +19,7 @@
   import AddRemoteDialog from './AddRemoteDialog.svelte';
   import NewPullRequestDialog from './NewPullRequestDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
+  import BlameDialog from './BlameDialog.svelte';
   import PanelResizer from '$lib/components/ui/PanelResizer.svelte';
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useOpenWith } from '$lib/stores/openWith.svelte';
@@ -170,6 +171,7 @@
 <AddRemoteDialog {repo} bind:open={repo.addRemoteOpen} />
 <NewPullRequestDialog {repo} />
 <BranchCompareDialog {repo} />
+<BlameDialog {repo} />
 
 <style>
   .repo-view {

@@ -338,6 +338,31 @@ export function push(path: string, remote: string, force = false): Promise<void>
 
 // ── History / graph ─────────────────────────────────────────────────────────
 
+/** A run of a file's lines last changed by one commit (blame). */
+export interface BlameHunk {
+  /** First line (1-based) and how many. */
+  start: number;
+  lines: number;
+  oid: string;
+  shortOid: string;
+  summary: string;
+  author: string;
+  timestamp: number;
+}
+
+export interface Blame {
+  path: string;
+  /** The commit blamed at. */
+  at: string;
+  lines: string[];
+  hunks: BlameHunk[];
+}
+
+/** Who last changed each line of `file`, as it is in `rev` (HEAD if null). */
+export function blameFile(path: string, file: string, rev: string | null = null): Promise<Blame> {
+  return invoke<Blame>('blame_file', { path, file, rev });
+}
+
 /** Commits from HEAD that changed one file, newest first. */
 export function fileHistory(path: string, file: string): Promise<string[]> {
   return invoke<string[]>('file_history', { path, file });

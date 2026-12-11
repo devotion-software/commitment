@@ -122,6 +122,22 @@ pub async fn search_history(
         .await?)
 }
 
+/// Who last changed each line of `file`, as it is in `rev` (HEAD when not
+/// given). Off the lock: a long file's history takes a while.
+#[tauri::command]
+pub async fn blame_file(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+    file: String,
+    rev: Option<String>,
+) -> AppResult<crate::git::blame::Blame> {
+    Ok(registry
+        .detached(&path, move |repo| {
+            crate::git::blame::blame_file(repo, &file, rev.as_deref())
+        })
+        .await?)
+}
+
 #[tauri::command]
 pub async fn list_tree_files(
     registry: State<'_, RepoRegistry>,

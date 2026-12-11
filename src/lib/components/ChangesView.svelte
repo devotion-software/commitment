@@ -1784,6 +1784,14 @@
           fileMenu = null;
         }}>File history</CtxItem
       >
+      {#if (changedByPath.get(m.path) ?? stagedByPath.get(m.path))?.status !== 'deleted' || m.inUnstaged}
+        <CtxItem
+          onclick={() => {
+            repo.showBlame(m.path);
+            fileMenu = null;
+          }}>Blame (as last committed)</CtxItem
+        >
+      {/if}
     {:else if !m.inStaged && !m.range}
       <!-- Not tracked yet: it can be ignored instead. -->
       <CtxSep />

@@ -469,6 +469,14 @@ export class RepoStore {
     }
   }
 
+  /** The file shown with Blame (who last changed each line), and the commit
+   *  it's shown as of (null: the latest). */
+  blaming = $state<{ path: string; rev: string | null } | null>(null);
+
+  showBlame(path: string, rev: string | null = null): void {
+    this.blaming = { path, rev };
+  }
+
   clearFileHistory(): void {
     this.fileHistory = null;
   }

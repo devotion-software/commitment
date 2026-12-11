@@ -1015,6 +1015,13 @@
                         chord={kb.chordFor('file-history')}
                         onclick={() => repo.showFileHistory(d.path)}>File history</ActionButton
                       >
+                      {#if d.status !== 'deleted' && chosen}
+                        <ActionButton
+                          title="Who last changed each line, as of this commit"
+                          onclick={() => chosen && repo.showBlame(d.path, chosen.info.oid)}
+                          >Blame</ActionButton
+                        >
+                      {/if}
                       {#if d.status !== 'deleted'}
                         <ActionButton
                           chord={kb.chordFor('open-file')}
