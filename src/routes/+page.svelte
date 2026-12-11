@@ -351,10 +351,7 @@
       title: c.summary,
       subtitle: `${c.shortOid} · ${personName(c.author)}`,
       group: 'Commits',
-      run: () => {
-        repo.setView('history');
-        repo.selectCommit(c.oid);
-      },
+      run: () => void repo.revealCommit(c.oid),
     }));
     const fileItems = fuzzyFilter(files, query, (f) => f)
       .slice(0, 15)

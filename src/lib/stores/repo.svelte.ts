@@ -565,6 +565,40 @@ export class RepoStore {
     }
   }
 
+  /** A commit being brought into History from elsewhere (the palette's
+   *  search): History doesn't pick the newest one meanwhile. */
+  revealing = $state<string | null>(null);
+  /** Bumped once a revealed commit is selected, for History to scroll to it. */
+  revealed = $state(0);
+
+  /** Show commit `oid` in History, however old: older pages load until it's
+   *  there (on another branch, the All branches filter is turned on). */
+  async revealCommit(oid: string): Promise<void> {
+    this.revealing = oid;
+    try {
+      // Filters that would hide it.
+      if (this.fileHistory) this.clearFileHistory();
+      if (this.historyFilter === 'mine') this.historyFilter = 'all';
+      await this.setView('history');
+      if (!this.graph && !this.graphLoading) await this.loadGraph();
+      const listed = () => !!this.graph?.commits.some((c) => c.oid === oid);
+      const loadUntilListed = async () => {
+        while (!listed() && this.hasMoreHistory && !this.graphError) {
+          await this.loadMoreHistory();
+        }
+      };
+      await loadUntilListed();
+      if (!listed() && this.historyFilter === 'branch') {
+        await this.setHistoryFilter('all');
+        await loadUntilListed();
+      }
+      await this.selectCommit(oid);
+      this.revealed++;
+    } finally {
+      if (this.revealing === oid) this.revealing = null;
+    }
+  }
+
   /** Load one of the selected commit's files' diff (once). */
   async loadCommitFileDiff(file: string): Promise<void> {
     const oid = this.selectedCommit;

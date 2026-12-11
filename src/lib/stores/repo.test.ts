@@ -13,6 +13,8 @@ import type {
 vi.mock('$lib/commands/git', () => ({
   getStatus: vi.fn(),
   getCommitGraph: vi.fn(),
+  getCommit: vi.fn(),
+  getCommitFiles: vi.fn(),
   listBranches: vi.fn(),
   listRemotes: vi.fn(),
   getFileDiff: vi.fn(),
@@ -318,6 +320,32 @@ describe('RepoStore', () => {
     expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 1000, 'branch');
     // Fewer than asked for: that's everything.
     expect(store.hasMoreHistory).toBe(false);
+  });
+
+  it('revealing an old commit loads older pages, then other branches, until it is listed', async () => {
+    const page = (n: number, from = 0) => ({
+      commits: Array.from({ length: n }, (_, i) => ({ oid: `c${from + i}` })),
+      edges: [],
+      columns: 1,
+    });
+    // On this branch: 500, then all 900. Over all branches: 1200 (it's there).
+    mocked.getCommitGraph
+      .mockResolvedValueOnce(page(500) as never)
+      .mockResolvedValueOnce(page(900) as never)
+      .mockResolvedValueOnce(page(1200) as never);
+    mocked.getCommit.mockResolvedValue({ oid: 'c1100' } as never);
+    mocked.getCommitFiles.mockResolvedValue([]);
+    const store = new RepoStore('/repo');
+    store.view = 'changes';
+    const reveal = store.revealCommit('c1100');
+    expect(store.revealing).toBe('c1100');
+    await reveal;
+    expect(store.view).toBe('history');
+    expect(store.historyFilter).toBe('all');
+    expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 1000, 'all');
+    expect(store.selectedCommit).toBe('c1100');
+    expect(store.revealing).toBeNull();
+    expect(store.revealed).toBe(1);
   });
 
   it('a files-only refresh reloads just status and the operation state', async () => {

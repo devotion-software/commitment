@@ -160,6 +160,8 @@
     const list = commits;
     const sel = repo.selectedCommit;
     if (!list.length || (sel && list.some((c) => c.oid === sel))) return;
+    // Older pages are loading to find a commit picked elsewhere.
+    if (repo.revealing) return;
     untrack(() => void pick(list[0].oid));
   });
 
@@ -319,6 +321,17 @@
       },
     });
   }
+
+  // A commit brought in from elsewhere (the palette): scroll to it.
+  let revealedSeen: number | null = null;
+  $effect(() => {
+    const n = repo.revealed;
+    const first = revealedSeen === null;
+    if (n === revealedSeen) return;
+    revealedSeen = n;
+    if (first) return;
+    untrack(() => void tick().then(() => focusRow(commitIndex)));
+  });
 
   // Grab focus for the list once it first has rows (never while typing).
   $effect(() => {
