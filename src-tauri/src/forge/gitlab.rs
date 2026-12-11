@@ -413,6 +413,9 @@ async fn get_json_page(
         .send()
         .await
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if let Some(limited) = super::rate_limit(&resp) {
+        return Err(limited);
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let host = resp.url().host_str().unwrap_or("GitLab").to_string();

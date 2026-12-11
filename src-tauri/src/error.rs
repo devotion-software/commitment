@@ -79,6 +79,10 @@ pub enum CommitmentError {
     #[error("Git doesn't know who you are yet")]
     IdentityRequired,
 
+    /// The forge asked us to slow down; try again after this many seconds.
+    #[error("Rate limited for {0}s")]
+    RateLimited(u64),
+
     /// A git hook said no; `output` is what it printed.
     #[error("The {hook} hook stopped it")]
     HookFailed { hook: String, output: String },
@@ -120,6 +124,13 @@ impl From<CommitmentError> for AppError {
                 AppError::new("SERIALISATION_ERROR", e.to_string())
             }
             CommitmentError::Refused(ref msg) => AppError::new("REFUSED", msg.clone()),
+            CommitmentError::RateLimited(secs) => AppError::new(
+                "RATE_LIMITED",
+                format!(
+                    "The server is limiting how often it's asked. Try again in {} minutes.",
+                    secs.div_ceil(60).max(1)
+                ),
+            ),
             CommitmentError::HookFailed {
                 ref hook,
                 ref output,

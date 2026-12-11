@@ -46,10 +46,7 @@ pub async fn upload_key(
 ) -> Result<(), CommitmentError> {
     let url = upload_url(provider, host)?;
     let body = upload_body(provider, title, public_key);
-    let client = reqwest::Client::builder()
-        .user_agent("commitment")
-        .build()
-        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    let client = crate::forge::http_client()?;
 
     let mut req = client.post(&url).json(&body);
     req = match provider {

@@ -136,10 +136,7 @@ fn interpret_token_body(body: &str) -> Result<PollResult, CommitmentError> {
 }
 
 fn client() -> Result<reqwest::Client, CommitmentError> {
-    reqwest::Client::builder()
-        .user_agent("commitment")
-        .build()
-        .map_err(|e| CommitmentError::Network(e.to_string()))
+    crate::forge::http_client()
 }
 
 /// Request a device + user code to begin the flow.

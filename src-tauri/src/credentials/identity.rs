@@ -128,10 +128,7 @@ pub fn parse_identity(provider: Provider, body: &str) -> Result<Identity, Commit
 }
 
 fn client() -> Result<reqwest::Client, CommitmentError> {
-    reqwest::Client::builder()
-        .user_agent("commitment")
-        .build()
-        .map_err(|e| CommitmentError::Network(e.to_string()))
+    crate::forge::http_client()
 }
 
 /// Fetch the identity of the user owning `token` on `host`.

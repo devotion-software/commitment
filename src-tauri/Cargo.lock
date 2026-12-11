@@ -618,6 +618,7 @@ dependencies = [
  "dirs 5.0.1",
  "fontdb",
  "git2",
+ "http",
  "keyring",
  "notify",
  "notify-debouncer-mini",

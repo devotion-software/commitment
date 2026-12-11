@@ -13,6 +13,17 @@ use crate::credentials::accounts::{Account, AuthType, Provider};
 use crate::error::CommitmentError;
 
 /// A single restored tab.
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+/// How recently a repo must have been opened to send notifications without
+/// being turned on for it: 30 days.
+pub const NOTIFY_RECENT_SECS: i64 = 30 * 24 * 60 * 60;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionTab {
@@ -397,12 +408,19 @@ impl ConfigStore {
     }
 
     /// Whether a repo sends notifications. On unless turned off for it.
+    /// Whether `repo_path` sends notifications: as set for it, else whether
+    /// it was opened recently (see [`Self::notification_repos`]).
     pub async fn notification_optin(&self, repo_path: &str) -> Result<bool, CommitmentError> {
-        Ok(self
-            .get_setting(&Self::notify_key(repo_path))
-            .await?
-            .map(|v| v != "false")
-            .unwrap_or(true))
+        if let Some(v) = self.get_setting(&Self::notify_key(repo_path)).await? {
+            return Ok(v != "false");
+        }
+        let opened: Option<(i64,)> =
+            sqlx::query_as("SELECT last_opened FROM recent_repos WHERE path = ?")
+                .bind(repo_path)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(map_sqlx)?;
+        Ok(opened.is_none_or(|(t,)| t >= now_secs() - NOTIFY_RECENT_SECS))
     }
 
     pub async fn set_notification_optin(
@@ -417,25 +435,32 @@ impl ConfigStore {
         .await
     }
 
-    /// Paths of the saved repos that send notifications: all of them but the
-    /// ones it's been turned off for.
+    /// Paths of the saved repos that send notifications: the ones opened in
+    /// the last [`NOTIFY_RECENT_SECS`] and the ones turned on by hand, but not
+    /// ones turned off. (Every repo ever opened, fetched every two minutes,
+    /// is a lot of traffic for repos nobody is working in.)
     pub async fn notification_repos(&self) -> Result<Vec<String>, CommitmentError> {
-        let off: Vec<(String,)> = sqlx::query_as(
-            "SELECT key FROM settings WHERE key LIKE 'notify:%' AND value = 'false'",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        let off: std::collections::HashSet<String> = off
+        let set: Vec<(String, String)> =
+            sqlx::query_as("SELECT key, value FROM settings WHERE key LIKE 'notify:%'")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(map_sqlx)?;
+        let choice: std::collections::HashMap<String, bool> = set
             .into_iter()
-            .filter_map(|(k,)| k.strip_prefix("notify:").map(str::to_string))
+            .filter_map(|(k, v)| Some((k.strip_prefix("notify:")?.to_string(), v == "true")))
             .collect();
+        let cutoff = now_secs() - NOTIFY_RECENT_SECS;
         Ok(self
             .list_recent_repos(i64::MAX)
             .await?
             .into_iter()
+            .filter(|r| {
+                choice
+                    .get(&r.path)
+                    .copied()
+                    .unwrap_or(r.last_opened >= cutoff)
+            })
             .map(|r| r.path)
-            .filter(|p| !off.contains(p))
             .collect())
     }
 
@@ -811,9 +836,16 @@ mod tests {
     #[tokio::test]
     async fn notification_repos_are_the_saved_ones_not_turned_off() {
         let (_tmp, store) = temp_store().await;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        // Opened long ago but turned on by hand.
         store.add_recent_repo("/a", "a", 1).await.unwrap();
-        store.add_recent_repo("/b", "b", 2).await.unwrap();
-        store.add_recent_repo("/c_d", "c", 3).await.unwrap();
+        store.add_recent_repo("/b", "b", now - 2).await.unwrap();
+        store.add_recent_repo("/c_d", "c", now - 1).await.unwrap();
+        // Opened long ago: left out.
+        store.add_recent_repo("/old", "old", 5).await.unwrap();
         store.set_notification_optin("/b", false).await.unwrap();
         store.set_notification_optin("/a", true).await.unwrap();
         // Turned off for a repo that isn't saved: no effect.
@@ -824,6 +856,20 @@ mod tests {
             store.notification_repos().await.unwrap(),
             vec!["/c_d".to_string(), "/a".to_string()]
         );
+    }
+
+    #[tokio::test]
+    async fn a_repos_switch_defaults_to_whether_it_was_opened_recently() {
+        let (_tmp, store) = temp_store().await;
+        store
+            .add_recent_repo("/new", "new", now_secs())
+            .await
+            .unwrap();
+        store.add_recent_repo("/old", "old", 5).await.unwrap();
+        assert!(store.notification_optin("/new").await.unwrap());
+        assert!(!store.notification_optin("/old").await.unwrap());
+        store.set_notification_optin("/old", true).await.unwrap();
+        assert!(store.notification_optin("/old").await.unwrap());
     }
 
     #[tokio::test]

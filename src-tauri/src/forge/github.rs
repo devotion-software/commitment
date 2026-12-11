@@ -628,6 +628,9 @@ async fn get_json_page(
         .send()
         .await
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if let Some(limited) = super::rate_limit(&resp) {
+        return Err(limited);
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();

@@ -12,6 +12,7 @@ use super::{BranchState, NotificationManager, NotifyKinds, PrState, RepoSnapshot
 use crate::commands::credentials::AppKeychain;
 use crate::credentials::accounts::{self, parse_host, Provider};
 use crate::db::ConfigStore;
+use crate::error::CommitmentError;
 use crate::forge::{build_provider, detect_provider, parse_slug, ForgeConfig, ForgeProvider};
 use crate::git::{remote, RepoRegistry};
 
@@ -37,7 +38,10 @@ pub fn spawn(app: AppHandle) {
 /// Build a forge provider for a repo path (background variant of the command
 /// helper), with the account's username so "your" pull requests can be told
 /// apart. `None` when there is no forge/account/token.
-async fn provider_for(app: &AppHandle, path: &str) -> Option<(Box<dyn ForgeProvider>, String)> {
+async fn provider_for(
+    app: &AppHandle,
+    path: &str,
+) -> Option<(Box<dyn ForgeProvider>, String, String)> {
     let registry = app.state::<RepoRegistry>();
     let config = app.state::<ConfigStore>();
     let keychain = app.state::<AppKeychain>();
@@ -52,6 +56,9 @@ async fn provider_for(app: &AppHandle, path: &str) -> Option<(Box<dyn ForgeProvi
     }
     let slug = parse_slug(&url)?;
     let host = parse_host(&url).unwrap_or_default();
+    if backed_off(&host) {
+        return None;
+    }
     let list = config.list_accounts().await.ok()?;
     let account = accounts::resolve(&list, &url, None)?;
     let username = account.username.clone();
@@ -61,12 +68,12 @@ async fn provider_for(app: &AppHandle, path: &str) -> Option<(Box<dyn ForgeProvi
 
     let p = build_provider(ForgeConfig {
         provider,
-        host,
+        host: host.clone(),
         owner: slug.owner,
         repo: slug.repo,
         token,
     })?;
-    Some((p, username))
+    Some((p, username, host))
 }
 
 /// Build the current snapshot for a repo from live forge data. A pull request
@@ -82,8 +89,8 @@ async fn build_snapshot(
     branch: Option<&str>,
     kinds: &NotifyKinds,
     previous: Option<&RepoSnapshot>,
-) -> Option<(RepoSnapshot, bool)> {
-    let prs = provider.list_pull_requests().await.ok()?;
+) -> Result<(RepoSnapshot, bool), CommitmentError> {
+    let prs = provider.list_pull_requests().await?;
     let mut snapshot = RepoSnapshot::new();
     let covers = prs.iter().any(|p| Some(p.source_branch.as_str()) == branch);
     for pr in prs {
@@ -94,6 +101,7 @@ async fn build_snapshot(
         let ci_state = if mine && (kinds.ci_failed || kinds.ci_passed) {
             match provider.get_ci_status(&pr.source_branch).await {
                 Ok(c) => c.state,
+                Err(e @ CommitmentError::RateLimited(_)) => return Err(e),
                 Err(_) => before.map_or_else(|| "none".to_string(), |b| b.ci_state.clone()),
             }
         } else {
@@ -104,6 +112,7 @@ async fn build_snapshot(
                 Some(n) => n as usize,
                 None => match provider.list_comments(pr.number).await {
                     Ok(c) => c.len(),
+                    Err(e @ CommitmentError::RateLimited(_)) => return Err(e),
                     Err(_) => before.map_or(0, |b| b.comment_count),
                 },
             }
@@ -121,7 +130,33 @@ async fn build_snapshot(
             },
         );
     }
-    Some((snapshot, covers))
+    Ok((snapshot, covers))
+}
+
+/// Forge hosts that asked us to slow down, and when to ask them again.
+static BACKOFF: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> =
+    std::sync::Mutex::new(None);
+
+/// Whether `host` is still asking us to wait.
+fn backed_off(host: &str) -> bool {
+    let mut map = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
+    let map = map.get_or_insert_with(Default::default);
+    match map.get(host) {
+        Some(until) if *until > std::time::Instant::now() => true,
+        Some(_) => {
+            map.remove(host);
+            false
+        }
+        None => false,
+    }
+}
+
+/// Leave `host` alone for `secs` (at least a minute, at most an hour).
+fn back_off(host: &str, secs: u64) {
+    let wait = Duration::from_secs(secs.clamp(60, 3600));
+    let mut map = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
+    map.get_or_insert_with(Default::default)
+        .insert(host.to_string(), std::time::Instant::now() + wait);
 }
 
 /// The checked-out branch and its remote branch, if it has one: (branch,
@@ -228,17 +263,21 @@ pub async fn poll_once(app: &AppHandle) {
         }
 
         if kinds.wants_forge() {
-            if let Some((provider, username)) = provider_for(app, &path).await {
+            if let Some((provider, username, host)) = provider_for(app, &path).await {
                 let previous = manager.snapshot(&path);
-                if let Some((snapshot, covered)) = build_snapshot(
+                let built = build_snapshot(
                     provider.as_ref(),
                     &username,
                     branch.as_deref(),
                     &kinds,
                     previous.as_ref(),
                 )
-                .await
-                {
+                .await;
+                if let Err(CommitmentError::RateLimited(secs)) = &built {
+                    // Other repos on this host wait too, until it says so.
+                    back_off(&host, *secs);
+                }
+                if let Ok((snapshot, covered)) = built {
                     // The branch's own pipeline, when no pull request covers it.
                     if let Some(state) = branch_state.as_mut() {
                         if (kinds.ci_failed || kinds.ci_passed) && !covered {
@@ -284,7 +323,6 @@ pub async fn poll_once(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::CommitmentError;
     use crate::forge::{CiStatus, MergeMethod, PullRequest, ReviewComment};
     use crate::git::dto::FileDiff;
     use crate::notifications::PrState;
@@ -340,6 +378,14 @@ mod tests {
         ) -> Result<PullRequest, CommitmentError> {
             Err(CommitmentError::Refused("no".into()))
         }
+    }
+
+    #[test]
+    fn a_host_that_asked_us_to_wait_is_left_alone_until_then() {
+        assert!(!backed_off("forge.test"));
+        back_off("forge.test", 5);
+        assert!(backed_off("forge.test"), "at least a minute");
+        assert!(!backed_off("other.test"));
     }
 
     #[tokio::test]

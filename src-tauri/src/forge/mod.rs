@@ -97,6 +97,31 @@ pub struct Review {
 /// that the list is cut off rather than taking minutes.
 pub(crate) const MAX_PR_PAGES: usize = 20;
 
+/// A rate-limited response as [`CommitmentError::RateLimited`], waiting as
+/// long as the forge says (`Retry-After`, or GitHub's `x-ratelimit-reset`).
+/// `None` when the response isn't a rate limit.
+pub(crate) fn rate_limit(resp: &reqwest::Response) -> Option<CommitmentError> {
+    let status = resp.status().as_u16();
+    let h = resp.headers();
+    let num = |name: &str| {
+        h.get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    };
+    let exhausted = num("x-ratelimit-remaining") == Some(0);
+    if !(status == 429 || (status == 403 && (exhausted || h.contains_key("retry-after")))) {
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let wait = num("retry-after")
+        .or_else(|| num("x-ratelimit-reset").map(|reset| reset.saturating_sub(now)))
+        .unwrap_or(15 * 60);
+    Some(CommitmentError::RateLimited(wait))
+}
+
 /// The `rel="next"` URL of a `Link` header (GitHub, GitLab), if there's one.
 pub fn next_link(link: Option<&str>) -> Option<String> {
     link?.split(',').find_map(|part| {
@@ -666,8 +691,12 @@ pub(crate) fn http_client() -> Result<reqwest::Client, CommitmentError> {
     if let Some(c) = CLIENT.get() {
         return Ok(c.clone());
     }
+    // A server that stops answering mustn't hold up everything behind it
+    // (the notifier polls repo after repo): give up on a dead connection.
     let client = reqwest::Client::builder()
         .user_agent("commitment")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
     Ok(CLIENT.get_or_init(|| client).clone())
@@ -942,6 +971,43 @@ mod tests {
         let e = unsupported("Doing a thing");
         assert!(matches!(e, CommitmentError::Refused(_)));
         assert!(e.to_string().contains("Doing a thing isn't available"));
+    }
+
+    fn response(status: u16, headers: &[(&str, &str)]) -> reqwest::Response {
+        let mut b = http::Response::builder().status(status);
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        reqwest::Response::from(b.body("").unwrap())
+    }
+
+    #[test]
+    fn rate_limits_are_recognised_with_their_wait() {
+        let wait = |r: &reqwest::Response| match rate_limit(r) {
+            Some(CommitmentError::RateLimited(s)) => Some(s),
+            _ => None,
+        };
+        assert_eq!(wait(&response(429, &[("retry-after", "90")])), Some(90));
+        let reset = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 600)
+            .to_string();
+        let gh = response(
+            403,
+            &[
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset", &reset),
+            ],
+        );
+        assert!(matches!(wait(&gh), Some(s) if (598..=600).contains(&s)));
+        // A plain 403 (no access) isn't a rate limit.
+        assert_eq!(
+            wait(&response(403, &[("x-ratelimit-remaining", "4999")])),
+            None
+        );
+        assert_eq!(wait(&response(200, &[])), None);
     }
 
     #[test]

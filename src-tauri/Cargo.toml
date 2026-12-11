@@ -50,6 +50,7 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSPanel", "NSResponder"] }
 
 [dev-dependencies]
+http = "1"
 tempfile = "3"
 
 # libgit2 (C) and the crates doing the heavy git / diff work run optimised even
