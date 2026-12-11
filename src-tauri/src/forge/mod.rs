@@ -93,6 +93,26 @@ pub struct Review {
 }
 
 /// The `field` of each object in array `key` (e.g. labels[].name).
+/// How many pages of open pull requests to read at most (100 a page): past
+/// that the list is cut off rather than taking minutes.
+pub(crate) const MAX_PR_PAGES: usize = 20;
+
+/// The `rel="next"` URL of a `Link` header (GitHub, GitLab), if there's one.
+pub fn next_link(link: Option<&str>) -> Option<String> {
+    link?.split(',').find_map(|part| {
+        let (url, params) = part.split_once(';')?;
+        params
+            .split(';')
+            .any(|p| p.trim().replace(' ', "") == "rel=\"next\"")
+            .then(|| {
+                url.trim()
+                    .trim_start_matches('<')
+                    .trim_end_matches('>')
+                    .to_string()
+            })
+    })
+}
+
 pub(crate) fn names_in(v: &serde_json::Value, key: &str, field: &str) -> Vec<String> {
     v.get(key)
         .and_then(serde_json::Value::as_array)
@@ -922,6 +942,18 @@ mod tests {
         let e = unsupported("Doing a thing");
         assert!(matches!(e, CommitmentError::Refused(_)));
         assert!(e.to_string().contains("Doing a thing isn't available"));
+    }
+
+    #[test]
+    fn next_link_reads_rel_next() {
+        let h = r#"<https://api.github.com/r?page=2>; rel="next", <https://api.github.com/r?page=9>; rel="last""#;
+        assert_eq!(
+            next_link(Some(h)).as_deref(),
+            Some("https://api.github.com/r?page=2")
+        );
+        let last = r#"<https://x/r?page=1>; rel="first", <https://x/r?page=8>; rel="prev""#;
+        assert_eq!(next_link(Some(last)), None);
+        assert_eq!(next_link(None), None);
     }
 
     #[test]

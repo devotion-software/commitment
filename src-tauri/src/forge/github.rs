@@ -617,6 +617,13 @@ impl GithubProvider {
 }
 
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
+    Ok(get_json_page(req).await?.0)
+}
+
+/// [`get_json`], with the next page's URL from the `Link` header.
+async fn get_json_page(
+    req: reqwest::RequestBuilder,
+) -> Result<(Value, Option<String>), CommitmentError> {
     let resp = req
         .send()
         .await
@@ -628,9 +635,16 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
             "GitHub API {status}: {text}"
         )));
     }
-    resp.json::<Value>()
+    let next = super::next_link(
+        resp.headers()
+            .get(reqwest::header::LINK)
+            .and_then(|v| v.to_str().ok()),
+    );
+    let v = resp
+        .json::<Value>()
         .await
-        .map_err(|e| CommitmentError::Network(e.to_string()))
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    Ok((v, next))
 }
 
 #[async_trait]
@@ -653,12 +667,18 @@ impl ForgeProvider for GithubProvider {
     }
 
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+        // Every open one, page by page: a list cut at one page makes the
+        // oldest look closed to the notifier each time a new one opens.
         let client = http_client()?;
-        let url = self.repo_url("/pulls?state=open&per_page=50");
-        let v = get_json(self.auth(client.get(url))).await?;
-        Ok(v.as_array()
-            .map(|arr| arr.iter().map(parse_pull).collect())
-            .unwrap_or_default())
+        let mut url = Some(self.repo_url("/pulls?state=open&per_page=100"));
+        let mut out = Vec::new();
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let (v, next) = get_json_page(self.auth(client.get(u))).await?;
+            out.extend(v.as_array().into_iter().flatten().map(parse_pull));
+            url = next;
+        }
+        Ok(out)
     }
 
     async fn list_pull_requests_in(
@@ -1210,6 +1230,60 @@ mod tests {
     fn log_timestamps_are_dropped() {
         let log = "2026-12-01T10:00:00.1234567Z ##[group]Run npm test\n2026-12-01T10:00:01.0000000Z ok\nplain";
         assert_eq!(strip_timestamps(log), "##[group]Run npm test\nok\nplain");
+    }
+
+    /// Serve `pages` (JSON bodies, each with a Link to the next) over HTTP on
+    /// localhost, one request at a time.
+    async fn serve_pages(pages: Vec<String>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let link_base = base.clone();
+        tokio::spawn(async move {
+            for (i, body) in pages.iter().enumerate() {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let link = if i + 1 < pages.len() {
+                    format!(
+                        "Link: <{link_base}/repos/o/r/pulls?page={}>; rel=\"next\", <{link_base}/x>; rel=\"last\"\r\n",
+                        i + 2
+                    )
+                } else {
+                    String::new()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{link}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        base
+    }
+
+    fn pr_json(n: u64) -> serde_json::Value {
+        serde_json::json!({
+            "number": n, "title": format!("PR {n}"), "state": "open",
+            "html_url": "", "user": {"login": "me"},
+            "head": {"ref": format!("b{n}"), "sha": "abc"}, "base": {"ref": "main"}
+        })
+    }
+
+    #[tokio::test]
+    async fn open_pull_requests_follow_every_page() {
+        let page1 = serde_json::Value::Array((1..=100).map(pr_json).collect()).to_string();
+        let page2 = serde_json::Value::Array((101..=130).map(pr_json).collect()).to_string();
+        let base = serve_pages(vec![page1, page2]).await;
+        let gh = GithubProvider {
+            api_base: base,
+            owner: "o".into(),
+            repo: "r".into(),
+            token: "t".into(),
+        };
+        let prs = gh.list_pull_requests().await.unwrap();
+        assert_eq!(prs.len(), 130);
+        assert_eq!(prs.last().unwrap().number, 130);
     }
 
     #[test]

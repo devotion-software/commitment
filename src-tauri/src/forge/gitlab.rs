@@ -402,6 +402,13 @@ fn unauthorized(host: &str) -> String {
 }
 
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
+    Ok(get_json_page(req).await?.0)
+}
+
+/// [`get_json`], with the next page's URL from the `Link` header.
+async fn get_json_page(
+    req: reqwest::RequestBuilder,
+) -> Result<(Value, Option<String>), CommitmentError> {
     let resp = req
         .send()
         .await
@@ -417,9 +424,16 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
             "GitLab API {status}: {text}"
         )));
     }
-    resp.json::<Value>()
+    let next = super::next_link(
+        resp.headers()
+            .get(reqwest::header::LINK)
+            .and_then(|v| v.to_str().ok()),
+    );
+    let v = resp
+        .json::<Value>()
         .await
-        .map_err(|e| CommitmentError::Network(e.to_string()))
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    Ok((v, next))
 }
 
 #[async_trait]
@@ -455,12 +469,17 @@ impl ForgeProvider for GitlabProvider {
     }
 
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+        // Every open one, page by page (see GitHub's).
         let client = http_client()?;
-        let url = self.project_url("/merge_requests?state=opened&per_page=50");
-        let v = get_json(self.auth(client.get(url))).await?;
-        Ok(v.as_array()
-            .map(|a| a.iter().map(parse_mr).collect())
-            .unwrap_or_default())
+        let mut url = Some(self.project_url("/merge_requests?state=opened&per_page=100"));
+        let mut out = Vec::new();
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let (v, next) = get_json_page(self.auth(client.get(u))).await?;
+            out.extend(v.as_array().into_iter().flatten().map(parse_mr));
+            url = next;
+        }
+        Ok(out)
     }
 
     async fn list_pull_requests_in(

@@ -479,15 +479,37 @@ pub fn parse_server_page(v: &Value) -> PullRequestPage {
 #[async_trait]
 impl ForgeProvider for BitbucketProvider {
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
-        if self.server {
-            return self.list_pull_requests_in("open").await;
-        }
+        // Every open one, page by page: Cloud says where the next page is
+        // (`next`), Server where it starts (`nextPageStart`).
         let client = http_client()?;
-        let v = get_json(self.auth(client.get(self.repo_url("/pullrequests?state=OPEN")))).await?;
-        Ok(v.get("values")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().map(parse_pull).collect())
-            .unwrap_or_default())
+        let mut out = Vec::new();
+        if self.server {
+            let mut start = Some("0".to_string());
+            for _ in 0..super::MAX_PR_PAGES {
+                let Some(s) = start.take() else { break };
+                let url = self.repo_url(&format!(
+                    "/pull-requests?state=OPEN&order=NEWEST&limit=100&start={s}"
+                ));
+                let page = parse_server_page(&get_json(self.auth(client.get(url))).await?);
+                out.extend(page.items);
+                start = page.next;
+            }
+            return Ok(out);
+        }
+        let mut url = Some(self.repo_url("/pullrequests?state=OPEN&pagelen=50"));
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let v = get_json(self.auth(client.get(u))).await?;
+            out.extend(
+                v.get("values")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(parse_pull),
+            );
+            url = v.get("next").and_then(Value::as_str).map(str::to_string);
+        }
+        Ok(out)
     }
 
     async fn list_pull_requests_in(
