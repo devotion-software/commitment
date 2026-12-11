@@ -152,7 +152,7 @@
       onclick={act(() => {
         // Signed in to the forge: open it here; else on its web page.
         if (
-          !repo.openNewPr(
+          !repo.prs.openNewPr(
             branch,
             repo.remoteOverview?.base ?? main,
             status?.upstream?.split('/')[0],

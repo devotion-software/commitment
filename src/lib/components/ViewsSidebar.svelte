@@ -43,16 +43,18 @@
   });
   // The PR count needs the list; fetch it once in the background.
   $effect(() => {
-    if (repo.hasForge && !repo.prLoaded && !repo.prLoading) void repo.loadPullRequests();
+    if (repo.hasForge && !repo.prs.prLoaded && !repo.prs.prLoading)
+      void repo.prs.loadPullRequests();
   });
 
   /** Pull requests needing your attention: yours, plus ones waiting for your review. */
   const prAttention = $derived.by(() => {
-    if (!repo.hasForge || !repo.prLoaded) return null;
+    if (!repo.hasForge || !repo.prs.prLoaded) return null;
     const mine = new Set(accounts.accounts.map((a) => a.username.toLowerCase()));
     const isMine = (who: string) => mine.has(who.toLowerCase());
-    return repo.pullRequests.filter((p) => isMine(p.author) || p.requestedReviewers.some(isMine))
-      .length;
+    return repo.prs.pullRequests.filter(
+      (p) => isMine(p.author) || p.requestedReviewers.some(isMine),
+    ).length;
   });
 
   /** Files with changes, staged or not (a partly staged file counts once). */

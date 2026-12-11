@@ -237,25 +237,25 @@ describe('RepoStore', () => {
 
     // Asked, ours, local copy matches the remote one: both go.
     store.branches = [branch('feature', false, 'a1'), branch('origin/feature', true, 'a1')];
-    store.selectedPr = pr({});
-    let out = await store.mergePr('squash', true);
+    store.prs.selectedPr = pr({});
+    let out = await store.prs.mergePr('squash', true);
     expect(vi.mocked(forge.mergePr)).toHaveBeenCalledWith('/repo', 7, 'squash');
     expect(out.deleted).toEqual(['origin/feature', 'feature']);
 
     // The local copy has commits the remote one didn't: it stays.
     mocked.deleteBranch.mockClear();
     store.branches = [branch('feature', false, 'b2'), branch('origin/feature', true, 'a1')];
-    store.selectedPr = pr({});
-    out = await store.mergePr('squash', true);
+    store.prs.selectedPr = pr({});
+    out = await store.prs.mergePr('squash', true);
     expect(mocked.deleteBranch).not.toHaveBeenCalled();
     expect(out.kept[0]).toMatch(/^feature \(has commits/);
 
     // A fork's branch, or not asked: nothing is deleted.
     mocked.deleteRemoteBranch.mockClear();
-    store.selectedPr = pr({ fromFork: true });
-    await store.mergePr('merge', true);
-    store.selectedPr = pr({});
-    await store.mergePr('merge', false);
+    store.prs.selectedPr = pr({ fromFork: true });
+    await store.prs.mergePr('merge', true);
+    store.prs.selectedPr = pr({});
+    await store.prs.mergePr('merge', false);
     expect(mocked.deleteRemoteBranch).not.toHaveBeenCalled();
   });
 
@@ -400,8 +400,8 @@ describe('RepoStore', () => {
     });
     const store = new RepoStore('/repo');
     store.hasForge = true;
-    await store.loadPullRequests();
-    expect(store.prNeedsAccount).toBe(true);
+    await store.prs.loadPullRequests();
+    expect(store.prs.prNeedsAccount).toBe(true);
     expect(store.error).toBeNull();
   });
 
@@ -409,10 +409,10 @@ describe('RepoStore', () => {
     mockedForge.listPullRequests.mockRejectedValue({ code: 'NETWORK', message: 'offline' });
     const store = new RepoStore('/repo');
     store.hasForge = true;
-    await store.loadPullRequests();
+    await store.prs.loadPullRequests();
     expect(store.error).toBeNull();
     store.view = 'prs';
-    await store.loadPullRequests();
+    await store.prs.loadPullRequests();
     expect(store.error).toBe('offline');
   });
 
@@ -424,12 +424,12 @@ describe('RepoStore', () => {
       .mockResolvedValueOnce([pr(2)]);
     const store = new RepoStore('/repo');
     store.hasForge = true;
-    const old = store.loadPullRequests();
-    await store.loadPullRequests();
+    const old = store.prs.loadPullRequests();
+    await store.prs.loadPullRequests();
     finishOld([pr(1)]);
     await old;
-    expect(store.pullRequests.map((p) => p.number)).toEqual([2]);
-    expect(store.prLoading).toBe(false);
+    expect(store.prs.pullRequests.map((p) => p.number)).toEqual([2]);
+    expect(store.prs.prLoading).toBe(false);
   });
 
   it('a pull-request sync doesn’t strand a merged search under way, and refetches it next time', async () => {
@@ -441,18 +441,18 @@ describe('RepoStore', () => {
     mockedForge.listPullRequests.mockResolvedValue([]);
     const store = new RepoStore('/repo');
     store.hasForge = true;
-    const search = store.loadPrState('merged');
-    await store.loadPullRequests();
+    const search = store.prs.loadPrState('merged');
+    await store.prs.loadPullRequests();
     finishMerged({ items: [pr(7)], next: null });
     await search;
-    expect(store.prOther.merged?.map((p) => p.number)).toEqual([7]);
+    expect(store.prs.prOther.merged?.map((p) => p.number)).toEqual([7]);
     // Stale after the sync: asked again, it fetches, keeping the list meanwhile.
     mockedForge.listPullRequestPage.mockResolvedValueOnce({ items: [pr(8)], next: null } as never);
-    const again = store.loadPrState('merged');
-    expect(store.prOther.merged?.map((p) => p.number)).toEqual([7]);
+    const again = store.prs.loadPrState('merged');
+    expect(store.prs.prOther.merged?.map((p) => p.number)).toEqual([7]);
     await again;
-    expect(store.prOther.merged?.map((p) => p.number)).toEqual([8]);
-    await store.loadPrState('merged');
+    expect(store.prs.prOther.merged?.map((p) => p.number)).toEqual([8]);
+    await store.prs.loadPrState('merged');
     expect(mockedForge.listPullRequestPage).toHaveBeenCalledTimes(2);
   });
 
@@ -708,8 +708,8 @@ describe('RepoStore', () => {
     ]);
     const store = new RepoStore('/repo');
     await store.refresh();
-    await store.loadPullRequests();
-    expect(store.pullRequests).toHaveLength(1);
+    await store.prs.loadPullRequests();
+    expect(store.prs.pullRequests).toHaveLength(1);
   });
 
   it('loadPullRequests sets prLoaded even with zero PRs (no re-fetch loop)', async () => {
@@ -717,10 +717,10 @@ describe('RepoStore', () => {
     mockedForge.listPullRequests.mockResolvedValue([]);
     const store = new RepoStore('/repo');
     await store.refresh(); // sets hasForge = true
-    await store.loadPullRequests();
-    expect(store.pullRequests).toHaveLength(0);
+    await store.prs.loadPullRequests();
+    expect(store.prs.pullRequests).toHaveLength(0);
     // The one-shot flag is set so the panel's auto-load effect won't loop.
-    expect(store.prLoaded).toBe(true);
+    expect(store.prs.prLoaded).toBe(true);
   });
 
   it('refresh sets loadedOnce even on failure (no retry loop)', async () => {
@@ -757,14 +757,14 @@ describe('RepoStore', () => {
       commentCount: null,
       hasConflicts: null,
     };
-    await store.selectPr(pr);
-    expect(store.selectedPr?.number).toBe(2);
-    expect(store.prComments).toHaveLength(1);
-    expect(store.prCiStatus?.state).toBe('success');
-    expect(store.prDiffs).toHaveLength(1);
+    await store.prs.selectPr(pr);
+    expect(store.prs.selectedPr?.number).toBe(2);
+    expect(store.prs.prComments).toHaveLength(1);
+    expect(store.prs.prCiStatus?.state).toBe('success');
+    expect(store.prs.prDiffs).toHaveLength(1);
     // First file auto-selected.
-    expect(store.prSelectedFile).toBe('a.txt');
-    expect(store.prCurrentDiff?.path).toBe('a.txt');
+    expect(store.prs.prSelectedFile).toBe('a.txt');
+    expect(store.prs.prCurrentDiff?.path).toBe('a.txt');
   });
 
   it('Refresh fetches the list and the selected pull request again, keeping it shown meanwhile', async () => {
@@ -791,14 +791,14 @@ describe('RepoStore', () => {
     mockedForge.listPullRequests.mockResolvedValue([pr]);
     const store = new RepoStore('/repo');
     store.hasForge = true;
-    await store.selectPr(pr);
+    await store.prs.selectPr(pr);
     mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [] });
-    const done = store.refreshPullRequests();
+    const done = store.prs.refreshPullRequests();
     // Still showing what it had while the fresh copy loads.
-    expect(store.prCiStatus?.state).toBe('pending');
+    expect(store.prs.prCiStatus?.state).toBe('pending');
     await done;
     expect(mockedForge.listPullRequests).toHaveBeenCalled();
-    expect(store.prCiStatus?.state).toBe('success');
+    expect(store.prs.prCiStatus?.state).toBe('success');
   });
 
   it('checking out a commit remembers the branch to go back to, until you do', async () => {
@@ -864,16 +864,16 @@ describe('RepoStore', () => {
       durationSecs: null,
     });
     const store = new RepoStore('/repo');
-    store.prRowInfo = {
+    store.prs.prRowInfo = {
       1: { ci: { state: 'pending', checks: [check('pending')] }, details: null },
       2: { ci: { state: 'success', checks: [check('success')] }, details: null },
     };
     mockedForge.getCiStatus.mockClear();
     mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [check('success')] });
-    await store.refreshRunningChecks([pr(1), pr(2)]);
+    await store.prs.refreshRunningChecks([pr(1), pr(2)]);
     expect(mockedForge.getCiStatus).toHaveBeenCalledTimes(1);
     expect(mockedForge.getCiStatus).toHaveBeenCalledWith('/repo', 'b1');
-    expect(store.prRowInfo[1].ci?.checks[0].status).toBe('success');
+    expect(store.prs.prRowInfo[1].ci?.checks[0].status).toBe('success');
   });
 
   it('going back to a pull request shows it from the cache, refreshing it once it has aged', async () => {
@@ -898,23 +898,23 @@ describe('RepoStore', () => {
       commentCount: null,
       hasConflicts: null,
     });
-    await store.selectPr(pr(1));
-    await store.selectPr(pr(2));
+    await store.prs.selectPr(pr(1));
+    await store.prs.selectPr(pr(2));
     mockedForge.getCiStatus.mockClear();
     // Straight back: shown from the cache, nothing fetched.
-    await store.selectPr(pr(1));
-    expect(store.prCiStatus?.state).toBe('pending');
-    expect(store.prDiffLoading).toBe(false);
+    await store.prs.selectPr(pr(1));
+    expect(store.prs.prCiStatus?.state).toBe('pending');
+    expect(store.prs.prDiffLoading).toBe(false);
     expect(mockedForge.getCiStatus).not.toHaveBeenCalled();
     // Later: shown at once, then refreshed in the background.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60_000);
     mockedForge.getCiStatus.mockResolvedValue({ state: 'success', checks: [] });
-    const done = store.selectPr(pr(2));
-    expect(store.prCiStatus?.state).toBe('pending');
-    expect(store.prDiffLoading).toBe(false);
+    const done = store.prs.selectPr(pr(2));
+    expect(store.prs.prCiStatus?.state).toBe('pending');
+    expect(store.prs.prDiffLoading).toBe(false);
     await done;
-    expect(store.prCiStatus?.state).toBe('success');
+    expect(store.prs.prCiStatus?.state).toBe('success');
     vi.useRealTimers();
   });
 

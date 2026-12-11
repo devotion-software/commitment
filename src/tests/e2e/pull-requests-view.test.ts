@@ -123,9 +123,9 @@ function pr(over: Partial<PullRequest> & { number: number }): PullRequest {
 function setup() {
   const repo = new RepoStore('/repo');
   repo.hasForge = true;
-  repo.prLoaded = true;
+  repo.prs.prLoaded = true;
   repo.remotes = [{ name: 'origin', url: 'git@github.com:a/b.git' } as never];
-  repo.pullRequests = [
+  repo.prs.pullRequests = [
     pr({ number: 482, title: 'Checkout flow', labels: ['ui'], commentCount: 3 }),
     pr({ number: 9, title: 'Spike', draft: true }),
     pr({ number: 7, title: 'Fix the footer', hasConflicts: true }),
@@ -156,9 +156,9 @@ describe('PullRequestsView', () => {
     const repo = setup();
     const panel = await screen.findByRole('complementary', { name: 'Pull request details' });
     expect(within(panel).queryByText('Description')).toBeNull();
-    repo.pullRequests = [
+    repo.prs.pullRequests = [
       pr({ number: 482, title: 'Checkout flow', body: 'Adds **Apple Pay** to checkout.' }),
-      ...repo.pullRequests.slice(1),
+      ...repo.prs.pullRequests.slice(1),
     ];
     await waitFor(() => expect(within(panel).getByText('Description')).toBeTruthy());
     expect(within(panel).getByText('Apple Pay').tagName).toBe('STRONG');
@@ -214,10 +214,10 @@ describe('PullRequestsView', () => {
     });
     const repo = new RepoStore('/repo');
     repo.hasForge = true;
-    repo.prLoaded = true;
+    repo.prs.prLoaded = true;
     repo.remotes = [{ name: 'origin', url: 'git@github.com:a/b.git' } as never];
-    repo.pullRequests = [pr({ number: 482, fromFork: false })];
-    const mergePr = vi.spyOn(repo, 'mergePr').mockResolvedValue({ deleted: [], kept: [] });
+    repo.prs.pullRequests = [pr({ number: 482, fromFork: false })];
+    const mergePr = vi.spyOn(repo.prs, 'mergePr').mockResolvedValue({ deleted: [], kept: [] });
     render(PullRequestsView, { repo });
 
     const button = await screen.findByRole('button', { name: /Squash and merge…/ });
@@ -407,7 +407,7 @@ describe('PullRequestsView', () => {
 
   it('a pull request with conflicts offers a rebase onto its target', async () => {
     const repo = setup();
-    const checkoutPr = vi.spyOn(repo, 'checkoutPr').mockResolvedValue('feature/checkout');
+    const checkoutPr = vi.spyOn(repo.prs, 'checkoutPr').mockResolvedValue('feature/checkout');
     const fetch = vi.spyOn(repo, 'fetch').mockResolvedValue();
     await screen.findByText('1 unresolved · 1 resolved');
     expect(screen.queryByRole('button', { name: /Rebase onto/ })).toBeNull();
@@ -447,7 +447,7 @@ describe('PullRequestsView', () => {
     const repo = setup();
     // Reloading the list (after each action) keeps what's there.
     const list = vi.mocked(forgeCmd.listPullRequests);
-    list.mockImplementation(async () => repo.pullRequests);
+    list.mockImplementation(async () => repo.prs.pullRequests);
     onTestFinished(() => {
       list.mockResolvedValue([]);
     });

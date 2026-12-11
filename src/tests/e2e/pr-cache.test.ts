@@ -25,26 +25,26 @@ describe('pull request cache', () => {
   it('keeps the most recently opened, and forgets the least recently used', async () => {
     const repo = new RepoStore('/repo');
     const diff = vi.mocked(forge.getPrDiff);
-    await repo.selectPr(pr(1));
-    for (let n = 2; n <= PR_CACHE_MAX; n++) await repo.selectPr(pr(n));
+    await repo.prs.selectPr(pr(1));
+    for (let n = 2; n <= PR_CACHE_MAX; n++) await repo.prs.selectPr(pr(n));
     // 1 is used again, so 2 is now the oldest.
     diff.mockClear();
-    await repo.selectPr(pr(1));
+    await repo.prs.selectPr(pr(1));
     expect(diff).not.toHaveBeenCalled();
-    await repo.selectPr(pr(PR_CACHE_MAX + 1));
+    await repo.prs.selectPr(pr(PR_CACHE_MAX + 1));
     diff.mockClear();
-    await repo.selectPr(pr(1));
+    await repo.prs.selectPr(pr(1));
     expect(diff).not.toHaveBeenCalled();
-    await repo.selectPr(pr(2));
+    await repo.prs.selectPr(pr(2));
     expect(diff).toHaveBeenCalledWith('/repo', 2);
   });
 
   it('drops row checks of pull requests no longer open', async () => {
     const repo = new RepoStore('/repo');
     repo.hasForge = true;
-    repo.prRowInfo = { 1: { ci: null, details: null }, 2: { ci: null, details: null } };
+    repo.prs.prRowInfo = { 1: { ci: null, details: null }, 2: { ci: null, details: null } };
     vi.mocked(forge.listPullRequests).mockResolvedValue([pr(2)]);
-    await repo.loadPullRequests();
-    expect(Object.keys(repo.prRowInfo)).toEqual(['2']);
+    await repo.prs.loadPullRequests();
+    expect(Object.keys(repo.prs.prRowInfo)).toEqual(['2']);
   });
 });

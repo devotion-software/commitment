@@ -20,7 +20,7 @@
   let { repo }: { repo: RepoStore } = $props();
   const toast = useToast();
 
-  const req = $derived(repo.newPr);
+  const req = $derived(repo.prs.newPr);
   const remoteUrl = $derived(repo.remotes.find((r) => r.name === req?.remote)?.url ?? '');
   /** GitLab calls them merge requests. */
   const noun = $derived(forgeFromUrl(remoteUrl) === 'GitLab' ? 'merge request' : 'pull request');
@@ -103,7 +103,7 @@
       : into;
     try {
       const c = await compareBranches(repo.path, ref, source, true);
-      if (repo.newPr?.source !== source || target !== into) return;
+      if (repo.prs.newPr?.source !== source || target !== into) return;
       commits = c.aheadCommits;
       // One commit: its message; several: the branch's name and a list of them.
       const oldestFirst = [...c.aheadCommits].reverse();
@@ -125,7 +125,7 @@
 
   function close() {
     if (creating) return;
-    repo.newPr = null;
+    repo.prs.newPr = null;
   }
 
   async function create() {
@@ -138,10 +138,10 @@
         await repo.publishBranch(r.source, r.remote);
         if (repo.error) throw new Error(repo.error);
       }
-      const pr = await repo.createPr(title.trim(), body, r.source, target, draft);
-      repo.newPr = null;
+      const pr = await repo.prs.createPr(title.trim(), body, r.source, target, draft);
+      repo.prs.newPr = null;
       toast.addToast(`Opened ${noun} #${pr.number}: ${pr.title}`, 'success', 4000);
-      void repo.loadPullRequests();
+      void repo.prs.loadPullRequests();
       void repo.setView('prs');
     } catch (e) {
       error = (e as AppError)?.message ?? String(e);
@@ -155,7 +155,7 @@
     if (!r) return;
     const url = newPullRequestUrl(remoteUrl, r.source, target);
     if (url) void openExternal(url);
-    repo.newPr = null;
+    repo.prs.newPr = null;
   }
 </script>
 

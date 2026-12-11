@@ -215,7 +215,7 @@
     // Switched away meanwhile: don't bring the store back.
     const repo = peekRepo(path);
     if (!repo || current.repo?.path !== path) return;
-    repo.prToSelect = item.pr.number;
+    repo.prs.prToSelect = item.pr.number;
     if (repo.view !== 'prs') await repo.setView('prs');
   }
 
@@ -497,7 +497,7 @@
       keep(
         await listen<string>('forge-activity', (e) => {
           // Background monitoring saw PR/CI activity — refresh that repo's PRs.
-          if (current.repo?.path === e.payload) peekRepo(e.payload)?.loadPullRequests();
+          if (current.repo?.path === e.payload) peekRepo(e.payload)?.prs.loadPullRequests();
         }),
       );
       keep(
@@ -713,7 +713,7 @@
     },
     'merge-pr': () => {
       const repo = activeRepo();
-      if (repo && !showHome && repo.view === 'prs') repo.mergePrRequest++;
+      if (repo && !showHome && repo.view === 'prs') repo.prs.mergePrRequest++;
     },
     'copy-branch-name': () => branchAction('copy-name'),
     'compare-branches': () => {

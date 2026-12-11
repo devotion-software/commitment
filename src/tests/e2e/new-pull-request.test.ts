@@ -40,9 +40,11 @@ function setup(ahead: CommitInfo[], branches: BranchInfo[]) {
   const repo = new RepoStore('/repo');
   repo.remotes = [{ name: 'origin', url: 'https://github.com/acme/app.git' }] as never;
   repo.branches = branches;
-  const create = vi.spyOn(repo, 'createPr').mockResolvedValue({ number: 42, title: 'x' } as never);
+  const create = vi
+    .spyOn(repo.prs, 'createPr')
+    .mockResolvedValue({ number: 42, title: 'x' } as never);
   const publish = vi.spyOn(repo, 'publishBranch').mockResolvedValue();
-  vi.spyOn(repo, 'loadPullRequests').mockResolvedValue();
+  vi.spyOn(repo.prs, 'loadPullRequests').mockResolvedValue();
   vi.spyOn(repo, 'setView').mockResolvedValue();
   render(NewPullRequestDialog, { repo });
   return { repo, create, publish };
@@ -60,7 +62,7 @@ describe('New pull request dialog', () => {
         branch('origin/main', true),
       ],
     );
-    repo.openNewPr('feature/postcode', 'main', 'origin');
+    repo.prs.openNewPr('feature/postcode', 'main', 'origin');
     const title = await screen.findByDisplayValue('Validate postcode format');
     expect(title).toBeInTheDocument();
     expect(screen.getByDisplayValue('Rejects blanks.')).toBeInTheDocument();
@@ -78,7 +80,7 @@ describe('New pull request dialog', () => {
       ),
     );
     expect(publish).not.toHaveBeenCalled();
-    await waitFor(() => expect(repo.newPr).toBeNull());
+    await waitFor(() => expect(repo.prs.newPr).toBeNull());
   });
 
   it('lists several commits, and pushes a branch the remote hasn’t got first', async () => {
@@ -86,7 +88,7 @@ describe('New pull request dialog', () => {
       [commit('Second'), commit('First')],
       [branch('add-login_page', false), branch('origin/main', true)],
     );
-    repo.openNewPr('add-login_page', 'main', 'origin');
+    repo.prs.openNewPr('add-login_page', 'main', 'origin');
     expect(await screen.findByDisplayValue('Add login page')).toBeInTheDocument();
     await waitFor(() =>
       expect(
@@ -102,19 +104,19 @@ describe('New pull request dialog', () => {
   it('keeps what you typed, and shows the forge’s error', async () => {
     const { repo, create } = setup([commit('One')], [branch('x', false), branch('origin/x', true)]);
     create.mockRejectedValueOnce({ message: 'A pull request already exists for acme:x.' });
-    repo.openNewPr('x', 'main', 'origin');
+    repo.prs.openNewPr('x', 'main', 'origin');
     const title = await screen.findByDisplayValue('One');
     await fireEvent.input(title, { target: { value: 'My title' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Open pull request' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
     expect(screen.getByDisplayValue('My title')).toBeInTheDocument();
-    expect(repo.newPr).not.toBeNull();
+    expect(repo.prs.newPr).not.toBeNull();
   });
 
   it('calls it a merge request on GitLab', async () => {
     const { repo } = setup([commit('One')], [branch('x', false), branch('origin/x', true)]);
     repo.remotes = [{ name: 'origin', url: 'https://gitlab.com/acme/app.git' }] as never;
-    repo.openNewPr('x', 'main', 'origin');
+    repo.prs.openNewPr('x', 'main', 'origin');
     expect(await screen.findByRole('button', { name: 'Open merge request' })).toBeInTheDocument();
   });
 });

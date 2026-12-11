@@ -56,7 +56,8 @@
   // fetchable: try again when the account list changes.
   $effect(() => {
     void accounts.accounts.length;
-    if (untrack(() => repo.prNeedsAccount && !repo.prLoading)) void repo.loadPullRequests();
+    if (untrack(() => repo.prs.prNeedsAccount && !repo.prs.prLoading))
+      void repo.prs.loadPullRequests();
   });
 
   /** "GitHub", "GitLab"…: the forge of the origin remote. */
@@ -72,30 +73,31 @@
 
   onMount(() => {
     void accounts.load();
-    if (repo.hasForge && !repo.prLoaded && !repo.prLoading) void repo.loadPullRequests();
+    if (repo.hasForge && !repo.prs.prLoaded && !repo.prs.prLoading)
+      void repo.prs.loadPullRequests();
   });
 
   // Checks and size for each row, fetched in the background while the view is open.
   $effect(() => {
-    const list = repo.pullRequests;
-    if (list.length) untrack(() => void repo.loadPrRowInfo(list));
+    const list = repo.prs.pullRequests;
+    if (list.length) untrack(() => void repo.prs.loadPrRowInfo(list));
   });
 
   // While any open pull request's checks are running, look again every so
   // often, so rows and the details keep up without a Refresh.
   const WATCH_MS = 15_000;
   const anyRunning = $derived(
-    repo.pullRequests.some(
+    repo.prs.pullRequests.some(
       (p) =>
-        checksSummary(repo.prRowInfo[p.number]?.ci ?? null)?.tone === 'wait' ||
-        (p.number === repo.selectedPr?.number &&
-          !!repo.prCiStatus?.checks.some((c) => c.status === 'pending')),
+        checksSummary(repo.prs.prRowInfo[p.number]?.ci ?? null)?.tone === 'wait' ||
+        (p.number === repo.prs.selectedPr?.number &&
+          !!repo.prs.prCiStatus?.checks.some((c) => c.status === 'pending')),
     ),
   );
   $effect(() => {
     if (!anyRunning) return;
     const timer = setInterval(
-      () => void repo.refreshRunningChecks(untrack(() => repo.pullRequests)),
+      () => void repo.prs.refreshRunningChecks(untrack(() => repo.prs.pullRequests)),
       WATCH_MS,
     );
     return () => clearInterval(timer);
@@ -115,15 +117,17 @@
   const SEARCH_DELAY_MS = 300;
   function choose(state: PrState) {
     chip = state;
-    if (state !== 'open') void repo.loadPrState(state, query);
+    if (state !== 'open') void repo.prs.loadPrState(state, query);
   }
   $effect(() => {
     const q = query;
     const state = chip;
     if (state === 'open') return;
-    if (untrack(() => repo.prOther[state] !== null && repo.prOtherQuery[state] === q.trim()))
+    if (
+      untrack(() => repo.prs.prOther[state] !== null && repo.prs.prOtherQuery[state] === q.trim())
+    )
       return;
-    const timer = setTimeout(() => void repo.loadPrState(state, q), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => void repo.prs.loadPrState(state, q), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   });
   /** Whether an open pull request matches the search. */
@@ -139,12 +143,14 @@
   }
   const prs = $derived(
     chip === 'open'
-      ? repo.pullRequests.filter((p) => matches(p, query))
-      : (repo.prOther[chip] ?? []),
+      ? repo.prs.pullRequests.filter((p) => matches(p, query))
+      : (repo.prs.prOther[chip] ?? []),
   );
-  const listLoaded = $derived(chip === 'open' ? repo.prLoaded : repo.prOther[chip] !== null);
+  const listLoaded = $derived(
+    chip === 'open' ? repo.prs.prLoaded : repo.prs.prOther[chip] !== null,
+  );
   /** More merged / closed ones to load. */
-  const hasMore = $derived(chip !== 'open' && !!repo.prOtherNext[chip]);
+  const hasMore = $derived(chip !== 'open' && !!repo.prs.prOtherNext[chip]);
   const groups = $derived.by(() => {
     if (chip !== 'open')
       return [{ id: chip, label: chip === 'merged' ? 'Merged' : 'Closed', items: prs }].filter(
@@ -170,8 +176,8 @@
   const orderIndex = $derived(new Map(ordered.map((p, i) => [p.number, i])));
 
   async function refresh() {
-    await repo.refreshPullRequests();
-    if (chip !== 'open') void repo.loadPrState(chip, query);
+    await repo.prs.refreshPullRequests();
+    if (chip !== 'open') void repo.prs.loadPrState(chip, query);
   }
 
   // ── Selection ──────────────────────────────────────────────────────────────
@@ -185,10 +191,10 @@
   });
   // One opened from My pull requests: select it once it's in the list.
   $effect(() => {
-    const want = repo.prToSelect;
+    const want = repo.prs.prToSelect;
     if (want == null || !ordered.some((p) => p.number === want)) return;
     untrack(() => {
-      repo.prToSelect = null;
+      repo.prs.prToSelect = null;
       const i = ordered.findIndex((p) => p.number === want);
       selectAt(i);
     });
@@ -198,12 +204,12 @@
     const pr = selected;
     if (!pr) return;
     untrack(() => {
-      if (repo.selectedPr?.number !== pr.number) void repo.selectPr(pr);
+      if (repo.prs.selectedPr?.number !== pr.number) void repo.prs.selectPr(pr);
     });
   });
   /** Details for the selected PR, once they've arrived. */
   const loaded = $derived(
-    !!selected && repo.selectedPr?.number === selected.number && !repo.prDiffLoading,
+    !!selected && repo.prs.selectedPr?.number === selected.number && !repo.prs.prDiffLoading,
   );
 
   let listEl = $state<HTMLElement>();
@@ -272,21 +278,21 @@
 
   const rowCi = (pr: PullRequest): CiStatus | null =>
     pr.number === selected?.number && loaded
-      ? repo.prCiStatus
-      : (repo.prRowInfo[pr.number]?.ci ?? null);
+      ? repo.prs.prCiStatus
+      : (repo.prs.prRowInfo[pr.number]?.ci ?? null);
   const rowDetails = (pr: PullRequest): PrDetails | null =>
     pr.number === selected?.number && loaded
-      ? repo.prDetails
-      : (repo.prRowInfo[pr.number]?.details ?? null);
+      ? repo.prs.prDetails
+      : (repo.prs.prRowInfo[pr.number]?.details ?? null);
   const conflicts = (pr: PullRequest) => rowDetails(pr)?.hasConflicts ?? pr.hasConflicts;
 
-  const ci = $derived(loaded ? repo.prCiStatus : null);
-  const details = $derived(loaded ? repo.prDetails : null);
+  const ci = $derived(loaded ? repo.prs.prCiStatus : null);
+  const details = $derived(loaded ? repo.prs.prDetails : null);
   const checks = $derived(ci?.checks ?? []);
   const failing = $derived(checks.filter((c) => c.status === 'failure'));
   const running = $derived(checks.filter((c) => c.status === 'pending'));
   const passed = $derived(checks.filter((c) => c.status === 'success'));
-  const reviews = $derived(loaded ? repo.prReviews : []);
+  const reviews = $derived(loaded ? repo.prs.prReviews : []);
   const threads = $derived(details?.threadsSupported ? details.threads : []);
   const openThreads = $derived(threads.filter((t) => !t.resolved));
   const doneThreads = $derived(threads.filter((t) => t.resolved));
@@ -297,8 +303,8 @@
   const generalComments = $derived(
     loaded
       ? details?.threadsSupported
-        ? repo.prComments.filter((c) => !c.path && !inThreads.has(c.id))
-        : repo.prComments
+        ? repo.prs.prComments.filter((c) => !c.path && !inThreads.has(c.id))
+        : repo.prs.prComments
       : [],
   );
 
@@ -501,9 +507,9 @@
   async function confirmMerge() {
     const pr = confirmingMerge;
     confirmingMerge = null;
-    if (!pr || repo.selectedPr?.number !== pr.number) return;
-    const del = deleteAfter && repo.canDeletePrBranch(pr);
-    const { deleted, kept } = await repo.mergePr(method, del);
+    if (!pr || repo.prs.selectedPr?.number !== pr.number) return;
+    const del = deleteAfter && repo.prs.canDeletePrBranch(pr);
+    const { deleted, kept } = await repo.prs.mergePr(method, del);
     if (repo.error) return;
     const parts = [`Merged #${pr.number} into ${pr.targetBranch}.`];
     if (deleted.length) parts.push(`Deleted ${deleted.join(' and ')}.`);
@@ -512,9 +518,9 @@
   }
 
   // ⌘⌥M from the keymap — only requests made while this view shows.
-  let lastMergeRequest = untrack(() => repo.mergePrRequest);
+  let lastMergeRequest = untrack(() => repo.prs.mergePrRequest);
   $effect(() => {
-    const n = repo.mergePrRequest;
+    const n = repo.prs.mergePrRequest;
     if (n === lastMergeRequest) return;
     lastMergeRequest = n;
     untrack(merge);
@@ -526,7 +532,7 @@
   async function checkOut(pr: PullRequest | null) {
     if (!pr) return;
     try {
-      const local = await repo.checkoutPr(pr);
+      const local = await repo.prs.checkoutPr(pr);
       toast.addToast(`Switched to ${local}.`, 'success', 2500);
     } catch {
       // Shown by the store.
@@ -542,7 +548,7 @@
   async function rebasePr(pr: PullRequest) {
     preparingRebase = true;
     try {
-      await repo.checkoutPr(pr);
+      await repo.prs.checkoutPr(pr);
       const remote = repo.syncRemote;
       try {
         await repo.fetch(remote);
@@ -560,7 +566,7 @@
   function newPullRequest() {
     const branch = repo.status?.branch;
     // Signed in to the forge: open it here; else on its web page.
-    if (repo.hasForge && repo.openNewPr(branch)) return;
+    if (repo.hasForge && repo.prs.openNewPr(branch)) return;
     const url =
       origin &&
       branch &&
@@ -577,7 +583,7 @@
   async function rerun() {
     rerunning = true;
     try {
-      await repo.rerunPrChecks();
+      await repo.prs.rerunPrChecks();
       toast.addToast('Re-running the failed checks.', 'success', 2500);
     } catch {
       // Shown by the store.
@@ -604,7 +610,7 @@
     requesting = false;
     if (!who.length) return;
     try {
-      await repo.requestPrReview(who);
+      await repo.prs.requestPrReview(who);
       toast.addToast(`Asked ${who.join(', ')} to review.`, 'success', 2500);
     } catch {
       // Shown by the store.
@@ -625,7 +631,7 @@
     const body = threadReply.trim();
     if (!body) return;
     try {
-      await repo.replyPrThread(t.id, body);
+      await repo.prs.replyPrThread(t.id, body);
       replyingTo = null;
       threadReply = '';
     } catch {
@@ -634,7 +640,7 @@
   }
   async function resolve(t: ReviewThread, resolved: boolean) {
     try {
-      await repo.resolvePrThread(t.id, resolved);
+      await repo.prs.resolvePrThread(t.id, resolved);
     } catch {
       // Shown by the store.
     }
@@ -659,7 +665,7 @@
     const body = reply.trim();
     if (!body) return;
     try {
-      await repo.postPrComment(body);
+      await repo.prs.postPrComment(body);
       reply = '';
     } catch {
       // Kept so it can be retried; the error shows from the store.
@@ -680,7 +686,7 @@
     }
     reviewing = true;
     try {
-      await repo.submitPrReview(verdict, body);
+      await repo.prs.submitPrReview(verdict, body);
       reply = '';
       toast.addToast(verdict === 'approve' ? 'Approved.' : 'Asked for changes.', 'success', 2500);
     } catch {
@@ -692,7 +698,7 @@
 
   async function markReady() {
     try {
-      await repo.markPrReady();
+      await repo.prs.markPrReady();
       toast.addToast('Ready for review: no longer a draft.', 'success', 2500);
     } catch {
       // Shown by the store.
@@ -700,11 +706,11 @@
   }
 
   let confirmingClose = $state<PullRequest | null>(null);
-  async function setOpen(open: boolean, pr: PullRequest | null = repo.selectedPr) {
+  async function setOpen(open: boolean, pr: PullRequest | null = repo.prs.selectedPr) {
     confirmingClose = null;
     if (!pr) return;
     try {
-      await repo.setPrOpen(open, pr);
+      await repo.prs.setPrOpen(open, pr);
     } catch {
       return; // Shown by the store.
     }
@@ -726,7 +732,7 @@
   async function toggleAutoMerge(box: HTMLInputElement) {
     const on = box.checked;
     try {
-      await repo.setPrAutoMerge(method, on);
+      await repo.prs.setPrAutoMerge(method, on);
       toast.addToast(
         on
           ? `It merges by itself (${METHOD_LABEL[method].toLowerCase()}) once its checks pass and it's approved.`
@@ -748,7 +754,9 @@
         <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
           {#each [{ id: 'open', label: 'Open' }, { id: 'merged', label: 'Merged' }, { id: 'closed', label: 'Closed' }] as c (c.id)}
             {@const list =
-              c.id === 'open' ? repo.pullRequests : repo.prOther[c.id as 'merged' | 'closed']}
+              c.id === 'open'
+                ? repo.prs.pullRequests
+                : repo.prs.prOther[c.id as 'merged' | 'closed']}
             <button
               class="chip"
               class:on={chip === c.id}
@@ -756,7 +764,7 @@
               aria-checked={chip === c.id}
               onclick={() => choose(c.id as PrState)}
               >{c.label}{list && (c.id === 'open' || list.length)
-                ? ` · ${list.length}${c.id !== 'open' && repo.prOtherNext[c.id as 'merged' | 'closed'] ? '+' : ''}`
+                ? ` · ${list.length}${c.id !== 'open' && repo.prs.prOtherNext[c.id as 'merged' | 'closed'] ? '+' : ''}`
                 : ''}</button
             >
           {/each}
@@ -778,15 +786,15 @@
           />
         </label>
         <span class="synced">
-          {#if repo.prLoading}
+          {#if repo.prs.prLoading}
             Syncing with {forge}…
-          {:else if repo.prSyncedAt}
-            Synced with {forge} {relTime(repo.prSyncedAt)}
+          {:else if repo.prs.prSyncedAt}
+            Synced with {forge} {relTime(repo.prs.prSyncedAt)}
           {/if}
         </span>
         <ActionButton
           size="md"
-          disabled={repo.prLoading}
+          disabled={repo.prs.prLoading}
           onclick={refresh}
           title="Fetch everything again: the list, checks, reviews and comments"
           >Refresh</ActionButton
@@ -797,7 +805,7 @@
         >
       </div>
 
-      {#if repo.prNeedsAccount}
+      {#if repo.prs.prNeedsAccount}
         <div class="needs-account">
           <p class="empty">
             Link your {forgeName} account to see this repository's pull requests.
@@ -882,9 +890,9 @@
             <div class="more">
               <ActionButton
                 size="md"
-                disabled={repo.prOtherMoreLoading[state]}
-                onclick={() => void repo.loadMorePrs(state)}
-                >{repo.prOtherMoreLoading[state] ? 'Loading…' : 'Load more'}</ActionButton
+                disabled={repo.prs.prOtherMoreLoading[state]}
+                onclick={() => void repo.prs.loadMorePrs(state)}
+                >{repo.prs.prOtherMoreLoading[state] ? 'Loading…' : 'Load more'}</ActionButton
               >
             </div>
           {/if}
@@ -928,8 +936,8 @@
               >{/if}
             {#if details?.changedFiles != null}
               <span class="meta">{plural(details.changedFiles, 'file')}</span>
-            {:else if loaded && repo.prDiffs.length}
-              <span class="meta">{plural(repo.prDiffs.length, 'file')}</span>
+            {:else if loaded && repo.prs.prDiffs.length}
+              <span class="meta">{plural(repo.prs.prDiffs.length, 'file')}</span>
             {/if}
             {#if details?.additions != null}
               <span class="meta"
@@ -1392,7 +1400,7 @@
     onconfirm={confirmMerge}
     oncancel={() => (confirmingMerge = null)}
   >
-    {#if repo.canDeletePrBranch(pr)}
+    {#if repo.prs.canDeletePrBranch(pr)}
       <label class="delete-after">
         <input
           type="checkbox"
