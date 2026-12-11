@@ -456,14 +456,12 @@
           case 'add-remote':
             if (repo) repo.addRemoteOpen = true;
             break;
+          // The same as the shortcuts: the repo's sync remote (not always
+          // `origin`), fetch-only without an upstream, failures as toasts.
           case 'fetch':
-            repo?.fetch();
-            break;
           case 'pull':
-            repo?.pull();
-            break;
           case 'push':
-            repo?.push();
+            actions[e.payload]();
             break;
           case 'stash':
             repo?.stashSave(null, true);
