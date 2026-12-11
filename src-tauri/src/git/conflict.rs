@@ -251,7 +251,7 @@ pub fn take_side(repo: &Repository, rel_path: &str, side: &str) -> Result<(), Co
             index.add_path(Path::new(rel_path))?;
         }
         None => {
-            if full.exists() {
+            if super::stage::on_disk(&full) {
                 std::fs::remove_file(&full).map_err(CommitmentError::Io)?;
             }
             let _ = index.remove_path(Path::new(rel_path));

@@ -9,6 +9,13 @@ use std::path::Path;
 
 use crate::error::CommitmentError;
 
+/// Whether something is at `path`: a file, or a symlink even when what it
+/// points to is gone (`Path::exists` follows the link, so a broken one would
+/// count as deleted).
+pub(crate) fn on_disk(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
 /// Stage a path: add it to the index, or record its deletion if it no longer
 /// exists in the working tree (matching `git add` semantics).
 pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
@@ -20,7 +27,7 @@ pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentErr
     let mut index = repo.index()?;
     let path = Path::new(rel_path);
     let workdir_file = repo.workdir().map(|w| w.join(rel_path));
-    let exists = workdir_file.as_ref().map(|p| p.exists()).unwrap_or(false);
+    let exists = workdir_file.as_deref().is_some_and(on_disk);
 
     if exists {
         index.add_path(path)?;
@@ -42,10 +49,7 @@ pub fn stage_files(repo: &Repository, rel_paths: &[String]) -> Result<(), Commit
             continue;
         }
         let path = Path::new(rel);
-        let exists = workdir
-            .as_ref()
-            .map(|w| w.join(rel).exists())
-            .unwrap_or(false);
+        let exists = workdir.as_ref().is_some_and(|w| on_disk(&w.join(rel)));
         if exists {
             index.add_path(path)?;
         } else {
@@ -311,5 +315,27 @@ mod tests {
         assert_eq!(read("c.txt"), None);
         let st = get_status(&repo).unwrap();
         assert!(st.staged.is_empty() && st.unstaged.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_symlink_is_staged_as_a_link_not_a_deletion() {
+        use crate::git::test_support::{commit_file, init_repo};
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "First");
+        let root = repo.workdir().unwrap().to_path_buf();
+        std::os::unix::fs::symlink("missing-target", root.join("link")).unwrap();
+        stage_file(&repo, "link").unwrap();
+        let index = repo.index().unwrap();
+        let entry = index.get_path(Path::new("link"), 0).expect("staged");
+        assert_eq!(entry.mode, 0o120000, "staged as a symlink");
+        std::os::unix::fs::symlink("gone-too", root.join("link2")).unwrap();
+        stage_files(&repo, &["link2".to_string()]).unwrap();
+        assert!(repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("link2"), 0)
+            .is_some());
     }
 }
