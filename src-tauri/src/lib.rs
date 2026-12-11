@@ -162,6 +162,7 @@ pub fn run() {
             commands::config::set_setting,
             // Stash
             commands::advanced::stash_save,
+            commands::advanced::stash_save_with,
             commands::advanced::stash_list,
             commands::advanced::stash_overview,
             commands::advanced::stash_file_diff,

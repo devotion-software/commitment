@@ -26,6 +26,26 @@ export function stashSave(
   return invoke<string>('stash_save', { path, message, includeUntracked });
 }
 
+/** What to stash beyond everything (`git stash push -- <paths>`,
+ *  `--staged`, `--keep-index`). */
+export interface StashOptions {
+  /** Only these files; empty or missing = all. */
+  paths?: string[];
+  /** Only what's staged; unstaged changes stay. */
+  stagedOnly?: boolean;
+  /** Everything, but what's staged stays staged too. */
+  keepIndex?: boolean;
+  includeUntracked?: boolean;
+}
+
+export function stashSaveWith(
+  path: string,
+  message: string | null,
+  options: StashOptions,
+): Promise<string> {
+  return invoke<string>('stash_save_with', { path, message, options });
+}
+
 export function stashList(path: string): Promise<StashEntry[]> {
   return invoke<StashEntry[]>('stash_list', { path });
 }

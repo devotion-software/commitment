@@ -29,6 +29,19 @@ pub fn stash_save(
     })?)
 }
 
+/// Stash some files, only what's staged, or everything keeping the index.
+#[tauri::command(async)]
+pub fn stash_save_with(
+    registry: State<RepoRegistry>,
+    path: String,
+    message: Option<String>,
+    options: stash::StashOptions,
+) -> AppResult<String> {
+    Ok(registry.with_repo_mut(&path, |repo| {
+        stash::stash_save_with(repo, message.as_deref(), &options)
+    })?)
+}
+
 #[tauri::command(async)]
 pub fn stash_list(registry: State<RepoRegistry>, path: String) -> AppResult<Vec<StashEntry>> {
     Ok(registry.with_repo_mut(&path, stash::stash_list)?)

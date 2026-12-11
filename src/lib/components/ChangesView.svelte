@@ -1774,6 +1774,15 @@
         shortcut="Mod+Backspace">Discard changes (staged too)…</CtxItem
       >
     {/if}
+    <CtxItem
+      disabled={repo.busy || repo.inConflict}
+      onclick={() => {
+        const paths = m.range ? m.range.map((e) => e.path) : [m.path];
+        void repo.stashSaveWith(null, { paths, includeUntracked: true });
+        fileMenu = null;
+      }}
+      >{m.range ? `Stash ${m.range.length} files for later` : 'Stash this file for later'}</CtxItem
+    >
     <CtxSep />
     <CtxItem
       shortcut={kb.chordFor('open-file')}

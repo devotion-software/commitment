@@ -1,4 +1,5 @@
-//! Stash management: save, list, apply, pop, drop.
+//! Stash management: save (all, some files, only what's staged, or keeping
+//! the index), list, apply, pop, drop.
 
 use git2::{Repository, StashApplyOptions, StashFlags};
 
@@ -20,6 +21,317 @@ pub fn stash_save(
     }
     let oid = repo.stash_save2(&sig, message, Some(flags))?;
     Ok(oid.to_string())
+}
+
+/// What to stash, beyond everything: some files, only what's staged, and
+/// whether staged changes also stay where they are.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashOptions {
+    /// Only these files (their staged and unstaged changes); empty = all.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Only the staged changes (`git stash --staged`); unstaged ones stay.
+    #[serde(default)]
+    pub staged_only: bool,
+    /// Stash everything but leave the staged changes staged too
+    /// (`git stash --keep-index`).
+    #[serde(default)]
+    pub keep_index: bool,
+    #[serde(default)]
+    pub include_untracked: bool,
+}
+
+/// Save a stash as `options` say. Returns its oid.
+pub fn stash_save_with(
+    repo: &mut Repository,
+    message: Option<&str>,
+    options: &StashOptions,
+) -> Result<String, CommitmentError> {
+    if options.staged_only {
+        if !options.paths.is_empty() {
+            return Err(CommitmentError::Refused(
+                "Stash either some files or only what's staged, not both.".into(),
+            ));
+        }
+        return stash_staged(repo, message);
+    }
+    if !options.paths.is_empty() {
+        return stash_paths(repo, message, options);
+    }
+    let sig = stasher(repo)?;
+    let mut flags = StashFlags::DEFAULT;
+    if options.include_untracked {
+        flags |= StashFlags::INCLUDE_UNTRACKED;
+    }
+    if options.keep_index {
+        flags |= StashFlags::KEEP_INDEX;
+    }
+    let oid = repo.stash_save2(&sig, message, Some(flags))?;
+    Ok(oid.to_string())
+}
+
+/// The branch name and HEAD's short id and summary, for stash messages.
+fn stash_names(repo: &Repository) -> Result<(String, String, String), CommitmentError> {
+    let head_ref = repo.head()?;
+    let branch = if head_ref.is_branch() {
+        head_ref.shorthand().unwrap_or("(no branch)").to_string()
+    } else {
+        "(no branch)".to_string()
+    };
+    let head = head_ref.peel_to_commit()?;
+    let short = head.id().to_string()[..7].to_string();
+    let summary = head.summary().unwrap_or("").to_string();
+    Ok((branch, short, summary))
+}
+
+fn stash_message(repo: &Repository, message: Option<&str>) -> Result<String, CommitmentError> {
+    let (branch, short, summary) = stash_names(repo)?;
+    Ok(match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) => format!("On {branch}: {m}"),
+        None => format!("WIP on {branch}: {short} {summary}"),
+    })
+}
+
+/// An index entry for `path` holding blob `id` with file `mode`.
+fn entry(path: &str, id: git2::Oid, mode: u32) -> git2::IndexEntry {
+    git2::IndexEntry {
+        ctime: git2::IndexTime::new(0, 0),
+        mtime: git2::IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id,
+        flags: 0,
+        flags_extended: 0,
+        path: path.as_bytes().to_vec(),
+    }
+}
+
+/// The file at `path` in the working tree as a blob and its mode, or None if
+/// it isn't there.
+fn worktree_blob(
+    repo: &Repository,
+    path: &str,
+) -> Result<Option<(git2::Oid, u32)>, CommitmentError> {
+    let full = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::Refused("A bare repository has no files to stash.".into()))?
+        .join(path);
+    let Ok(meta) = std::fs::symlink_metadata(&full) else {
+        return Ok(None);
+    };
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(&full)?;
+        let id = repo.blob(target.to_string_lossy().as_bytes())?;
+        return Ok(Some((id, 0o120000)));
+    }
+    if !meta.is_file() {
+        return Ok(None);
+    }
+    #[cfg(unix)]
+    let exec = {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let exec = false;
+    Ok(Some((
+        repo.blob_path(&full)?,
+        if exec { 0o100755 } else { 0o100644 },
+    )))
+}
+
+/// `git stash push -- <paths>`: stash just these files' changes (staged and
+/// not; new files too) and put them back as they were at HEAD — or, keeping
+/// the index, as they're staged. Every other file is left alone.
+fn stash_paths(
+    repo: &mut Repository,
+    message: Option<&str>,
+    options: &StashOptions,
+) -> Result<String, CommitmentError> {
+    let head = repo.head()?.peel_to_commit()?;
+    let head_tree = head.tree()?;
+    let mut index = repo.index()?;
+    if index.has_conflicts() {
+        return Err(CommitmentError::Refused(
+            "Resolve the conflicts before stashing.".into(),
+        ));
+    }
+    let in_head = |p: &str| head_tree.get_path(std::path::Path::new(p)).is_ok();
+
+    // I: HEAD with these files as staged. W: I with them as in the working
+    // tree. U: new (untracked) ones among them, kept apart as git does.
+    let mut staged = git2::Index::new()?;
+    staged.read_tree(&head_tree)?;
+    let mut untracked: Vec<(String, git2::Oid, u32)> = Vec::new();
+    for p in &options.paths {
+        match index.get_path(std::path::Path::new(p), 0) {
+            Some(e) => staged.add(&e)?,
+            None => {
+                let _ = staged.remove_path(std::path::Path::new(p));
+            }
+        }
+    }
+    let i_tree = repo.find_tree(staged.write_tree_to(repo)?)?;
+    let mut worktree = git2::Index::new()?;
+    worktree.read_tree(&i_tree)?;
+    for p in &options.paths {
+        let tracked = index.get_path(std::path::Path::new(p), 0).is_some() || in_head(p);
+        match worktree_blob(repo, p)? {
+            Some((id, mode)) if tracked => worktree.add(&entry(p, id, mode))?,
+            Some((id, mode)) => untracked.push((p.clone(), id, mode)),
+            None => {
+                let _ = worktree.remove_path(std::path::Path::new(p));
+            }
+        }
+    }
+    let w_tree = repo.find_tree(worktree.write_tree_to(repo)?)?;
+    if w_tree.id() == head_tree.id() && untracked.is_empty() {
+        return Err(CommitmentError::Refused(
+            "Those files have no changes to stash.".into(),
+        ));
+    }
+
+    let (branch, short, summary) = stash_names(repo)?;
+    let message = stash_message(repo, message)?;
+    let sig = stasher(repo)?;
+    let i_commit = repo.commit(
+        None,
+        &sig,
+        &sig,
+        &format!("index on {branch}: {short} {summary}"),
+        &i_tree,
+        &[&head],
+    )?;
+    let i_commit = repo.find_commit(i_commit)?;
+    let mut parents = vec![head.clone(), i_commit];
+    if !untracked.is_empty() {
+        let mut u = git2::Index::new()?;
+        for (p, id, mode) in &untracked {
+            u.add(&entry(p, *id, *mode))?;
+        }
+        let u_tree = repo.find_tree(u.write_tree_to(repo)?)?;
+        let u_commit = repo.commit(
+            None,
+            &sig,
+            &sig,
+            &format!("untracked files on {branch}: {short} {summary}"),
+            &u_tree,
+            &[],
+        )?;
+        parents.push(repo.find_commit(u_commit)?);
+    }
+    let parent_refs: Vec<&git2::Commit> = parents.iter().collect();
+    let w_commit = repo.commit(None, &sig, &sig, &message, &w_tree, &parent_refs)?;
+
+    // Put the files back: as at HEAD (or as staged, keeping the index); ones
+    // HEAD doesn't have are removed.
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::Refused("A bare repository has no files to stash.".into()))?
+        .to_path_buf();
+    let back_to = if options.keep_index {
+        &i_tree
+    } else {
+        &head_tree
+    };
+    for p in &options.paths {
+        let in_back = back_to.get_path(std::path::Path::new(p)).is_ok();
+        let is_untracked = untracked.iter().any(|(u, ..)| u == p);
+        if in_back && !is_untracked {
+            let mut co = git2::build::CheckoutBuilder::new();
+            co.force()
+                .path(p.as_str())
+                .update_index(!options.keep_index);
+            repo.checkout_tree(back_to.as_object(), Some(&mut co))?;
+        } else {
+            let _ = std::fs::remove_file(workdir.join(p));
+            if !options.keep_index {
+                let _ = index.remove_path(std::path::Path::new(p));
+            }
+        }
+    }
+    if !options.keep_index {
+        let mut index = repo.index()?;
+        for p in &options.paths {
+            match head_tree.get_path(std::path::Path::new(p)) {
+                Ok(e) => {
+                    let blob = e.id();
+                    let mode = e.filemode() as u32;
+                    index.add(&entry(p, blob, mode))?;
+                }
+                Err(_) => {
+                    let _ = index.remove_path(std::path::Path::new(p));
+                }
+            }
+        }
+        index.write()?;
+    }
+    stash_restore(repo, &w_commit.to_string(), &message)?;
+    Ok(w_commit.to_string())
+}
+
+/// `git stash --staged`: stash only what's staged, and take it out of the
+/// index and the working tree; unstaged changes stay as they are. Refused,
+/// with nothing changed, if taking it out would clash with an unstaged edit.
+fn stash_staged(repo: &mut Repository, message: Option<&str>) -> Result<String, CommitmentError> {
+    let head = repo.head()?.peel_to_commit()?;
+    let mut index = repo.index()?;
+    if index.has_conflicts() {
+        return Err(CommitmentError::Refused(
+            "Resolve the conflicts before stashing.".into(),
+        ));
+    }
+    let staged_tree = repo.find_tree(index.write_tree()?)?;
+    if staged_tree.id() == head.tree_id() {
+        return Err(CommitmentError::Refused(
+            "Nothing is staged to stash.".into(),
+        ));
+    }
+    let (branch, short, summary) = stash_names(repo)?;
+    let message = stash_message(repo, message)?;
+
+    // Take the staged changes out: reverse-applying them leaves the unstaged
+    // edits on top.
+    let diff = repo.diff_tree_to_tree(Some(&staged_tree), Some(&head.tree()?), None)?;
+    // The working tree first (it may not take it: nothing has changed yet),
+    // then the index, which holds exactly the staged changes.
+    repo.apply(&diff, git2::ApplyLocation::WorkDir, None)
+        .map_err(|_| {
+            CommitmentError::Refused(
+                "Some staged changes overlap unstaged edits to the same lines, so they \
+                 can't be stashed on their own. Stash everything, or commit first."
+                    .into(),
+            )
+        })?;
+    repo.apply(&diff, git2::ApplyLocation::Index, None)?;
+
+    // The stash: an index commit, and a working-tree commit with the same
+    // tree (only the staged changes), as `git stash --staged` makes it.
+    let sig = stasher(repo)?;
+    let i_commit = repo.commit(
+        None,
+        &sig,
+        &sig,
+        &format!("index on {branch}: {short} {summary}"),
+        &staged_tree,
+        &[&head],
+    )?;
+    let i_commit = repo.find_commit(i_commit)?;
+    let w_commit = repo.commit(
+        None,
+        &sig,
+        &sig,
+        &message,
+        &staged_tree,
+        &[&head, &i_commit],
+    )?;
+    stash_restore(repo, &w_commit.to_string(), &message)?;
+    Ok(w_commit.to_string())
 }
 
 /// List all stash entries, newest first (index 0 == most recent).
@@ -131,6 +443,114 @@ mod tests {
     use super::*;
     use crate::git::status::get_status;
     use crate::git::test_support::{commit_file, init_repo, write_file};
+
+    fn stage(repo: &Repository, rel: &str) {
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(rel)).unwrap();
+        index.write().unwrap();
+    }
+
+    #[test]
+    fn stashes_only_the_files_asked_for() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "a\n", "init");
+        commit_file(&repo, "b.txt", "b\n", "more");
+        let root = repo.workdir().unwrap().to_path_buf();
+        write_file(&root, "a.txt", "a2\n");
+        write_file(&root, "b.txt", "b2\n");
+        let opts = StashOptions {
+            paths: vec!["a.txt".into()],
+            ..Default::default()
+        };
+        stash_save_with(&mut repo, Some("just a"), &opts).unwrap();
+        assert_eq!(read(&repo, "a.txt"), "a\n");
+        assert_eq!(read(&repo, "b.txt"), "b2\n");
+        stash_pop(&mut repo, 0).unwrap();
+        assert_eq!(read(&repo, "a.txt"), "a2\n");
+        // A file with nothing to stash says so.
+        let none = StashOptions {
+            paths: vec!["b-not-here.txt".into()],
+            ..Default::default()
+        };
+        assert!(stash_save_with(&mut repo, None, &none).is_err());
+    }
+
+    #[test]
+    fn keep_index_stashes_all_but_leaves_the_staged_changes() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "a\n", "init");
+        commit_file(&repo, "b.txt", "b\n", "more");
+        let root = repo.workdir().unwrap().to_path_buf();
+        write_file(&root, "a.txt", "a2\n");
+        stage(&repo, "a.txt");
+        write_file(&root, "b.txt", "b2\n");
+        let opts = StashOptions {
+            keep_index: true,
+            ..Default::default()
+        };
+        stash_save_with(&mut repo, None, &opts).unwrap();
+        let status = get_status(&repo).unwrap();
+        assert_eq!(status.staged.len(), 1);
+        assert!(status.unstaged.is_empty());
+        assert_eq!(read(&repo, "b.txt"), "b\n");
+        assert_eq!(stash_list(&mut repo).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn staged_only_stashes_the_staged_and_leaves_the_rest() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n", "init");
+        commit_file(&repo, "b.txt", "b\n", "more");
+        let root = repo.workdir().unwrap().to_path_buf();
+        // a.txt: line 1 staged, line 8 changed but not staged.
+        write_file(&root, "a.txt", "ONE\n2\n3\n4\n5\n6\n7\n8\n");
+        stage(&repo, "a.txt");
+        write_file(&root, "a.txt", "ONE\n2\n3\n4\n5\n6\n7\nEIGHT\n");
+        write_file(&root, "b.txt", "b2\n");
+
+        let opts = StashOptions {
+            staged_only: true,
+            ..Default::default()
+        };
+        stash_save_with(&mut repo, Some("staged bit"), &opts).unwrap();
+        // Nothing staged; the unstaged edits are still here.
+        let status = get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
+        assert_eq!(read(&repo, "a.txt"), "1\n2\n3\n4\n5\n6\n7\nEIGHT\n");
+        assert_eq!(read(&repo, "b.txt"), "b2\n");
+        let list = stash_list(&mut repo).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            list[0].message,
+            format!(
+                "On {}: staged bit",
+                repo.head().unwrap().shorthand().unwrap()
+            )
+        );
+
+        // The stash holds just the staged change.
+        let stash = repo
+            .find_commit(git2::Oid::from_str(&list[0].oid).unwrap())
+            .unwrap();
+        let blob = stash
+            .tree()
+            .unwrap()
+            .get_path(std::path::Path::new("a.txt"))
+            .unwrap();
+        let text = repo.find_blob(blob.id()).unwrap().content().to_vec();
+        assert_eq!(
+            String::from_utf8(text).unwrap(),
+            "ONE\n2\n3\n4\n5\n6\n7\n8\n"
+        );
+        assert_eq!(stash.parent_count(), 2);
+        drop(stash);
+
+        // With nothing staged it's refused.
+        assert!(stash_save_with(&mut repo, None, &opts).is_err());
+    }
 
     #[test]
     fn save_stashes_changes_and_cleans_worktree() {

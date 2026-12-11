@@ -1647,6 +1647,13 @@ export class RepoStore {
     });
   }
 
+  /** Stash some files, only what's staged, or everything but keep the index. */
+  stashSaveWith(message: string | null, options: adv.StashOptions): Promise<void> {
+    return this.mutate(async () => {
+      await adv.stashSaveWith(this.path, message, options);
+    });
+  }
+
   /** The Stashes view's details for every stash (null until first shown;
    *  kept fresh on every refresh after that). */
   stashInfo = $state.raw<import('$lib/types').StashInfo[] | null>(null);

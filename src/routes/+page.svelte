@@ -717,6 +717,20 @@
       const repo = activeRepo();
       if (repo && !repo.inConflict) void repo.stashSave(null, true);
     },
+    'stash-staged': () => {
+      const repo = activeRepo();
+      if (!repo || repo.inConflict) return;
+      if (!repo.status?.staged.length) {
+        toast.addToast('Nothing is staged to stash.', 'info', 2500);
+        return;
+      }
+      void repo.stashSaveWith(null, { stagedOnly: true });
+    },
+    'stash-keep-index': () => {
+      const repo = activeRepo();
+      if (repo && !repo.inConflict)
+        void repo.stashSaveWith(null, { keepIndex: true, includeUntracked: true });
+    },
     'stage-all': async () => {
       const repo = activeRepo();
       const files = repo?.status?.unstaged ?? [];

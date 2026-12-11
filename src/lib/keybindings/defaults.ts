@@ -331,6 +331,18 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Alt+s',
   },
   {
+    id: 'stash-staged',
+    label: "Stash Only What's Staged (unstaged changes stay)",
+    category: 'Changes',
+    defaultChord: null,
+  },
+  {
+    id: 'stash-keep-index',
+    label: "Stash for Later, Keeping What's Staged (staged changes stay staged)",
+    category: 'Changes',
+    defaultChord: null,
+  },
+  {
     id: 'stash-pop',
     label: 'Restore and Delete Latest Stash',
     category: 'Stashes',
