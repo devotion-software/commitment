@@ -1834,7 +1834,9 @@ export class RepoStore {
     const worker = async () => {
       for (let pr = queue.shift(); pr; pr = queue.shift()) {
         const [ci, details] = await Promise.all([
-          (async () => forge.getCiStatus(this.path, pr.sourceBranch))().catch(() => null),
+          (async () => forge.getCiStatus(this.path, pr.headSha ?? pr.sourceBranch))().catch(
+            () => null,
+          ),
           (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
         ]);
         // In place: each row reads only its own entry.
@@ -1856,7 +1858,9 @@ export class RepoStore {
     );
     await Promise.all(
       due.map(async (pr) => {
-        const ci = await forge.getCiStatus(this.path, pr.sourceBranch).catch(() => undefined);
+        const ci = await forge
+          .getCiStatus(this.path, pr.headSha ?? pr.sourceBranch)
+          .catch(() => undefined);
         if (ci === undefined) return;
         const row = this.prRowInfo[pr.number];
         this.prRowInfo[pr.number] = { ci, details: row?.details ?? null };
@@ -1911,7 +1915,7 @@ export class RepoStore {
     try {
       const [comments, ci, diffs, reviews, details] = await Promise.all([
         forge.getPrComments(this.path, pr.number),
-        forge.getCiStatus(this.path, pr.sourceBranch).catch(() => null),
+        forge.getCiStatus(this.path, pr.headSha ?? pr.sourceBranch).catch(() => null),
         forge.getPrDiff(this.path, pr.number).catch(() => []),
         (async () => forge.getPrReviews(this.path, pr.number))().catch(() => []),
         (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
@@ -2080,7 +2084,7 @@ export class RepoStore {
     try {
       await forge.rerunPrChecks(this.path, pr.number, pr.sourceBranch);
       this.prCiStatus = await forge
-        .getCiStatus(this.path, pr.sourceBranch)
+        .getCiStatus(this.path, pr.headSha ?? pr.sourceBranch)
         .catch(() => this.prCiStatus);
       const cached = this.prCache.get(pr.number);
       if (cached) cached.ci = this.prCiStatus;

@@ -119,6 +119,7 @@ pub fn parse_mr(v: &Value) -> PullRequest {
             (Some(s), Some(t)) => Some(s != t),
             _ => None,
         },
+        head_sha: v.get("sha").and_then(Value::as_str).map(str::to_string),
     }
 }
 
@@ -770,9 +771,9 @@ impl ForgeProvider for GitlabProvider {
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
         let url = self.project_url("/pipelines");
-        let req = client
-            .get(url)
-            .query(&[("ref", git_ref), ("per_page", "1")]);
+        // A commit (a merge request's head) or a branch name.
+        let by = if super::is_sha(git_ref) { "sha" } else { "ref" };
+        let req = client.get(url).query(&[(by, git_ref), ("per_page", "1")]);
         let v = get_json(self.auth(req)).await?;
         let pipeline_ci = parse_ci(&v);
         // Each job of the latest pipeline is a check, as on GitHub, so a row

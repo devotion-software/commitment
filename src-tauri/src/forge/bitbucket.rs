@@ -181,6 +181,10 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             (Some(s), Some(d)) => Some(!s.eq_ignore_ascii_case(d)),
             _ => None,
         },
+        head_sha: v
+            .pointer("/source/commit/hash")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -325,6 +329,10 @@ pub fn parse_server_pull(v: &Value) -> PullRequest {
             (Some(s), Some(d)) => Some(s != d),
             _ => None,
         },
+        head_sha: v
+            .pointer("/fromRef/latestCommit")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -615,7 +623,10 @@ impl ForgeProvider for BitbucketProvider {
         let client = http_client()?;
         if self.server {
             // Build statuses are kept by commit: find the ref's tip first.
-            let url = self.repo_url(&format!("/commits?until={git_ref}&limit=1"));
+            let url = self.repo_url(&format!(
+                "/commits?until={}&limit=1",
+                super::encode_query(git_ref)
+            ));
             let commits = get_json(self.auth(client.get(url))).await?;
             let Some(sha) = commits
                 .pointer("/values/0/id")
@@ -629,7 +640,10 @@ impl ForgeProvider for BitbucketProvider {
                 &get_json(self.auth(client.get(url))).await?,
             ));
         }
-        let url = self.repo_url(&format!("/commit/{git_ref}/statuses"));
+        let url = self.repo_url(&format!(
+            "/commit/{}/statuses",
+            super::encode_segment(git_ref)
+        ));
         Ok(parse_ci(&get_json(self.auth(client.get(url))).await?))
     }
 
@@ -889,6 +903,7 @@ mod tests {
                 comment_count: Some(5),
                 has_conflicts: None,
                 from_fork: None,
+                head_sha: None,
             }
         );
     }

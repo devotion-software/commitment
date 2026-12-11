@@ -599,6 +599,8 @@ export interface PullRequest {
   /** Its branch is in another repository (a fork), when the forge says.
    *  Optional so older fixtures still type-check. */
   fromFork?: boolean | null;
+  /** The commit its branch points at, when the forge says. */
+  headSha?: string | null;
 }
 
 /** One reviewer's latest verdict. */

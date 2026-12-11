@@ -99,7 +99,9 @@ async fn build_snapshot(
         let before = previous.and_then(|p| p.get(&pr.number));
         // Only look further into the ones that can say something.
         let ci_state = if mine && (kinds.ci_failed || kinds.ci_passed) {
-            match provider.get_ci_status(&pr.source_branch).await {
+            // By its commit: a fork's branch name means nothing here.
+            let git_ref = pr.head_sha.as_deref().unwrap_or(&pr.source_branch);
+            match provider.get_ci_status(git_ref).await {
                 Ok(c) => c.state,
                 Err(e @ CommitmentError::RateLimited(_)) => return Err(e),
                 Err(_) => before.map_or_else(|| "none".to_string(), |b| b.ci_state.clone()),
@@ -369,6 +371,7 @@ mod tests {
                 comment_count: None,
                 has_conflicts: None,
                 from_fork: None,
+                head_sha: None,
             }])
         }
         async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {

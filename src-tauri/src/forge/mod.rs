@@ -19,6 +19,36 @@ use crate::credentials::accounts::{parse_host, Provider};
 use crate::error::CommitmentError;
 use crate::git::dto::FileDiff;
 
+/// A ref (branch, tag or SHA) for a URL path: percent-encoded but for
+/// unreserved characters and `/`, which the forges take as part of a
+/// branch name there.
+pub(crate) fn encode_segment(s: &str) -> String {
+    encode(s, b"-_.~/")
+}
+
+/// `s` as a query-string value: everything but unreserved characters
+/// percent-encoded.
+pub(crate) fn encode_query(s: &str) -> String {
+    encode(s, b"-_.~")
+}
+
+/// Whether `s` is a full commit id rather than a branch name.
+pub(crate) fn is_sha(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn encode(s: &str, keep: &[u8]) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || keep.contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// A pull request / merge request.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +78,9 @@ pub struct PullRequest {
     /// says. Only a branch known to be in this repository is ever deleted
     /// after a merge: a fork's branch of the same name is somebody else's.
     pub from_fork: Option<bool>,
+    /// The commit its branch points at, when the forge says: what its checks
+    /// ran on (a fork's branch name means nothing in this repository).
+    pub head_sha: Option<String>,
 }
 
 /// Pull requests per page of a merged / closed list.
@@ -1130,6 +1163,17 @@ mod tests {
     }
 
     #[test]
+    fn refs_are_escaped_for_urls() {
+        assert_eq!(encode_segment("feature/x"), "feature/x");
+        assert_eq!(encode_segment("fix#12?a%b c"), "fix%2312%3Fa%25b%20c");
+        assert_eq!(encode_query("a/b&c"), "a%2Fb%26c");
+        assert_eq!(encode_segment("é"), "%C3%A9");
+        assert!(is_sha(&"a1".repeat(20)));
+        assert!(!is_sha("main"));
+        assert!(!is_sha(&"g1".repeat(20)));
+    }
+
+    #[test]
     fn next_link_reads_rel_next() {
         let h = r#"<https://api.github.com/r?page=2>; rel="next", <https://api.github.com/r?page=9>; rel="last""#;
         assert_eq!(
@@ -1171,6 +1215,7 @@ mod tests {
                 comment_count: None,
                 has_conflicts: None,
                 from_fork: None,
+                head_sha: None,
             }])
         }
         async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
@@ -1272,6 +1317,7 @@ mod tests {
             comment_count: None,
             has_conflicts: None,
             from_fork: None,
+            head_sha: None,
         };
         for q in ["", "login", "LOGIN", "#42", "42", "octo", "fix/"] {
             assert!(pr_matches(&pr, q), "{q}");

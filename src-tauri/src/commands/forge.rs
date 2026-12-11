@@ -451,7 +451,8 @@ pub async fn my_pull_requests(
                             continue;
                         };
                         let ci = if role == "author" {
-                            forge.get_ci_status(&pr.source_branch).await.ok()
+                            let git_ref = pr.head_sha.as_deref().unwrap_or(&pr.source_branch);
+                            forge.get_ci_status(git_ref).await.ok()
                         } else {
                             None
                         };

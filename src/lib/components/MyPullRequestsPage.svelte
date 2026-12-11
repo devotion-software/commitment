@@ -91,7 +91,9 @@
       forge.getPrReviews(item.repoPath, item.pr.number).catch(() => []),
       item.ci
         ? Promise.resolve(item.ci)
-        : forge.getCiStatus(item.repoPath, item.pr.sourceBranch).catch(() => null),
+        : forge
+            .getCiStatus(item.repoPath, item.pr.headSha ?? item.pr.sourceBranch)
+            .catch(() => null),
     ]).then(([details, reviews, ci]) => {
       more[key] = { details, reviews: Array.isArray(reviews) ? reviews : [], ci };
     });
@@ -143,7 +145,9 @@
     if (!item) return;
     const m = more[keyOf(item)];
     if (!m || m === 'loading' || !m.ci?.checks.some((c) => c.status === 'pending')) return;
-    const fresh = await forge.getCiStatus(item.repoPath, item.pr.sourceBranch).catch(() => null);
+    const fresh = await forge
+      .getCiStatus(item.repoPath, item.pr.headSha ?? item.pr.sourceBranch)
+      .catch(() => null);
     if (fresh) m.ci = fresh;
   }
 

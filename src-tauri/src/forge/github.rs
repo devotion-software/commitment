@@ -127,6 +127,10 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             (None, Some(_)) if v.pointer("/head/repo").is_some_and(Value::is_null) => Some(true),
             _ => None,
         },
+        head_sha: v
+            .pointer("/head/sha")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -258,7 +262,7 @@ pub fn aggregate(checks: &[CiCheck]) -> String {
 }
 
 /// The fields of a pull request in a list, for `parse_pull_node`.
-const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft url body createdAt updatedAt author{login} headRefName baseRefName isCrossRepository labels(first:20){nodes{name}} comments{totalCount}}";
+const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft url body createdAt updatedAt author{login} headRefName headRefOid baseRefName isCrossRepository labels(first:20){nodes{name}} comments{totalCount}}";
 /// One page of a state's pull requests, most recently updated first.
 const PULLS_PAGE_QUERY: &str = "query($owner:String!,$repo:String!,$states:[PullRequestState!],$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:$states,first:$n,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{...F}}}}";
 /// One page of a search across all of them.
@@ -323,6 +327,10 @@ pub fn parse_pull_node(v: &Value) -> PullRequest {
         comment_count: v.pointer("/comments/totalCount").and_then(Value::as_u64),
         has_conflicts: None,
         from_fork: v.get("isCrossRepository").and_then(Value::as_bool),
+        head_sha: v
+            .get("headRefOid")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -954,14 +962,30 @@ impl ForgeProvider for GithubProvider {
 
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError> {
         let client = http_client()?;
-        let combined =
-            get_json(self.auth(client.get(self.repo_url(&format!("/commits/{git_ref}/status")))))
-                .await?;
-        let check_runs = get_json(
-            self.auth(client.get(self.repo_url(&format!("/commits/{git_ref}/check-runs")))),
+        // A branch name may hold `#`, `?` or `%`: escaped as one path segment.
+        let r = super::encode_segment(git_ref);
+        let combined = get_json(
+            self.auth(client.get(self.repo_url(&format!("/commits/{r}/status?per_page=100")))),
         )
-        .await
-        .unwrap_or(Value::Null);
+        .await?;
+        // Every page of check runs: a failing one past the first 30 is still
+        // a failure.
+        let mut runs: Vec<Value> = Vec::new();
+        let mut url = Some(self.repo_url(&format!("/commits/{r}/check-runs?per_page=100")));
+        let mut pages = 0;
+        while let Some(u) = url.take() {
+            let Ok((page, next)) = get_json_page(self.auth(client.get(u))).await else {
+                break;
+            };
+            if let Some(a) = page.get("check_runs").and_then(Value::as_array) {
+                runs.extend(a.iter().cloned());
+            }
+            pages += 1;
+            if pages < super::MAX_PR_PAGES {
+                url = next;
+            }
+        }
+        let check_runs = serde_json::json!({ "check_runs": runs });
         Ok(parse_ci(&combined, &check_runs))
     }
 
@@ -1290,6 +1314,31 @@ mod tests {
         let prs = gh.list_pull_requests().await.unwrap();
         assert_eq!(prs.len(), 130);
         assert_eq!(prs.last().unwrap().number, 130);
+    }
+
+    #[tokio::test]
+    async fn ci_status_reads_every_page_of_check_runs() {
+        let run = |name: String, conclusion: &str| serde_json::json!({"name": name, "status": "completed", "conclusion": conclusion});
+        let page1 = serde_json::json!({
+            "check_runs": (0..100).map(|i| run(format!("ok {i}"), "success")).collect::<Vec<_>>()
+        });
+        let page2 = serde_json::json!({ "check_runs": [run("late".into(), "failure")] });
+        let base = serve_pages(vec![
+            serde_json::json!({"statuses": []}).to_string(),
+            page1.to_string(),
+            page2.to_string(),
+        ])
+        .await;
+        let gh = GithubProvider {
+            api_base: base,
+            owner: "o".into(),
+            repo: "r".into(),
+            token: "t".into(),
+        };
+        let ci = gh.get_ci_status("fix#1").await.unwrap();
+        assert_eq!(ci.checks.len(), 101);
+        assert_ne!(ci.state, "success");
+        assert!(ci.checks.iter().any(|c| c.name == "late"));
     }
 
     #[test]
