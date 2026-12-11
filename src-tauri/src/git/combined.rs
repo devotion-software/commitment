@@ -336,9 +336,9 @@ pub fn set_staged(
         return result;
     }
 
-    // Modified file: build the forward patch for the checked lines *before*
-    // mutating the index, reset the entry to HEAD, then apply so the index becomes
-    // exactly HEAD + checked.
+    // Modified file: build the forward patch for the checked lines, apply it to
+    // HEAD's tree in memory, and only then put the result in the index — so a
+    // patch that doesn't apply leaves the file's staged lines as they were.
     let patch_text = match delta {
         Some((idx, _)) => match Patch::from_diff(&diff, idx)? {
             Some(patch) => build_checked_patch(&patch, file, &checked)?,
@@ -348,12 +348,30 @@ pub fn set_staged(
     };
     drop(diff);
 
-    stage::unstage_file(repo, file)?;
-    if let Some(text) = patch_text {
-        let diff = Diff::from_buffer(text.as_bytes())?;
-        repo.apply(&diff, ApplyLocation::Index, None)?;
-    }
+    let Some(text) = patch_text else {
+        // Nothing checked: the entry goes back to HEAD's.
+        return stage::unstage_file(repo, file);
+    };
+    let entry = staged_entry(repo, file, &text)?;
+    let mut index = repo.index()?;
+    index.add(&entry)?;
+    index.write()?;
     Ok(())
+}
+
+/// The index entry `file` gets when `patch` (against HEAD) is applied: worked
+/// out on HEAD's tree in memory, touching nothing.
+fn staged_entry(
+    repo: &Repository,
+    file: &str,
+    patch: &str,
+) -> Result<git2::IndexEntry, CommitmentError> {
+    let head_tree = repo.head()?.peel_to_tree()?;
+    let diff = Diff::from_buffer(patch.as_bytes())?;
+    let applied = repo.apply_to_tree(&head_tree, &diff, None)?;
+    applied
+        .get_path(std::path::Path::new(file), 0)
+        .ok_or_else(|| CommitmentError::Refused(format!("Couldn't stage those lines of {file}.")))
 }
 
 /// Stage a subset of a new/untracked file's lines by rebuilding its index entry
@@ -567,6 +585,18 @@ pub fn discard_lines(
         None => None,
     };
     drop(diff);
+    // Make sure the working-tree half will apply before the index half changes
+    // anything, so a failure leaves both as they were.
+    let revert = match &revert_text {
+        Some(text) => {
+            let diff = Diff::from_buffer(text.as_bytes())?;
+            let mut check = git2::ApplyOptions::new();
+            check.check(true);
+            repo.apply(&diff, ApplyLocation::WorkDir, Some(&mut check))?;
+            Some(diff)
+        }
+        None => None,
+    };
 
     // Drop the discarded lines from the index (keep the rest of the staged set),
     // then revert them in the working tree. Editing the index does not change the
@@ -592,8 +622,7 @@ pub fn discard_lines(
         .collect();
     set_staged(repo, file, &remaining)?;
 
-    if let Some(text) = revert_text {
-        let diff = Diff::from_buffer(text.as_bytes())?;
+    if let Some(diff) = revert {
         repo.apply(&diff, ApplyLocation::WorkDir, None)?;
     }
     Ok(())
@@ -605,6 +634,7 @@ mod tests {
     use crate::git::diff::diff_staged;
     use crate::git::status::get_status;
     use crate::git::test_support::{commit_file, init_repo, write_file};
+    use std::path::Path;
 
     fn sel(hunk: usize, lines: &[usize]) -> LineSelection {
         LineSelection {
@@ -695,6 +725,37 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn a_patch_that_doesnt_apply_leaves_the_staged_lines_alone() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "a\nb\nc\n", "init");
+        write_file(repo.workdir().unwrap(), "f.txt", "a\nB\nc\nD\n");
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let del_b = ordinal(&fd, 0, |l| l.content.trim_end() == "b");
+        let add_b = ordinal(&fd, 0, |l| {
+            l.content.trim_end() == "B" && l.kind == DiffLineKind::Addition
+        });
+        set_staged(&repo, "f.txt", &[sel(0, &[del_b, add_b])]).unwrap();
+        let before = repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("f.txt"), 0)
+            .unwrap()
+            .id;
+
+        // A patch whose context isn't in HEAD's f.txt.
+        let bad = "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n x\n-y\n+z\n";
+        assert!(staged_entry(&repo, "f.txt", bad).is_err());
+        let after = repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("f.txt"), 0)
+            .unwrap()
+            .id;
+        assert_eq!(before, after, "the staged B is still staged");
     }
 
     #[test]
