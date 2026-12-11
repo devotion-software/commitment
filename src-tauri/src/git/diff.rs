@@ -166,18 +166,7 @@ pub fn read_image(
         }
     }
     let file = file.ok_or_else(|| CommitmentError::InvalidPath("no such image".into()))?;
-    let rel = std::path::Path::new(file);
-    // Only a plain path inside the working tree: no absolute paths or `..`.
-    if !rel
-        .components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err(CommitmentError::InvalidPath(file.to_string()));
-    }
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
-    let full = workdir.join(rel);
+    let full = crate::git::workdir_file(repo, file)?;
     if std::fs::metadata(&full)?.len() > IMAGE_MAX_BYTES as u64 {
         return Err(CommitmentError::InvalidPath(
             "image is too large to show".into(),

@@ -134,6 +134,7 @@ pub fn unstage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentE
 /// unstaged edits are restored from the index (`git restore <file>`), so staged
 /// content is preserved; purely-untracked files are deleted from disk.
 pub fn discard_changes(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    let full = crate::git::workdir_file(repo, rel_path)?;
     let path = Path::new(rel_path);
     // A purely untracked file (in the working tree but not the index) is deleted.
     let untracked = repo
@@ -142,11 +143,8 @@ pub fn discard_changes(repo: &Repository, rel_path: &str) -> Result<(), Commitme
         .unwrap_or(false);
 
     if untracked {
-        if let Some(workdir) = repo.workdir() {
-            let full = workdir.join(rel_path);
-            if full.exists() {
-                std::fs::remove_file(full).map_err(CommitmentError::Io)?;
-            }
+        if full.exists() {
+            std::fs::remove_file(full).map_err(CommitmentError::Io)?;
         }
         return Ok(());
     }

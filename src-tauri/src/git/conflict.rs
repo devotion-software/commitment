@@ -73,10 +73,7 @@ pub fn operation_state(repo: &Repository) -> Result<OperationState, CommitmentEr
 /// / non-UTF-8 file is returned as `unparseable` (so the UI offers the external
 /// editor) rather than propagating a hard error across the IPC boundary.
 pub fn get_conflict(repo: &Repository, rel_path: &str) -> Result<ConflictFile, CommitmentError> {
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
-    let full = workdir.join(rel_path);
+    let full = crate::git::workdir_file(repo, rel_path)?;
     let bytes = std::fs::read(&full).map_err(CommitmentError::Io)?;
     let binary = bytes.contains(&0) || is_binary_in_index(repo, rel_path);
     match String::from_utf8(bytes) {
@@ -201,10 +198,7 @@ pub fn resolve_file(
     rel_path: &str,
     resolved: &str,
 ) -> Result<(), CommitmentError> {
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
-    let full = workdir.join(rel_path);
+    let full = crate::git::workdir_file(repo, rel_path)?;
     std::fs::write(&full, resolved).map_err(CommitmentError::Io)?;
 
     let mut index = repo.index()?;
@@ -218,6 +212,7 @@ pub fn resolve_file(
 /// Mark a conflicted file resolved using its current working-tree content
 /// verbatim (e.g. after the user edited it in an external editor).
 pub fn mark_resolved(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    crate::git::workdir_file(repo, rel_path)?;
     let mut index = repo.index()?;
     let _ = index.remove_path(Path::new(rel_path));
     index.add_path(Path::new(rel_path))?;
@@ -235,10 +230,7 @@ pub fn take_side(repo: &Repository, rel_path: &str, side: &str) -> Result<(), Co
         "theirs" => 3,
         _ => return Err(CommitmentError::InvalidPath(format!("unknown side {side}"))),
     };
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
-    let full = workdir.join(rel_path);
+    let full = crate::git::workdir_file(repo, rel_path)?;
     let mut index = repo.index()?;
     let entry = index.get_path(Path::new(rel_path), stage);
     match entry {
@@ -649,6 +641,32 @@ mod tests {
 
         mark_resolved(&repo, "f.txt").unwrap();
         assert!(!repo.index().unwrap().has_conflicts());
+    }
+
+    #[test]
+    fn paths_outside_the_working_tree_are_refused() {
+        let (dir, repo) = conflicted_repo();
+        let outside = dir.path().parent().unwrap().join("victim.txt");
+        std::fs::write(&outside, "keep me").unwrap();
+        let abs = outside.to_string_lossy().into_owned();
+        for bad in [
+            "../victim.txt",
+            abs.as_str(),
+            "",
+            "./f.txt",
+            "a/../../victim.txt",
+        ] {
+            assert!(take_side(&repo, bad, "ours").is_err(), "{bad}");
+            assert!(resolve_file(&repo, bad, "x").is_err(), "{bad}");
+            assert!(get_conflict(&repo, bad).is_err(), "{bad}");
+            assert!(mark_resolved(&repo, bad).is_err(), "{bad}");
+            assert!(
+                crate::git::stage::discard_changes(&repo, bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep me");
+        std::fs::remove_file(outside).unwrap();
     }
 
     #[test]

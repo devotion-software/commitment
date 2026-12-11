@@ -302,6 +302,25 @@ fn reload_index(repo: &Repository) {
     }
 }
 
+/// The working-tree file at repo-relative `rel`, refusing anything that could
+/// point outside the working tree: an absolute path, `..`, `.` or a drive
+/// prefix. Every command that writes or deletes a file by a path it was
+/// given goes through this.
+pub(crate) fn workdir_file(repo: &Repository, rel: &str) -> Result<PathBuf, CommitmentError> {
+    let path = Path::new(rel);
+    if rel.is_empty()
+        || !path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(CommitmentError::InvalidPath(rel.to_string()));
+    }
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
+    Ok(workdir.join(path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
