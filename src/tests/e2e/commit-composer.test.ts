@@ -71,7 +71,12 @@ describe('CommitComposer', () => {
     expect(document.activeElement).toBe(desc);
     await fireEvent.input(desc, { target: { value: 'Collect it in one step.' } });
     await fireEvent.keyDown(desc, { key: 'Enter', metaKey: true });
-    expect(commit).toHaveBeenCalledWith('Add address step\n\nCollect it in one step.', false, null);
+    expect(commit).toHaveBeenCalledWith(
+      'Add address step\n\nCollect it in one step.',
+      false,
+      null,
+      true,
+    );
     await tick();
     expect(onBackToFiles).toHaveBeenCalled();
   });
@@ -86,7 +91,7 @@ describe('CommitComposer', () => {
     repo.commitRequest = { mode: 'staged', n: 2 };
     await tick();
     await tick();
-    expect(commit).toHaveBeenCalledWith('Fix the cart', false, null);
+    expect(commit).toHaveBeenCalledWith('Fix the cart', false, null, true);
   });
 
   it('Tab out of the message goes on to the next panel; ⇧Tab from the summary back to the files', async () => {
@@ -115,6 +120,29 @@ describe('CommitComposer', () => {
     const counter = screen.getByText('80 / 72');
     expect(counter).toHaveClass('over');
     expect(screen.getByRole('button', { name: /Commit 2 files/ })).toBeEnabled();
+  });
+
+  it('shows what a failing hook printed, and can commit skipping hooks', async () => {
+    const { repo, commit, summary } = setup();
+    await fireEvent.input(summary, { target: { value: 'Add address step' } });
+    repo.hookFailure = {
+      hook: 'pre-commit',
+      message: 'The pre-commit hook stopped it.',
+      output: 'src/a.ts\n  3:1  error  no-unused-vars',
+    };
+    await tick();
+    const box = screen.getByRole('alert');
+    expect(box).toHaveTextContent('The pre-commit hook stopped it. Nothing was committed.');
+    expect(within(box).getByLabelText('What the pre-commit hook printed')).toHaveTextContent(
+      'no-unused-vars',
+    );
+    commit.mockResolvedValueOnce(false);
+    await fireEvent.click(within(box).getByRole('button', { name: 'Try again' }));
+    expect(commit).toHaveBeenCalledWith('Add address step', false, null, true);
+    await fireEvent.click(
+      within(box).getByRole('button', { name: /Commit anyway, skipping hooks/ }),
+    );
+    expect(commit).toHaveBeenLastCalledWith('Add address step', true, null, false);
   });
 
   it('shows the git-config identity when no account is chosen', () => {

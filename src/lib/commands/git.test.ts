@@ -36,6 +36,7 @@ describe('git command wrappers', () => {
       message: 'hello',
       authorName: null,
       authorEmail: null,
+      verify: true,
     });
   });
 

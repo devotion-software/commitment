@@ -76,7 +76,10 @@ const PR_FRESH_MS = 30_000;
 
 function errorMessage(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) {
-    return String((e as AppError).message);
+    const err = e as AppError;
+    // A hook's refusal means little without what it printed (pre-push).
+    if (err.code === 'HOOK_FAILED' && err.detail) return `${err.message}\n${err.detail}`;
+    return String(err.message);
   }
   return String(e);
 }
@@ -170,6 +173,8 @@ export class RepoStore {
 
   // Pre-commit secret findings awaiting user confirmation.
   secretFindings = $state<SecretFinding[]>([]);
+  /** A git hook that stopped the last commit, and what it printed. */
+  hookFailure = $state<{ hook: string; message: string; output: string } | null>(null);
 
   // Id of the linked account chosen to author commits in this repo; null uses
   // the repo's git-config `user.name`/`user.email`.
@@ -979,6 +984,7 @@ export class RepoStore {
     message: string,
     force = false,
     author: git.CommitAuthor | null = null,
+    verify = true,
   ): Promise<boolean> {
     if (!force) {
       try {
@@ -993,10 +999,24 @@ export class RepoStore {
       }
     }
     this.secretFindings = [];
+    this.hookFailure = null;
     this.resetSections();
-    await this.mutate(async () => {
-      await git.createCommit(this.path, message, author);
-    });
+    try {
+      await this.mutate(async () => {
+        await git.createCommit(this.path, message, author, verify);
+      });
+    } catch (e) {
+      const err = e as AppError | null;
+      if (err?.code !== 'HOOK_FAILED') throw e;
+      // Shown in the commit box with its output, not as an error banner.
+      this.error = null;
+      this.hookFailure = {
+        hook: err.message.match(/The (\S+) hook/)?.[1] ?? 'commit',
+        message: err.message,
+        output: err.detail ?? '',
+      };
+      return false;
+    }
     return true;
   }
 

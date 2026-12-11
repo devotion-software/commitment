@@ -150,6 +150,10 @@
     color: var(--color-text-primary);
     line-height: var(--line-height-normal);
     word-break: break-word;
+    /* Multi-line messages (a hook's output) keep their lines. */
+    white-space: pre-line;
+    max-height: 40vh;
+    overflow-y: auto;
   }
 
   .toast-action {

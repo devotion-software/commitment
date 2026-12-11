@@ -131,6 +131,48 @@ pub fn create_commit(
     Ok(commit_info(&commit))
 }
 
+/// Commit as `git commit -m` does, hooks included: pre-commit (which may
+/// restage files, as lint-staged does), prepare-commit-msg and commit-msg
+/// (which may rewrite the message), then post-commit. `verify: false` skips
+/// pre-commit and commit-msg, like `--no-verify`.
+pub fn commit_with_hooks(
+    repo: &Repository,
+    message: &str,
+    identity: Option<&Identity>,
+    verify: bool,
+) -> Result<CommitInfo, CommitmentError> {
+    use super::hooks;
+    if message.trim().is_empty() {
+        return Err(CommitmentError::InvalidPath(
+            "commit message must not be empty".into(),
+        ));
+    }
+    // Hooks run as git, so they commit as whoever the commit will be by.
+    if verify {
+        hooks::run(repo, "pre-commit", &[], None)?;
+        // Pick up anything the hook staged.
+        repo.index()?.read(false)?;
+    }
+    let msg_file = repo.path().join("COMMIT_EDITMSG");
+    std::fs::write(&msg_file, message)?;
+    let file = msg_file.to_string_lossy().into_owned();
+    hooks::run(repo, "prepare-commit-msg", &[&file, "message"], None)?;
+    if verify {
+        hooks::run(repo, "commit-msg", &[&file], None)?;
+    }
+    let message = std::fs::read_to_string(&msg_file)?;
+    let message = message.trim_end();
+    if message.trim().is_empty() {
+        return Err(CommitmentError::Refused(
+            "A hook left the commit message empty, so nothing was committed.".into(),
+        ));
+    }
+    let info = create_commit(repo, message, identity)?;
+    // Too late to stop the commit: like git, ignore how it ends.
+    let _ = hooks::run(repo, "post-commit", &[], None);
+    Ok(info)
+}
+
 /// Amend HEAD with the current index tree and (optionally) a new message.
 pub fn amend_commit(
     repo: &Repository,
@@ -199,6 +241,62 @@ mod tests {
     use crate::git::stage::stage_file;
     use crate::git::status::get_status;
     use crate::git::test_support::{init_repo, write_file};
+
+    fn stage(repo: &Repository, file: &str, text: &str) {
+        std::fs::write(repo.workdir().unwrap().join(file), text).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(file)).unwrap();
+        index.write().unwrap();
+    }
+
+    #[test]
+    fn hooks_can_stop_restage_and_reword_a_commit() {
+        use crate::git::hooks::install;
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        stage(&repo, "a.txt", "1");
+
+        install(&repo, "pre-commit", "echo 'eslint: 1 error'; exit 1");
+        let err = commit_with_hooks(&repo, "add a", None, true).unwrap_err();
+        assert!(
+            matches!(err, CommitmentError::HookFailed { ref output, .. } if output == "eslint: 1 error")
+        );
+        assert!(repo.head().is_err(), "nothing committed");
+
+        // --no-verify skips it; prepare-commit-msg still runs.
+        install(
+            &repo,
+            "prepare-commit-msg",
+            "echo '[ABC-1] '$(cat \"$1\") > \"$1\"",
+        );
+        let info = commit_with_hooks(&repo, "add a", None, false).unwrap();
+        assert_eq!(
+            repo.find_commit(git2::Oid::from_str(&info.oid).unwrap())
+                .unwrap()
+                .message(),
+            Some("[ABC-1] add a")
+        );
+
+        // pre-commit restages (as lint-staged does); commit-msg rewrites.
+        install(&repo, "pre-commit", "echo fixed > b.txt && git add b.txt");
+        std::fs::remove_file(repo.path().join("hooks/prepare-commit-msg")).unwrap();
+        install(&repo, "commit-msg", "echo 'add b (checked)' > \"$1\"");
+        install(&repo, "post-commit", "touch post-commit-ran");
+        stage(&repo, "b.txt", "broken");
+        let info = commit_with_hooks(&repo, "add b", None, true).unwrap();
+        let commit = repo
+            .find_commit(git2::Oid::from_str(&info.oid).unwrap())
+            .unwrap();
+        assert_eq!(commit.message(), Some("add b (checked)"));
+        let blob = commit
+            .tree()
+            .unwrap()
+            .get_path(std::path::Path::new("b.txt"))
+            .unwrap()
+            .id();
+        assert_eq!(repo.find_blob(blob).unwrap().content(), b"fixed\n");
+        assert!(repo.workdir().unwrap().join("post-commit-ran").exists());
+    }
 
     #[test]
     fn set_git_identity_saves_name_and_email_for_this_repo() {

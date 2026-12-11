@@ -308,6 +308,27 @@ pub fn fetch(
     Ok(())
 }
 
+/// What git gives pre-push on stdin: one line per ref,
+/// `<local ref> <local sha> <remote ref> <remote sha>`.
+fn pre_push_input(updates: &[git2::PushUpdate<'_>]) -> String {
+    updates
+        .iter()
+        .map(|u| {
+            let local = if u.dst().is_zero() {
+                "(delete)"
+            } else {
+                u.src_refname().unwrap_or("HEAD")
+            };
+            format!(
+                "{local} {} {} {}\n",
+                u.dst(),
+                u.dst_refname().unwrap_or_default(),
+                u.src()
+            )
+        })
+        .collect()
+}
+
 /// How far a clone has got: objects received of the total, and bytes.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -440,17 +461,39 @@ fn push_refspec(
     let mut remote = repo.find_remote(remote_name)?;
     let mut cb = callbacks(creds);
     let stale = std::rc::Rc::new(std::cell::Cell::new(false));
-    if let Some(lease) = lease {
+    // pre-push runs where git runs it: once the remote's refs are known.
+    let hook = super::hooks::hook_path(repo, "pre-push");
+    let hook_failed = std::rc::Rc::new(std::cell::RefCell::new(None::<CommitmentError>));
+    if lease.is_some() || hook.is_some() {
         let stale = stale.clone();
+        let hook_failed = hook_failed.clone();
+        let cwd = super::hooks::repo_cwd(repo);
+        let name = remote_name.to_string();
+        let url = remote.url().unwrap_or(remote_name).to_string();
         cb.push_negotiation(move |updates| {
-            let moved = updates.iter().any(|u| {
-                u.dst_refname() == Some(lease.ref_name.as_str()) && u.src() != lease.expected
-            });
-            if moved {
-                stale.set(true);
-                return Err(git2::Error::from_str(
-                    "the remote branch moved since the last fetch",
-                ));
+            if let Some(lease) = &lease {
+                let moved = updates.iter().any(|u| {
+                    u.dst_refname() == Some(lease.ref_name.as_str()) && u.src() != lease.expected
+                });
+                if moved {
+                    stale.set(true);
+                    return Err(git2::Error::from_str(
+                        "the remote branch moved since the last fetch",
+                    ));
+                }
+            }
+            if let Some(hook) = &hook {
+                let input = pre_push_input(updates);
+                if let Err(e) = super::hooks::run_at(
+                    hook,
+                    cwd.clone(),
+                    "pre-push",
+                    &[&name, &url],
+                    Some(&input),
+                ) {
+                    *hook_failed.borrow_mut() = Some(e);
+                    return Err(git2::Error::from_str("the pre-push hook stopped the push"));
+                }
             }
             Ok(())
         });
@@ -467,6 +510,9 @@ fn push_refspec(
     opts.remote_callbacks(cb);
     let pushed = remote.push(&[refspec], Some(&mut opts));
     drop(opts);
+    if let Some(e) = hook_failed.borrow_mut().take() {
+        return Err(e);
+    }
     if stale.get() {
         let branch = refspec
             .rsplit(':')
@@ -1050,6 +1096,41 @@ mod tests {
             format!("origin/{}", s.main)
         );
         assert_eq!(read(&s.clone, "a.txt"), "one\n");
+    }
+
+    #[test]
+    fn pre_push_sees_the_refs_and_can_stop_the_push() {
+        let s = server();
+        let before = s
+            .bare
+            .refname_to_id(&format!("refs/heads/{}", s.main))
+            .unwrap();
+        commit_file(&s.seed, "b.txt", "two\n", "second");
+        let log = s.seed.path().join("pre-push.log");
+        crate::git::hooks::install(
+            &s.seed,
+            "pre-push",
+            &format!(
+                "echo \"$1\" >> '{0}'\ncat >> '{0}'\necho 'tests failed'\nexit 1",
+                log.display()
+            ),
+        );
+        match push(&s.seed, "origin", None, false).unwrap_err() {
+            CommitmentError::HookFailed { hook, output } => {
+                assert_eq!(hook, "pre-push");
+                assert_eq!(output, "tests failed");
+            }
+            e => panic!("{e}"),
+        }
+        let new = s.seed.head().unwrap().target().unwrap();
+        let seen = std::fs::read_to_string(&log).unwrap();
+        let r = format!("refs/heads/{}", s.main);
+        assert_eq!(seen, format!("origin\n{r} {new} {r} {before}\n"));
+        assert_eq!(s.bare.refname_to_id(&r).unwrap(), before, "nothing pushed");
+
+        crate::git::hooks::install(&s.seed, "pre-push", "exit 0");
+        push(&s.seed, "origin", None, false).unwrap();
+        assert_eq!(s.bare.refname_to_id(&r).unwrap(), new);
     }
 
     #[test]

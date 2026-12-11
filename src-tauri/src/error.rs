@@ -78,6 +78,10 @@ pub enum CommitmentError {
     /// `user.email` unset, and no linked account chosen).
     #[error("Git doesn't know who you are yet")]
     IdentityRequired,
+
+    /// A git hook said no; `output` is what it printed.
+    #[error("The {hook} hook stopped it")]
+    HookFailed { hook: String, output: String },
 }
 
 impl From<CommitmentError> for AppError {
@@ -116,6 +120,11 @@ impl From<CommitmentError> for AppError {
                 AppError::new("SERIALISATION_ERROR", e.to_string())
             }
             CommitmentError::Refused(ref msg) => AppError::new("REFUSED", msg.clone()),
+            CommitmentError::HookFailed {
+                ref hook,
+                ref output,
+            } => AppError::new("HOOK_FAILED", format!("The {hook} hook stopped it."))
+                .with_detail(output.clone()),
             CommitmentError::IdentityRequired => AppError::new(
                 "IDENTITY_REQUIRED",
                 "Git doesn't know who you are yet. Set your name and email, or commit as a \

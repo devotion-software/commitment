@@ -152,12 +152,14 @@ export function createCommit(
   path: string,
   message: string,
   author: CommitAuthor | null = null,
+  verify = true,
 ): Promise<CommitInfo> {
   return invoke<CommitInfo>('create_commit', {
     path,
     message,
     authorName: author?.name ?? null,
     authorEmail: author?.email ?? null,
+    verify,
   });
 }
 

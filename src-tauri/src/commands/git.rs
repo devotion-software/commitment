@@ -357,18 +357,22 @@ pub fn contributors(
     Ok(registry.with_repo(&path, |repo| commit::contributors(repo, 2000))?)
 }
 
-#[tauri::command(async)]
-pub fn create_commit(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn create_commit(
+    registry: State<'_, RepoRegistry>,
     path: String,
     message: String,
     author_name: Option<String>,
     author_email: Option<String>,
+    verify: Option<bool>,
 ) -> AppResult<crate::git::dto::CommitInfo> {
-    let identity = identity_of(author_name.as_deref(), author_email.as_deref());
-    Ok(registry.with_repo(&path, |repo| {
-        commit::create_commit(repo, &message, identity.as_ref())
-    })?)
+    // Off the lock: hooks (lint-staged, test runs) can take a while.
+    Ok(registry
+        .detached(&path, move |repo| {
+            let identity = identity_of(author_name.as_deref(), author_email.as_deref());
+            commit::commit_with_hooks(repo, &message, identity.as_ref(), verify.unwrap_or(true))
+        })
+        .await?)
 }
 
 #[tauri::command(async)]

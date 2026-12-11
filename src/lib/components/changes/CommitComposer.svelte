@@ -89,9 +89,9 @@
 
   const staged = $derived(repo.status?.staged ?? []);
 
-  async function doCommit(force = false) {
+  async function doCommit(force = false, verify = true) {
     if (!canCommit && !force) return;
-    const committed = await repo.commit(message, force, author);
+    const committed = await repo.commit(message, force, author, verify);
     if (committed) {
       summary = '';
       description = '';
@@ -450,6 +450,32 @@
       {/if}
     </div>
   {/if}
+  {#if repo.hookFailure}
+    {@const failure = repo.hookFailure}
+    <div class="warn hook" role="alert" transition:reveal>
+      <div class="warn-head">
+        <strong>{failure.message} Nothing was committed.</strong>
+        <button class="link" onclick={() => (repo.hookFailure = null)}>Dismiss</button>
+      </div>
+      {#if failure.output}
+        <pre
+          class="hook-output"
+          aria-label="What the {failure.hook} hook printed">{failure.output}</pre>
+      {/if}
+      <div class="warn-actions">
+        <button class="small-btn" disabled={repo.busy || !canCommit} onclick={() => doCommit()}
+          >Try again</button
+        >
+        <button
+          class="small-btn danger"
+          disabled={repo.busy}
+          title="Commit without running the pre-commit and commit-msg hooks (--no-verify)"
+          onclick={() => doCommit(true, false)}>Commit anyway, skipping hooks</button
+        >
+      </div>
+    </div>
+  {/if}
+
   {#if sortedFindings.length > 0}
     <div class="warn secrets" role="alert" transition:reveal>
       <div class="warn-head">
@@ -781,6 +807,20 @@
     background: var(--color-warning-subtle);
     color: var(--color-warning-text);
     font-size: var(--font-size-sm);
+  }
+  .hook-output {
+    margin: 6px 0;
+    padding: 6px 8px;
+    max-height: 160px;
+    overflow: auto;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-secondary);
+    color: var(--color-text);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
   }
   .warn-head {
     display: flex;

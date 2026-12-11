@@ -431,7 +431,7 @@ describe('RepoStore', () => {
     const committed = await store.commit('a message');
     expect(committed).toBe(true);
     expect(mockedSecrets.scanStagedSecrets).toHaveBeenCalledWith('/repo');
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'a message', null);
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'a message', null, true);
   });
 
   it('commit is held when secrets are found', async () => {
@@ -453,14 +453,34 @@ describe('RepoStore', () => {
     const committed = await store.commit('msg', true);
     expect(committed).toBe(true);
     expect(mockedSecrets.scanStagedSecrets).not.toHaveBeenCalled();
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'msg', null);
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'msg', null, true);
   });
 
   it('commit forwards a chosen author identity', async () => {
     const store = new RepoStore('/repo');
     const author = { name: 'Work Me', email: 'work@example.com' };
     await store.commit('as work', false, author);
-    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'as work', author);
+    expect(mocked.createCommit).toHaveBeenCalledWith('/repo', 'as work', author, true);
+  });
+
+  it('a hook that stops the commit is kept for the commit box, not shown as an error', async () => {
+    mocked.createCommit.mockRejectedValueOnce({
+      code: 'HOOK_FAILED',
+      message: 'The pre-commit hook stopped it.',
+      detail: 'eslint: 1 error',
+    });
+    const store = new RepoStore('/repo');
+    const committed = await store.commit('msg');
+    expect(committed).toBe(false);
+    expect(store.error).toBeNull();
+    expect(store.hookFailure).toEqual({
+      hook: 'pre-commit',
+      message: 'The pre-commit hook stopped it.',
+      output: 'eslint: 1 error',
+    });
+    await store.commit('msg', true, null, false);
+    expect(mocked.createCommit).toHaveBeenLastCalledWith('/repo', 'msg', null, false);
+    expect(store.hookFailure).toBeNull();
   });
 
   it('a scan failure does not block the commit', async () => {
