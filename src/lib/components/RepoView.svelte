@@ -25,6 +25,7 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import NoForge from './NoForge.svelte';
 
   let {
     tab,
@@ -147,7 +148,7 @@
         {#if repo.hasForge}
           <ChecksView {repo} {onManageAccounts} />
         {:else}
-          <p class="empty-view">No checks here: this repository has no GitHub or GitLab remote.</p>
+          <NoForge {repo} what="checks" hosts="GitHub or GitLab" />
         {/if}
       </div>
     {:else if repo.view === 'prs'}
@@ -155,9 +156,7 @@
         {#if repo.hasForge}
           <PullRequestsView {repo} {onManageAccounts} />
         {:else}
-          <p class="empty-view">
-            No pull requests here: this repository has no GitHub, GitLab or Bitbucket remote.
-          </p>
+          <NoForge {repo} what="pull requests" hosts="GitHub, GitLab or Bitbucket" />
         {/if}
       </div>
     {/if}
@@ -182,12 +181,6 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-  }
-
-  .empty-view {
-    padding: var(--spacing-4);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-faint);
   }
 
   .center {
