@@ -148,7 +148,22 @@ pub fn checkout_branch(repo: &Repository, name: &str) -> Result<(), CommitmentEr
             "A rebase is paused on conflicts. Continue or abort it first.".into(),
         ));
     }
+    // A merge, cherry-pick or revert under way would carry over onto the
+    // other branch (MERGE_HEAD and all).
+    if super::rebase::operation_in_progress(repo) {
+        return Err(CommitmentError::Refused(format!(
+            "A {} is under way. Finish or abort it before switching branch.",
+            operation_word(repo.state())
+        )));
+    }
     let branch = repo.find_branch(name, BranchType::Local)?;
+    // Checked out in another worktree: git won't move HEAD there, and doing
+    // the files first would leave them at the other branch's commit.
+    if let Some(dir) = checked_out_elsewhere(repo, name) {
+        return Err(CommitmentError::Refused(format!(
+            "{name} is checked out in another worktree ({dir}). Open it there, or switch that worktree to another branch first."
+        )));
+    }
     let reference = branch.get();
     let ref_name = reference
         .name()
@@ -162,6 +177,28 @@ pub fn checkout_branch(repo: &Repository, name: &str) -> Result<(), CommitmentEr
     repo.checkout_tree(tree.as_object(), Some(&mut checkout))?;
     repo.set_head(&ref_name)?;
     Ok(())
+}
+
+/// Where `branch` is checked out, when that's another worktree than `repo`'s.
+pub(crate) fn checked_out_elsewhere(repo: &Repository, branch: &str) -> Option<String> {
+    let here = repo.workdir().and_then(|d| std::fs::canonicalize(d).ok());
+    let dir = super::branch_stats::checkout_paths(repo).remove(branch)?;
+    let there = std::fs::canonicalize(&dir).ok();
+    (there.is_none() || there != here).then_some(dir)
+}
+
+/// A plain word for an operation under way.
+pub(crate) fn operation_word(state: git2::RepositoryState) -> &'static str {
+    use git2::RepositoryState as S;
+    match state {
+        S::Merge => "merge",
+        S::Revert | S::RevertSequence => "revert",
+        S::CherryPick | S::CherryPickSequence => "copy to branch (cherry-pick)",
+        S::Bisect => "bisect",
+        S::Rebase | S::RebaseInteractive | S::RebaseMerge => "rebase",
+        S::ApplyMailbox | S::ApplyMailboxOrRebase => "patch apply",
+        S::Clean => "rebase",
+    }
 }
 
 /// Delete a local branch. Errors if it is the current HEAD.
@@ -193,6 +230,37 @@ mod tests {
     use super::*;
     use crate::git::status::current_branch;
     use crate::git::test_support::{commit_file, init_repo};
+
+    #[test]
+    fn switching_refuses_a_merge_under_way_and_another_worktrees_branch() {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "a\n", "init");
+        create_branch(&repo, "side", None).unwrap();
+        create_branch(&repo, "wt-branch", None).unwrap();
+
+        // Checked out in a linked worktree.
+        let wt_dir = tmp.path().join("linked");
+        let wt_ref = repo.find_reference("refs/heads/wt-branch").unwrap();
+        let mut opts = git2::WorktreeAddOptions::new();
+        opts.reference(Some(&wt_ref));
+        repo.worktree("linked", &wt_dir, Some(&opts)).unwrap();
+        let err = checkout_branch(&repo, "wt-branch").unwrap_err().to_string();
+        assert!(err.contains("another worktree"), "{err}");
+        assert_ne!(current(&repo), "wt-branch");
+
+        // A merge under way.
+        let head = repo.head().unwrap().target().unwrap();
+        std::fs::write(repo.path().join("MERGE_HEAD"), format!("{head}\n")).unwrap();
+        let err = checkout_branch(&repo, "side").unwrap_err().to_string();
+        assert!(err.contains("merge is under way"), "{err}");
+        std::fs::remove_file(repo.path().join("MERGE_HEAD")).unwrap();
+        checkout_branch(&repo, "side").unwrap();
+    }
+
+    fn current(repo: &Repository) -> String {
+        repo.head().unwrap().shorthand().unwrap().to_string()
+    }
 
     /// What `git pack-refs --all` does: every branch into `packed-refs`, then
     /// the loose files removed.

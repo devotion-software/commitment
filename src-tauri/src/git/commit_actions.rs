@@ -162,6 +162,12 @@ pub fn cherry_pick_onto(
         return cherrypick::cherry_pick(repo, oid_str);
     }
 
+    // Its own worktree's files would be left behind by the branch moving.
+    if let Some(dir) = super::branch::checked_out_elsewhere(repo, branch) {
+        return Err(CommitmentError::Refused(format!(
+            "{branch} is checked out in another worktree ({dir}). Copy it there instead."
+        )));
+    }
     let commit = repo.find_commit(Oid::from_str(oid_str)?)?;
     let target = repo.find_branch(branch, git2::BranchType::Local)?;
     let onto = target.get().peel_to_commit()?;
