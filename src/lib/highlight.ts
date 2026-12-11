@@ -244,7 +244,12 @@ export function highlightBlock(lines: string[], language: string | null): string
   // A diff redraws after every staging click with mostly the same hunks.
   const key = language + '\0' + lines.join('\n');
   const hit = blockCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    // Most recently used goes last, so it's the last to be dropped.
+    blockCache.delete(key);
+    blockCache.set(key, hit);
+    return hit;
+  }
   let html: string;
   try {
     html = hljs.highlight(lines.join('\n'), { language, ignoreIllegals: true }).value;

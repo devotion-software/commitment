@@ -4,7 +4,8 @@
  * every line.
  */
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, fireEvent } from '@testing-library/svelte';
+import { highlightBlock } from '$lib/highlight';
 import type { DiffLine, FileDiff } from '$lib/types';
 import DiffViewer from '$lib/components/DiffViewer.svelte';
 
@@ -53,5 +54,45 @@ describe('Diff viewer code', () => {
     });
     expect(container.querySelector('.diff-viewer')).toHaveClass('whole-file');
     expect(screen.getByText('New file')).toBeInTheDocument();
+  });
+
+  it('draws a huge diff 2,000 lines at a time, with Show more and Show all', async () => {
+    const lines = Array.from({ length: 5000 }, (_, i) => add(i + 1, `line ${i}`));
+    const big: FileDiff = {
+      ...diff('modified'),
+      path: 'data.txt',
+      hunks: [
+        {
+          header: '@@ -0,0 +1,3000 @@',
+          oldStart: 0,
+          oldLines: 0,
+          newStart: 1,
+          newLines: 3000,
+          lines: lines.slice(0, 3000),
+        },
+        {
+          header: '@@ -9,0 +9,2000 @@',
+          oldStart: 9,
+          oldLines: 0,
+          newStart: 9,
+          newLines: 2000,
+          lines: lines.slice(3000),
+        },
+      ],
+    };
+    const { container } = render(DiffViewer, { props: { diff: big } });
+    const rows = () => container.querySelectorAll('.hunks tr.line-row').length;
+    expect(rows()).toBe(2000);
+    // The second hunk isn't drawn at all yet.
+    expect(container.querySelectorAll('.hunk')).toHaveLength(1);
+    expect(screen.getByText('3,000 more lines not shown yet.')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(rows()).toBe(5000);
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
+  });
+
+  it('keeps recently used highlighting', () => {
+    const a = highlightBlock(['const a = 1;'], 'javascript');
+    expect(highlightBlock(['const a = 1;'], 'javascript')).toBe(a);
   });
 });
