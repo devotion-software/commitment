@@ -12,6 +12,13 @@
   The main button shows ↵ and the cancel button (marked `data-modal-cancel`,
   else the one saying Cancel / Close / Not now) esc, unless it shows a key of
   its own.
+
+  A dialog whose main button is a danger one (Delete, Discard, Force push) is
+  the exception, as on a Mac: focus starts on Cancel, plain Return doesn't
+  confirm (it presses the focused button, so Cancel) and ⌘⏎ does — the main
+  button shows ⌘↵. Space on the danger button presses it too. A typed
+  confirmation (an autofocused field) is deliberate enough: Return there
+  confirms once it matches.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -59,12 +66,29 @@
     return null;
   }
 
+  const DANGER = '.btn--danger, button.danger, .btn.danger, [data-modal-danger]';
+  /** The main button destroys something: it takes ⌘⏎, and Cancel the focus. */
+  function isDanger(b: HTMLElement | null): boolean {
+    return !!b?.matches(DANGER);
+  }
+  /** The main button, enabled or not (to tell a danger dialog by it). */
+  function mainButton(): HTMLButtonElement | null {
+    for (const sel of CONFIRM) {
+      const b = Array.from(node?.querySelectorAll<HTMLButtonElement>(sel) ?? [])
+        .filter((x) => x instanceof HTMLButtonElement && visible(x))
+        .at(-1);
+      if (b) return b;
+    }
+    return null;
+  }
+
   onMount(() => {
     // After the dialog's content has rendered (and any autofocus has run).
     const id = requestAnimationFrame(() => {
       if (!node || node.contains(document.activeElement)) return;
       const target =
         node.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ??
+        (isDanger(mainButton()) ? cancelButton() : null) ??
         confirmButton() ??
         focusables()[0] ??
         node;
@@ -108,7 +132,7 @@
     if (!node) return;
     const want = new Map<HTMLElement, string>();
     const confirm = confirmButton();
-    if (confirm && !hasKey(confirm)) want.set(confirm, '↵');
+    if (confirm && !hasKey(confirm)) want.set(confirm, isDanger(confirm) ? '⌘↵' : '↵');
     const cancel = onbackdropclick ? cancelButton() : null;
     if (cancel && cancel !== confirm && !hasKey(cancel)) want.set(cancel, 'esc');
     for (const el of node.querySelectorAll<HTMLElement>('[data-modal-key]')) {
@@ -145,8 +169,22 @@
       e.preventDefault();
       onbackdropclick();
     } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
-      if (ownsEnter(target) && !(e.metaKey || e.ctrlKey)) return;
+      const command = e.metaKey || e.ctrlKey;
+      if (ownsEnter(target) && !command) return;
       const button = confirmButton();
+      if (isDanger(mainButton()) && !command) {
+        // Plain Return in a danger dialog: a typed confirmation confirms; a
+        // focused button other than the danger one (Cancel) presses itself;
+        // nothing else does anything.
+        const typed = target instanceof HTMLInputElement && target.type !== 'checkbox';
+        if (typed && button) {
+          e.preventDefault();
+          button.click();
+        } else if (!(target instanceof HTMLButtonElement) || isDanger(target)) {
+          e.preventDefault();
+        }
+        return;
+      }
       if (!button) return;
       e.preventDefault();
       button.click();

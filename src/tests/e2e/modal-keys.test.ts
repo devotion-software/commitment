@@ -37,8 +37,11 @@ function setup(props: Record<string, unknown> = {}) {
 
 describe('Modal keyboard', () => {
   it('moves focus to the main button; Enter confirms once and the page hears nothing', async () => {
-    const { onconfirm, oncancel, pageKeys, cleanup } = setup({ confirmText: 'Delete' });
-    const confirm = screen.getByRole('button', { name: 'Delete' });
+    const { onconfirm, oncancel, pageKeys, cleanup } = setup({
+      confirmText: 'Save',
+      danger: false,
+    });
+    const confirm = screen.getByRole('button', { name: 'Save' });
     await waitFor(() => expect(document.activeElement).toBe(confirm));
     // Enter on the dialog (not on a button, whose own click would fire).
     await fireEvent.keyDown(screen.getByText('Gone for good.'), { key: 'Enter' });
@@ -58,8 +61,8 @@ describe('Modal keyboard', () => {
   });
 
   it('Tab wraps around inside the dialog', async () => {
-    const { cleanup } = setup({ confirmText: 'Delete' });
-    const confirm = screen.getByRole('button', { name: 'Delete' });
+    const { cleanup } = setup({ confirmText: 'Save', danger: false });
+    const confirm = screen.getByRole('button', { name: 'Save' });
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     await waitFor(() => expect(document.activeElement).toBe(confirm));
     await fireEvent.keyDown(confirm, { key: 'Tab' });
@@ -81,7 +84,7 @@ describe('Modal keyboard', () => {
   });
 
   it('Enter presses the main button even with the focus on Cancel, as Return does on a Mac', async () => {
-    const { onconfirm, oncancel, cleanup } = setup({ confirmText: 'Delete' });
+    const { onconfirm, oncancel, cleanup } = setup({ confirmText: 'Save', danger: false });
     const cancel = screen.getByRole('button', { name: /Cancel/ });
     cancel.focus();
     const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
@@ -93,15 +96,51 @@ describe('Modal keyboard', () => {
   });
 
   it('shows ↵ on the main button and esc on the cancel button', async () => {
-    const { cleanup } = setup({ confirmText: 'Delete' });
+    const { cleanup } = setup({ confirmText: 'Save', danger: false });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Delete/ })).toHaveAttribute('data-modal-key', '↵'),
+      expect(screen.getByRole('button', { name: /Save/ })).toHaveAttribute('data-modal-key', '↵'),
     );
     expect(screen.getByRole('button', { name: /Cancel/ })).toHaveAttribute('data-modal-key', 'esc');
     cleanup();
   });
 
-  it('Enter in the delete-branch dialog deletes the branch (its main button is a danger one)', async () => {
+  it('a danger dialog starts on Cancel: plain Return never confirms, ⌘⏎ does', async () => {
+    const { onconfirm, oncancel, pageKeys, cleanup } = setup({ confirmText: 'Delete' });
+    const del = screen.getByRole('button', { name: /Delete/ });
+    const cancel = screen.getByRole('button', { name: /Cancel/ });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await waitFor(() => expect(del).toHaveAttribute('data-modal-key', '⌘↵'));
+    expect(cancel).toHaveAttribute('data-modal-key', 'esc');
+    // Return on the dialog's text, or on the Delete button itself: nothing.
+    await fireEvent.keyDown(screen.getByText('Gone for good.'), { key: 'Enter' });
+    del.focus();
+    const onDelete = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    del.dispatchEvent(onDelete);
+    expect(onDelete.defaultPrevented).toBe(true); // so the button's own click doesn't fire
+    expect(onconfirm).not.toHaveBeenCalled();
+    // Return on Cancel is left to Cancel (its own click cancels).
+    cancel.focus();
+    const onCancel = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    cancel.dispatchEvent(onCancel);
+    expect(onCancel.defaultPrevented).toBe(false);
+    expect(onconfirm).not.toHaveBeenCalled();
+    // ⌘⏎ confirms, from anywhere.
+    await fireEvent.keyDown(cancel, { key: 'Enter', metaKey: true });
+    expect(onconfirm).toHaveBeenCalledTimes(1);
+    expect(oncancel).not.toHaveBeenCalled();
+    expect(pageKeys).not.toHaveBeenCalled();
+    cleanup();
+  });
+
+  it('the delete-branch dialog is a danger one: Cancel first, ⌘⏎ deletes', async () => {
     const ondelete = vi.fn();
     const oncancel = vi.fn();
     render(DeleteBranchesDialog, {
@@ -113,14 +152,13 @@ describe('Modal keyboard', () => {
       },
     });
     const del = screen.getByRole('button', { name: /^Delete/ });
-    // Focus starts on Delete, not Cancel.
-    await waitFor(() => expect(document.activeElement).toBe(del));
-    // Return wherever the focus is, even on Cancel, deletes.
     const cancel = screen.getByRole('button', { name: /Cancel/ });
-    cancel.focus();
-    await fireEvent.keyDown(cancel, { key: 'Enter' });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await fireEvent.keyDown(del, { key: 'Enter' });
+    expect(ondelete).not.toHaveBeenCalled();
+    await fireEvent.keyDown(cancel, { key: 'Enter', metaKey: true });
     expect(ondelete).toHaveBeenCalledWith([{ local: 'feature/x', remote: undefined }]);
     expect(oncancel).not.toHaveBeenCalled();
-    expect(del.getAttribute('data-modal-key')).toBe('↵');
+    expect(del.getAttribute('data-modal-key')).toBe('⌘↵');
   });
 });
