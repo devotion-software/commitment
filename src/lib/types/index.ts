@@ -71,6 +71,10 @@ export interface RepoStatus {
   mergedInto?: string | null;
   /** With `mergedInto`: the local base branch to go back to. */
   baseBranch?: string | null;
+  /** Diverged because this branch was rewritten here (rebase, amend) after
+   *  it was pushed: a force push is what's wanted. False when someone else
+   *  pushed: then it's a pull. */
+  upstreamRewritten?: boolean;
 }
 
 /** A branch (local or remote-tracking). */

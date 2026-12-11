@@ -1274,6 +1274,16 @@
               )} {status?.branch} doesn't, usually because a rebase rewrote them. Force push to replace them with yours"
               onclick={() => repo.requestForcePush()}>↑ Force push {pushCount}</ActionButton
             >
+          {:else if repo.diverged}
+            <ActionButton
+              chord={kb.chordFor('pull')}
+              disabled={repo.busy}
+              title="Both sides changed: {status?.upstream} has {plural(
+                behind,
+                'commit',
+              )} {status?.branch} doesn't. Pull to combine them with yours, then push"
+              onclick={() => repo.pull(repo.syncRemote)}>↓ Pull {behind} first</ActionButton
+            >
           {:else if !mergedGone}
             <ActionButton
               chord={kb.chordFor('push')}

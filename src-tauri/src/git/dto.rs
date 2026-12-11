@@ -49,6 +49,11 @@ pub struct RepoStatus {
     pub merged_into: Option<String>,
     /// With `merged_into`: the local base branch to go back to.
     pub base_branch: Option<String>,
+    /// Ahead and behind, and the upstream's tip is one this branch used to
+    /// point at (it's in the branch's reflog): a rebase or amend here replaced
+    /// commits already pushed, so a force push is what's wanted. False when
+    /// someone else pushed: then it's a pull.
+    pub upstream_rewritten: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

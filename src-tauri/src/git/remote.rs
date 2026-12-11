@@ -1076,6 +1076,41 @@ mod tests {
     }
 
     #[test]
+    fn diverging_after_a_rewrite_reads_as_rewritten_but_a_teammates_push_doesnt() {
+        let status = |r: &Repository| crate::git::status::get_status(r).unwrap();
+
+        // A teammate pushed; we committed our own: both sides changed.
+        let s = server();
+        commit_file(&s.seed, "a.txt", "theirs\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        commit_file(&s.clone, "b.txt", "ours\n", "ours");
+        fetch(&s.clone, "origin", None).unwrap();
+        let st = status(&s.clone);
+        assert_eq!((st.ahead, st.behind), (1, 1));
+        assert!(!st.upstream_rewritten, "a pull, not a force push");
+
+        // We pushed, then amended that commit here.
+        let s = server();
+        commit_file(&s.clone, "b.txt", "first\n", "mine");
+        push(&s.clone, "origin", None, false).unwrap();
+        let parent = s
+            .clone
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .parent(0)
+            .unwrap();
+        s.clone
+            .reset(parent.as_object(), git2::ResetType::Soft, None)
+            .unwrap();
+        commit_file(&s.clone, "b.txt", "amended\n", "mine, amended");
+        let st = status(&s.clone);
+        assert_eq!((st.ahead, st.behind), (1, 1));
+        assert!(st.upstream_rewritten);
+    }
+
+    #[test]
     fn force_push_of_a_branch_we_never_fetched_is_refused() {
         let s = server();
         let tip = s.seed.head().unwrap().peel_to_commit().unwrap();

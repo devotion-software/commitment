@@ -31,7 +31,7 @@ const commit = (oid: string, summary: string) =>
     deletions: 1,
   }) as unknown as UnpushedCommit;
 
-const status = (ahead: number, behind: number) =>
+const status = (ahead: number, behind: number, upstreamRewritten = true) =>
   ({
     branch: 'feature/x',
     upstream: 'origin/feature/x',
@@ -41,11 +41,12 @@ const status = (ahead: number, behind: number) =>
     staged: [],
     unstaged: [],
     upstreamGone: false,
+    upstreamRewritten,
   }) as unknown as RepoStatus;
 
-function repoWith(ahead: number, behind: number) {
+function repoWith(ahead: number, behind: number, rewritten = true) {
   const repo = new RepoStore('/repo');
-  repo.status = status(ahead, behind);
+  repo.status = status(ahead, behind, rewritten);
   repo.remotes = [{ name: 'origin', url: 'git@github.com:acme/web.git' }];
   repo.unpushed = [commit('bbb2222', 'Second'), commit('aaa1111', 'First')];
   return repo;
@@ -71,6 +72,18 @@ describe('Force push', () => {
     // The page asks to confirm before anything is pushed.
     expect(repo.forcePushPending).toEqual({ branch: 'feature/x', remote: 'origin' });
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("isn't the main action when a teammate pushed: Pull is", async () => {
+    const repo = repoWith(2, 3, false);
+    const pull = vi.spyOn(repo, 'pull').mockResolvedValue({ kind: 'merged' } as never);
+    render(ChangesView, { props: { repo } });
+    expect(repo.needsForcePush).toBe(false);
+    const card = committedCard();
+    expect(within(card).queryByRole('button', { name: /Force push/ })).toBeNull();
+    expect(within(card).queryByRole('button', { name: /^↑ Push/ })).toBeNull();
+    await fireEvent.click(within(card).getByRole('button', { name: /Pull 3 first/ }));
+    expect(pull).toHaveBeenCalledWith('origin');
   });
 
   it('is not offered when a plain push will do', () => {

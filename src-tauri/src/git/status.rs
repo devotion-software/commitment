@@ -140,6 +140,7 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
     let (branch, detached) = current_branch(repo)?;
     let (upstream, ahead, behind) = upstream_divergence(repo)?;
     let gone = crate::git::branch_stats::gone_upstream(repo);
+    let upstream_rewritten = ahead > 0 && behind > 0 && upstream_rewritten(repo);
 
     Ok(RepoStatus {
         branch,
@@ -152,7 +153,34 @@ pub fn get_status(repo: &Repository) -> Result<RepoStatus, CommitmentError> {
         upstream_gone: gone.gone,
         merged_into: gone.merged_into,
         base_branch: gone.base,
+        upstream_rewritten,
     })
+}
+
+/// Whether the current branch's upstream tip is a commit the branch itself
+/// pointed at before (in `refs/heads/<branch>`'s reflog): the branch was
+/// pushed from here and then rewritten (rebase, amend, reset). Commits a
+/// teammate pushed were never the branch's own tip here, so they read false.
+fn upstream_rewritten(repo: &Repository) -> bool {
+    let Ok(head) = repo.head() else { return false };
+    let (Some(name), true) = (head.name(), head.is_branch()) else {
+        return false;
+    };
+    let Some(upstream_oid) = head
+        .shorthand()
+        .and_then(|b| repo.find_branch(b, git2::BranchType::Local).ok())
+        .and_then(|b| b.upstream().ok())
+        .and_then(|u| u.get().target())
+    else {
+        return false;
+    };
+    let Ok(log) = repo.reflog(name) else {
+        return false;
+    };
+    let was_tip = log
+        .iter()
+        .any(|e| e.id_new() == upstream_oid || e.id_old() == upstream_oid);
+    was_tip
 }
 
 /// Return the current branch shorthand and whether HEAD is detached.

@@ -1246,10 +1246,9 @@ export class RepoStore {
     return outcome;
   }
 
-  /** The current branch and its remote branch have each gone their own way
-   *  — usually because a rebase rewrote commits already pushed — so a plain
-   *  push would be refused: it takes a force push. */
-  get needsForcePush(): boolean {
+  /** The current branch and its remote branch have each gone their own way,
+   *  so a plain push would be refused. */
+  get diverged(): boolean {
     const s = this.status;
     return (
       !!s?.branch &&
@@ -1259,6 +1258,13 @@ export class RepoStore {
       (s.ahead ?? 0) > 0 &&
       (s.behind ?? 0) > 0
     );
+  }
+
+  /** Diverged because a rebase or amend here rewrote commits already pushed:
+   *  a force push replaces them. When a teammate pushed instead, it's a pull
+   *  (force pushing would throw their work away), so this is false. */
+  get needsForcePush(): boolean {
+    return this.diverged && !!this.status?.upstreamRewritten;
   }
 
   /** Ask to force push the current branch; the page asks to confirm first. */
