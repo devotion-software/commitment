@@ -52,7 +52,8 @@ fn raw_rules() -> &'static [RawRule] {
             id: "private-key",
             name: "Private Key Block",
             confidence: Confidence::High,
-            pattern: r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----",
+            // PKCS#8 encrypted keys and PGP's "… PRIVATE KEY BLOCK" too.
+            pattern: r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----",
         },
         RawRule {
             id: "github-token",
@@ -70,7 +71,8 @@ fn raw_rules() -> &'static [RawRule] {
             id: "gitlab-pat",
             name: "GitLab Personal Access Token",
             confidence: Confidence::High,
-            pattern: r"\bglpat-[A-Za-z0-9_\-]{20}\b",
+            // 20 characters in older tokens; newer ones are longer and dotted.
+            pattern: r"\bglpat-[A-Za-z0-9_\-.]{20,}",
         },
         RawRule {
             id: "slack-token",
@@ -88,7 +90,36 @@ fn raw_rules() -> &'static [RawRule] {
             id: "stripe-secret-key",
             name: "Stripe Secret Key",
             confidence: Confidence::High,
-            pattern: r"\bsk_live_[0-9a-zA-Z]{24}\b",
+            // Secret and restricted keys; current ones run to ~100 characters.
+            pattern: r"\b[sr]k_live_[0-9a-zA-Z]{24,}",
+        },
+        RawRule {
+            id: "anthropic-api-key",
+            name: "Anthropic API Key",
+            confidence: Confidence::High,
+            pattern: r"\bsk-ant-[A-Za-z0-9_\-]{32,}",
+        },
+        RawRule {
+            id: "openai-api-key",
+            name: "OpenAI API Key",
+            confidence: Confidence::High,
+            // Legacy, project, service-account and admin keys all carry
+            // "T3BlbkFJ" ("OpenAI" in base64) mid-key.
+            pattern: r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{16,}T3BlbkFJ[A-Za-z0-9_\-]{16,}",
+        },
+        RawRule {
+            id: "npm-token",
+            name: "npm Access Token",
+            confidence: Confidence::High,
+            pattern: r"\bnpm_[A-Za-z0-9]{36}\b",
+        },
+        RawRule {
+            id: "aws-secret-access-key",
+            name: "AWS Secret Access Key",
+            confidence: Confidence::High,
+            // 40 characters of base64 with nothing to mark it out, so only
+            // where it's named.
+            pattern: r#"(?i)aws_?secret_?(?:access_?)?key['"]?\s*[:=]\s*['"]?[A-Za-z0-9/+]{40}"#,
         },
         RawRule {
             id: "slack-webhook",
@@ -184,6 +215,56 @@ mod tests {
             .is_match(r#"api_key = "abcd1234efgh5678""#));
         // A short value is not matched.
         assert!(!rule("generic-assignment").regex.is_match(r#"key = "x""#));
+    }
+
+    #[test]
+    fn current_token_formats_match() {
+        let m = |id: &str, text: &str| rule(id).regex.is_match(text);
+        // Stripe keys longer than 24 characters, restricted ones too.
+        assert!(m(
+            "stripe-secret-key",
+            &format!("sk_live_{}", "a1B2".repeat(24))
+        ));
+        assert!(m(
+            "stripe-secret-key",
+            &format!("rk_live_{}", "x".repeat(24))
+        ));
+        assert!(!m(
+            "stripe-secret-key",
+            &format!("sk_test_{}", "abcdef".repeat(4))
+        ));
+        // Newer GitLab tokens.
+        assert!(m("gitlab-pat", &format!("glpat-{}", "a".repeat(20))));
+        assert!(m(
+            "gitlab-pat",
+            "glpat-AbCdEfGhIjKlMnOpQrStUvWxYz.01.1a2b3c4d5"
+        ));
+        assert!(!m("gitlab-pat", "glpat-short"));
+        assert!(m("private-key", "-----BEGIN ENCRYPTED PRIVATE KEY-----"));
+        assert!(m("private-key", "-----BEGIN PGP PRIVATE KEY BLOCK-----"));
+        assert!(!m("private-key", "-----BEGIN PUBLIC KEY-----"));
+        assert!(m(
+            "anthropic-api-key",
+            &format!("sk-ant-api03-{}", "Ab9_-".repeat(19))
+        ));
+        let openai = format!("{}T3BlbkFJ{}", "A1b2".repeat(5), "C3d4".repeat(5));
+        assert!(m("openai-api-key", &format!("sk-{openai}")));
+        assert!(m("openai-api-key", &format!("sk-proj-{openai}")));
+        assert!(!m("openai-api-key", &format!("sk-{}", "a".repeat(48))));
+        assert!(!m(
+            "openai-api-key",
+            &format!("sk-ant-api03-{}", "a".repeat(90))
+        ));
+        assert!(m("npm-token", &format!("npm_{}", "a1".repeat(18))));
+        assert!(m(
+            "aws-secret-access-key",
+            "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+        ));
+        assert!(m(
+            "aws-secret-access-key",
+            r#""AWS_SECRET_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY""#
+        ));
+        assert!(!m("aws-secret-access-key", "aws_secret_access_key = short"));
     }
 
     #[test]
