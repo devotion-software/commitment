@@ -671,6 +671,66 @@
       // Kept so it can be retried; the error shows from the store.
     }
   }
+
+  // ── Review, draft, close, auto-merge ───────────────────────────────────────
+  let reviewing = $state(false);
+  /** Approve, or ask for changes, with what's in the comment box as the
+   *  review's words (needed to ask for changes). */
+  async function review(verdict: 'approve' | 'requestChanges') {
+    const body = reply.trim();
+    if (verdict === 'requestChanges' && !body) {
+      toast.addToast('Write what needs changing in the comment box, then Request changes.', 'info');
+      await tick();
+      replyEl?.focus();
+      return;
+    }
+    reviewing = true;
+    try {
+      await repo.submitPrReview(verdict, body);
+      reply = '';
+      toast.addToast(verdict === 'approve' ? 'Approved.' : 'Asked for changes.', 'success', 2500);
+    } catch {
+      // Shown by the store; the words stay in the box.
+    } finally {
+      reviewing = false;
+    }
+  }
+
+  async function markReady() {
+    try {
+      await repo.markPrReady();
+      toast.addToast('Ready for review: no longer a draft.', 'success', 2500);
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  let confirmingClose = $state<PullRequest | null>(null);
+  async function setOpen(open: boolean) {
+    confirmingClose = null;
+    const n = repo.selectedPr?.number;
+    try {
+      await repo.setPrOpen(open);
+      toast.addToast(open ? `Reopened #${n}.` : `Closed #${n} without merging.`, 'success', 3000);
+    } catch {
+      // Shown by the store.
+    }
+  }
+
+  async function toggleAutoMerge(on: boolean) {
+    try {
+      await repo.setPrAutoMerge(method, on);
+      toast.addToast(
+        on
+          ? `It merges by itself (${METHOD_LABEL[method].toLowerCase()}) once its checks pass and it's approved.`
+          : 'Auto-merge is off.',
+        'success',
+        3500,
+      );
+    } catch {
+      // Shown by the store.
+    }
+  }
 </script>
 
 <div class="prs">
@@ -971,7 +1031,9 @@
                 bind:this={requestEl}
                 bind:value={requestValue}
                 class="text-input"
-                placeholder="{forge} usernames, separated by commas"
+                placeholder="{forge} usernames{forge === 'GitHub'
+                  ? ' or org/team'
+                  : ''}, separated by commas"
                 aria-label="Who to ask for a review"
                 onkeydown={(e) => {
                   if (e.key === 'Enter') void sendRequest();
@@ -1170,6 +1232,42 @@
         <div class="actions">
           {#if isOpen}
             <div class="merge-row">
+              <button
+                class="act"
+                disabled={repo.busy || reviewing}
+                title="Approve it on {forge}, with what's in the comment box, if anything"
+                onclick={() => review('approve')}>Approve</button
+              >
+              <button
+                class="act"
+                disabled={repo.busy || reviewing}
+                title="Ask for changes on {forge}: say what in the comment box first"
+                onclick={() => review('requestChanges')}>Request changes</button
+              >
+            </div>
+            {#if pr.draft}
+              <button
+                class="act"
+                disabled={repo.busy}
+                title="Take it out of draft, so it can be reviewed and merged"
+                onclick={markReady}>Ready for review</button
+              >
+            {/if}
+            {#if details?.autoMerge != null}
+              <label
+                class="auto-merge"
+                title="Merge it by itself, with the method chosen below, once its checks pass and it's approved"
+              >
+                <input
+                  type="checkbox"
+                  checked={details.autoMerge}
+                  disabled={repo.busy}
+                  onchange={(e) => toggleAutoMerge((e.currentTarget as HTMLInputElement).checked)}
+                />
+                Merge by itself when ready
+              </label>
+            {/if}
+            <div class="merge-row">
               <Select
                 class="method"
                 aria-label="How to merge"
@@ -1207,6 +1305,13 @@
             </button>
             <button class="act" onclick={() => openExternal(pr.webUrl)}>Open on {forge}</button>
           </div>
+          {#if isOpen}
+            <button class="act subtle" disabled={repo.busy} onclick={() => (confirmingClose = pr)}
+              >Close without merging…</button
+            >
+          {:else if pr.state === 'closed'}
+            <button class="act" disabled={repo.busy} onclick={() => setOpen(true)}>Reopen</button>
+          {/if}
         </div>
       </div>
     </aside>
@@ -1236,6 +1341,15 @@
       <CtxItem disabled={repo.busy || preparingRebase} onclick={() => run(() => rebasePr(pr))}
         >Rebase onto {pr.targetBranch}…</CtxItem
       >
+      {#if selected?.number === pr.number}
+        <CtxItem disabled={repo.busy} onclick={() => run(() => review('approve'))}>Approve</CtxItem>
+        {#if pr.draft}
+          <CtxItem disabled={repo.busy} onclick={() => run(markReady)}>Ready for review</CtxItem>
+        {/if}
+        <CtxItem disabled={repo.busy} onclick={() => run(() => (confirmingClose = pr))}
+          >Close without merging…</CtxItem
+        >
+      {/if}
       <CtxSep />
     {/if}
     <CtxItem onclick={() => run(() => openExternal(pr.webUrl))}>Open on {forge}</CtxItem>
@@ -1244,6 +1358,21 @@
       >Copy branch name</CtxItem
     >
   </ContextMenu>
+{/if}
+
+{#if confirmingClose}
+  {@const pr = confirmingClose}
+  <ConfirmDialog
+    title="Close #{pr.number} without merging?"
+    message="#{pr.number} “{pr.title}” is closed on {forge} for everyone; its branch stays.{forge ===
+    'Bitbucket'
+      ? " Bitbucket calls this declining, and it can't be reopened."
+      : ' You can reopen it later.'}"
+    confirmText="Close"
+    danger
+    onconfirm={() => setOpen(false)}
+    oncancel={() => (confirmingClose = null)}
+  />
 {/if}
 
 {#if confirmingMerge}
@@ -1271,6 +1400,16 @@
 {/if}
 
 <style>
+  .auto-merge {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+  .act.subtle {
+    color: var(--color-text-muted);
+  }
   .prs {
     display: flex;
     flex: 1;

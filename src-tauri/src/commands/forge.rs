@@ -319,6 +319,69 @@ pub async fn merge_pr(
     Ok(())
 }
 
+/// Approve, request changes or comment, as a review.
+#[tauri::command]
+pub async fn submit_review(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    verdict: crate::forge::ReviewVerdict,
+    body: String,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    provider.submit_review(number, verdict, &body).await?;
+    Ok(())
+}
+
+/// Close a pull request without merging, or reopen it.
+#[tauri::command]
+pub async fn set_pr_open(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    open: bool,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    provider.set_open(number, open).await?;
+    Ok(())
+}
+
+/// Take a pull request out of draft.
+#[tauri::command]
+pub async fn mark_pr_ready(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    provider.mark_ready(number).await?;
+    Ok(())
+}
+
+/// Merge a pull request by itself once its checks pass, or stop that.
+#[tauri::command]
+pub async fn set_pr_auto_merge(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    path: String,
+    number: u64,
+    method: String,
+    on: bool,
+) -> AppResult<()> {
+    let provider = provider_for(&registry, &config, &keychain, &path).await?;
+    provider
+        .set_auto_merge(number, MergeMethod::from_str(&method), on)
+        .await?;
+    Ok(())
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_pr(

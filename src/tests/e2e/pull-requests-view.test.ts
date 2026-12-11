@@ -62,6 +62,10 @@ vi.mock('$lib/commands/forge', async (orig) => ({
   fetchForgeImage: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA' }),
   listPullRequests: vi.fn().mockResolvedValue([]),
   listPullRequestPage: vi.fn().mockResolvedValue({ items: [], next: null }),
+  submitPrReview: vi.fn().mockResolvedValue(undefined),
+  setPrOpen: vi.fn().mockResolvedValue(undefined),
+  markPrReady: vi.fn().mockResolvedValue(undefined),
+  setPrAutoMerge: vi.fn().mockResolvedValue(undefined),
   getPrReviews: vi
     .fn()
     .mockResolvedValue([
@@ -430,5 +434,69 @@ describe('PullRequestsView', () => {
     const panel = await screen.findByRole('complementary', { name: 'Pull request details' });
     await waitFor(() => expect(within(panel).getByText('Looks good overall')).toBeTruthy());
     expect(within(panel).getAllByText('Rename this')).toHaveLength(1);
+  });
+
+  it('approves, asks for changes, takes a draft out of draft, sets auto-merge and closes', async () => {
+    const det = vi.mocked(forgeCmd.getPrDetails);
+    const saved = det.getMockImplementation();
+    det.mockImplementation(async (...a) => ({ ...(await saved!(...a)), autoMerge: false }));
+    onTestFinished(() => {
+      det.mockImplementation(saved!);
+    });
+    const repo = setup();
+    // Reloading the list (after each action) keeps what's there.
+    const list = vi.mocked(forgeCmd.listPullRequests);
+    list.mockImplementation(async () => repo.pullRequests);
+    onTestFinished(() => {
+      list.mockResolvedValue([]);
+    });
+    const panel = await screen.findByRole('complementary', { name: 'Pull request details' });
+
+    // Request changes needs words; Approve doesn't.
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Request changes' }));
+    expect(forgeCmd.submitPrReview).not.toHaveBeenCalled();
+    const box = within(panel).getByRole('textbox', { name: 'Comment' });
+    await waitFor(() => expect(box).toHaveFocus());
+    await fireEvent.input(box, { target: { value: 'Rename the helper' } });
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Request changes' }));
+    await waitFor(() =>
+      expect(forgeCmd.submitPrReview).toHaveBeenCalledWith(
+        '/repo',
+        482,
+        'requestChanges',
+        'Rename the helper',
+      ),
+    );
+    // The words were sent, so the box is empty again.
+    await waitFor(() =>
+      expect((screen.getByRole('textbox', { name: 'Comment' }) as HTMLTextAreaElement).value).toBe(
+        '',
+      ),
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(forgeCmd.submitPrReview).toHaveBeenLastCalledWith('/repo', 482, 'approve', ''),
+    );
+
+    // Auto-merge, with the chosen method.
+    const auto = await screen.findByRole('checkbox', { name: 'Merge by itself when ready' });
+    await fireEvent.click(auto);
+    await waitFor(() =>
+      expect(forgeCmd.setPrAutoMerge).toHaveBeenCalledWith('/repo', 482, 'squash', true),
+    );
+
+    // Close asks first.
+    await fireEvent.click(screen.getByRole('button', { name: 'Close without merging…' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(forgeCmd.setPrOpen).toHaveBeenCalledWith('/repo', 482, false));
+    await waitFor(() => expect(repo.selectedPr?.state).toBe('closed'));
+
+    // A draft can be made ready.
+    const rows = within(screen.getByRole('listbox', { name: 'Pull requests' })).getAllByRole(
+      'option',
+    );
+    await fireEvent.click(rows.find((r) => r.textContent?.includes('Spike'))!);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Ready for review' }));
+    await waitFor(() => expect(forgeCmd.markPrReady).toHaveBeenCalledWith('/repo', 9));
   });
 });

@@ -655,7 +655,13 @@ export interface PrDetails {
   threadsSupported: boolean;
   threads: ReviewThread[];
   deployments: Deployment[];
+  /** Whether it merges by itself once checks pass (null: the forge or the
+   *  repository doesn't offer it). */
+  autoMerge?: boolean | null;
 }
+
+/** A review's verdict. */
+export type ReviewVerdict = 'approve' | 'requestChanges' | 'comment';
 
 export type PrState = 'open' | 'merged' | 'closed';
 

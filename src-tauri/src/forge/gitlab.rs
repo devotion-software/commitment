@@ -587,6 +587,11 @@ impl ForgeProvider for GitlabProvider {
                 .map(parse_discussions)
                 .unwrap_or_default(),
             deployments: Vec::new(),
+            auto_merge: Some(
+                mr.get("merge_when_pipeline_succeeds")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            ),
         })
     }
 
@@ -619,6 +624,93 @@ impl ForgeProvider for GitlabProvider {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn submit_review(
+        &self,
+        number: u64,
+        verdict: super::ReviewVerdict,
+        body: &str,
+    ) -> Result<(), CommitmentError> {
+        use super::ReviewVerdict::*;
+        match verdict {
+            Approve => {
+                let client = http_client()?;
+                let url = self.project_url(&format!("/merge_requests/{number}/approve"));
+                get_json(self.auth(client.post(url))).await?;
+                if !body.trim().is_empty() {
+                    self.post_comment(number, body).await?;
+                }
+                Ok(())
+            }
+            // GitLab's API has no "request changes" review: withdraw an
+            // approval and say what needs changing in a comment.
+            RequestChanges => {
+                if body.trim().is_empty() {
+                    return Err(CommitmentError::Refused(
+                        "Say what needs changing: on GitLab that's a comment.".into(),
+                    ));
+                }
+                let client = http_client()?;
+                let url = self.project_url(&format!("/merge_requests/{number}/unapprove"));
+                // Fails when you hadn't approved: nothing to withdraw.
+                let _ = get_json(self.auth(client.post(url))).await;
+                self.post_comment(number, body).await
+            }
+            Comment => self.post_comment(number, body).await,
+        }
+    }
+
+    async fn set_open(&self, number: u64, open: bool) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/merge_requests/{number}"));
+        let event = if open { "reopen" } else { "close" };
+        get_json(
+            self.auth(client.put(url))
+                .json(&serde_json::json!({ "state_event": event })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn mark_ready(&self, number: u64) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.project_url(&format!("/merge_requests/{number}"));
+        let mr = get_json(self.auth(client.get(&url))).await?;
+        let title = mr.get("title").and_then(Value::as_str).unwrap_or("");
+        let ready = undraft_title(title);
+        if ready == title {
+            return Ok(());
+        }
+        get_json(
+            self.auth(client.put(url))
+                .json(&serde_json::json!({ "title": ready })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn set_auto_merge(
+        &self,
+        number: u64,
+        method: MergeMethod,
+        on: bool,
+    ) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        if !on {
+            let url = self.project_url(&format!(
+                "/merge_requests/{number}/cancel_merge_when_pipeline_succeeds"
+            ));
+            return get_json(self.auth(client.post(url))).await.map(|_| ());
+        }
+        let url = self.project_url(&format!("/merge_requests/{number}/merge"));
+        let body = serde_json::json!({
+            "merge_when_pipeline_succeeds": true,
+            "squash": method == MergeMethod::Squash,
+        });
+        get_json(self.auth(client.put(url)).json(&body))
+            .await
+            .map(|_| ())
     }
 
     async fn request_review(&self, number: u64, who: &[String]) -> Result<(), CommitmentError> {
@@ -906,6 +998,19 @@ fn draft_title(title: &str, draft: bool) -> String {
     }
 }
 
+/// A merge request's title without GitLab's draft marker ("Draft:",
+/// "[Draft]", "(Draft)"): how GitLab takes one out of draft.
+pub fn undraft_title(title: &str) -> String {
+    let t = title.trim_start();
+    let lower = t.to_ascii_lowercase();
+    for marker in ["draft:", "[draft]", "(draft)", "draft -"] {
+        if lower.starts_with(marker) {
+            return t[marker.len()..].trim_start().to_string();
+        }
+    }
+    title.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1086,5 +1191,13 @@ mod tests {
         assert_eq!(files[0].status, FileStatus::Modified);
         assert_eq!(files[1].status, FileStatus::New);
         assert!(!files[0].hunks.is_empty());
+    }
+
+    #[test]
+    fn undraft_title_drops_the_draft_marker() {
+        assert_eq!(undraft_title("Draft: Fix login"), "Fix login");
+        assert_eq!(undraft_title("[Draft] Fix login"), "Fix login");
+        assert_eq!(undraft_title("(draft) Fix login"), "Fix login");
+        assert_eq!(undraft_title("Fix draft: login"), "Fix draft: login");
     }
 }

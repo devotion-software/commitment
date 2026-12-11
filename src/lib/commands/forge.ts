@@ -66,6 +66,36 @@ export function replyPrThread(
   return invoke('reply_pr_thread', { path, number, threadId, body });
 }
 
+/** Approve, request changes or comment, as a review. */
+export function submitPrReview(
+  path: string,
+  number: number,
+  verdict: import('$lib/types').ReviewVerdict,
+  body: string,
+): Promise<void> {
+  return invoke('submit_review', { path, number, verdict, body });
+}
+
+/** Close a pull request without merging (`open` false), or reopen it. */
+export function setPrOpen(path: string, number: number, open: boolean): Promise<void> {
+  return invoke('set_pr_open', { path, number, open });
+}
+
+/** Take a pull request out of draft. */
+export function markPrReady(path: string, number: number): Promise<void> {
+  return invoke('mark_pr_ready', { path, number });
+}
+
+/** Merge a pull request by itself once its checks pass (`on`), or stop that. */
+export function setPrAutoMerge(
+  path: string,
+  number: number,
+  method: MergeMethod,
+  on: boolean,
+): Promise<void> {
+  return invoke('set_pr_auto_merge', { path, number, method, on });
+}
+
 export function requestPrReview(path: string, number: number, reviewers: string[]): Promise<void> {
   return invoke('request_pr_review', { path, number, reviewers });
 }

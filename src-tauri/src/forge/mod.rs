@@ -13,7 +13,7 @@ pub mod gitlab;
 pub mod repos;
 
 use async_trait::async_trait;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::credentials::accounts::{parse_host, Provider};
 use crate::error::CommitmentError;
@@ -239,6 +239,17 @@ pub struct PrDetails {
     pub threads_supported: bool,
     pub threads: Vec<ReviewThread>,
     pub deployments: Vec<Deployment>,
+    /// Whether it merges by itself once checks pass (None: the forge can't).
+    pub auto_merge: Option<bool>,
+}
+
+/// A review's verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewVerdict {
+    Approve,
+    RequestChanges,
+    Comment,
 }
 
 /// Aggregate CI status for a ref/PR.
@@ -399,6 +410,32 @@ pub trait ForgeProvider: Send + Sync {
         Err(unsupported("Replying to a conversation"))
     }
     /// Ask people (logins / usernames) to review.
+    /// Approve, request changes or just comment, as a review.
+    async fn submit_review(
+        &self,
+        _number: u64,
+        _verdict: ReviewVerdict,
+        _body: &str,
+    ) -> Result<(), CommitmentError> {
+        Err(unsupported("Reviewing"))
+    }
+    /// Close it without merging (`open` false), or reopen it.
+    async fn set_open(&self, _number: u64, _open: bool) -> Result<(), CommitmentError> {
+        Err(unsupported("Closing and reopening"))
+    }
+    /// Take it out of draft.
+    async fn mark_ready(&self, _number: u64) -> Result<(), CommitmentError> {
+        Err(unsupported("Marking ready for review"))
+    }
+    /// Merge it by itself once its checks pass (`on`), or stop that.
+    async fn set_auto_merge(
+        &self,
+        _number: u64,
+        _method: MergeMethod,
+        _on: bool,
+    ) -> Result<(), CommitmentError> {
+        Err(unsupported("Auto-merge"))
+    }
     async fn request_review(&self, _number: u64, _who: &[String]) -> Result<(), CommitmentError> {
         Err(unsupported("Requesting a review"))
     }

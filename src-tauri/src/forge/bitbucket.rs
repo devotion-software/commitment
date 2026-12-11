@@ -732,6 +732,59 @@ impl ForgeProvider for BitbucketProvider {
             .map(|_| ())
     }
 
+    async fn submit_review(
+        &self,
+        number: u64,
+        verdict: super::ReviewVerdict,
+        body: &str,
+    ) -> Result<(), CommitmentError> {
+        use super::ReviewVerdict::*;
+        if self.server && verdict != Comment {
+            return Err(super::unsupported("Approving on Bitbucket Server"));
+        }
+        let path = match verdict {
+            Approve => "/approve",
+            RequestChanges => "/request-changes",
+            Comment => return self.post_comment(number, body).await,
+        };
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pullrequests/{number}{path}"));
+        get_json(self.auth(client.post(url))).await?;
+        if !body.trim().is_empty() {
+            self.post_comment(number, body).await?;
+        }
+        Ok(())
+    }
+
+    async fn set_open(&self, number: u64, open: bool) -> Result<(), CommitmentError> {
+        if open {
+            return Err(CommitmentError::Refused(
+                "Bitbucket can't reopen a declined pull request: open a new one from the same branch."
+                    .into(),
+            ));
+        }
+        if self.server {
+            return Err(super::unsupported("Declining on Bitbucket Server"));
+        }
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pullrequests/{number}/decline"));
+        get_json(self.auth(client.post(url))).await.map(|_| ())
+    }
+
+    async fn mark_ready(&self, number: u64) -> Result<(), CommitmentError> {
+        if self.server {
+            return Err(super::unsupported("Marking ready on Bitbucket Server"));
+        }
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pullrequests/{number}"));
+        get_json(
+            self.auth(client.put(url))
+                .json(&serde_json::json!({ "draft": false })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     async fn merge_pr(&self, number: u64, method: MergeMethod) -> Result<(), CommitmentError> {
         let strategy = match method {
             MergeMethod::Squash => "squash",

@@ -361,7 +361,7 @@ pub fn parse_pull_page(conn: Option<&Value>) -> PullRequestPage {
     PullRequestPage { items, next }
 }
 
-const DETAILS_QUERY: &str = "query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){additions deletions changedFiles headRefOid baseRefName commits{totalCount} mergeable baseRef{branchProtectionRule{requiredApprovingReviewCount}} reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}";
+const DETAILS_QUERY: &str = "query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed autoMergeAllowed pullRequest(number:$n){autoMergeRequest{enabledAt} additions deletions changedFiles headRefOid baseRefName commits{totalCount} mergeable baseRef{branchProtectionRule{requiredApprovingReviewCount}} reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}";
 
 /// The PR details from the GraphQL response (`data.repository`).
 pub fn parse_details(v: &Value) -> super::PrDetails {
@@ -453,7 +453,25 @@ pub fn parse_details(v: &Value) -> super::PrDetails {
         threads_supported: true,
         threads,
         deployments: Vec::new(),
+        // Only where the repository allows it.
+        auto_merge: (repo.get("autoMergeAllowed").and_then(Value::as_bool) == Some(true))
+            .then(|| pr.get("autoMergeRequest").is_some_and(|a| !a.is_null())),
     }
+}
+
+/// Logins and teams ("org/team" or "@org/team") asked to review, split for
+/// GitHub's two lists: (reviewers, team_reviewers by slug).
+pub fn split_reviewers(who: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut people = Vec::new();
+    let mut teams = Vec::new();
+    for w in who {
+        let w = w.trim_start_matches('@');
+        match w.split_once('/') {
+            Some((_, team)) => teams.push(team.to_string()),
+            None => people.push(w.to_string()),
+        }
+    }
+    (people, teams)
 }
 
 /// GitHub starts every log line with a timestamp ("2026-12-01T10:00:00.1234567Z ");
@@ -585,6 +603,17 @@ impl GithubProvider {
             return Err(CommitmentError::Network(format!("GitHub: {err}")));
         }
         Ok(v)
+    }
+
+    /// The pull request's GraphQL id (for mutations).
+    async fn pr_node_id(&self, number: u64) -> Result<String, CommitmentError> {
+        let client = http_client()?;
+        let pr =
+            get_json(self.auth(client.get(self.repo_url(&format!("/pulls/{number}"))))).await?;
+        pr.get("node_id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| CommitmentError::Network("GitHub: no pull request id".into()))
     }
 
     /// Preview deployments for a commit (environment + its live URL).
@@ -802,10 +831,79 @@ impl ForgeProvider for GithubProvider {
     async fn request_review(&self, number: u64, who: &[String]) -> Result<(), CommitmentError> {
         let client = http_client()?;
         let url = self.repo_url(&format!("/pulls/{number}/requested_reviewers"));
+        let (reviewers, teams) = split_reviewers(who);
         let req = self
             .auth(client.post(url))
-            .json(&serde_json::json!({ "reviewers": who }));
+            .json(&serde_json::json!({ "reviewers": reviewers, "team_reviewers": teams }));
         get_json(req).await.map(|_| ())
+    }
+
+    async fn submit_review(
+        &self,
+        number: u64,
+        verdict: super::ReviewVerdict,
+        body: &str,
+    ) -> Result<(), CommitmentError> {
+        use super::ReviewVerdict::*;
+        if verdict != Approve && body.trim().is_empty() {
+            return Err(CommitmentError::Refused(
+                "Say what needs changing: GitHub needs a comment with that review.".into(),
+            ));
+        }
+        let event = match verdict {
+            Approve => "APPROVE",
+            RequestChanges => "REQUEST_CHANGES",
+            Comment => "COMMENT",
+        };
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pulls/{number}/reviews"));
+        let req = self
+            .auth(client.post(url))
+            .json(&serde_json::json!({ "event": event, "body": body }));
+        get_json(req).await.map(|_| ())
+    }
+
+    async fn set_open(&self, number: u64, open: bool) -> Result<(), CommitmentError> {
+        let client = http_client()?;
+        let url = self.repo_url(&format!("/pulls/{number}"));
+        let state = if open { "open" } else { "closed" };
+        let req = self
+            .auth(client.patch(url))
+            .json(&serde_json::json!({ "state": state }));
+        get_json(req).await.map(|_| ())
+    }
+
+    async fn mark_ready(&self, number: u64) -> Result<(), CommitmentError> {
+        let id = self.pr_node_id(number).await?;
+        let m = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}}}";
+        self.graphql(m, serde_json::json!({ "id": id }))
+            .await
+            .map(|_| ())
+    }
+
+    async fn set_auto_merge(
+        &self,
+        number: u64,
+        method: MergeMethod,
+        on: bool,
+    ) -> Result<(), CommitmentError> {
+        let id = self.pr_node_id(number).await?;
+        if !on {
+            let m = "mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{id}}}";
+            return self
+                .graphql(m, serde_json::json!({ "id": id }))
+                .await
+                .map(|_| ());
+        }
+        let method = match method {
+            MergeMethod::Merge => "MERGE",
+            MergeMethod::Squash => "SQUASH",
+            MergeMethod::Rebase => "REBASE",
+        };
+        let m = "mutation($id:ID!,$m:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m}){pullRequest{id}}}";
+        self.graphql(m, serde_json::json!({ "id": id, "m": method }))
+            .await
+            .map(|_| ())
     }
 
     async fn rerun_failed_checks(
@@ -1529,5 +1627,23 @@ mod tests {
         assert_eq!(normalise_state("timed_out"), "failure");
         assert_eq!(normalise_state("skipped"), "skipped");
         assert_eq!(normalise_state("queued"), "pending");
+    }
+
+    #[test]
+    fn teams_go_to_team_reviewers_and_auto_merge_shows_only_where_allowed() {
+        let (people, teams) =
+            split_reviewers(&["sam".into(), "@acme/web".into(), "acme/api".into()]);
+        assert_eq!(people, ["sam"]);
+        assert_eq!(teams, ["web", "api"]);
+
+        let on = serde_json::json!({"data":{"repository":{"autoMergeAllowed":true,
+            "pullRequest":{"autoMergeRequest":{"enabledAt":"2026-01-01T00:00:00Z"}}}}});
+        assert_eq!(parse_details(&on).auto_merge, Some(true));
+        let off = serde_json::json!({"data":{"repository":{"autoMergeAllowed":true,
+            "pullRequest":{"autoMergeRequest":null}}}});
+        assert_eq!(parse_details(&off).auto_merge, Some(false));
+        let not_allowed = serde_json::json!({"data":{"repository":{"autoMergeAllowed":false,
+            "pullRequest":{}}}});
+        assert_eq!(parse_details(&not_allowed).auto_merge, None);
     }
 }

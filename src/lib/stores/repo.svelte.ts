@@ -2323,6 +2323,57 @@ export class RepoStore {
     }
   }
 
+  /** Run a forge action on the selected pull request, then reload it and the
+   *  list; `patch` updates the entry shown meanwhile. */
+  async #prAction(
+    fn: (number: number) => Promise<void>,
+    patch: Partial<PullRequest> = {},
+  ): Promise<void> {
+    const pr = this.selectedPr;
+    if (!pr) return;
+    this.error = null;
+    try {
+      await fn(pr.number);
+    } catch (e) {
+      this.fail(e);
+      throw e;
+    }
+    if (Object.keys(patch).length) {
+      const next = { ...pr, ...patch };
+      if (this.selectedPr?.number === pr.number) this.selectedPr = next;
+      this.pullRequests = this.pullRequests.map((p) => (p.number === pr.number ? next : p));
+    }
+    await this.refreshPrDetails(pr.number);
+    try {
+      this.prReviews = await forge.getPrReviews(this.path, pr.number);
+    } catch {
+      // Keep what's shown.
+    }
+    void this.loadPullRequests().catch(() => {});
+  }
+
+  /** Approve the selected pull request, ask for changes, or comment, as a review. */
+  submitPrReview(verdict: import('$lib/types').ReviewVerdict, body: string): Promise<void> {
+    return this.#prAction((n) => forge.submitPrReview(this.path, n, verdict, body));
+  }
+
+  /** Close the selected pull request without merging, or reopen it. */
+  setPrOpen(open: boolean): Promise<void> {
+    return this.#prAction((n) => forge.setPrOpen(this.path, n, open), {
+      state: open ? 'open' : 'closed',
+    });
+  }
+
+  /** Take the selected pull request out of draft. */
+  markPrReady(): Promise<void> {
+    return this.#prAction((n) => forge.markPrReady(this.path, n), { draft: false });
+  }
+
+  /** Merge the selected pull request by itself once its checks pass, or stop that. */
+  setPrAutoMerge(method: import('$lib/types').MergeMethod, on: boolean): Promise<void> {
+    return this.#prAction((n) => forge.setPrAutoMerge(this.path, n, method, on));
+  }
+
   async requestPrReview(reviewers: string[]): Promise<void> {
     const pr = this.selectedPr;
     if (!pr || !reviewers.length) return;
