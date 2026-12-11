@@ -704,6 +704,30 @@ pub async fn pull(
     .await
 }
 
+/// How a pull combines diverged changes here, and what each git config level
+/// sets.
+#[tauri::command(async)]
+pub fn pull_settings(
+    registry: State<RepoRegistry>,
+    path: String,
+) -> AppResult<crate::git::pull_strategy::PullSettings> {
+    Ok(registry.with_repo(&path, crate::git::pull_strategy::settings)?)
+}
+
+/// Set (or clear, with no strategy) how pulls combine diverged changes, in
+/// this repository's git config or your global one.
+#[tauri::command(async)]
+pub fn set_pull_strategy(
+    registry: State<RepoRegistry>,
+    path: String,
+    level: crate::git::pull_strategy::Level,
+    strategy: Option<crate::git::pull_strategy::PullStrategy>,
+) -> AppResult<crate::git::pull_strategy::PullSettings> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::pull_strategy::set(repo, level, strategy)
+    })?)
+}
+
 /// Update a branch that isn't checked out from its remote branch (Branches ›
 /// Pull), leaving the current branch and working tree alone.
 #[tauri::command]

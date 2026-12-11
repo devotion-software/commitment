@@ -970,7 +970,8 @@
           upToDate: 'Already up to date.',
           fastForwarded: `Pulled ${repo.status?.upstream}.`,
           merged: `Merged ${repo.status?.upstream}.`,
-          conflicts: 'Pull stopped on conflicts — resolve them to finish the merge.',
+          rebased: `Pulled ${repo.status?.upstream}; your commits are now on top.`,
+          conflicts: 'Pull stopped on conflicts — resolve them to finish.',
         }[outcome];
         toast.addToast(message, outcome === 'conflicts' ? 'error' : 'success', 3000);
       }

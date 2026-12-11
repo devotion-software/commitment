@@ -36,6 +36,7 @@ pub mod memo;
 pub mod move_commits;
 pub(crate) mod patch;
 pub mod project_info;
+pub mod pull_strategy;
 pub mod rebase;
 pub mod reflog;
 pub mod remote;

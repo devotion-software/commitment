@@ -5,6 +5,7 @@
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
+  import PullStrategySetting from '$lib/components/PullStrategySetting.svelte';
 
   let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
 
@@ -156,6 +157,8 @@
             >
           </div>
         </section>
+
+        <PullStrategySetting path={repo.path} />
 
         <!-- Commit signing -->
         <section>

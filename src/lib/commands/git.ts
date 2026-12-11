@@ -19,7 +19,7 @@ import type {
 } from '$lib/types';
 
 /** Outcome of a pull operation (mirrors the Rust `PullOutcome`). */
-export type PullOutcome = 'upToDate' | 'fastForwarded' | 'merged' | 'conflicts';
+export type PullOutcome = 'upToDate' | 'fastForwarded' | 'merged' | 'rebased' | 'conflicts';
 
 // ── Status & staging ──────────────────────────────────────────────────────────
 
@@ -502,6 +502,32 @@ export type BranchPullOutcome =
   | { kind: 'diverged'; ahead: number; behind: number }
   | { kind: 'noUpstream' }
   | { kind: 'checkedOut'; path: string };
+
+/** How a pull combines diverged changes (git's `pull.rebase` / `pull.ff`). */
+export type PullStrategy = 'merge' | 'rebase' | 'fastForwardOnly';
+
+export interface PullSettings {
+  /** What a pull of the current branch does. */
+  effective: PullStrategy;
+  /** Set in this repository's git config, if at all. */
+  repo: PullStrategy | null;
+  /** Set in your global git config, if at all. */
+  global: PullStrategy | null;
+}
+
+export function pullSettings(path: string): Promise<PullSettings> {
+  return invoke<PullSettings>('pull_settings', { path });
+}
+
+/** Set how pulls combine diverged changes, in this repository's git config or
+ *  your global one; null clears it there. */
+export function setPullStrategy(
+  path: string,
+  level: 'repo' | 'global',
+  strategy: PullStrategy | null,
+): Promise<PullSettings> {
+  return invoke<PullSettings>('set_pull_strategy', { path, level, strategy });
+}
 
 /** Update local branch `branch` (not checked out) from its remote branch,
  *  leaving the current branch and working tree alone. */

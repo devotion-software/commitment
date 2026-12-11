@@ -24,6 +24,9 @@ pub enum PullOutcome {
     UpToDate,
     FastForwarded,
     Merged,
+    /// Your commits were replayed on top of the remote's (pull strategy:
+    /// rebase).
+    Rebased,
     Conflicts,
 }
 
@@ -778,8 +781,10 @@ pub fn delete_remote_branch(
     Ok(())
 }
 
-/// Pull = fetch + integrate. Fast-forwards when possible; otherwise attempts a
-/// merge, leaving conflicts in the working tree for the M5 resolver.
+/// Pull = fetch + integrate. Fast-forwards when possible; otherwise combines
+/// the two as the pull strategy says (git's `pull.rebase` / `pull.ff`, see
+/// [`super::pull_strategy`]): a merge or a rebase, leaving conflicts for the
+/// resolver, or — fast-forward only — refuses.
 pub fn pull(
     repo: &Repository,
     remote_name: &str,
@@ -819,7 +824,16 @@ pub fn pull(
         fast_forward(repo, &branch_name, &fetch_commit)?;
         Ok(PullOutcome::FastForwarded)
     } else if analysis.is_normal() {
-        normal_merge(repo, &fetch_commit)
+        use super::pull_strategy::{effective, PullStrategy};
+        match effective(repo) {
+            PullStrategy::Merge => normal_merge(repo, &fetch_commit),
+            PullStrategy::Rebase => rebase_onto_upstream(repo, upstream_oid),
+            PullStrategy::FastForwardOnly => Err(CommitmentError::Refused(format!(
+                "{branch_name} and its remote branch both have new commits, and pulls here \
+                 only fast-forward. Merge or rebase it yourself, or change \
+                 \"When pulling\" in Repository Settings."
+            ))),
+        }
     } else {
         Err(CommitmentError::Refused(
             "The remote branch's changes can't be brought in here.".into(),
@@ -844,6 +858,31 @@ fn fast_forward(
     let mut reference = repo.find_reference(&ref_name)?;
     reference.set_target(target.id(), "pull: fast-forward")?;
     Ok(())
+}
+
+/// Replay the branch's own commits on top of `upstream` (`git pull --rebase`).
+/// A conflict pauses the rebase for the resolver, as a rebase from History
+/// does.
+fn rebase_onto_upstream(
+    repo: &Repository,
+    upstream: git2::Oid,
+) -> Result<PullOutcome, CommitmentError> {
+    use super::rebase::{rebase_todo, run_rebase, RebaseAction, RebaseTodo};
+    let base = upstream.to_string();
+    let todos: Vec<RebaseTodo> = rebase_todo(repo, &base)?
+        .into_iter()
+        .map(|c| RebaseTodo {
+            oid: c.oid,
+            action: RebaseAction::Pick,
+            message: None,
+        })
+        .collect();
+    let result = run_rebase(repo, &base, &todos)?;
+    Ok(if result.paused.is_some() {
+        PullOutcome::Conflicts
+    } else {
+        PullOutcome::Rebased
+    })
 }
 
 fn normal_merge(
@@ -1364,6 +1403,12 @@ mod tests {
 
         let clone_tmp = tempfile::tempdir().unwrap();
         let clone = Repository::clone(&url, clone_tmp.path()).unwrap();
+        // Pulls merge here whatever the machine's own git config says.
+        clone
+            .config()
+            .unwrap()
+            .set_str("pull.rebase", "false")
+            .unwrap();
         Server {
             _dirs: vec![seed_tmp, bare_tmp, clone_tmp],
             bare,
@@ -1679,6 +1724,50 @@ mod tests {
         assert_eq!(s.clone.state(), git2::RepositoryState::Clean);
         // Still on the branch.
         assert_eq!(s.clone.head().unwrap().shorthand(), Some(s.main.as_str()));
+    }
+
+    #[test]
+    fn diverged_pull_rebases_when_the_strategy_says_so() {
+        let s = server();
+        commit_file(&s.seed, "theirs.txt", "t\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let theirs = s.seed.head().unwrap().target().unwrap();
+        commit_file(&s.clone, "ours.txt", "o\n", "ours");
+        s.clone
+            .config()
+            .unwrap()
+            .set_str("pull.rebase", "true")
+            .unwrap();
+
+        assert_eq!(
+            pull(&s.clone, "origin", None).unwrap(),
+            PullOutcome::Rebased
+        );
+        let head = s.clone.head().unwrap().peel_to_commit().unwrap();
+        // One line of history: our commit, now on top of theirs.
+        assert_eq!(head.parent_count(), 1);
+        assert_eq!(head.parent_id(0).unwrap(), theirs);
+        assert_eq!(head.summary(), Some("ours"));
+        assert_eq!(read(&s.clone, "theirs.txt"), "t\n");
+        assert_eq!(read(&s.clone, "ours.txt"), "o\n");
+        assert_eq!(s.clone.head().unwrap().shorthand(), Some(s.main.as_str()));
+    }
+
+    #[test]
+    fn diverged_pull_is_refused_when_only_fast_forwards_are_allowed() {
+        let s = server();
+        commit_file(&s.seed, "theirs.txt", "t\n", "theirs");
+        push(&s.seed, "origin", None, false).unwrap();
+        let ours = commit_file(&s.clone, "ours.txt", "o\n", "ours");
+        s.clone
+            .config()
+            .unwrap()
+            .set_str("pull.ff", "only")
+            .unwrap();
+
+        let err = pull(&s.clone, "origin", None).unwrap_err();
+        assert!(err.to_string().contains("only fast-forward"), "{err}");
+        assert_eq!(s.clone.head().unwrap().target().unwrap().to_string(), ours);
     }
 
     #[test]

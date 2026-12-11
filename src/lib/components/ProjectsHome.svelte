@@ -484,6 +484,7 @@
         upToDate: `${p.name} is already up to date.`,
         fastForwarded: `Pulled ${p.name}.`,
         merged: `Pulled and merged into ${p.name}.`,
+        rebased: `Pulled ${p.name}; its own commits are now on top.`,
         conflicts: `Pulling ${p.name} stopped on conflicts. Open it to resolve them.`,
       }[outcome];
       if (outcome === 'conflicts')

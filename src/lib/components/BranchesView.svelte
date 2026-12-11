@@ -461,6 +461,7 @@
         upToDate: `${currentName} already has everything from ${name}.`,
         fastForwarded: `${currentName} now includes ${name}.`,
         merged: `Merged ${name} into ${currentName}.`,
+        rebased: `${currentName} now includes ${name}.`,
         conflicts: 'The merge stopped on conflicts — resolve them to finish.',
       }[outcome];
       const undoable = before && (outcome === 'fastForwarded' || outcome === 'merged');

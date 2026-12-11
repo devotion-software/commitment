@@ -123,6 +123,8 @@ pub fn run() {
             commands::git::fetch,
             commands::git::pull,
             commands::git::pull_branch,
+            commands::git::pull_settings,
+            commands::git::set_pull_strategy,
             commands::git::push,
             // History / graph
             commands::history::get_commit_graph,
