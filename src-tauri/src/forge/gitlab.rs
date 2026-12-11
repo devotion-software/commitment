@@ -737,11 +737,14 @@ impl ForgeProvider for GitlabProvider {
                 "GitLab API {status}: couldn't fetch the log"
             )));
         }
-        let text = resp
-            .text()
-            .await
-            .map_err(|e| CommitmentError::Network(e.to_string()))?;
-        Ok(super::clean_log(&text))
+        // Only its end, and never the whole of a log hundreds of MB long.
+        let (text, cut) = super::read_tail(resp, super::MAX_LOG_BYTES).await?;
+        let log = super::clean_log(&text);
+        Ok(if cut {
+            super::log_cut_note("GitLab") + &log
+        } else {
+            log
+        })
     }
 
     async fn rerun_ci_run(&self, run_id: &str, failed_only: bool) -> Result<(), CommitmentError> {

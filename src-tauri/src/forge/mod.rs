@@ -443,15 +443,11 @@ pub(crate) async fn download_image(
         .and_then(|v| v.to_str().ok())
         .map(|v| v.split(';').next().unwrap_or(v).trim().to_string())
         .unwrap_or_default();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| CommitmentError::Network(e.to_string()))?;
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(CommitmentError::Refused(
-            "The image is too large to show here.".into(),
-        ));
-    }
+    // The URL comes from a comment anyone could write: stop reading at the
+    // cap rather than load whatever the server sends.
+    let bytes = read_capped(resp, MAX_IMAGE_BYTES)
+        .await?
+        .ok_or_else(|| CommitmentError::Refused("The image is too large to show here.".into()))?;
     let mime = if mime.starts_with("image/") {
         mime
     } else {
@@ -460,6 +456,73 @@ pub(crate) async fn download_image(
     Ok(FetchedImage {
         data_url: format!("data:{mime};base64,{}", base64(&bytes)),
     })
+}
+
+/// A response's body, or None once it passes `max` bytes (said up front by
+/// Content-Length, or found while reading): never more than `max` is held.
+pub(crate) async fn read_capped(
+    mut resp: reqwest::Response,
+    max: usize,
+) -> Result<Option<Vec<u8>>, CommitmentError> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?
+    {
+        if out.len() + chunk.len() > max {
+            return Ok(None);
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(Some(out))
+}
+
+/// The most a CI log sends to the app: its end, where a failure is.
+pub(crate) const MAX_LOG_BYTES: usize = 2 * 1024 * 1024;
+
+/// The last `max` bytes of a response's body (from a line start, when cut),
+/// read in chunks so a huge log is never held whole; and whether it was cut.
+pub(crate) async fn read_tail(
+    mut resp: reqwest::Response,
+    max: usize,
+) -> Result<(String, bool), CommitmentError> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut cut = false;
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?
+    {
+        buf.extend_from_slice(&chunk);
+        // Trim only once well past the cap, so it isn't shifted every chunk.
+        if buf.len() > max * 2 {
+            buf.drain(..buf.len() - max);
+            cut = true;
+        }
+    }
+    if buf.len() > max {
+        buf.drain(..buf.len() - max);
+        cut = true;
+    }
+    if cut {
+        // Start at a whole line (and a whole character).
+        if let Some(nl) = buf.iter().position(|&b| b == b'\n') {
+            buf.drain(..=nl);
+        }
+    }
+    Ok((String::from_utf8_lossy(&buf).into_owned(), cut))
+}
+
+/// A cut log's first line, saying where the rest is.
+pub(crate) fn log_cut_note(forge: &str) -> String {
+    format!(
+        "… The start of this log is left out (it's over {} MB). Open the job on {forge} for all of it.\n",
+        MAX_LOG_BYTES / (1024 * 1024)
+    )
 }
 
 /// The image type from its first bytes, for servers that say
@@ -718,6 +781,62 @@ mod tests {
     }
 
     use super::*;
+
+    /// One response, `body`, from a server on localhost (Content-Length
+    /// sent or not).
+    async fn serve_once(body: Vec<u8>, length: bool) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let head = if length {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+            } else {
+                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
+            };
+            let _ = sock.write_all(head.as_bytes()).await;
+            let _ = sock.write_all(&body).await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn read_capped_stops_at_the_cap_with_or_without_a_length() {
+        let client = reqwest::Client::new();
+        for length in [true, false] {
+            let url = serve_once(vec![b'x'; 5000], length).await;
+            let resp = client.get(url).send().await.unwrap();
+            assert_eq!(read_capped(resp, 4096).await.unwrap(), None, "{length}");
+            let url = serve_once(vec![b'x'; 100], length).await;
+            let resp = client.get(url).send().await.unwrap();
+            assert_eq!(read_capped(resp, 4096).await.unwrap().unwrap().len(), 100);
+        }
+    }
+
+    #[tokio::test]
+    async fn read_tail_keeps_the_end_of_a_long_log_from_a_line_start() {
+        let client = reqwest::Client::new();
+        let log: String = (0..2000).map(|i| format!("line {i}\n")).collect();
+        let url = serve_once(log.clone().into_bytes(), false).await;
+        let resp = client.get(url).send().await.unwrap();
+        let (tail, cut) = read_tail(resp, 1000).await.unwrap();
+        assert!(cut);
+        assert!(tail.len() <= 1000);
+        assert!(tail.starts_with("line "), "{}", &tail[..20]);
+        assert!(tail.ends_with("line 1999\n"));
+        let url = serve_once(b"short\n".to_vec(), true).await;
+        let resp = client.get(url).send().await.unwrap();
+        assert_eq!(
+            read_tail(resp, 1000).await.unwrap(),
+            ("short\n".into(), false)
+        );
+    }
 
     #[test]
     fn parse_slug_https() {
