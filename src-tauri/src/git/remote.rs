@@ -107,6 +107,65 @@ pub fn add_remote(repo: &Repository, name: &str, url: &str) -> Result<(), Commit
     Ok(())
 }
 
+/// Rename a remote: its remote-tracking branches and every branch tracking
+/// it follow (git's own rename does both).
+pub fn rename_remote(repo: &Repository, old: &str, new: &str) -> Result<(), CommitmentError> {
+    if old == new {
+        return Ok(());
+    }
+    if repo.find_remote(new).is_ok() {
+        return Err(CommitmentError::Refused(format!(
+            "There's already a remote called “{new}”."
+        )));
+    }
+    let problems = repo.remote_rename(old, new)?;
+    if let Some(spec) = problems.iter().flatten().next() {
+        // Custom fetch refspecs git couldn't rewrite: say so, it's renamed.
+        return Err(CommitmentError::Refused(format!(
+            "Renamed, but its fetch setting “{spec}” wasn't updated: fix it in .git/config."
+        )));
+    }
+    Ok(())
+}
+
+/// Remove a remote, its remote-tracking branches and branches' tracking of it.
+pub fn remove_remote(repo: &Repository, name: &str) -> Result<(), CommitmentError> {
+    repo.remote_delete(name)?;
+    Ok(())
+}
+
+/// Change a remote's URL (fetch and push).
+pub fn set_remote_url(repo: &Repository, name: &str, url: &str) -> Result<(), CommitmentError> {
+    let url = url.trim();
+    if url.is_empty() {
+        return Err(CommitmentError::Refused("The URL can't be empty.".into()));
+    }
+    repo.find_remote(name)?;
+    repo.remote_set_url(name, url)?;
+    // A separate push URL would keep pointing at the old place.
+    if repo.find_remote(name)?.pushurl().is_some_and(|p| p != url) {
+        repo.remote_set_pushurl(name, None)?;
+    }
+    Ok(())
+}
+
+/// Make local `branch` track `upstream` (a remote-tracking branch such as
+/// `origin/main`), or nothing when None.
+pub fn set_upstream(
+    repo: &Repository,
+    branch: &str,
+    upstream: Option<&str>,
+) -> Result<(), CommitmentError> {
+    let mut b = repo.find_branch(branch, git2::BranchType::Local)?;
+    if let Some(u) = upstream {
+        repo.find_branch(u, git2::BranchType::Remote).map_err(|_| {
+            CommitmentError::Refused(format!("There's no remote branch “{u}”: fetch first?"))
+        })?;
+    }
+    b.set_upstream(upstream)?;
+    Ok(())
+}
+
 /// The fetch URL of a named remote, if any (used to resolve credentials).
 pub fn remote_url(repo: &Repository, remote_name: &str) -> Option<String> {
     repo.find_remote(remote_name)
@@ -1010,6 +1069,48 @@ mod tests {
         );
         assert_eq!(remote_url(&repo, "upstream"), None);
         assert!(list_remotes(&repo).unwrap()[0].url == "https://example.com/x.git");
+    }
+
+    #[test]
+    fn remotes_can_be_renamed_repointed_removed_and_tracked() {
+        let (_t, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = git2::Oid::from_str(&commit_file(&repo, "a.txt", "a\n", "first")).unwrap();
+        add_remote(&repo, "origin", "https://example.com/x.git").unwrap();
+        repo.reference("refs/remotes/origin/main", first, true, "test")
+            .unwrap();
+        let head = repo.head().unwrap().shorthand().unwrap().to_string();
+        set_upstream(&repo, &head, Some("origin/main")).unwrap();
+        assert!(set_upstream(&repo, &head, Some("origin/nope")).is_err());
+
+        rename_remote(&repo, "origin", "home").unwrap();
+        let names: Vec<_> = list_remotes(&repo)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, vec!["home".to_string()]);
+        // The tracking followed it.
+        let b = repo.find_branch(&head, git2::BranchType::Local).unwrap();
+        assert_eq!(b.upstream().unwrap().name().unwrap(), Some("home/main"));
+
+        set_remote_url(&repo, "home", "git@example.com:x.git").unwrap();
+        assert_eq!(
+            remote_url(&repo, "home").as_deref(),
+            Some("git@example.com:x.git")
+        );
+        assert!(set_remote_url(&repo, "home", " ").is_err());
+
+        set_upstream(&repo, &head, None).unwrap();
+        assert!(repo
+            .find_branch(&head, git2::BranchType::Local)
+            .unwrap()
+            .upstream()
+            .is_err());
+        add_remote(&repo, "other", "https://example.com/y.git").unwrap();
+        assert!(rename_remote(&repo, "home", "other").is_err());
+        remove_remote(&repo, "home").unwrap();
+        assert!(remote_url(&repo, "home").is_none());
     }
 
     #[test]

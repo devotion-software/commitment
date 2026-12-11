@@ -14,6 +14,38 @@
   let format = $state('');
   let newPattern = $state('');
 
+  // ── Remotes: each editable in place, removed after a second click ─────────
+  let editing = $state<string | null>(null);
+  let editName = $state('');
+  let editUrl = $state('');
+  let removing = $state<string | null>(null);
+
+  function startEdit(name: string, url: string) {
+    editing = name;
+    editName = name;
+    editUrl = url;
+    removing = null;
+  }
+
+  async function saveRemote() {
+    if (!editing) return;
+    try {
+      await repo.editRemote(editing, editName, editUrl);
+      editing = null;
+    } catch {
+      // Shown by the store; the fields stay for another go.
+    }
+  }
+
+  async function removeRemote(name: string) {
+    if (removing !== name) {
+      removing = name;
+      return;
+    }
+    removing = null;
+    await repo.removeRemote(name).catch(() => {});
+  }
+
   // Seed local fields only on the open transition. `repo.signing` is read via
   // untrack() so a background refresh (which replaces the signing object) does
   // NOT re-run this effect and clobber the user's in-progress edits.
@@ -61,6 +93,70 @@
       </header>
 
       <div class="body">
+        <!-- Remotes -->
+        <section>
+          <h3>Remotes</h3>
+          <ul class="remotes">
+            {#each repo.remotes as r (r.name)}
+              <li class="remote">
+                {#if editing === r.name}
+                  <label class="field-row">
+                    <span>Name</span>
+                    <input class="field" aria-label="Remote name" bind:value={editName} />
+                  </label>
+                  <label class="field-row">
+                    <span>URL</span>
+                    <input
+                      class="field mono"
+                      aria-label="Remote URL"
+                      bind:value={editUrl}
+                      onkeydown={(e) => e.key === 'Enter' && saveRemote()}
+                    />
+                  </label>
+                  <div class="section-actions">
+                    <button class="ghost" onclick={() => (editing = null)}>Cancel</button>
+                    <button
+                      class="primary"
+                      disabled={repo.busy || !editName.trim() || !editUrl.trim()}
+                      onclick={saveRemote}>Save</button
+                    >
+                  </div>
+                {:else}
+                  <div class="remote-row">
+                    <span class="remote-name">{r.name}</span>
+                    <span class="remote-url mono" title={r.url}>{r.url}</span>
+                    <button
+                      class="mini"
+                      disabled={repo.busy}
+                      onclick={() => startEdit(r.name, r.url)}>Edit</button
+                    >
+                    <button
+                      class="mini"
+                      class:confirm={removing === r.name}
+                      disabled={repo.busy}
+                      title="Remove the remote and its remote branches here (nothing changes on the server)"
+                      onclick={() => removeRemote(r.name)}
+                      >{removing === r.name ? `Remove ${r.name}?` : 'Remove'}</button
+                    >
+                  </div>
+                {/if}
+              </li>
+            {:else}
+              <li class="empty">No remotes yet</li>
+            {/each}
+          </ul>
+          <div class="section-actions">
+            <button
+              class="ghost"
+              disabled={repo.busy}
+              onclick={() => {
+                open = false;
+                repo.addRemoteOpen = true;
+              }}>Add remote…</button
+            >
+          </div>
+        </section>
+
         <!-- Commit signing -->
         <section>
           <h3>Commit Signing</h3>
@@ -248,6 +344,34 @@
     justify-content: flex-end;
     gap: var(--spacing-2);
     margin-top: var(--spacing-2);
+  }
+  .remotes {
+    list-style: none;
+  }
+  .remote {
+    padding: var(--spacing-1) 0;
+  }
+  .remote-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    font-size: var(--font-size-sm);
+  }
+  .remote-name {
+    font-weight: var(--font-weight-medium);
+    flex-shrink: 0;
+  }
+  .remote-url {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+  }
+  .mini.confirm {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
   }
   .patterns {
     list-style: none;

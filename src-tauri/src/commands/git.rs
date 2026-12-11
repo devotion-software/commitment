@@ -487,6 +487,47 @@ pub fn add_remote(
     Ok(registry.with_repo(&path, |repo| remote::add_remote(repo, &name, &url))?)
 }
 
+/// Rename a remote (Repository settings › Remotes).
+#[tauri::command(async)]
+pub fn rename_remote(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    new_name: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| remote::rename_remote(repo, &name, &new_name))?)
+}
+
+/// Remove a remote (Repository settings › Remotes).
+#[tauri::command(async)]
+pub fn remove_remote(registry: State<RepoRegistry>, path: String, name: String) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| remote::remove_remote(repo, &name))?)
+}
+
+/// Change a remote's URL (Repository settings › Remotes).
+#[tauri::command(async)]
+pub fn set_remote_url(
+    registry: State<RepoRegistry>,
+    path: String,
+    name: String,
+    url: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| remote::set_remote_url(repo, &name, &url))?)
+}
+
+/// Make a branch track a remote branch, or none (Branches › Track…).
+#[tauri::command(async)]
+pub fn set_upstream(
+    registry: State<RepoRegistry>,
+    path: String,
+    branch: String,
+    upstream: Option<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        remote::set_upstream(repo, &branch, upstream.as_deref())
+    })?)
+}
+
 /// Resolve HTTPS credentials for `remote` from a linked account, if any. SSH
 /// remotes need no lookup (the agent handles them).
 pub(crate) async fn resolve_creds(

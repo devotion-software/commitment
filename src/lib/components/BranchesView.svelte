@@ -26,6 +26,7 @@
   import SubmodulesSection from './SubmodulesSection.svelte';
   import RebaseDialog from './RebaseDialog.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import TrackBranchDialog from '$lib/components/TrackBranchDialog.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -606,6 +607,8 @@
   }
 
   let renaming = $state(false);
+  /** The branch whose upstream is being chosen (Track…). */
+  let tracking = $state<{ name: string; upstream: string | null } | null>(null);
   let renameValue = $state('');
   let renameEl = $state<HTMLInputElement>();
   async function startRename() {
@@ -1049,6 +1052,7 @@
 {/if}
 
 <RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
+<TrackBranchDialog {repo} bind:branch={tracking} />
 
 {#if rowMenu && menuBranch}
   {@const b = menuBranch}
@@ -1125,6 +1129,13 @@
     {#if !b.remoteOnly}
       <CtxItem shortcut="Mod+p" onclick={fromMenu(() => togglePin(b))}
         >{isPinned(b) ? 'Unpin' : 'Pin to the top'}</CtxItem
+      >
+    {/if}
+    {#if !b.remoteOnly && repo.remotes.length}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={fromMenu(() => (tracking = { name: b.name, upstream: b.upstream ?? null }))}
+        >{b.upstream ? 'Change tracked branch…' : 'Track a remote branch…'}</CtxItem
       >
     {/if}
     {#if !b.remoteOnly}

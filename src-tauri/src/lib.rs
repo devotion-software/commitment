@@ -107,6 +107,10 @@ pub fn run() {
             // Remotes
             commands::git::list_remotes,
             commands::git::add_remote,
+            commands::git::rename_remote,
+            commands::git::remove_remote,
+            commands::git::set_remote_url,
+            commands::git::set_upstream,
             commands::git::fetch,
             commands::git::pull,
             commands::git::pull_branch,

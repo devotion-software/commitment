@@ -247,6 +247,23 @@ export function addRemote(path: string, name: string, url: string): Promise<void
   return invoke('add_remote', { path, name, url });
 }
 
+export function renameRemote(path: string, name: string, newName: string): Promise<void> {
+  return invoke('rename_remote', { path, name, newName });
+}
+
+export function removeRemote(path: string, name: string): Promise<void> {
+  return invoke('remove_remote', { path, name });
+}
+
+export function setRemoteUrl(path: string, name: string, url: string): Promise<void> {
+  return invoke('set_remote_url', { path, name, url });
+}
+
+/** Make `branch` track `upstream` ("origin/main"), or nothing when null. */
+export function setUpstream(path: string, branch: string, upstream: string | null): Promise<void> {
+  return invoke('set_upstream', { path, branch, upstream });
+}
+
 export function fetch(path: string, remote: string): Promise<void> {
   return invoke('fetch', { path, remote });
 }

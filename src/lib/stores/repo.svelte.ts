@@ -1354,6 +1354,25 @@ export class RepoStore {
     return this.mutate(() => git.addRemote(this.path, name, url));
   }
 
+  /** Rename remote `name` and/or point it at `url` (Repository settings). */
+  async editRemote(name: string, newName: string, url: string): Promise<void> {
+    const before = this.remotes.find((r) => r.name === name);
+    await this.mutate(async () => {
+      if (before && url.trim() !== before.url) await git.setRemoteUrl(this.path, name, url);
+      if (newName.trim() && newName.trim() !== name)
+        await git.renameRemote(this.path, name, newName.trim());
+    });
+  }
+
+  removeRemote(name: string): Promise<void> {
+    return this.mutate(() => git.removeRemote(this.path, name));
+  }
+
+  /** Make `branch` track a remote branch, or stop tracking (null). */
+  setUpstream(branch: string, upstream: string | null): Promise<void> {
+    return this.mutate(() => git.setUpstream(this.path, branch, upstream));
+  }
+
   /** The remote to sync with: the current branch's upstream remote, else
    *  `origin`, else the first remote. Shared by the sync button and keys. */
   get syncRemote(): string {
