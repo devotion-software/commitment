@@ -84,22 +84,22 @@
   );
 
   const commits = $derived.by<GraphCommit[]>(() => {
-    let list = repo.graph?.commits ?? [];
-    if (repo.historyFilter === 'mine')
+    let list = repo.history.graph?.commits ?? [];
+    if (repo.history.historyFilter === 'mine')
       list = list.filter((c) => myEmails.has(c.authorEmail.toLowerCase()));
-    const fh = repo.fileHistory;
+    const fh = repo.history.fileHistory;
     if (fh) list = list.filter((c) => fh.oids.has(c.oid));
     return list;
   });
   /** Lanes only make sense over the whole graph, not a filtered list. */
   const showGraph = $derived(
     prefs.current.showCommitGraph &&
-      repo.historyFilter !== 'mine' &&
-      !repo.fileHistory &&
-      !!repo.graph,
+      repo.history.historyFilter !== 'mine' &&
+      !repo.history.fileHistory &&
+      !!repo.history.graph,
   );
   const graphWidth = $derived(
-    showGraph && repo.graph ? (repo.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
+    showGraph && repo.history.graph ? (repo.history.graph.columns + 1) * GRAPH_COL_WIDTH : 0,
   );
   /** The list's width, and so the room in a row right of the graph, which
    *  decides which columns fit (one measurement for the whole list, rather
@@ -110,7 +110,7 @@
   // ── Uncommitted changes row ────────────────────────────────────────────────
   const dirtyCount = $derived(repo.changedFileCount);
   const headColumn = $derived(
-    repo.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.column ?? 0,
+    repo.history.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.column ?? 0,
   );
 
   // ── Ref pills in plain words ───────────────────────────────────────────────
@@ -145,15 +145,15 @@
   }
 
   // ── Selection ──────────────────────────────────────────────────────────────
-  const detail = $derived(repo.commitDetail);
-  const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.selectedCommit));
+  const detail = $derived(repo.history.commitDetail);
+  const commitIndex = $derived(commits.findIndex((c) => c.oid === repo.history.selectedCommit));
   /** The file whose diff is unfolded. A commit opens with every file folded:
    *  the list reads as an overview, and a file opens on a click or ] / [. */
   let openFile = $state<string | null>(null);
 
   async function pick(oid: string) {
     openFile = null;
-    await repo.selectCommit(oid);
+    await repo.history.selectCommit(oid);
   }
 
   // Opening History with nothing chosen (or a commit no longer listed, e.g.
@@ -161,10 +161,10 @@
   // has something to show.
   $effect(() => {
     const list = commits;
-    const sel = repo.selectedCommit;
+    const sel = repo.history.selectedCommit;
     if (!list.length || (sel && list.some((c) => c.oid === sel))) return;
     // Older pages are loading to find a commit picked elsewhere.
-    if (repo.revealing) return;
+    if (repo.history.revealing) return;
     untrack(() => void pick(list[0].oid));
   });
 
@@ -182,10 +182,10 @@
   // thousands of files; their lines aren't loaded up front).
   $effect(() => {
     const f = openFile;
-    if (f && detail) untrack(() => void repo.loadCommitFileDiff(f));
+    if (f && detail) untrack(() => void repo.history.loadCommitFileDiff(f));
   });
   const openDiff = (path: string) => {
-    const d = repo.commitFileDiffs[path];
+    const d = repo.history.commitFileDiffs[path];
     return d && d !== 'error' ? d : null;
   };
 
@@ -301,7 +301,7 @@
       !e.shiftKey &&
       e.key === 'ArrowDown' &&
       commitIndex === commits.length - 1 &&
-      repo.hasMoreHistory
+      repo.history.hasMoreHistory
     ) {
       e.preventDefault();
       void loadMore(true);
@@ -327,7 +327,7 @@
   // A commit brought in from elsewhere (the palette): scroll to it.
   let revealedSeen: number | null = null;
   $effect(() => {
-    const n = repo.revealed;
+    const n = repo.history.revealed;
     const first = revealedSeen === null;
     if (n === revealedSeen) return;
     revealedSeen = n;
@@ -424,7 +424,7 @@
   $effect(() => {
     const p = pendingFull;
     if (!p) return;
-    const d = repo.commitFileDiffs[p];
+    const d = repo.history.commitFileDiffs[p];
     if (d === 'error') pendingFull = null;
     else if (d) {
       pendingFull = null;
@@ -480,7 +480,9 @@
   /** The details of the selected commit, and only that one: right after
    *  arrowing on, the panel still shows the previous commit's until the new
    *  one's arrive, and an action then mustn't act on it. */
-  const chosen = $derived(detail && detail.info.oid === repo.selectedCommit ? detail : null);
+  const chosen = $derived(
+    detail && detail.info.oid === repo.history.selectedCommit ? detail : null,
+  );
   /** A commit an action is for: the one open in the panel, or one
    *  right-clicked in the list. */
   type Target = { oid: string; shortOid: string; summary: string };
@@ -566,7 +568,7 @@
       else if (kind === 'copy-sha') copySha();
       else if (kind === 'file-history') {
         const path = targetFile();
-        if (path) void repo.showFileHistory(path);
+        if (path) void repo.history.showFileHistory(path);
       } else if (kind === 'open-file') {
         const path = targetFile();
         if (path) void repo.openInExternalEditor(path);
@@ -579,7 +581,7 @@
   // ── Load more: the next page of older commits ──────────────────────────────
   async function loadMore(moveOn = false) {
     const last = commits.length - 1;
-    await repo.loadMoreHistory();
+    await repo.history.loadMoreHistory();
     await tick();
     if (moveOn && commits[last + 1]) {
       void pick(commits[last + 1].oid);
@@ -617,8 +619,8 @@
     // Its tip may be outside what's shown (another branch, a filter): show
     // every branch first.
     if (!commits.some((c) => c.oid === oid)) {
-      repo.clearFileHistory();
-      if (repo.historyFilter !== 'all') await repo.setHistoryFilter('all');
+      repo.history.clearFileHistory();
+      if (repo.history.historyFilter !== 'all') await repo.history.setHistoryFilter('all');
       await tick();
     }
     const i = commits.findIndex((c) => c.oid === oid);
@@ -651,21 +653,21 @@
         {#each FILTERS as f (f.id)}
           <button
             class="chip"
-            class:on={repo.historyFilter === f.id}
+            class:on={repo.history.historyFilter === f.id}
             role="radio"
-            aria-checked={repo.historyFilter === f.id}
-            onclick={() => repo.setHistoryFilter(f.id)}>{f.label}</button
+            aria-checked={repo.history.historyFilter === f.id}
+            onclick={() => repo.history.setHistoryFilter(f.id)}>{f.label}</button
           >
         {/each}
       </div>
-      {#if repo.fileHistory}
-        {@const fp = fileParts(repo.fileHistory.path)}
-        <span class="file-chip" title={repo.fileHistory.path}>
+      {#if repo.history.fileHistory}
+        {@const fp = fileParts(repo.history.fileHistory.path)}
+        <span class="file-chip" title={repo.history.fileHistory.path}>
           File history: <b>{fp.name}</b>
           <button
             class="file-chip-x"
             aria-label="Show all commits again"
-            onclick={() => repo.clearFileHistory()}>×</button
+            onclick={() => repo.history.clearFileHistory()}>×</button
           >
         </span>
       {/if}
@@ -685,7 +687,7 @@
           />
         {/if}
       </span>
-      {#if repo.graphLoading}
+      {#if repo.history.graphLoading}
         <span class="loading"><Spinner size={12} /> Loading…</span>
       {/if}
       <span class="grow"></span>
@@ -713,7 +715,7 @@
         bind:this={listCard}
         onscroll={onListScroll}
       >
-        {#if dirtyCount > 0 && repo.historyFilter !== 'mine' && !repo.fileHistory}
+        {#if dirtyCount > 0 && repo.history.historyFilter !== 'mine' && !repo.history.fileHistory}
           <button
             class="wip-row"
             style:height="{ROW_HEIGHT}px"
@@ -732,25 +734,27 @@
           </button>
         {/if}
 
-        {#if !repo.graph && repo.graphError && !repo.graphLoading}
+        {#if !repo.history.graph && repo.history.graphError && !repo.history.graphLoading}
           <div class="placeholder graph-error" role="alert">
-            <p>Couldn’t load the history: {repo.graphError}</p>
-            <button class="load-more" onclick={() => void repo.loadGraph()}>Try again</button>
+            <p>Couldn’t load the history: {repo.history.graphError}</p>
+            <button class="load-more" onclick={() => void repo.history.loadGraph()}
+              >Try again</button
+            >
           </div>
-        {:else if commits.length === 0 && !repo.graphLoading}
+        {:else if commits.length === 0 && !repo.history.graphLoading}
           <div class="placeholder">
-            {repo.fileHistory
+            {repo.history.fileHistory
               ? 'No loaded commits changed this file.'
-              : repo.historyFilter === 'mine'
+              : repo.history.historyFilter === 'mine'
                 ? 'None of these commits are yours.'
                 : 'No commits yet.'}
           </div>
         {:else}
           <div class="commit-rows" bind:this={rowsEl}>
-            {#if showGraph && repo.graph}
+            {#if showGraph && repo.history.graph}
               <div class="graph-layer">
                 <CommitGraph
-                  graph={repo.graph}
+                  graph={repo.history.graph}
                   rowHeight={ROW_HEIGHT}
                   colWidth={GRAPH_COL_WIDTH}
                   {base}
@@ -778,7 +782,7 @@
                     class="commit-row"
                     role="option"
                     aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
-                    aria-selected={repo.selectedCommit === commit.oid}
+                    aria-selected={repo.history.selectedCommit === commit.oid}
                     data-nav-index={i}
                     tabindex={(
                       commitIndex >= windowRange[0] && commitIndex < windowRange[1]
@@ -815,9 +819,13 @@
               {/each}
             </ul>
           </div>
-          {#if repo.hasMoreHistory}
-            <button class="load-more" disabled={repo.graphLoading} onclick={() => void loadMore()}>
-              {repo.graphLoading ? 'Loading…' : 'Load older commits'}
+          {#if repo.history.hasMoreHistory}
+            <button
+              class="load-more"
+              disabled={repo.history.graphLoading}
+              onclick={() => void loadMore()}
+            >
+              {repo.history.graphLoading ? 'Loading…' : 'Load older commits'}
             </button>
           {/if}
         {/if}
@@ -951,7 +959,7 @@
                         <DiffViewer diff={loaded} repoPath={repo.path} showHeader={false} />
                       {:else}
                         <p class="file-diff-wait">
-                          {repo.commitFileDiffs[d.path] === 'error'
+                          {repo.history.commitFileDiffs[d.path] === 'error'
                             ? "Couldn't load this file's diff."
                             : 'Loading…'}
                         </p>
@@ -965,7 +973,8 @@
                       >
                       <ActionButton
                         chord={kb.chordFor('file-history')}
-                        onclick={() => repo.showFileHistory(d.path)}>File history</ActionButton
+                        onclick={() => repo.history.showFileHistory(d.path)}
+                        >File history</ActionButton
                       >
                       {#if d.status !== 'deleted' && chosen}
                         <ActionButton

@@ -50,7 +50,7 @@ import * as git from '$lib/commands/git';
 describe('Blame', () => {
   it('shows who changed each run of lines, and Enter shows the commit', async () => {
     const repo = new RepoStore('/repo');
-    const reveal = vi.spyOn(repo, 'revealCommit').mockResolvedValue();
+    const reveal = vi.spyOn(repo.history, 'revealCommit').mockResolvedValue();
     render(BlameDialog, { props: { repo } });
     repo.showBlame('a.txt', 'd'.repeat(40));
     const runs = await screen.findAllByRole('option');

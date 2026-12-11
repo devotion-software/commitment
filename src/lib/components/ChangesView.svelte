@@ -625,7 +625,7 @@
    *  one open in the panel, else the latest. */
   let moving = $state<string[] | null>(null);
   function openMove() {
-    const open = repo.changesCommit;
+    const open = repo.history.changesCommit;
     const first = repo.unpushed.find((c) => c.oid === open) ?? repo.unpushed[0];
     if (first) moving = [first.oid];
   }
@@ -973,7 +973,7 @@
     repo.clearSelection();
     commitCursor = i;
     const c = repo.unpushed[i];
-    if (c) void repo.peekCommit(c.oid);
+    if (c) void repo.history.peekCommit(c.oid);
     void tick().then(() =>
       focusListItem(rootEl?.querySelector<HTMLElement>('[data-commit-list]'), i),
     );
@@ -989,7 +989,7 @@
    *  the panel closed. */
   function clickCommit(i: number) {
     const c = repo.unpushed[i];
-    if (c && panels.details && repo.changesCommit === c.oid && !repo.selection) {
+    if (c && panels.details && repo.history.changesCommit === c.oid && !repo.selection) {
       commitCursor = i;
       panels.setDetails(false);
       return;
@@ -1002,14 +1002,14 @@
     if (!c) return;
     commitCursor = i;
     await repo.setView('history');
-    await repo.selectCommit(c.oid);
+    await repo.history.selectCommit(c.oid);
   }
   // A commit that's gone (pushed, undone) leaves the panel.
   $effect(() => {
-    const oid = repo.changesCommit;
+    const oid = repo.history.changesCommit;
     if (oid && !repo.unpushed.some((c) => c.oid === oid))
       untrack(() => {
-        repo.changesCommit = null;
+        repo.history.changesCommit = null;
         commitCursor = null;
       });
   });
@@ -1865,7 +1865,7 @@
     {#if (changedByPath.get(m.path) ?? stagedByPath.get(m.path))?.status !== 'new'}
       <CtxItem
         onclick={() => {
-          void repo.showFileHistory(m.path);
+          void repo.history.showFileHistory(m.path);
           fileMenu = null;
         }}>File history</CtxItem
       >

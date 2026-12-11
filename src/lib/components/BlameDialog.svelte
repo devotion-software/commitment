@@ -65,7 +65,7 @@
 
   async function show(h: BlameHunk) {
     close();
-    await repo.revealCommit(h.oid);
+    await repo.history.revealCommit(h.oid);
   }
 
   function onKeydown(e: KeyboardEvent) {

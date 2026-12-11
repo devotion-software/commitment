@@ -36,10 +36,10 @@ const diff: FileDiff = {
 
 function setup() {
   const repo = new RepoStore('/repo');
-  const peek = vi.spyOn(repo, 'peekCommit').mockImplementation(async (oid) => {
-    repo.changesCommit = oid;
-    repo.selectedCommit = oid;
-    repo.commitDetail = {
+  const peek = vi.spyOn(repo.history, 'peekCommit').mockImplementation(async (oid) => {
+    repo.history.changesCommit = oid;
+    repo.history.selectedCommit = oid;
+    repo.history.commitDetail = {
       info: {
         oid,
         shortOid: oid.slice(0, 7),
@@ -57,11 +57,14 @@ function setup() {
       signature: null,
     } as never;
   });
-  const load = vi.spyOn(repo, 'loadCommitFileDiff').mockImplementation(async (file) => {
-    repo.commitFileDiffs = { ...repo.commitFileDiffs, [file]: { ...diff, path: file } };
+  const load = vi.spyOn(repo.history, 'loadCommitFileDiff').mockImplementation(async (file) => {
+    repo.history.commitFileDiffs = {
+      ...repo.history.commitFileDiffs,
+      [file]: { ...diff, path: file },
+    };
   });
   const setView = vi.spyOn(repo, 'setView').mockResolvedValue();
-  vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+  vi.spyOn(repo.history, 'selectCommit').mockResolvedValue();
   const onClose = vi.fn();
   render(CommitPeek, { props: { repo, oid: 'a41c9e2aaaa', onClose } });
   return { repo, peek, load, setView, onClose };
@@ -124,16 +127,16 @@ describe('CommitPeek', () => {
   it('opens a file in its app, or its history, and tells the page which file it is on', async () => {
     const { repo } = setup();
     const open = vi.spyOn(repo, 'openInExternalEditor').mockResolvedValue();
-    const history = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
+    const history = vi.spyOn(repo.history, 'showFileHistory').mockResolvedValue();
     await screen.findByText('Validate postcode format');
     // The first file is open: E and ⌘⇧H (from the page) act on it.
-    await waitFor(() => expect(repo.changesCommitFile).toBe('src/a.ts'));
+    await waitFor(() => expect(repo.history.changesCommitFile).toBe('src/a.ts'));
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
     expect(open).toHaveBeenCalledWith('src/a.ts');
     await fireEvent.click(screen.getByRole('button', { name: /^File history/ }));
     expect(history).toHaveBeenCalledWith('src/a.ts');
     await fireEvent.keyDown(document.body, { key: ']' });
-    await waitFor(() => expect(repo.changesCommitFile).toBe('src/b.ts'));
+    await waitFor(() => expect(repo.history.changesCommitFile).toBe('src/b.ts'));
   });
 
   it('Esc inside a file’s diff closes the panel too', async () => {

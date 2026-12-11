@@ -2,13 +2,13 @@ import { describeError, type FriendlyError } from '$lib/errors';
 import { Requests } from './requests';
 import { PullRequestStore } from './pullRequests.svelte';
 import { ComparisonStore } from './comparison.svelte';
+import { HistoryStore } from './history.svelte';
 export { PR_CACHE_MAX } from './pullRequests.svelte';
 import type {
   AppError,
   BisectState,
   BranchInfo,
   CommitFile,
-  CommitGraph,
   CommitInfo,
   ConflictFile,
   FileDiff,
@@ -75,17 +75,13 @@ function errorMessage(e: unknown): string {
   return describeError(e).message;
 }
 
+/** `all`: everything; `files`: a working-tree / index change only. */
+export type RefreshScope = 'all' | 'files';
+
 /**
  * Per-tab repository state. One instance per open repo, keyed by path — never a
  * global singleton, so multiple repos stay isolated (see plan §8).
  */
-/** History loads commits a page at a time, up to the backend's cap. */
-const GRAPH_PAGE = 500;
-const GRAPH_MAX = 20_000;
-
-/** `all`: everything; `files`: a working-tree / index change only. */
-export type RefreshScope = 'all' | 'files';
-
 export class RepoStore {
   readonly path: string;
 
@@ -127,13 +123,8 @@ export class RepoStore {
 
   // History view state.
   view = $state<ViewMode>('changes');
-  graph = $state.raw<CommitGraph | null>(null);
-  graphLoading = $state(false);
-  /** Why the last graph load failed (shown in History with Try again); the
-   *  graph isn't loaded again by itself until the repo changes or a retry. */
-  graphError = $state<string | null>(null);
-  selectedCommit = $state<string | null>(null);
-  commitDetail = $state.raw<CommitDetail | null>(null);
+  /** History: the commit graph, its filter, the selected commit. */
+  readonly history: HistoryStore = new HistoryStore(this);
 
   // Stash state.
   stashes = $state.raw<StashEntry[]>([]);
@@ -360,9 +351,13 @@ export class RepoStore {
     this.view = mode;
     // Views not on screen during a refresh were marked out of date rather
     // than reloaded; catch up as they come back.
-    if (mode === 'history' && (this.graph === null || this.stale.graph) && !this.graphLoading) {
+    if (
+      mode === 'history' &&
+      (this.history.graph === null || this.stale.graph) &&
+      !this.history.graphLoading
+    ) {
       this.stale.graph = false;
-      await this.loadGraph();
+      await this.history.loadGraph();
     } else if (mode === 'branches' && this.stale.branchStats) {
       this.stale.branchStats = false;
       await this.loadBranchStats();
@@ -378,188 +373,12 @@ export class RepoStore {
   /** A force push asked for, waiting for the page to confirm it. */
   forcePushPending = $state<{ branch: string; remote: string } | null>(null);
 
-  /** History's filter chips (SPEC §4): this branch + main (default), every
-   *  branch, or only my commits (across every branch). */
-  historyFilter = $state<'branch' | 'all' | 'mine'>('branch');
-
-  /** History narrowed to the commits that changed one file. */
-  fileHistory = $state<{ path: string; oids: Set<string> } | null>(null);
-
-  async showFileHistory(file: string): Promise<void> {
-    try {
-      const oids = await git.fileHistory(this.path, file);
-      this.fileHistory = { path: file, oids: new Set(oids) };
-      // Commits on other branches can't have touched HEAD's file history, but
-      // the whole history makes sure older ones are loaded.
-      if (this.historyFilter !== 'all') await this.setHistoryFilter('all');
-    } catch (e) {
-      this.fail(e, () => this.showFileHistory(file));
-    }
-  }
-
   /** The file shown with Blame (who last changed each line), and the commit
    *  it's shown as of (null: the latest). */
   blaming = $state<{ path: string; rev: string | null } | null>(null);
 
   showBlame(path: string, rev: string | null = null): void {
     this.blaming = { path, rev };
-  }
-
-  clearFileHistory(): void {
-    this.fileHistory = null;
-  }
-
-  setHistoryFilter(filter: 'branch' | 'all' | 'mine'): Promise<void> {
-    const reload = (filter === 'branch') !== (this.historyFilter === 'branch');
-    this.historyFilter = filter;
-    return reload ? this.loadGraph() : Promise.resolve();
-  }
-
-  private graphRequest = 0;
-
-  /** How many commits History loads; "Load more" adds a page. (The walk is
-   *  lazy, so a page costs about its own size, wherever it starts.) */
-  graphLimit = $state(GRAPH_PAGE);
-
-  /** The last load filled the limit, so there may be older commits. */
-  get hasMoreHistory(): boolean {
-    const n = this.graph?.commits.length ?? 0;
-    return n > 0 && n >= this.graphLimit && this.graphLimit < GRAPH_MAX;
-  }
-
-  /** History's "Load more": the next page of older commits. */
-  async loadMoreHistory(): Promise<void> {
-    if (!this.hasMoreHistory || this.graphLoading) return;
-    this.graphLimit = Math.min(GRAPH_MAX, this.graphLimit + GRAPH_PAGE);
-    await this.loadGraph();
-  }
-
-  /** What the loaded graph was drawn from: every branch's tip, the limit and
-   *  the filter. A refresh that finds the same skips reloading it. */
-  #graphSig: string | null = null;
-  /** Set by an action of ours (which may add a tag, say), so the next
-   *  refresh reloads the graph whatever the tips. */
-  #graphDirty = false;
-
-  private graphSignature(): string | null {
-    // A detached HEAD can move without any branch moving.
-    if (this.status?.detached) return null;
-    return JSON.stringify([
-      this.graphLimit,
-      this.historyFilter,
-      this.branches.map((b) => [b.name, b.targetOid, b.isHead]),
-      this.stashes.map((s) => s.oid),
-    ]);
-  }
-
-  async loadGraph(): Promise<void> {
-    // Only the latest request lands (a filter change can overtake a refresh).
-    const n = ++this.graphRequest;
-    this.graphLoading = true;
-    const sig = this.graphSignature();
-    try {
-      const graph = await git.getCommitGraph(
-        this.path,
-        this.graphLimit,
-        this.historyFilter === 'branch' ? 'branch' : 'all',
-      );
-      if (n === this.graphRequest) {
-        this.graph = graph;
-        this.#graphSig = sig;
-        this.graphError = null;
-      }
-    } catch (e) {
-      if (n === this.graphRequest) {
-        this.graphError = describeError(e).message;
-        this.fail(e, () => this.loadGraph());
-      }
-    } finally {
-      if (n === this.graphRequest) this.graphLoading = false;
-    }
-  }
-
-  /** A local commit picked on the Changes page, shown in its right panel
-   *  (in place of a file's diff) without going to History. */
-  changesCommit = $state<string | null>(null);
-  /** The file the Changes commit panel is on (for Open / File history). */
-  changesCommitFile = $state<string | null>(null);
-
-  /** Show `oid` in the Changes page's panel, loading it like History does. */
-  async peekCommit(oid: string): Promise<void> {
-    this.changesCommit = oid;
-    if (this.selectedCommit === oid && this.commitDetail?.info.oid === oid) return;
-    await this.selectCommit(oid);
-  }
-
-  /** Diffs of the selected commit's files, by path, as they're opened. */
-  commitFileDiffs = $state.raw<Record<string, FileDiff | 'error'>>({});
-
-  /** Select a commit in the history view and load its file list. */
-  async selectCommit(oid: string): Promise<void> {
-    this.selectedCommit = oid;
-    try {
-      const [info, files, signature] = await Promise.all([
-        git.getCommit(this.path, oid),
-        git.getCommitFiles(this.path, oid),
-        adv.getSignatureStatus(this.path, oid).catch(() => null),
-      ]);
-      // Arrowing on through History can overtake a slow commit.
-      if (this.selectedCommit !== oid) return;
-      this.commitFileDiffs = {};
-      this.commitDetail = { info, files, signature };
-    } catch (e) {
-      if (this.selectedCommit !== oid) return;
-      this.fail(e, () => this.selectCommit(oid));
-      this.commitDetail = null;
-    }
-  }
-
-  /** A commit being brought into History from elsewhere (the palette's
-   *  search): History doesn't pick the newest one meanwhile. */
-  revealing = $state<string | null>(null);
-  /** Bumped once a revealed commit is selected, for History to scroll to it. */
-  revealed = $state(0);
-
-  /** Show commit `oid` in History, however old: older pages load until it's
-   *  there (on another branch, the All branches filter is turned on). */
-  async revealCommit(oid: string): Promise<void> {
-    this.revealing = oid;
-    try {
-      // Filters that would hide it.
-      if (this.fileHistory) this.clearFileHistory();
-      if (this.historyFilter === 'mine') this.historyFilter = 'all';
-      await this.setView('history');
-      if (!this.graph && !this.graphLoading) await this.loadGraph();
-      const listed = () => !!this.graph?.commits.some((c) => c.oid === oid);
-      const loadUntilListed = async () => {
-        while (!listed() && this.hasMoreHistory && !this.graphError) {
-          await this.loadMoreHistory();
-        }
-      };
-      await loadUntilListed();
-      if (!listed() && this.historyFilter === 'branch') {
-        await this.setHistoryFilter('all');
-        await loadUntilListed();
-      }
-      await this.selectCommit(oid);
-      this.revealed++;
-    } finally {
-      if (this.revealing === oid) this.revealing = null;
-    }
-  }
-
-  /** Load one of the selected commit's files' diff (once). */
-  async loadCommitFileDiff(file: string): Promise<void> {
-    const oid = this.selectedCommit;
-    if (!oid || this.commitFileDiffs[file]) return;
-    let diff: FileDiff | 'error';
-    try {
-      diff = await git.getCommitFileDiff(this.path, oid, file);
-    } catch {
-      diff = 'error';
-    }
-    if (this.selectedCommit === oid)
-      this.commitFileDiffs = { ...this.commitFileDiffs, [file]: diff };
   }
 
   /** True once a refresh has been attempted (success or failure), so the view's
@@ -638,15 +457,15 @@ export class RepoStore {
    *  is showing; otherwise mark them out of date (see `setView`). */
   private refreshViewData(): Promise<unknown> {
     const jobs: Promise<void>[] = [];
-    if (this.graph !== null) {
+    if (this.history.graph !== null) {
       // Nothing moved (a file saved, a fetch that brought nothing): keep the
       // graph rather than rebuild thousands of rows.
-      const dirty = this.#graphDirty;
-      this.#graphDirty = false;
-      const sig = this.graphSignature();
-      if (!dirty && sig !== null && sig === this.#graphSig) {
+      const dirty = this.history.graphDirty;
+      this.history.graphDirty = false;
+      const sig = this.history.graphSignature();
+      if (!dirty && sig !== null && sig === this.history.graphSig) {
         // Up to date.
-      } else if (this.view === 'history') jobs.push(this.loadGraph());
+      } else if (this.view === 'history') jobs.push(this.history.loadGraph());
       else this.stale.graph = true;
     }
     if (this.branchStats !== null) {
@@ -899,13 +718,13 @@ export class RepoStore {
   /** Select a file and load its diff (staged or unstaged side). */
   async select(file: string, staged: boolean): Promise<void> {
     this.selection = { file, staged };
-    this.changesCommit = null;
+    this.history.changesCommit = null;
     await this.reloadDiff();
   }
 
   clearSelection(): void {
     this.selection = null;
-    this.changesCommit = null;
+    this.history.changesCommit = null;
     this.diff = null;
   }
 
@@ -947,7 +766,7 @@ export class RepoStore {
     this.error = null;
     try {
       await fn();
-      this.#graphDirty = true;
+      this.history.graphDirty = true;
       // This refresh covers any background change seen meanwhile.
       this.pendingRefresh = null;
       await this.refresh();
@@ -1622,7 +1441,10 @@ export class RepoStore {
   /** The short id of the commit checked out when not on a branch. */
   get detachedAt(): string | null {
     if (!this.status?.detached) return null;
-    return this.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.shortOid ?? null;
+    return (
+      this.history.graph?.commits.find((c) => c.refs.some((r) => r.kind === 'head'))?.shortOid ??
+      null
+    );
   }
 
   /** The commit Undo commit would take back: the branch's latest, while it
@@ -1733,7 +1555,8 @@ export class RepoStore {
     try {
       await this.mutate(async () => {
         result = await adv.moveCommits(this.path, oids, branch, create);
-        if (this.changesCommit && oids.includes(this.changesCommit)) this.changesCommit = null;
+        if (this.history.changesCommit && oids.includes(this.history.changesCommit))
+          this.history.changesCommit = null;
       });
     } catch {
       return null;
@@ -1747,8 +1570,8 @@ export class RepoStore {
     await this.mutate(async () => {
       result = await adv.runRebase(this.path, base, todos);
       this.clearSelection();
-      this.commitDetail = null;
-      this.selectedCommit = null;
+      this.history.commitDetail = null;
+      this.history.selectedCommit = null;
     });
     return result;
   }

@@ -118,7 +118,7 @@
     >
     <CtxItem
       onclick={() => {
-        void repo.revealCommit(t.target);
+        void repo.history.revealCommit(t.target);
         menu = null;
       }}>Show in History</CtxItem
     >

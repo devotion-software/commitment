@@ -284,7 +284,7 @@ describe('RepoStore', () => {
   it('a refresh leaves a hidden History graph out of date until History shows again', async () => {
     mocked.getCommitGraph.mockResolvedValue({ commits: [], edges: [], columns: 0 });
     const store = new RepoStore('/repo');
-    store.graph = { commits: [], edges: [], columns: 0 };
+    store.history.graph = { commits: [], edges: [], columns: 0 };
     store.view = 'changes';
     await store.refresh();
     expect(mocked.getCommitGraph).not.toHaveBeenCalled();
@@ -295,14 +295,14 @@ describe('RepoStore', () => {
   it('a failed graph load is remembered until a load succeeds', async () => {
     mocked.getCommitGraph.mockRejectedValueOnce({ code: 'GIT_ERROR', message: 'broken pack' });
     const store = new RepoStore('/repo');
-    await store.loadGraph();
-    expect(store.graph).toBeNull();
-    expect(store.graphLoading).toBe(false);
-    expect(store.graphError).toContain('broken pack');
+    await store.history.loadGraph();
+    expect(store.history.graph).toBeNull();
+    expect(store.history.graphLoading).toBe(false);
+    expect(store.history.graphError).toContain('broken pack');
     mocked.getCommitGraph.mockResolvedValueOnce({ commits: [], edges: [], columns: 0 });
-    await store.loadGraph();
-    expect(store.graphError).toBeNull();
-    expect(store.graph).not.toBeNull();
+    await store.history.loadGraph();
+    expect(store.history.graphError).toBeNull();
+    expect(store.history.graph).not.toBeNull();
   });
 
   it('History loads 500 commits, and Load more asks for the next 500', async () => {
@@ -313,14 +313,14 @@ describe('RepoStore', () => {
     });
     mocked.getCommitGraph.mockResolvedValueOnce(page(500) as never);
     const store = new RepoStore('/repo');
-    await store.loadGraph();
+    await store.history.loadGraph();
     expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 500, 'branch');
-    expect(store.hasMoreHistory).toBe(true);
+    expect(store.history.hasMoreHistory).toBe(true);
     mocked.getCommitGraph.mockResolvedValueOnce(page(730) as never);
-    await store.loadMoreHistory();
+    await store.history.loadMoreHistory();
     expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 1000, 'branch');
     // Fewer than asked for: that's everything.
-    expect(store.hasMoreHistory).toBe(false);
+    expect(store.history.hasMoreHistory).toBe(false);
   });
 
   it('revealing an old commit loads older pages, then other branches, until it is listed', async () => {
@@ -338,15 +338,15 @@ describe('RepoStore', () => {
     mocked.getCommitFiles.mockResolvedValue([]);
     const store = new RepoStore('/repo');
     store.view = 'changes';
-    const reveal = store.revealCommit('c1100');
-    expect(store.revealing).toBe('c1100');
+    const reveal = store.history.revealCommit('c1100');
+    expect(store.history.revealing).toBe('c1100');
     await reveal;
     expect(store.view).toBe('history');
-    expect(store.historyFilter).toBe('all');
+    expect(store.history.historyFilter).toBe('all');
     expect(mocked.getCommitGraph).toHaveBeenLastCalledWith('/repo', 1000, 'all');
-    expect(store.selectedCommit).toBe('c1100');
-    expect(store.revealing).toBeNull();
-    expect(store.revealed).toBe(1);
+    expect(store.history.selectedCommit).toBe('c1100');
+    expect(store.history.revealing).toBeNull();
+    expect(store.history.revealed).toBe(1);
   });
 
   it('a files-only refresh reloads just status and the operation state', async () => {
@@ -513,7 +513,7 @@ describe('RepoStore', () => {
     store.view = 'history';
     mocked.getCommitGraph.mockResolvedValue({ commits: [], edges: [], columns: 0 });
     await store.refresh();
-    await store.loadGraph();
+    await store.history.loadGraph();
     expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
     await store.refresh();
     expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);

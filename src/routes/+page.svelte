@@ -406,7 +406,7 @@
       title: c.summary,
       subtitle: `${c.shortOid} · ${personName(c.author)}`,
       group: 'Commits',
-      run: () => void repo.revealCommit(c.oid),
+      run: () => void repo.history.revealCommit(c.oid),
     }));
     const fileItems = fuzzyFilter(files, query, (f) => f)
       .slice(0, 15)
@@ -666,8 +666,12 @@
       if (repo.view === 'changes' && repo.selection)
         void repo.openInExternalEditor(repo.selection.file);
       // The file open in the Changes page's commit panel.
-      else if (repo.view === 'changes' && repo.changesCommit && repo.changesCommitFile)
-        void repo.openInExternalEditor(repo.changesCommitFile);
+      else if (
+        repo.view === 'changes' &&
+        repo.history.changesCommit &&
+        repo.history.changesCommitFile
+      )
+        void repo.openInExternalEditor(repo.history.changesCommitFile);
       else if (repo.view === 'history') historyAction('open-file');
     },
     'show-repositories': toggleRepositories,
@@ -783,8 +787,13 @@
     'copy-sha': () => historyAction('copy-sha'),
     'file-history': () => {
       const repo = activeRepo();
-      if (repo?.view === 'changes' && repo.changesCommit && repo.changesCommitFile && !showHome)
-        void repo.showFileHistory(repo.changesCommitFile);
+      if (
+        repo?.view === 'changes' &&
+        repo.history.changesCommit &&
+        repo.history.changesCommitFile &&
+        !showHome
+      )
+        void repo.history.showFileHistory(repo.history.changesCommitFile);
       else historyAction('file-history');
     },
     'new-group': () => {
@@ -1014,7 +1023,7 @@
    *  commit); only while History is showing. */
   function historyAction(kind: HistoryRequest) {
     const repo = activeRepo();
-    if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;
+    if (!repo || repo.view !== 'history' || !repo.history.selectedCommit) return;
     repo.requests.send('history', kind);
   }
 
@@ -1145,7 +1154,10 @@
     const region = active.closest<HTMLElement>('[data-focus-region]')?.dataset.focusRegion;
     if (!region || !LIST_REGIONS.has(region)) return false;
     const repo = useRepo(current.repo.path);
-    if (repo.inConflict || (repo.view === 'changes' && repo.nothingToDiff && !repo.changesCommit))
+    if (
+      repo.inConflict ||
+      (repo.view === 'changes' && repo.nothingToDiff && !repo.history.changesCommit)
+    )
       return false;
     panels.setDetails(true);
     void tick().then(() => {

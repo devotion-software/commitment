@@ -58,18 +58,20 @@
     if (
       repo.view === 'history' &&
       repo.loadedOnce &&
-      repo.graph === null &&
-      !repo.graphLoading &&
-      !repo.graphError
+      repo.history.graph === null &&
+      !repo.history.graphLoading &&
+      !repo.history.graphError
     ) {
-      repo.loadGraph();
+      repo.history.loadGraph();
     }
   });
 
   // ⌘I: the details panel on the right of the view (the diff in Changes).
   // With no files changed there's nothing to diff, so it stays hidden (the
   // ⌘I setting is kept and it returns once a file changes).
-  const showDiff = $derived(panels.details && (!repo.nothingToDiff || !!repo.changesCommit));
+  const showDiff = $derived(
+    panels.details && (!repo.nothingToDiff || !!repo.history.changesCommit),
+  );
 
   // GitHub Desktop-style per-line staging for the currently-selected file. The
   // viewer sends the full desired selection; the backend rebuilds the index.
@@ -112,10 +114,10 @@
               <PanelResizer panel="diff" edge="left" label="Resize diff panel" />
             {/if}
             <div class="diff-body">
-              {#if repo.changesCommit && !repo.selection}
+              {#if repo.history.changesCommit && !repo.selection}
                 <CommitPeek
                   {repo}
-                  oid={repo.changesCommit}
+                  oid={repo.history.changesCommit}
                   onClose={() => panels.setDetails(false)}
                 />
               {:else}

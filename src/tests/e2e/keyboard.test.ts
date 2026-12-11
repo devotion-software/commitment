@@ -484,7 +484,7 @@ describe('changes view keys', () => {
       commit('7be03f1bbbb', 'Add address step to checkout', 36, 44),
     ];
     const setView = vi.spyOn(repo, 'setView').mockResolvedValue();
-    const selectCommit = vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    const selectCommit = vi.spyOn(repo.history, 'selectCommit').mockResolvedValue();
     const push = vi.spyOn(repo, 'push').mockResolvedValue();
     render(ChangesView, { props: { repo } });
 
@@ -500,7 +500,7 @@ describe('changes view keys', () => {
     await tick();
     // The panel shows it, here on Changes.
     expect(setView).not.toHaveBeenCalled();
-    expect(repo.changesCommit).toBe('7be03f1bbbb');
+    expect(repo.history.changesCommit).toBe('7be03f1bbbb');
     expect(selectCommit).toHaveBeenCalledWith('7be03f1bbbb');
     expect(rows[1]).toHaveAttribute('aria-selected', 'true');
     expect(usePanels().details).toBe(true);
@@ -513,7 +513,7 @@ describe('changes view keys', () => {
     // ↑ shows the one above.
     await fireEvent.keyDown(rows[1], { key: 'ArrowUp' });
     await tick();
-    expect(repo.changesCommit).toBe('a41c9e2aaaa');
+    expect(repo.history.changesCommit).toBe('a41c9e2aaaa');
     // ⇧⏎: in History.
     await fireEvent.keyDown(rows[0], { key: 'Enter', shiftKey: true });
     expect(setView).toHaveBeenCalledWith('history');

@@ -80,7 +80,7 @@
 
   async function show(e: ReflogEntry) {
     close();
-    await repo.revealCommit(e.oid);
+    await repo.history.revealCommit(e.oid);
   }
 
   async function restore(e: ReflogEntry) {

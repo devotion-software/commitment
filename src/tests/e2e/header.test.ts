@@ -298,7 +298,7 @@ describe('TitleBar', () => {
 
   it('…but a local commit open in its panel brings the toggle back', async () => {
     const { repo } = setup('changes', []);
-    repo.changesCommit = 'a41c9e2aaaa';
+    repo.history.changesCommit = 'a41c9e2aaaa';
     expect(await screen.findByRole('button', { name: /details/ })).toBeInTheDocument();
   });
 

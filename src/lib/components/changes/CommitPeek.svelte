@@ -28,10 +28,12 @@
   // History may have moved on to another commit since: load this one again.
   $effect(() => {
     const want = oid;
-    if (repo.selectedCommit !== want) untrack(() => void repo.peekCommit(want));
+    if (repo.history.selectedCommit !== want) untrack(() => void repo.history.peekCommit(want));
   });
 
-  const detail = $derived(repo.commitDetail?.info.oid === oid ? repo.commitDetail : null);
+  const detail = $derived(
+    repo.history.commitDetail?.info.oid === oid ? repo.history.commitDetail : null,
+  );
 
   /** The open files; the first opens by itself. */
   let open = $state<Set<string>>(new Set());
@@ -46,7 +48,7 @@
   $effect(() => {
     const paths = [...open];
     untrack(() => {
-      for (const p of paths) void repo.loadCommitFileDiff(p);
+      for (const p of paths) void repo.history.loadCommitFileDiff(p);
     });
   });
   function toggle(path: string) {
@@ -56,12 +58,12 @@
     open = next;
   }
   function diffOf(path: string): FileDiff | 'error' | null {
-    return repo.commitFileDiffs[path] ?? null;
+    return repo.history.commitFileDiffs[path] ?? null;
   }
 
   async function showInHistory() {
     await repo.setView('history');
-    await repo.selectCommit(oid);
+    await repo.history.selectCommit(oid);
   }
   const kb = useKeybindings();
   const openWith = useOpenWith();
@@ -76,8 +78,8 @@
   );
   $effect(() => {
     const f = focusFile;
-    untrack(() => (repo.changesCommitFile = f));
-    return () => untrack(() => (repo.changesCommitFile = null));
+    untrack(() => (repo.history.changesCommitFile = f));
+    return () => untrack(() => (repo.history.changesCommitFile = null));
   });
   /** Open the commit's next / previous file (closing the others), and bring
    *  its row into view, following with the focus when it's in the panel. */
@@ -208,7 +210,7 @@
                   {/if}
                   <ActionButton
                     chord={focusFile === f.path ? kb.chordFor('file-history') : null}
-                    onclick={() => repo.showFileHistory(f.path)}>File history</ActionButton
+                    onclick={() => repo.history.showFileHistory(f.path)}>File history</ActionButton
                   >
                 </div>
               </div>

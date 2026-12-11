@@ -91,7 +91,7 @@
   async function show(c: CommitInfo) {
     clear();
     await tick();
-    await repo.revealCommit(c.oid);
+    await repo.history.revealCommit(c.oid);
   }
 
   function onFieldKeydown(e: KeyboardEvent) {

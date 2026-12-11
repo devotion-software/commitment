@@ -64,7 +64,7 @@ function commit(
 
 function setup(columns = 2, withDetail = false) {
   const repo = new RepoStore('/repo');
-  repo.graph = {
+  repo.history.graph = {
     commits: [
       commit('aaaaaaa1', 0, [
         { name: 'HEAD', kind: 'head' },
@@ -88,8 +88,8 @@ function setup(columns = 2, withDetail = false) {
     lastFetched: null,
   };
   if (withDetail) {
-    repo.selectedCommit = 'aaaaaaa1';
-    repo.commitDetail = {
+    repo.history.selectedCommit = 'aaaaaaa1';
+    repo.history.commitDetail = {
       info: {
         oid: 'aaaaaaa1',
         shortOid: 'aaaaaaa',
@@ -119,12 +119,12 @@ function setup(columns = 2, withDetail = false) {
         },
       ],
       signature: null,
-    } as unknown as RepoStore['commitDetail'];
+    } as unknown as RepoStore['history']['commitDetail'];
   }
   // Opened files' diffs load on demand: answer from the fixture.
-  vi.spyOn(repo, 'loadCommitFileDiff').mockImplementation(async (file: string) => {
-    repo.commitFileDiffs = {
-      ...repo.commitFileDiffs,
+  vi.spyOn(repo.history, 'loadCommitFileDiff').mockImplementation(async (file: string) => {
+    repo.history.commitFileDiffs = {
+      ...repo.history.commitFileDiffs,
       [file]: {
         path: file,
         oldPath: null,
@@ -200,7 +200,7 @@ describe('HistoryView', () => {
 
   it('the Show chips are one Tab stop, and ←/→ choose the next', async () => {
     const repo = setup();
-    const filter = vi.spyOn(repo, 'setHistoryFilter').mockResolvedValue();
+    const filter = vi.spyOn(repo.history, 'setHistoryFilter').mockResolvedValue();
     const radios = within(screen.getByRole('radiogroup', { name: 'Show' })).getAllByRole('radio');
     const checked = radios.find((r) => r.getAttribute('aria-checked') === 'true')!;
     expect(radios.filter((r) => r.tabIndex === 0)).toEqual([checked]);
@@ -229,8 +229,8 @@ describe('HistoryView', () => {
         targetOid: 'bbbbbbb2',
       },
     ];
-    const select = vi.spyOn(repo, 'selectCommit').mockImplementation(async (oid) => {
-      repo.selectedCommit = oid;
+    const select = vi.spyOn(repo.history, 'selectCommit').mockImplementation(async (oid) => {
+      repo.history.selectedCommit = oid;
     });
     await tick();
     const list = screen.getByRole('listbox', { name: 'Commit history' });
@@ -245,13 +245,13 @@ describe('HistoryView', () => {
 
   it('offers older commits when the list is full, and ↓ off the end loads them', async () => {
     const repo = setup();
-    repo.graphLimit = 2; // the fixture's two commits fill it
-    const more = vi.spyOn(repo, 'loadMoreHistory').mockResolvedValue();
+    repo.history.graphLimit = 2; // the fixture's two commits fill it
+    const more = vi.spyOn(repo.history, 'loadMoreHistory').mockResolvedValue();
     await tick();
     await fireEvent.click(screen.getByRole('button', { name: 'Load older commits' }));
     expect(more).toHaveBeenCalledTimes(1);
     const list = screen.getByRole('listbox', { name: 'Commit history' });
-    repo.selectedCommit = 'bbbbbbb2';
+    repo.history.selectedCommit = 'bbbbbbb2';
     await tick();
     await fireEvent.keyDown(list, { key: 'ArrowDown' });
     expect(more).toHaveBeenCalledTimes(2);
@@ -260,7 +260,7 @@ describe('HistoryView', () => {
   it('with thousands of commits, renders only the rows near view; End reaches the last', async () => {
     const repo = setup();
     const many = Array.from({ length: 5000 }, (_, i) => commit(`c${String(i).padStart(7, '0')}`));
-    repo.graph = {
+    repo.history.graph = {
       commits: many,
       edges: many.slice(1).map((_, i) => ({
         fromRow: i,
@@ -270,7 +270,7 @@ describe('HistoryView', () => {
       })),
       columns: 1,
     } as CommitGraph;
-    vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    vi.spyOn(repo.history, 'selectCommit').mockResolvedValue();
     await tick();
     const list = screen.getByRole('listbox', { name: 'Commit history' });
     const rows = () => within(list).getAllByRole('option');
@@ -310,8 +310,8 @@ describe('HistoryView', () => {
 
   it('filter chips: This branch + main by default; Only mine shows just my commits', async () => {
     const repo = setup();
-    const setFilter = vi.spyOn(repo, 'setHistoryFilter').mockImplementation(async (f) => {
-      repo.historyFilter = f;
+    const setFilter = vi.spyOn(repo.history, 'setHistoryFilter').mockImplementation(async (f) => {
+      repo.history.historyFilter = f;
     });
     expect(screen.getByRole('radio', { name: 'This branch + main' })).toHaveAttribute(
       'aria-checked',
@@ -365,22 +365,22 @@ describe('HistoryView', () => {
 
   it('details: status pill, every file folded, and the action grid', async () => {
     const repo = setup(1, true);
-    repo.unpushed = [{ ...repo.commitDetail!.info, additions: 1, deletions: 0 }];
+    repo.unpushed = [{ ...repo.history.commitDetail!.info, additions: 1, deletions: 0 }];
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
     expect(within(panel).getByText('Committed · not on GitHub yet')).toBeInTheDocument();
     expect(within(panel).getByText('2 files changed')).toBeInTheDocument();
     // Each file's +/− comes with the list; its lines load when it's opened.
     expect(within(panel).getByText('+3')).toBeInTheDocument();
-    expect(repo.loadCommitFileDiff).not.toHaveBeenCalled();
+    expect(repo.history.loadCommitFileDiff).not.toHaveBeenCalled();
     const rows = Array.from(panel.querySelectorAll<HTMLElement>('.file-row'));
     expect(rows.map((r) => r.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
     expect(rows[0]).toHaveTextContent('a.ts');
     expect(rows[1]).toHaveTextContent('b.ts');
     // Opening one loads its lines.
     await fireEvent.click(rows[0]);
-    expect(repo.loadCommitFileDiff).toHaveBeenCalledWith('src/a.ts');
-    expect(repo.loadCommitFileDiff).not.toHaveBeenCalledWith('src/b.ts');
+    expect(repo.history.loadCommitFileDiff).toHaveBeenCalledWith('src/a.ts');
+    expect(repo.history.loadCommitFileDiff).not.toHaveBeenCalledWith('src/b.ts');
     for (const name of ['Check out', 'Revert commit', 'Copy to branch…', 'Copy SHA']) {
       expect(within(panel).getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
     }
@@ -388,9 +388,11 @@ describe('HistoryView', () => {
 
   it('File history narrows the list to the commits that changed the file', async () => {
     const repo = setup(1, true);
-    const show = vi.spyOn(repo, 'showFileHistory').mockImplementation(async (file: string) => {
-      repo.fileHistory = { path: file, oids: new Set(['bbbbbbb2']) };
-    });
+    const show = vi
+      .spyOn(repo.history, 'showFileHistory')
+      .mockImplementation(async (file: string) => {
+        repo.history.fileHistory = { path: file, oids: new Set(['bbbbbbb2']) };
+      });
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
     await fireEvent.click(panel.querySelector<HTMLElement>('[data-file-row="src/a.ts"]')!);
@@ -399,7 +401,7 @@ describe('HistoryView', () => {
     expect(await screen.findByText('a.ts', { selector: 'b' })).toBeInTheDocument();
     expect(screen.queryByText('Commit aaaaaaa1', { selector: '.summary, .msg, span' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Show all commits again' }));
-    expect(repo.fileHistory).toBeNull();
+    expect(repo.history.fileHistory).toBeNull();
   });
 
   it("⇧⏎ opens the focused file's full diff, even one not opened yet", async () => {
@@ -442,7 +444,7 @@ describe('HistoryView', () => {
 
   it('⌥↓ / ⌥↑ jump to the oldest and newest commit', async () => {
     const repo = setup(1);
-    const pick = vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    const pick = vi.spyOn(repo.history, 'selectCommit').mockResolvedValue();
     await tick();
     const rows = screen.getAllByRole('option');
     rows[0].focus();
@@ -455,7 +457,7 @@ describe('HistoryView', () => {
 
   it('the File history shortcut acts on the open file', async () => {
     const repo = setup(1, true);
-    const show = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
+    const show = vi.spyOn(repo.history, 'showFileHistory').mockResolvedValue();
     await tick();
     repo.requests.send('history', 'file-history');
     await tick();
@@ -542,6 +544,6 @@ describe('HistoryView', () => {
 
 function setupRepoOnly() {
   const repo = new RepoStore('/repo');
-  repo.graph = { commits: [commit('aaaaaaa1')], edges: [], columns: 1 } as CommitGraph;
+  repo.history.graph = { commits: [commit('aaaaaaa1')], edges: [], columns: 1 } as CommitGraph;
   return repo;
 }

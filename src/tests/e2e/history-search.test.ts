@@ -44,7 +44,7 @@ describe('History search', () => {
 
   it('searches as you type, with path and content options, and Enter shows a commit', async () => {
     const repo = new RepoStore('/repo');
-    const reveal = vi.spyOn(repo, 'revealCommit').mockResolvedValue();
+    const reveal = vi.spyOn(repo.history, 'revealCommit').mockResolvedValue();
     render(HistorySearch, { props: { repo } });
     const box = screen.getByRole('searchbox', { name: 'Search commits' });
     await fireEvent.input(box, { target: { value: 'login' } });
