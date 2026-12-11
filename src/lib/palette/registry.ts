@@ -379,7 +379,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     const run = ctx.runCommand;
     const have = new Set(items.map((i) => i.id));
     for (const c of ctx.commands) {
-      if (c.id in COVERED_ELSEWHERE) continue;
+      if (c.id in COVERED_ELSEWHERE || c.scoped) continue;
       if (have.has(`action:${c.id}`)) continue;
       if (!repo && REPO_CATEGORIES.has(c.category)) continue;
       const { title, subtitle } = splitLabel(c.label);

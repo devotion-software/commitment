@@ -12,6 +12,7 @@
   import ImageDiff from './ImageDiff.svelte';
   import { imageMime } from '$lib/util/image';
   import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { copyText } from '$lib/util/os';
   import { fileParts } from '$lib/util/wording';
   import { handleListKeydown, focusListItem, moveRegionFocus } from '$lib/util/listNav';
@@ -54,6 +55,7 @@
      *  pictures to compare (2-up, swipe, onion skin, difference). */
     repoPath?: string | null;
   } = $props();
+  const kb = useKeybindings();
 
   const language = $derived(diff ? languageForPath(diff.path) : null);
   /** A file that's all new or all gone: every line would be green (or red),
@@ -586,8 +588,9 @@
     }
     // Past the first / last hunk the key is left to the page (History moves
     // on to the commit's previous / next file).
-    if (!mod && (e.key === ']' || e.key === '[')) {
-      if (jumpHunk(e.key === ']' ? 1 : -1)) e.preventDefault();
+    const step = kb.is(e, 'next-hunk') ? 1 : kb.is(e, 'previous-hunk') ? -1 : 0;
+    if (step) {
+      if (jumpHunk(step)) e.preventDefault();
       return;
     }
     // ⇧Space stages / unstages the whole hunk (plain Space does the line). With

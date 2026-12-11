@@ -23,8 +23,13 @@ export class KeybindingsStore {
   readonly bindings: Map<string, string | null> = $derived(
     effectiveBindings(this.commands, this.overrides),
   );
-  /** chord → commandId, for resolving key presses. */
-  readonly #byChord: Map<string, string> = $derived(chordIndex(this.bindings));
+  /** chord → commandId, for resolving key presses anywhere: not the keys a
+   *  view reads itself (scoped). */
+  readonly #byChord: Map<string, string> = $derived(
+    chordIndex(
+      new Map([...this.bindings].filter(([id]) => !this.commands.find((c) => c.id === id)?.scoped)),
+    ),
+  );
 
   /** Chord for a command, or null. */
   chordFor(id: string): string | null {
@@ -36,6 +41,12 @@ export class KeybindingsStore {
     const chord = chordFromEvent(e);
     if (!chord) return null;
     return this.#byChord.get(chord) ?? null;
+  }
+
+  /** Whether `e` is the key bound to `id` (for a view's own, scoped keys). */
+  is(e: KeyboardEvent, id: string): boolean {
+    const chord = this.chordFor(id);
+    return !!chord && chordFromEvent(e) === chord;
   }
 
   /** The command that would conflict if `id` were bound to `chord`. */

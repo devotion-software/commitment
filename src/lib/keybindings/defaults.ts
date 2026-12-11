@@ -153,6 +153,56 @@ export const COMMANDS: CommandDef[] = [
     // not to reset a commit.
     defaultChord: 'Mod+Alt+z',
   },
+  // ── Keys a view reads while its list or diff has focus ──────────────────
+  {
+    id: 'unstage-file',
+    label: 'Unstage the File (in the staged list)',
+    category: 'Changes',
+    defaultChord: 'u',
+    scoped: true,
+  },
+  {
+    id: 'previous-hunk',
+    label: 'Previous Change in the Diff (then the previous file, in History)',
+    category: 'Diff',
+    defaultChord: '[',
+    scoped: true,
+  },
+  {
+    id: 'next-hunk',
+    label: 'Next Change in the Diff (then the next file, in History)',
+    category: 'Diff',
+    defaultChord: ']',
+    scoped: true,
+  },
+  {
+    id: 'go-to-branch',
+    label: 'Go to Branch… (its latest commit in History)',
+    category: 'History',
+    defaultChord: 'g',
+    scoped: true,
+  },
+  {
+    id: 'rename-item',
+    label: 'Rename… (the branch or stash chosen)',
+    category: 'Branches',
+    defaultChord: 'F2',
+    scoped: true,
+  },
+  {
+    id: 'pin-branch',
+    label: 'Pin or Unpin the Branch (keeps it at the top)',
+    category: 'Branches',
+    defaultChord: 'Mod+p',
+    scoped: true,
+  },
+  {
+    id: 'reply-pr',
+    label: 'Reply (the first open conversation, or a comment)',
+    category: 'Pull Requests',
+    defaultChord: 'm',
+    scoped: true,
+  },
   {
     id: 'undo-last-operation',
     label: 'Undo Last Operation (the last commit, amend, reset, rebase, merge or pull)',

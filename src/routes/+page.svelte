@@ -1246,7 +1246,7 @@
 
   /** Single-letter commands (no ⌘/⌥) step aside while you're typing, when a
    *  dialog or menu owns the keyboard, or when the focused list already used
-   *  the key (s stages in a file list, r replies on a pull request). */
+   *  the key (s stages in a file list, m replies on a pull request). */
   function yieldBareKey(e: KeyboardEvent): boolean {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     return e.defaultPrevented || isTextEntry(document.activeElement) || overlayOpen();

@@ -656,12 +656,17 @@
         return;
       }
     }
+    if (
+      cur &&
+      !repo.busy &&
+      kb.is(e, 'unstage-file') &&
+      (side === 'staged' || stagedByPath.has(cur.path))
+    ) {
+      e.preventDefault();
+      void repo.unstage(cur.path);
+      return;
+    }
     if (cur && plain && !repo.busy) {
-      if (e.key === 'u' && (side === 'staged' || stagedByPath.has(cur.path))) {
-        e.preventDefault();
-        void repo.unstage(cur.path);
-        return;
-      }
       if (DISCARD_KEYS.includes(e.key)) return; // Plain ⌫ does nothing: ⌘⌫ discards.
     }
     if (cur && isDiscardKey(e) && !repo.busy) {

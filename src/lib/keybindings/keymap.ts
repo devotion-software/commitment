@@ -8,6 +8,9 @@ export interface CommandDef {
   category: string;
   /** Default chord, or null for an unbound command. */
   defaultChord: string | null;
+  /** A key of one view's list or diff, read by that view while it has focus
+   *  (Unstage the file, Rename…): never run from elsewhere or the palette. */
+  scoped?: boolean;
 }
 
 /** Modifier keys that never form a chord on their own. */

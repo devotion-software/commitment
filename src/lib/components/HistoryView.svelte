@@ -266,16 +266,20 @@
     else listCard?.scrollTo?.({ top: listCard.scrollHeight });
   }
 
+  /** The previous / next change keys (on from the diff): −1, 1, or 0. */
+  const fileStep = (e: KeyboardEvent) =>
+    kb.is(e, 'next-hunk') ? 1 : kb.is(e, 'previous-hunk') ? -1 : 0;
+
   function onListKeydown(e: KeyboardEvent) {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (plain && e.key.toLowerCase() === 'g' && !e.shiftKey) {
+    if (kb.is(e, 'go-to-branch')) {
       e.preventDefault();
       openJump();
       return;
     }
-    if (plain && (e.key === '[' || e.key === ']')) {
+    if (fileStep(e)) {
       e.preventDefault();
-      stepFile(e.key === ']' ? 1 : -1);
+      stepFile(fileStep(e) as 1 | -1);
       return;
     }
     // ⌥↑ / ⌥↓ (and Home / End, in handleListKeydown): the newest / oldest
@@ -440,9 +444,9 @@
     // Other keys inside the diff itself are the diff's own — except [ / ]
     // past its first / last hunk, which go on to the previous / next file.
     if ((e.target as Element).closest('.diff-viewer')) {
-      if (plain && !e.defaultPrevented && (e.key === '[' || e.key === ']')) {
+      if (!e.defaultPrevented && fileStep(e)) {
         e.preventDefault();
-        stepFile(e.key === ']' ? 1 : -1);
+        stepFile(fileStep(e) as 1 | -1);
       }
       return;
     }
@@ -458,9 +462,9 @@
       e.stopPropagation();
       return;
     }
-    if (plain && (e.key === '[' || e.key === ']')) {
+    if (fileStep(e)) {
       e.preventDefault();
-      stepFile(e.key === ']' ? 1 : -1);
+      stepFile(fileStep(e) as 1 | -1);
     } else if (
       plain &&
       e.key === 'Enter' &&
@@ -671,7 +675,7 @@
       {/if}
       <span class="jump">
         <ActionButton
-          chord="g"
+          chord={kb.chordFor('go-to-branch')}
           title="Jump to a branch's latest commit"
           onclick={() => (jumpOpen ? closeJump() : openJump())}>Go to branch</ActionButton
         >
@@ -694,7 +698,7 @@
         <span><Kbd single chord="Enter" /> open</span>
         <span><Kbd single chord="Home" /> <Kbd single chord="End" /> top / bottom</span>
         <span><Kbd single chord={kb.chordFor('focus-scope-chips') ?? 'v'} /> show</span>
-        <span><Kbd single chord="g" /> go to branch</span>
+        <span><Kbd single chord={kb.chordFor('go-to-branch') ?? ''} /> go to branch</span>
         <span><Kbd single chord="/" /> search</span>
       </span>
       <ActionButton
@@ -904,7 +908,10 @@
           <div class="files-head">
             <span class="label">{plural(detail.files.length, 'file')} changed</span>
             <span class="hint">
-              <span><Kbd single chord="[" /> <Kbd single chord="]" /> prev / next file</span>
+              <span
+                ><Kbd single chord={kb.chordFor('previous-hunk') ?? ''} />
+                <Kbd single chord={kb.chordFor('next-hunk') ?? ''} /> prev / next file</span
+              >
               <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> move</span>
             </span>
           </div>

@@ -102,7 +102,7 @@
       confirmDrop = s;
       return;
     }
-    if (s && e.key === 'F2') {
+    if (s && kb.is(e, 'rename-item')) {
       e.preventDefault();
       void startRename(s);
       return;
@@ -583,7 +583,9 @@
             false,
             () => startBranch(s),
           )}
-          {@render action('Rename…', '', 'F2', false, () => startRename(s))}
+          {@render action('Rename…', '', kb.chordFor('rename-item') ?? '', false, () =>
+            startRename(s),
+          )}
           {@render action(
             'Delete stash…',
             "You'll be asked to confirm",

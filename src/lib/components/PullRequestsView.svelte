@@ -222,9 +222,8 @@
 
   let replyEl = $state<HTMLTextAreaElement>();
   /** Reply / comment on the selected pull request (`r` is Repos everywhere). */
-  const REPLY_KEY = 'm';
   function onListKeydown(e: KeyboardEvent) {
-    if (e.key.toLowerCase() === REPLY_KEY && !e.metaKey && !e.ctrlKey && !e.altKey && selected) {
+    if (kb.is(e, 'reply-pr') && selected) {
       e.preventDefault();
       const first = openThreads[0];
       if (first) void startThreadReply(first);
@@ -899,7 +898,7 @@
         <div class="hints">
           <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> Pick one</span>
           <span><Kbd single chord="Enter" /> Check out</span>
-          <span><Kbd single chord={REPLY_KEY} /> Reply</span>
+          <span><Kbd single chord={kb.chordFor('reply-pr') ?? ''} /> Reply</span>
         </div>
       {/if}
     </div>
@@ -1184,7 +1183,7 @@
                     >
                   {:else}
                     <button class="link" onclick={() => startThreadReply(t)}
-                      >Reply <Kbd single chord={REPLY_KEY} /></button
+                      >Reply <Kbd single chord={kb.chordFor('reply-pr') ?? ''} /></button
                     >
                   {/if}
                   {#if t.path}<button class="link" onclick={() => goToCode(t)}>Go to code</button

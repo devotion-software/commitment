@@ -113,9 +113,9 @@
     if (e.key === 'Escape' && !e.shiftKey) {
       e.preventDefault();
       onClose();
-    } else if ((e.key === '[' || e.key === ']') && !e.shiftKey) {
+    } else if (kb.is(e, 'next-hunk') || kb.is(e, 'previous-hunk')) {
       e.preventDefault();
-      stepFile(e.key === ']' ? 1 : -1);
+      stepFile(kb.is(e, 'next-hunk') ? 1 : -1);
     } else if (inPeek && e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
       void showInHistory();
@@ -148,7 +148,10 @@
       </div>
       <div class="label">
         <span>{plural(detail.files.length, 'file')} changed</span>
-        <span class="hint"><Kbd single chord="[" /> <Kbd single chord="]" /> prev / next file</span>
+        <span class="hint"
+          ><Kbd single chord={kb.chordFor('previous-hunk') ?? ''} />
+          <Kbd single chord={kb.chordFor('next-hunk') ?? ''} /> prev / next file</span
+        >
       </div>
       <div class="files">
         {#each detail.files as f (f.path)}

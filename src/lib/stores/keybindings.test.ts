@@ -116,6 +116,18 @@ describe('KeybindingsStore', () => {
     expect(store.resolve(key('k', { metaKey: true }))).toBeNull();
   });
 
+  it("a view's own keys (scoped) aren't run globally, and follow a remap", async () => {
+    const store = new KeybindingsStore();
+    expect(store.chordFor('unstage-file')).toBe('u');
+    expect(store.resolve(key('u'))).toBeNull();
+    expect(store.is(key('u'), 'unstage-file')).toBe(true);
+    await store.rebind('unstage-file', 'Mod+u');
+    expect(store.is(key('u'), 'unstage-file')).toBe(false);
+    expect(store.is(key('u', { metaKey: true }), 'unstage-file')).toBe(true);
+    expect(store.is(key('F2'), 'rename-item')).toBe(true);
+    expect(store.is(key('p', { metaKey: true }), 'pin-branch')).toBe(true);
+  });
+
   it('useKeybindings returns one store until reset', () => {
     const a = useKeybindings();
     expect(useKeybindings()).toBe(a);

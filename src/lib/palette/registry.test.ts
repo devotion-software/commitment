@@ -385,6 +385,9 @@ describe('buildItems', () => {
     expect(undo.subtitle).toMatch(/not pushed/);
     undo.run();
     expect(runCommand).toHaveBeenCalledWith('undo-last-commit');
+    // A view's own keys (Unstage the file, Rename…) need that view focused.
+    expect(ids).not.toContain('action:unstage-file');
+    expect(ids).not.toContain('action:rename-item');
     // Without a repository, only the ones that don't need one.
     const none = buildItems({
       tabs,

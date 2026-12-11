@@ -212,14 +212,14 @@
       filterEl?.focus();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+    if (kb.is(e, 'pin-branch')) {
       if (selected && !selected.remoteOnly) {
         e.preventDefault();
         void togglePin(selected);
       }
       return;
     }
-    if (e.key === 'F2' && selected && !selected.remoteOnly) {
+    if (kb.is(e, 'rename-item') && selected && !selected.remoteOnly) {
       e.preventDefault();
       startRename();
       return;
@@ -1042,11 +1042,11 @@
           {@render action(
             isPinned(b) ? 'Unpin' : 'Pin to the top',
             isPinned(b) ? '' : 'Here and in the branch picker',
-            'Mod+p',
+            kb.chordFor('pin-branch') ?? '',
             false,
             () => togglePin(b),
           )}
-          {@render action('Rename…', '', 'F2', false, startRename)}
+          {@render action('Rename…', '', kb.chordFor('rename-item') ?? '', false, startRename)}
         {/if}
         {#if canDelete(b)}
           {@render action(
@@ -1167,7 +1167,7 @@
       >Copy branch name</CtxItem
     >
     {#if !b.remoteOnly}
-      <CtxItem shortcut="Mod+p" onclick={fromMenu(() => togglePin(b))}
+      <CtxItem shortcut={kb.chordFor('pin-branch')} onclick={fromMenu(() => togglePin(b))}
         >{isPinned(b) ? 'Unpin' : 'Pin to the top'}</CtxItem
       >
     {/if}
