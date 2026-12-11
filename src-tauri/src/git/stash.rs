@@ -5,12 +5,7 @@ use git2::{Repository, StashApplyOptions, StashFlags};
 use super::dto::StashEntry;
 use crate::error::CommitmentError;
 
-fn stasher(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
-    match repo.signature() {
-        Ok(s) => Ok(s.to_owned()),
-        Err(_) => Ok(git2::Signature::now("Commitment", "commitment@localhost")?),
-    }
-}
+use super::commit::local_signature as stasher;
 
 /// Save the working directory and index to a new stash. Returns its oid.
 pub fn stash_save(
@@ -96,9 +91,7 @@ pub fn stash_restore(repo: &Repository, oid: &str, message: &str) -> Result<(), 
     // (which is that log) has this stash on top.
     let mut log = repo.reflog("refs/stash")?;
     if log.get(0).map(|e| e.id_new()) != Some(oid) {
-        let sig = repo
-            .signature()
-            .or_else(|_| git2::Signature::now("Commitment", "commitment@localhost"))?;
+        let sig = stasher(repo)?;
         log.append(oid, &sig, Some(message))?;
         log.write()?;
     }

@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use git2::{build::CheckoutBuilder, Commit, Oid, Repository, Signature};
 use serde::Serialize;
 
+use super::commit::user_signature as committer;
 use super::{branch_stats, commit_actions, rebase};
 use crate::error::CommitmentError;
 
@@ -23,10 +24,6 @@ pub struct MovedCommits {
     pub branch: String,
     /// The branch was made for them.
     pub created: bool,
-}
-
-fn committer(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
-    super::commit::user_signature(repo)
 }
 
 /// Replay `commits` (oldest first) onto `onto`, in memory. None if one

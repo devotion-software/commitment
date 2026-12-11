@@ -36,6 +36,15 @@ pub fn user_signature(repo: &Repository) -> Result<Signature<'static>, Commitmen
     }
 }
 
+/// You from git config, or "Commitment" when git doesn't know you: only for
+/// what never leaves this computer (stashes), never for commits.
+pub fn local_signature(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
+    match repo.signature() {
+        Ok(sig) => Ok(sig.to_owned()),
+        Err(_) => Ok(Signature::now("Commitment", "commitment@localhost")?),
+    }
+}
+
 /// Save `name` and `email` as `user.name` / `user.email`: in the user's
 /// global git config (`~/.gitconfig`), or in this repository's only.
 pub fn set_git_identity(

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use git2::{Repository, RepositoryState};
 
+use super::commit::user_signature as committer;
 use super::dto::{ConflictFile, ConflictSection, OperationState};
 use crate::error::CommitmentError;
 
@@ -279,10 +280,6 @@ fn read_merge_heads(repo: &Repository) -> Result<Vec<git2::Oid>, CommitmentError
     }
 }
 
-fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
-    super::commit::user_signature(repo)
-}
-
 /// Finish the in-progress operation once conflicts are resolved: creates the
 /// merge/cherry-pick/revert commit from the staged index.
 pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> {
@@ -291,8 +288,8 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
     }
     let mut index = repo.index()?;
     if index.has_conflicts() {
-        return Err(CommitmentError::InvalidPath(
-            "resolve all conflicts before continuing".into(),
+        return Err(CommitmentError::Refused(
+            "Resolve every conflict before continuing.".into(),
         ));
     }
     let tree_id = index.write_tree()?;
@@ -349,8 +346,8 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
             super::signing::write_commit(repo, Some("HEAD"), &sig, &sig, &message, &tree, &[&head])?
         }
         _ => {
-            return Err(CommitmentError::InvalidPath(
-                "no continuable operation in progress".into(),
+            return Err(CommitmentError::Refused(
+                "There's no merge, cherry-pick, revert or rebase to continue.".into(),
             ))
         }
     };

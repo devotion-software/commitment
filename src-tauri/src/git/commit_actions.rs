@@ -2,14 +2,11 @@
 //! (detached checkout), undo it (revert), and copy it to a branch
 //! (cherry-pick, onto another branch without switching to it).
 
-use git2::{build::CheckoutBuilder, Oid, Repository, ResetType, Signature};
+use git2::{build::CheckoutBuilder, Oid, Repository, ResetType};
 
 use super::cherrypick;
+use super::commit::user_signature as committer;
 use crate::error::CommitmentError;
-
-fn committer(repo: &Repository) -> Result<Signature<'static>, CommitmentError> {
-    super::commit::user_signature(repo)
-}
 
 /// Check out `oid` as a detached HEAD: look at the code as it was, without
 /// moving any branch. Uncommitted changes come along when they don't clash;

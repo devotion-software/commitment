@@ -26,6 +26,7 @@ use git2::{ApplyLocation, Diff, DiffOptions, Patch, Repository, Tree};
 
 use super::diff::{build_file_diff, diff_options};
 use super::dto::{DiffLineKind, FileDiff};
+use super::patch::{find_delta, Anchor};
 use super::stage;
 use crate::error::CommitmentError;
 
@@ -75,13 +76,8 @@ fn unstaged_added_workdir_lines(
     repo: &Repository,
     file: &str,
 ) -> Result<HashSet<u32>, CommitmentError> {
-    let mut opts = DiffOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .show_untracked_content(true)
-        .pathspec(file)
-        .disable_pathspec_match(true)
-        .context_lines(0);
+    let mut opts = diff_options(file);
+    opts.context_lines(0);
     let diff = repo.diff_index_to_workdir(None, Some(&mut opts))?;
     collect_linenos(&diff, file, DiffLineKind::Addition, false)
 }
@@ -125,24 +121,6 @@ fn collect_linenos(
     Ok(out)
 }
 
-/// Locate the delta index for `file` within `diff`, plus its status.
-fn find_delta(diff: &Diff, file: &str) -> Option<(usize, git2::Delta)> {
-    for (idx, delta) in diff.deltas().enumerate() {
-        let new = delta
-            .new_file()
-            .path()
-            .map(|p| p.to_string_lossy().into_owned());
-        let old = delta
-            .old_file()
-            .path()
-            .map(|p| p.to_string_lossy().into_owned());
-        if new.as_deref() == Some(file) || old.as_deref() == Some(file) {
-            return Some((idx, delta.status()));
-        }
-    }
-    None
-}
-
 /// Build the combined diff for `file`, annotating each changed line with its
 /// current staged state.
 pub fn diff_file_full(repo: &Repository, file: &str) -> Result<FileDiff, CommitmentError> {
@@ -171,15 +149,6 @@ pub fn diff_file_full(repo: &Repository, file: &str) -> Result<FileDiff, Commitm
     Ok(file_diff)
 }
 
-/// One reconstructed patch line.
-struct Emitted {
-    prefix: char,
-    /// The line's bytes as they are in the file: never decoded, so a file
-    /// in Latin-1 or Shift-JIS comes back byte for byte.
-    content: Vec<u8>,
-    no_newline: bool,
-}
-
 /// Build a forward unified-diff patch (across all hunks) containing only the
 /// checked changed lines of the combined diff. Unchecked additions are dropped;
 /// unchecked deletions are downgraded to context (kept in the index). Returns
@@ -189,117 +158,22 @@ fn build_checked_patch(
     file: &str,
     checked: &HashMap<usize, HashSet<usize>>,
 ) -> Result<Option<Vec<u8>>, CommitmentError> {
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
-    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
-    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
-    let mut any_hunk = false;
-    // Net lines added (+) or removed (−) by the hunks emitted so far. The
-    // patch's new side is HEAD plus only the checked changes, so a hunk's new
-    // start is its old start shifted by what the earlier *emitted* hunks
-    // contribute — not the new start from the full diff, which assumes every
-    // change is included (libgit2 rejects the mismatch: "hunk … did not apply").
-    let mut offset: i64 = 0;
-
-    for h in 0..patch.num_hunks() {
-        let (hunk, line_count) = patch.hunk(h)?;
-        let sel = checked.get(&h);
-
-        let mut emitted: Vec<Emitted> = Vec::new();
-        for l in 0..line_count {
-            let line = patch.line_in_hunk(h, l)?;
-            let mut prefix = match line.origin() {
-                ' ' => ' ',
-                '+' => '+',
-                '-' => '-',
-                _ => continue,
-            };
-            let content = line.content().to_vec();
-            let no_newline = !content.ends_with(b"\n");
-
-            if prefix != ' ' {
-                let is_checked = sel.map(|s| s.contains(&l)).unwrap_or(false);
-                if !is_checked {
-                    match prefix {
-                        '+' => continue,     // unchecked addition: drop
-                        '-' => prefix = ' ', // unchecked deletion: keep as context
-                        _ => {}
-                    }
-                }
+    super::patch::build_patch(
+        patch,
+        file,
+        0..patch.num_hunks(),
+        Anchor::Old,
+        |h, l, origin| {
+            let is_checked = checked.get(&h).is_some_and(|s| s.contains(&l));
+            match origin {
+                '+' if !is_checked => None,      // unchecked addition: drop
+                '-' if !is_checked => Some(' '), // unchecked deletion: kept as context
+                other => Some(other),
             }
-            emitted.push(Emitted {
-                prefix,
-                content,
-                no_newline,
-            });
-        }
-
-        // Nothing changed in this hunk — omit it.
-        if !emitted.iter().any(|e| e.prefix != ' ') {
-            continue;
-        }
-
-        // A `\ No newline at end of file` marker is only valid after the last
-        // line of a side. A downgraded deletion that carried the marker but is
-        // no longer last would be stranded mid-hunk and corrupt the apply; that
-        // selection is unrepresentable, so reject it. (See hunk.rs for the
-        // original discussion.)
-        let last_idx = emitted.len() - 1;
-        if emitted
-            .iter()
-            .enumerate()
-            .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
-        {
-            return Err(CommitmentError::InvalidPath(
-                "cannot partially stage this change across a missing final newline — \
-                 stage or discard the whole hunk instead"
-                    .into(),
-            ));
-        }
-
-        let old_count = emitted
-            .iter()
-            .filter(|e| e.prefix == ' ' || e.prefix == '-')
-            .count();
-        let new_count = emitted
-            .iter()
-            .filter(|e| e.prefix == ' ' || e.prefix == '+')
-            .count();
-        // Unified-diff convention: a side with zero lines names the line
-        // *before* the change, so convert to a 1-based first line, shift, and
-        // convert back.
-        let first_old = hunk.old_start() as i64 + if old_count == 0 { 1 } else { 0 };
-        let first_new = first_old + offset;
-        let new_start = if new_count == 0 {
-            first_new - 1
-        } else {
-            first_new
-        };
-        out.extend_from_slice(
-            format!(
-                "@@ -{},{} +{},{} @@\n",
-                hunk.old_start(),
-                old_count,
-                new_start.max(0),
-                new_count
-            )
-            .as_bytes(),
-        );
-        offset += new_count as i64 - old_count as i64;
-        for e in &emitted {
-            out.push(e.prefix as u8);
-            out.extend_from_slice(&e.content);
-            if !e.content.ends_with(b"\n") {
-                out.push(b'\n');
-            }
-            if e.no_newline {
-                out.extend_from_slice(b"\\ No newline at end of file\n");
-            }
-        }
-        any_hunk = true;
-    }
-
-    Ok(if any_hunk { Some(out) } else { None })
+        },
+        "That change can't be staged in part across a missing final newline: \
+         stage or discard the whole hunk instead.",
+    )
 }
 
 /// Set the exact set of staged lines for `file`: the index entry is rebuilt as
@@ -456,107 +330,25 @@ fn build_revert_patch(
     file: &str,
     selected: &HashMap<usize, HashSet<usize>>,
 ) -> Result<Option<Vec<u8>>, CommitmentError> {
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
-    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
-    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
-    let mut any_hunk = false;
-    // Net lines added/removed by the hunks emitted so far — see
-    // build_checked_patch: the new side's start must account for earlier hunks.
-    let mut offset: i64 = 0;
-
-    for h in 0..patch.num_hunks() {
-        let (hunk, line_count) = patch.hunk(h)?;
-        let sel = selected.get(&h);
-
-        let mut emitted: Vec<Emitted> = Vec::new();
-        for l in 0..line_count {
-            let line = patch.line_in_hunk(h, l)?;
-            let origin = line.origin();
-            let is_change = origin == '+' || origin == '-';
-            if !is_change && origin != ' ' {
-                continue; // skip EOF markers
+    super::patch::build_patch(
+        patch,
+        file,
+        0..patch.num_hunks(),
+        // The old side is the working tree: the hunk's new start.
+        Anchor::New,
+        |h, l, origin| {
+            let is_selected = selected.get(&h).is_some_and(|s| s.contains(&l));
+            match origin {
+                '+' if is_selected => Some('-'), // discard an added line: remove it
+                '+' => Some(' '),                // keep this addition in the worktree
+                '-' if is_selected => Some('+'), // restore a deleted line
+                '-' => None,                     // not restored: not in the worktree
+                other => Some(other),
             }
-            let is_selected = is_change && sel.map(|s| s.contains(&l)).unwrap_or(false);
-            let content = line.content().to_vec();
-            let no_newline = !content.ends_with(b"\n");
-
-            let prefix = match origin {
-                ' ' => ' ',
-                '+' if is_selected => '-', // discard an added line: remove it
-                '+' => ' ',                // keep this addition in the worktree
-                '-' if is_selected => '+', // restore a deleted line
-                '-' => continue,           // deletion we are not restoring: not in worktree
-                _ => continue,
-            };
-            emitted.push(Emitted {
-                prefix,
-                content,
-                no_newline,
-            });
-        }
-
-        if !emitted.iter().any(|e| e.prefix != ' ') {
-            continue;
-        }
-
-        let last_idx = emitted.len() - 1;
-        if emitted
-            .iter()
-            .enumerate()
-            .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
-        {
-            return Err(CommitmentError::InvalidPath(
-                "cannot partially discard this change across a missing final newline — \
-                 discard the whole hunk instead"
-                    .into(),
-            ));
-        }
-
-        // Old side is the working tree, anchored at the hunk's new (workdir) start.
-        let old_count = emitted
-            .iter()
-            .filter(|e| e.prefix == ' ' || e.prefix == '-')
-            .count();
-        let new_count = emitted
-            .iter()
-            .filter(|e| e.prefix == ' ' || e.prefix == '+')
-            .count();
-        // The new side is the working tree after the discard: its start is the
-        // hunk's working-tree start shifted by earlier emitted hunks (not
-        // HEAD's start, which ignores every other change in the file).
-        let first_old = hunk.new_start() as i64 + if old_count == 0 { 1 } else { 0 };
-        let first_new = first_old + offset;
-        let new_start = if new_count == 0 {
-            first_new - 1
-        } else {
-            first_new
-        };
-        out.extend_from_slice(
-            format!(
-                "@@ -{},{} +{},{} @@\n",
-                hunk.new_start(),
-                old_count,
-                new_start.max(0),
-                new_count
-            )
-            .as_bytes(),
-        );
-        offset += new_count as i64 - old_count as i64;
-        for e in &emitted {
-            out.push(e.prefix as u8);
-            out.extend_from_slice(&e.content);
-            if !e.content.ends_with(b"\n") {
-                out.push(b'\n');
-            }
-            if e.no_newline {
-                out.extend_from_slice(b"\\ No newline at end of file\n");
-            }
-        }
-        any_hunk = true;
-    }
-
-    Ok(if any_hunk { Some(out) } else { None })
+        },
+        "That change can't be discarded in part across a missing final newline: \
+         discard the whole hunk instead.",
+    )
 }
 
 /// Discard the selected changed lines: revert them to HEAD in both the working

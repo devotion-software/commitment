@@ -94,7 +94,7 @@ pub fn search_history(
         more: false,
     };
     for oid in DateWalk::from_head(repo, tips, false) {
-        if out.scanned % 256 == 0 && generation.load(Ordering::Relaxed) != mine {
+        if out.scanned.is_multiple_of(256) && generation.load(Ordering::Relaxed) != mine {
             return Err(CommitmentError::Refused(
                 "A newer search replaced it.".into(),
             ));

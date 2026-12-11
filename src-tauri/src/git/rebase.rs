@@ -12,6 +12,7 @@ use git2::{Commit, Repository};
 use serde::{Deserialize, Serialize};
 
 use super::commit::commit_info;
+use super::commit::user_signature as committer;
 use super::dto::CommitInfo;
 use crate::error::CommitmentError;
 
@@ -46,10 +47,6 @@ pub struct RebaseResult {
     pub rewritten: usize,
     /// Stopped on a conflict, waiting for it to be resolved.
     pub paused: Option<RebaseProgress>,
-}
-
-fn committer(repo: &Repository) -> Result<git2::Signature<'static>, CommitmentError> {
-    super::commit::user_signature(repo)
 }
 
 /// The commit `rev` names: a commit id, or a branch / ref (`refs/heads/main`,
@@ -98,7 +95,9 @@ pub fn run_rebase(
     todos: &[RebaseTodo],
 ) -> Result<RebaseResult, CommitmentError> {
     if todos.is_empty() {
-        return Err(CommitmentError::InvalidPath("empty rebase todo".into()));
+        return Err(CommitmentError::Refused(
+            "There are no commits to rebase.".into(),
+        ));
     }
     if paused(repo).is_some() {
         return Err(CommitmentError::Refused(
@@ -111,13 +110,14 @@ pub fn run_rebase(
     // rewriting the rebase base.
     match todos.iter().find(|t| t.action != RebaseAction::Drop) {
         Some(t) if matches!(t.action, RebaseAction::Squash | RebaseAction::Fixup) => {
-            return Err(CommitmentError::InvalidPath(
-                "the first kept commit cannot be squash/fixup — nothing to squash into".into(),
+            return Err(CommitmentError::Refused(
+                "The first commit kept can't be merged into the previous one: there's none before it."
+                    .into(),
             ));
         }
         None => {
-            return Err(CommitmentError::InvalidPath(
-                "rebase todo drops every commit — nothing to do".into(),
+            return Err(CommitmentError::Refused(
+                "Every commit is dropped, so there's nothing to rebase.".into(),
             ));
         }
         _ => {}
@@ -165,7 +165,7 @@ pub fn run_rebase(
         }
         Replayed::Conflict { tip, at, rewritten } => {
             if has_uncommitted_changes(repo) {
-                return Err(CommitmentError::InvalidPath(format!(
+                return Err(CommitmentError::Refused(format!(
                     "{} Commit or stash your uncommitted changes, then rebase again to resolve it.",
                     conflict_err(&repo.find_commit(git2::Oid::from_str(&todos[at].oid)?)?)
                 )));
@@ -266,8 +266,8 @@ fn replay<'a>(
                 // Must have a picked commit to meld into (guarded by the
                 // caller, but be defensive: never re-parent the base itself).
                 if rewritten == 0 {
-                    return Err(CommitmentError::InvalidPath(
-                        "nothing to squash into — no commit has been picked yet".into(),
+                    return Err(CommitmentError::Refused(
+                        "There's no kept commit before it to merge into.".into(),
                     ));
                 }
                 // Meld `commit` into the current tip, replacing it in place.
@@ -462,12 +462,12 @@ fn pause(repo: &Repository, tip: &Commit, state: &PausedRebase) -> Result<(), Co
 /// the branch to the result and checks it out. Returns the new tip.
 pub fn continue_rebase(repo: &Repository) -> Result<RebaseResult, CommitmentError> {
     let mut state =
-        paused(repo).ok_or_else(|| CommitmentError::InvalidPath("no rebase is paused".into()))?;
+        paused(repo).ok_or_else(|| CommitmentError::Refused("No rebase is paused.".into()))?;
     let mut index = repo.index()?;
     index.read(false)?;
     if index.has_conflicts() {
-        return Err(CommitmentError::InvalidPath(
-            "resolve all conflicts before continuing".into(),
+        return Err(CommitmentError::Refused(
+            "Resolve every conflict before continuing.".into(),
         ));
     }
     // Stopped to edit: what's in the files now is the commit (edited in any
@@ -544,7 +544,7 @@ pub fn continue_rebase(repo: &Repository) -> Result<RebaseResult, CommitmentErro
 /// never moved), with the conflict work thrown away.
 pub fn abort_rebase(repo: &Repository) -> Result<(), CommitmentError> {
     let state =
-        paused(repo).ok_or_else(|| CommitmentError::InvalidPath("no rebase is paused".into()))?;
+        paused(repo).ok_or_else(|| CommitmentError::Refused("No rebase is paused.".into()))?;
     let orig = repo.find_commit(git2::Oid::from_str(&state.orig_head)?)?;
     repo.set_head(&state.branch_ref)?;
     repo.reset(orig.as_object(), git2::ResetType::Hard, None)?;
@@ -554,8 +554,8 @@ pub fn abort_rebase(repo: &Repository) -> Result<(), CommitmentError> {
 }
 
 fn conflict_err(commit: &Commit) -> CommitmentError {
-    CommitmentError::InvalidPath(format!(
-        "rebase halted: conflict applying {} ({})",
+    CommitmentError::Refused(format!(
+        "The rebase stopped: {} “{}” conflicts.",
         &commit.id().to_string()[..7],
         commit.summary().unwrap_or("")
     ))
@@ -851,7 +851,7 @@ mod tests {
             },
         ];
         let err = run_rebase(&repo, &c1, &todos).unwrap_err();
-        assert!(matches!(err, CommitmentError::InvalidPath(_)));
+        assert!(matches!(err, CommitmentError::Refused(_)));
         // HEAD is untouched — no partial corruption.
         assert_eq!(repo.head().unwrap().target().unwrap(), head_before);
     }

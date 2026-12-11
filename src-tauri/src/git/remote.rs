@@ -745,7 +745,7 @@ pub fn delete_remote_branch(
 ) -> Result<(), CommitmentError> {
     let refspec = format!(":refs/heads/{branch_name}");
     if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, None)? {
-        return Err(CommitmentError::InvalidPath(format!(
+        return Err(CommitmentError::Refused(format!(
             "{remote_name} refused to delete {branch_name}: {msg}"
         )));
     }
@@ -781,8 +781,8 @@ pub fn pull(
     let upstream = match local_branch.upstream() {
         Ok(u) => u,
         Err(_) => {
-            return Err(CommitmentError::InvalidPath(format!(
-                "branch {branch_name} has no upstream configured"
+            return Err(CommitmentError::Refused(format!(
+                "{branch_name} doesn't track a remote branch, so there's nothing to pull."
             )))
         }
     };
@@ -802,8 +802,8 @@ pub fn pull(
     } else if analysis.is_normal() {
         normal_merge(repo, &fetch_commit)
     } else {
-        Err(CommitmentError::InvalidPath(
-            "cannot integrate upstream changes".into(),
+        Err(CommitmentError::Refused(
+            "The remote branch's changes can't be brought in here.".into(),
         ))
     }
 }
@@ -1588,7 +1588,8 @@ mod tests {
         s.clone.set_head("refs/heads/solo").unwrap();
         let err = pull(&s.clone, "origin", None).unwrap_err();
         assert!(
-            err.to_string().contains("solo has no upstream configured"),
+            err.to_string()
+                .contains("solo doesn't track a remote branch"),
             "{err}"
         );
     }

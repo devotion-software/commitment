@@ -33,6 +33,7 @@ pub mod ignore;
 pub mod lfs;
 pub mod memo;
 pub mod move_commits;
+pub(crate) mod patch;
 pub mod project_info;
 pub mod rebase;
 pub mod remote;

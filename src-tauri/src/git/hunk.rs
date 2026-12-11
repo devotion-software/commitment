@@ -11,35 +11,11 @@
 
 use std::collections::HashSet;
 
-use git2::{ApplyLocation, Diff, DiffOptions, Patch, Repository};
+use git2::{ApplyLocation, Diff, Patch, Repository};
 
+use super::patch::{find_delta, Anchor};
 use super::stage;
 use crate::error::CommitmentError;
-
-/// One line to emit into a reconstructed patch.
-struct Emitted {
-    prefix: char,
-    /// The line's bytes as they are in the file: never decoded, so a file
-    /// in Latin-1 or Shift-JIS comes back byte for byte.
-    content: Vec<u8>,
-    no_newline: bool,
-}
-
-/// Classify a git2 diff line origin into a unified-diff prefix.
-///
-/// Only the three real content origins map to a prefix. libgit2's end-of-file
-/// newline markers (`'='` ContextEOFNL, `'>'` AddEOFNL, `'<'` DelEOFNL) are NOT
-/// content — their "content" is the literal `\ No newline at end of file` text —
-/// so they are skipped. The missing trailing newline is instead detected from
-/// the real content line (`!content.ends_with('\n')`).
-fn classify(origin: char) -> Option<char> {
-    match origin {
-        ' ' => Some(' '),
-        '+' => Some('+'),
-        '-' => Some('-'),
-        _ => None,
-    }
-}
 
 /// Build the file diff (staged or unstaged) restricted to a single path.
 fn file_diff<'a>(
@@ -47,13 +23,7 @@ fn file_diff<'a>(
     file: &str,
     staged: bool,
 ) -> Result<Diff<'a>, CommitmentError> {
-    let mut opts = DiffOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .show_untracked_content(true)
-        .pathspec(file)
-        .disable_pathspec_match(true)
-        .context_lines(3);
+    let mut opts = super::diff::diff_options(file);
     let diff = if staged {
         let head_tree = match repo.head() {
             Ok(head) => Some(head.peel_to_tree()?),
@@ -66,24 +36,6 @@ fn file_diff<'a>(
         repo.diff_index_to_workdir(None, Some(&mut opts))?
     };
     Ok(diff)
-}
-
-/// Locate the delta index for `file` within `diff`, plus its status.
-fn find_delta(diff: &Diff, file: &str) -> Option<(usize, git2::Delta)> {
-    for (idx, delta) in diff.deltas().enumerate() {
-        let new = delta
-            .new_file()
-            .path()
-            .map(|p| p.to_string_lossy().into_owned());
-        let old = delta
-            .old_file()
-            .path()
-            .map(|p| p.to_string_lossy().into_owned());
-        if new.as_deref() == Some(file) || old.as_deref() == Some(file) {
-            return Some((idx, delta.status()));
-        }
-    }
-    None
 }
 
 /// Reconstruct a unified-diff patch for one hunk of a file.
@@ -100,110 +52,29 @@ fn build_patch(
     selected: Option<&HashSet<usize>>,
     reverse: bool,
 ) -> Result<Option<Vec<u8>>, CommitmentError> {
-    let (hunk, line_count) = patch.hunk(hunk_index)?;
-
-    let mut emitted: Vec<Emitted> = Vec::new();
-    for l in 0..line_count {
-        let line = patch.line_in_hunk(hunk_index, l)?;
-        let Some(mut prefix) = classify(line.origin()) else {
-            continue;
-        };
-        let content = line.content().to_vec();
-        let no_newline = !content.ends_with(b"\n");
-
-        if let Some(sel) = selected {
-            if prefix != ' ' && !sel.contains(&l) {
-                match prefix {
-                    '+' => continue,     // unselected addition: drop
-                    '-' => prefix = ' ', // unselected deletion: keep as context
-                    _ => {}
-                }
-            }
-        }
-        emitted.push(Emitted {
-            prefix,
-            content,
-            no_newline,
-        });
-    }
-
-    // No actual change left to apply.
-    if !emitted.iter().any(|e| e.prefix != ' ') {
-        return Ok(None);
-    }
-
-    // A `\ No newline at end of file` marker is only valid after the last line
-    // of a side. Line-selection can downgrade a no-trailing-newline EOF deletion
-    // into a *context* line; if that context line is no longer last, its marker
-    // would be stranded mid-hunk and the applied result would be corrupt
-    // (adjacent lines concatenated). That selection is inherently
-    // unrepresentable — reject it rather than emit a bad patch. (Deletion /
-    // addition EOF lines that aren't last are the legitimate paired-replacement
-    // case and are fine.)
-    let last_idx = emitted.len() - 1;
-    if emitted
-        .iter()
-        .enumerate()
-        .any(|(i, e)| e.no_newline && e.prefix == ' ' && i != last_idx)
-    {
-        return Err(CommitmentError::InvalidPath(
-            "cannot partially stage this change across a missing final newline — \
-             stage or discard the whole hunk instead"
-                .into(),
-        ));
-    }
-
-    let old_count = emitted
-        .iter()
-        .filter(|e| e.prefix == ' ' || e.prefix == '-')
-        .count();
-    let new_count = emitted
-        .iter()
-        .filter(|e| e.prefix == ' ' || e.prefix == '+')
-        .count();
-
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
-    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
-    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
-
-    // The patch holds just this hunk, so its post-image starts where its
-    // pre-image does — the diff's own other-side start already includes the
-    // line shifts of every *earlier* hunk, which aren't in this patch, and
-    // libgit2 rejects the mismatch ("hunk … did not apply"). Zero-length sides
-    // name the line before the change (unified-diff convention).
-    let (pre_start, pre_count, post_count) = if reverse {
-        (hunk.new_start(), new_count, old_count)
-    } else {
-        (hunk.old_start(), old_count, new_count)
-    };
-    let first = pre_start as i64 + if pre_count == 0 { 1 } else { 0 };
-    let post_start = (if post_count == 0 { first - 1 } else { first }).max(0);
-    out.extend_from_slice(
-        format!("@@ -{pre_start},{pre_count} +{post_start},{post_count} @@\n").as_bytes(),
-    );
-
-    for e in &emitted {
-        let prefix = if reverse {
-            match e.prefix {
-                '+' => '-',
-                '-' => '+',
+    let anchor = if reverse { Anchor::New } else { Anchor::Old };
+    super::patch::build_patch(
+        patch,
+        file,
+        [hunk_index],
+        anchor,
+        |_, l, origin| {
+            let chosen = selected.is_none_or(|sel| sel.contains(&l));
+            // Unchosen: an addition is left out, a deletion stays as context.
+            let forward = match origin {
+                '+' if !chosen => return None,
+                '-' if !chosen => ' ',
                 other => other,
-            }
-        } else {
-            e.prefix
-        };
-        out.push(prefix as u8);
-        out.extend_from_slice(&e.content);
-        if !e.content.ends_with(b"\n") {
-            out.push(b'\n');
-        }
-        if e.no_newline {
-            out.extend_from_slice(b"\\ No newline at end of file\n");
-        }
-    }
-
-    Ok(Some(out))
+            };
+            Some(match (reverse, forward) {
+                (true, '+') => '-',
+                (true, '-') => '+',
+                (_, c) => c,
+            })
+        },
+        "That change can't be staged in part across a missing final newline: \
+         stage or discard the whole hunk instead.",
+    )
 }
 
 /// Apply a reconstructed patch to the given location.
