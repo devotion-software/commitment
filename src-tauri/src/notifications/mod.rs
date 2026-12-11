@@ -269,6 +269,16 @@ impl NotificationManager {
         notices
     }
 
+    /// The snapshot last recorded for the repository at `path`.
+    pub fn snapshot(&self, path: &str) -> Option<RepoSnapshot> {
+        self.snapshots.lock().ok()?.get(path).cloned()
+    }
+
+    /// The branch state last recorded for the repository at `path`.
+    pub fn branch_state(&self, path: &str) -> Option<BranchState> {
+        self.branches.lock().ok()?.get(path).cloned()
+    }
+
     /// The same for the checked-out branch.
     pub fn observe_branch(&self, path: &str, name: &str, state: BranchState) -> Vec<Notice> {
         let Ok(mut guard) = self.branches.lock() else {

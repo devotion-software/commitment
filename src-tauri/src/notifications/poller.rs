@@ -72,11 +72,16 @@ async fn provider_for(app: &AppHandle, path: &str) -> Option<(Box<dyn ForgeProvi
 /// Build the current snapshot for a repo from live forge data. A pull request
 /// is yours when you opened it or it's for `branch`, the one checked out. The
 /// flag says whether one is for `branch` (its notices then cover the branch).
+///
+/// A request that fails keeps the value from `previous` (the last poll), so a
+/// passing blip — CI unreadable for one round, comments briefly 0 — doesn't
+/// read as a change and announce the same failure or comments twice.
 async fn build_snapshot(
     provider: &dyn ForgeProvider,
     username: &str,
     branch: Option<&str>,
     kinds: &NotifyKinds,
+    previous: Option<&RepoSnapshot>,
 ) -> Option<(RepoSnapshot, bool)> {
     let prs = provider.list_pull_requests().await.ok()?;
     let mut snapshot = RepoSnapshot::new();
@@ -84,24 +89,23 @@ async fn build_snapshot(
     for pr in prs {
         let mine =
             pr.author.eq_ignore_ascii_case(username) || Some(pr.source_branch.as_str()) == branch;
+        let before = previous.and_then(|p| p.get(&pr.number));
         // Only look further into the ones that can say something.
         let ci_state = if mine && (kinds.ci_failed || kinds.ci_passed) {
-            provider
-                .get_ci_status(&pr.source_branch)
-                .await
-                .map(|c| c.state)
-                .unwrap_or_else(|_| "none".to_string())
+            match provider.get_ci_status(&pr.source_branch).await {
+                Ok(c) => c.state,
+                Err(_) => before.map_or_else(|| "none".to_string(), |b| b.ci_state.clone()),
+            }
         } else {
             "none".to_string()
         };
         let comment_count = if mine && kinds.comments {
             match pr.comment_count {
                 Some(n) => n as usize,
-                None => provider
-                    .list_comments(pr.number)
-                    .await
-                    .map(|c| c.len())
-                    .unwrap_or(0),
+                None => match provider.list_comments(pr.number).await {
+                    Ok(c) => c.len(),
+                    Err(_) => before.map_or(0, |b| b.comment_count),
+                },
             }
         } else {
             0
@@ -225,19 +229,28 @@ pub async fn poll_once(app: &AppHandle) {
 
         if kinds.wants_forge() {
             if let Some((provider, username)) = provider_for(app, &path).await {
-                if let Some((snapshot, covered)) =
-                    build_snapshot(provider.as_ref(), &username, branch.as_deref(), &kinds).await
+                let previous = manager.snapshot(&path);
+                if let Some((snapshot, covered)) = build_snapshot(
+                    provider.as_ref(),
+                    &username,
+                    branch.as_deref(),
+                    &kinds,
+                    previous.as_ref(),
+                )
+                .await
                 {
                     // The branch's own pipeline, when no pull request covers it.
                     if let Some(state) = branch_state.as_mut() {
                         if (kinds.ci_failed || kinds.ci_passed) && !covered {
-                            state.ci_state = Some(
-                                provider
-                                    .get_ci_status(&state.branch)
-                                    .await
-                                    .map(|c| c.state)
-                                    .unwrap_or_else(|_| "none".to_string()),
-                            );
+                            state.ci_state = match provider.get_ci_status(&state.branch).await {
+                                Ok(c) => Some(c.state),
+                                // Unreadable this time: as it was.
+                                Err(_) => manager
+                                    .branch_state(&path)
+                                    .filter(|b| b.branch == state.branch)
+                                    .and_then(|b| b.ci_state)
+                                    .or_else(|| Some("none".to_string())),
+                            };
                         }
                     }
                     notices.extend(manager.observe(&path, &repo_name, snapshot));
@@ -265,5 +278,94 @@ pub async fn poll_once(app: &AppHandle) {
         }
         // Tell the frontend to refresh this repo's PR panel.
         let _ = app.emit(FORGE_ACTIVITY_EVENT, &path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::CommitmentError;
+    use crate::forge::{CiStatus, MergeMethod, PullRequest, ReviewComment};
+    use crate::git::dto::FileDiff;
+    use crate::notifications::PrState;
+    use async_trait::async_trait;
+
+    /// One pull request of ours; its pipeline and comments can't be read.
+    struct Flaky;
+
+    #[async_trait]
+    impl ForgeProvider for Flaky {
+        async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+            Ok(vec![PullRequest {
+                number: 1,
+                title: "t".into(),
+                state: "open".into(),
+                author: "me".into(),
+                source_branch: "feature".into(),
+                target_branch: "main".into(),
+                web_url: String::new(),
+                draft: false,
+                body: String::new(),
+                created_at: String::new(),
+                updated_at: String::new(),
+                labels: vec![],
+                requested_reviewers: vec![],
+                comment_count: None,
+                has_conflicts: None,
+            }])
+        }
+        async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn get_ci_status(&self, _: &str) -> Result<CiStatus, CommitmentError> {
+            Err(CommitmentError::Network("timed out".into()))
+        }
+        async fn list_comments(&self, _: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
+            Err(CommitmentError::Network("timed out".into()))
+        }
+        async fn post_comment(&self, _: u64, _: &str) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn merge_pr(&self, _: u64, _: MergeMethod) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn create_pr(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: bool,
+        ) -> Result<PullRequest, CommitmentError> {
+            Err(CommitmentError::Refused("no".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_keeps_last_polls_values() {
+        let kinds = NotifyKinds {
+            ci_failed: true,
+            ci_passed: true,
+            comments: true,
+            ..Default::default()
+        };
+        let mut previous = RepoSnapshot::new();
+        previous.insert(
+            1,
+            PrState {
+                title: "t".into(),
+                state: "open".into(),
+                ci_state: "failure".into(),
+                comment_count: 4,
+                mine: true,
+            },
+        );
+        let (snap, _) = build_snapshot(&Flaky, "me", None, &kinds, Some(&previous))
+            .await
+            .unwrap();
+        assert_eq!(snap[&1].ci_state, "failure");
+        assert_eq!(snap[&1].comment_count, 4);
+        // So the next poll that reads them again announces nothing new.
+        assert!(crate::notifications::detect_changes("r", Some(&previous), &snap).is_empty());
     }
 }
