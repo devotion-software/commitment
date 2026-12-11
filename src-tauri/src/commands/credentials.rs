@@ -52,6 +52,9 @@ pub async fn link_account(
     email: Option<String>,
     auth_type: String,
     token: Option<String>,
+    // Bitbucket API token / app password: who signs in with it (your Atlassian
+    // email / your username). Kept with the token as `user:token`.
+    basic_user: Option<String>,
     flow_id: Option<String>,
 ) -> AppResult<Account> {
     let grant = match flow_id.as_deref() {
@@ -74,6 +77,10 @@ pub async fn link_account(
         Some(grant) => store_grant(&keychain, &account.id, grant)?,
         None => {
             let token = token.unwrap_or_default();
+            let token = match basic_user.as_deref().map(str::trim) {
+                Some(user) if !user.is_empty() && !token.is_empty() => format!("{user}:{token}"),
+                _ => token,
+            };
             if !token.is_empty() {
                 keychain.store(SecretKind::Token, &account.id, &token)?;
             }

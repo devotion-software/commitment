@@ -98,7 +98,48 @@ impl BitbucketProvider {
     }
 
     fn auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        req.header("Authorization", format!("Bearer {}", self.token))
+        authorize(req, &self.token)
+    }
+}
+
+/// How a stored Bitbucket secret signs in. An API token or app password is
+/// stored as `user:secret` and goes as Basic auth (an API token's user is your
+/// Atlassian email, an app password's your username). An access token
+/// (repository / project / workspace) or OAuth token has no colon and goes as
+/// a Bearer token.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Secret<'a> {
+    Basic { user: &'a str, secret: &'a str },
+    Bearer(&'a str),
+}
+
+pub fn secret(token: &str) -> Secret<'_> {
+    match token.split_once(':') {
+        Some((user, secret)) if !user.is_empty() && !secret.is_empty() => {
+            Secret::Basic { user, secret }
+        }
+        _ => Secret::Bearer(token),
+    }
+}
+
+/// Sign a Bitbucket API request with a stored secret.
+pub fn authorize(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
+    match secret(token) {
+        Secret::Basic { user, secret } => req.basic_auth(user, Some(secret)),
+        Secret::Bearer(token) => req.header("Authorization", format!("Bearer {token}")),
+    }
+}
+
+/// The user and password git sends over HTTPS. An API token or app password
+/// goes with your Bitbucket username (not the email it uses for the API); on
+/// Bitbucket Cloud an access or OAuth token goes with the literal user
+/// `x-token-auth`. Bitbucket Server takes its HTTP access tokens with your
+/// username.
+pub fn git_credentials(host: &str, username: &str, token: &str) -> (String, String) {
+    match secret(token) {
+        Secret::Basic { secret, .. } => (username.to_string(), secret.to_string()),
+        Secret::Bearer(token) if is_cloud(host) => ("x-token-auth".into(), token.to_string()),
+        Secret::Bearer(token) => (username.to_string(), token.to_string()),
     }
 }
 
@@ -851,6 +892,46 @@ impl ForgeProvider for BitbucketProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_user_and_secret_goes_as_basic_anything_else_as_bearer() {
+        assert_eq!(
+            secret("me@example.com:ATATT3x"),
+            Secret::Basic {
+                user: "me@example.com",
+                secret: "ATATT3x"
+            }
+        );
+        assert_eq!(secret("ATCTT3x"), Secret::Bearer("ATCTT3x"));
+        assert_eq!(secret(":x"), Secret::Bearer(":x"));
+        let req = authorize(reqwest::Client::new().get("https://x"), "me:pw")
+            .build()
+            .unwrap();
+        assert_eq!(
+            req.headers()["authorization"],
+            "Basic bWU6cHc=" // me:pw
+        );
+        let req = authorize(reqwest::Client::new().get("https://x"), "tok")
+            .build()
+            .unwrap();
+        assert_eq!(req.headers()["authorization"], "Bearer tok");
+    }
+
+    #[test]
+    fn git_gets_the_username_or_x_token_auth() {
+        assert_eq!(
+            git_credentials("bitbucket.org", "jdoe", "me@example.com:ATATT"),
+            ("jdoe".into(), "ATATT".into())
+        );
+        assert_eq!(
+            git_credentials("bitbucket.org", "jdoe", "ATCTT"),
+            ("x-token-auth".into(), "ATCTT".into())
+        );
+        assert_eq!(
+            git_credentials("git.corp.com", "jdoe", "BBDC-tok"),
+            ("jdoe".into(), "BBDC-tok".into())
+        );
+    }
 
     #[test]
     fn a_cloud_search_matches_title_or_branch_and_escapes_quotes() {

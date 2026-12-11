@@ -79,9 +79,12 @@ pub async fn fetch_orgs(
         ),
         Provider::Generic => return Ok(Vec::new()),
     };
-    let resp = client()?
-        .get(&url)
-        .header("Authorization", format!("Bearer {token}"))
+    let req = client()?.get(&url);
+    let req = match provider {
+        Provider::Bitbucket => crate::forge::bitbucket::authorize(req, token),
+        _ => req.header("Authorization", format!("Bearer {token}")),
+    };
+    let resp = req
         .header("Accept", "application/json")
         .send()
         .await

@@ -79,6 +79,35 @@ describe('E2E: linking an account via personal access token', () => {
     await waitFor(() => expect(screen.getByText('octocat')).toBeInTheDocument());
   });
 
+  it('a Bitbucket API token is linked with the Atlassian email, for Basic auth', async () => {
+    mocked.linkAccount.mockResolvedValue(account('b1'));
+    render(AccountsDialog, { props: { open: true } });
+    await fireEvent.click(screen.getByText('Add account (personal access token)'));
+    const provider = screen.getByRole('combobox', { name: 'Provider' });
+    await fireEvent.click(provider);
+    await fireEvent.mouseDown(screen.getByRole('option', { name: 'Bitbucket' }));
+    expect(screen.getByRole('combobox', { name: 'Token type' })).toBeInTheDocument();
+    const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+    await fireEvent.input(field('acc-username'), { target: { value: 'jdoe' } });
+    await fireEvent.input(field('acc-token'), { target: { value: 'ATATT3x' } });
+    // The email is needed for an API token.
+    await fireEvent.click(screen.getByRole('button', { name: 'Link account' }));
+    expect(await screen.findByText(/signs in with your Atlassian email/)).toBeInTheDocument();
+    expect(mocked.linkAccount).not.toHaveBeenCalled();
+    await fireEvent.input(field('acc-email'), { target: { value: 'me@example.com' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Link account' }));
+    await waitFor(() =>
+      expect(mocked.linkAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'bitbucket',
+          username: 'jdoe',
+          token: 'ATATT3x',
+          basicUser: 'me@example.com',
+        }),
+      ),
+    );
+  });
+
   it('validates that host, username and token are required', async () => {
     render(AccountsDialog, { props: { open: true } });
     await fireEvent.click(screen.getByText('Add account (personal access token)'));

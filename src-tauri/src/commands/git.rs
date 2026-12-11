@@ -570,15 +570,16 @@ pub(crate) async fn creds_for_account(
     let token = crate::credentials::tokens::access_token(keychain, account)
         .await
         .ok()??;
-    // GitLab takes an OAuth token over HTTPS only with the user name "oauth2".
-    let user = match (account.provider, account.auth_type) {
-        (
-            crate::credentials::accounts::Provider::Gitlab,
-            crate::credentials::accounts::AuthType::Oauth,
-        ) => "oauth2".to_string(),
-        _ => account.username.clone(),
-    };
-    Some((user, token))
+    use crate::credentials::accounts::{AuthType, Provider};
+    // GitLab takes an OAuth token over HTTPS only with the user name "oauth2";
+    // Bitbucket has its own rules (see `git_credentials`).
+    Some(match (account.provider, account.auth_type) {
+        (Provider::Gitlab, AuthType::Oauth) => ("oauth2".to_string(), token),
+        (Provider::Bitbucket, _) => {
+            crate::forge::bitbucket::git_credentials(&account.host, &account.username, &token)
+        }
+        _ => (account.username.clone(), token),
+    })
 }
 
 #[tauri::command]

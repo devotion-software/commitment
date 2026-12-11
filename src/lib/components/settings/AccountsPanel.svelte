@@ -38,6 +38,8 @@
   let username = $state('');
   let email = $state('');
   let token = $state('');
+  /** Bitbucket: which kind of token, so it's sent the way Bitbucket wants. */
+  let bbKind = $state<'api' | 'app' | 'access'>('api');
   let linkError = $state<string | null>(null);
 
   // SSH key generation.
@@ -170,6 +172,20 @@
       linkError = 'Host, username and token are required.';
       return;
     }
+    const bitbucket = provider === 'bitbucket';
+    if (bitbucket && bbKind === 'api' && !email.trim()) {
+      linkError = 'A Bitbucket API token signs in with your Atlassian email: add it.';
+      return;
+    }
+    // API tokens sign in with the email, app passwords with the username;
+    // access tokens on their own.
+    const basicUser = !bitbucket
+      ? null
+      : bbKind === 'api'
+        ? email.trim()
+        : bbKind === 'app'
+          ? username.trim()
+          : null;
     try {
       await store.linkWithToken({
         provider,
@@ -178,6 +194,7 @@
         displayName: null,
         email: email.trim() || null,
         token: token.trim(),
+        basicUser,
       });
       username = '';
       email = '';
@@ -412,6 +429,22 @@
           bind:value={email}
           placeholder="you@example.com"
         />
+        {#if provider === 'bitbucket'}
+          <span class="grid-label">Token type</span>
+          <Select
+            id="acc-bb-kind"
+            aria-label="Token type"
+            size="sm"
+            value={bbKind}
+            onchange={(v) => (bbKind = v as typeof bbKind)}
+            options={[
+              { value: 'api', label: 'API token (with your Atlassian email)' },
+              { value: 'access', label: 'Access token (repository, project or workspace)' },
+              { value: 'app', label: 'App password (deprecated)' },
+            ]}
+            style="width:100%"
+          />
+        {/if}
         <label for="acc-token">Token</label>
         <input id="acc-token" class="field" type="password" bind:value={token} />
       </div>

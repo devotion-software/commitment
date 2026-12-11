@@ -24,6 +24,9 @@ export function linkAccount(input: {
   authType: AuthType;
   /** A personal access token you typed… */
   token?: string;
+  /** Bitbucket API token / app password: who signs in with it (Atlassian
+   *  email / username), sent as Basic auth. */
+  basicUser?: string | null;
   /** …or an approved OAuth sign-in, whose token stays in Rust. */
   flowId?: string;
 }): Promise<Account> {

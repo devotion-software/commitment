@@ -188,7 +188,7 @@ pub async fn list_repos(
             ));
             let mut pages = 0;
             while let Some(url) = next.take() {
-                let v = get_json(client.get(url).header("Authorization", &bearer)).await?;
+                let v = get_json(super::bitbucket::authorize(client.get(url), token)).await?;
                 if let Some(items) = v.get("values").and_then(Value::as_array) {
                     out.extend(items.iter().map(parse_bitbucket));
                 }

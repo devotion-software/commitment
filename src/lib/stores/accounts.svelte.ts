@@ -146,6 +146,8 @@ export class AccountsStore {
     displayName: string | null;
     email: string | null;
     token: string;
+    /** Bitbucket API token / app password: who signs in with it. */
+    basicUser?: string | null;
   }): Promise<void> {
     if (this.busy) return;
     this.busy = true;
