@@ -320,7 +320,7 @@
   // The right-click menu: the details panel's actions for that stash.
   let menu = $state<{ x: number; y: number; stash: StashInfo } | null>(null);
   /** Select `s` with its panel open, for the actions that edit in it. */
-  async function inPanel(s: StashInfo, start: (s: StashInfo) => Promise<void>) {
+  async function inPanel(s: StashInfo, start: (_s: StashInfo) => Promise<void>) {
     menu = null;
     selectedOid = s.oid;
     if (!panels.details) panels.setDetails(true);
