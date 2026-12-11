@@ -1,5 +1,7 @@
 //! Git-domain Tauri commands (M1 surface).
 
+use std::path::Path;
+
 use tauri::{AppHandle, State};
 
 use crate::db::ConfigStore;
@@ -70,10 +72,21 @@ pub async fn clone_repo(
     registry: State<'_, RepoRegistry>,
     watcher: State<'_, WatcherManager>,
     config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
     url: String,
     dest: String,
 ) -> AppResult<String> {
-    let canonical = registry.inner().clone(&url, &dest)?;
+    use tauri::Emitter;
+    let creds = creds_for_url(&config, &keychain, &url).await;
+    let progress_app = app.clone();
+    let repo = tokio::task::spawn_blocking(move || {
+        remote::clone_repo(&url, Path::new(&dest), creds, move |p| {
+            let _ = progress_app.emit("clone-progress", p);
+        })
+    })
+    .await
+    .map_err(|e| crate::error::CommitmentError::Io(std::io::Error::other(e.to_string())))??;
+    let canonical = registry.adopt(repo)?;
     register_opened(&app, &watcher, &config, &canonical).await;
     Ok(canonical)
 }
@@ -482,6 +495,16 @@ pub(crate) async fn resolve_creds(
     let url = registry
         .with_repo(path, |repo| Ok(remote::remote_url(repo, remote)))
         .ok()??;
+    creds_for_url(config, keychain, &url).await
+}
+
+/// HTTPS credentials for `url` from the linked account that matches it, if any.
+pub(crate) async fn creds_for_url(
+    config: &ConfigStore,
+    keychain: &crate::commands::credentials::AppKeychain,
+    url: &str,
+) -> remote::RemoteCreds {
+    let url = url.to_string();
     let accounts = config.list_accounts().await.ok()?;
     let account = crate::credentials::accounts::resolve(&accounts, &url, None)?;
     let token = crate::credentials::tokens::access_token(keychain, account)

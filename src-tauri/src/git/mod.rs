@@ -121,9 +121,8 @@ impl RepoRegistry {
         Ok(key_str)
     }
 
-    /// Clone `url` into `dest` and register the result. Returns its canonical key.
-    pub fn clone(&self, url: &str, dest: &str) -> Result<String, CommitmentError> {
-        let repo = Repository::clone(url, dest)?;
+    /// Register a repository made elsewhere (a clone). Returns its canonical key.
+    pub fn adopt(&self, repo: Repository) -> Result<String, CommitmentError> {
         let key = Self::canonical_key(&repo)?;
         let key_str = key.to_string_lossy().into_owned();
         self.repos

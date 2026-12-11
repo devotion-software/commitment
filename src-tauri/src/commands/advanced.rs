@@ -257,16 +257,21 @@ pub fn list_submodules(
     Ok(registry.with_repo(&path, submodule::list_submodules)?)
 }
 
-#[tauri::command(async)]
-pub fn add_submodule(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn add_submodule(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, crate::db::ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
     path: String,
     url: String,
     sub_path: String,
 ) -> AppResult<SubmoduleInfo> {
-    Ok(registry.with_repo(&path, |repo| {
-        submodule::add_submodule(repo, &url, &sub_path)
-    })?)
+    let creds = crate::commands::git::creds_for_url(&config, &keychain, &url).await;
+    Ok(registry
+        .detached(&path, move |repo| {
+            submodule::add_submodule(repo, &url, &sub_path, creds)
+        })
+        .await?)
 }
 
 #[tauri::command(async)]
@@ -274,13 +279,27 @@ pub fn init_submodule(registry: State<RepoRegistry>, path: String, name: String)
     Ok(registry.with_repo(&path, |repo| submodule::init_submodule(repo, &name))?)
 }
 
-#[tauri::command(async)]
-pub fn update_submodule(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn update_submodule(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, crate::db::ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
     path: String,
     name: String,
 ) -> AppResult<()> {
-    Ok(registry.with_repo(&path, |repo| submodule::update_submodule(repo, &name))?)
+    let url = registry
+        .with_repo(&path, |repo| Ok(submodule::submodule_url(repo, &name)))
+        .ok()
+        .flatten();
+    let creds = match url {
+        Some(url) => crate::commands::git::creds_for_url(&config, &keychain, &url).await,
+        None => None,
+    };
+    Ok(registry
+        .detached(&path, move |repo| {
+            submodule::update_submodule(repo, &name, creds)
+        })
+        .await?)
 }
 
 // ── Signing ───────────────────────────────────────────────────────────────────

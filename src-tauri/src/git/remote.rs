@@ -8,7 +8,7 @@ use git2::{
     AnnotatedCommit, AutotagOption, Cred, CredentialType, FetchOptions, PushOptions,
     RemoteCallbacks, Repository,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -231,7 +231,7 @@ fn ssh_key_files() -> Vec<(PathBuf, PathBuf)> {
 /// Build remote callbacks with credential resolution: a linked account's token
 /// (`creds`) for HTTPS, then git's own credential helper, the SSH agent and the
 /// defaults — each offered once (see [`Offered`]).
-fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
+pub(crate) fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
     let mut cb = RemoteCallbacks::new();
     let mut offered = Offered::default();
     // Read once, when SSH first asks for a key.
@@ -306,6 +306,48 @@ pub fn fetch(
         .collect();
     remote.fetch(&refspecs, Some(&mut opts), None)?;
     Ok(())
+}
+
+/// How far a clone has got: objects received of the total, and bytes.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneProgress {
+    pub received: usize,
+    pub total: usize,
+    pub bytes: usize,
+}
+
+/// Clone `url` into `dest` with the same credentials as fetch and push (a
+/// linked account's token, the user's saved credentials, the SSH agent, key
+/// files), reporting progress as objects arrive. Blocking: run it off the
+/// async runtime.
+pub fn clone_repo(
+    url: &str,
+    dest: &Path,
+    creds: RemoteCreds,
+    mut progress: impl FnMut(CloneProgress) + 'static,
+) -> Result<Repository, CommitmentError> {
+    let mut cb = callbacks(creds);
+    let mut last = 0usize;
+    cb.transfer_progress(move |p| {
+        // Every 1% (and the last object), not every object.
+        let step = (p.total_objects() / 100).max(1);
+        let received = p.received_objects();
+        if received == p.total_objects() || received >= last + step {
+            last = received;
+            progress(CloneProgress {
+                received,
+                total: p.total_objects(),
+                bytes: p.received_bytes(),
+            });
+        }
+        true
+    });
+    let mut fetch = FetchOptions::new();
+    fetch.remote_callbacks(cb);
+    Ok(git2::build::RepoBuilder::new()
+        .fetch_options(fetch)
+        .clone(url, dest)?)
 }
 
 /// Push the current branch to `remote_name`. Creates the upstream branch if it
@@ -1073,6 +1115,23 @@ mod tests {
         fetch(&s.clone, "origin", None).unwrap();
         push(&s.clone, "origin", None, true).unwrap();
         assert_eq!(s.bare.refname_to_id(&server_ref).unwrap().to_string(), ours);
+    }
+
+    #[test]
+    fn clone_reports_progress_and_checks_out() {
+        let s = server();
+        let dest = tempfile::tempdir().unwrap();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = seen.clone();
+        let url = format!("file://{}", s.bare.path().display());
+        let repo = clone_repo(&url, &dest.path().join("c"), None, move |p| {
+            sink.borrow_mut().push(p)
+        })
+        .unwrap();
+        assert_eq!(read(&repo, "a.txt"), "one\n");
+        let seen = seen.borrow();
+        let last = seen.last().expect("progress reported");
+        assert!(last.total > 0 && last.received == last.total);
     }
 
     #[test]

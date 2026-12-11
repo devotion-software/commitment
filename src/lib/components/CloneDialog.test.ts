@@ -210,6 +210,33 @@ describe('CloneDialog', () => {
       await waitFor(() => expect(onCloned).toHaveBeenCalledWith('/Users/me/code/web'));
     });
 
+    it('shows how far the clone has got', async () => {
+      const { listen } = await import('@tauri-apps/api/event');
+      let report!: (e: { payload: { received: number; total: number } }) => void;
+      const stop = vi.fn();
+      vi.mocked(listen).mockImplementationOnce(async (_name, handler) => {
+        report = handler as typeof report;
+        return stop;
+      });
+      let finish!: (p: string) => void;
+      mockInvoke.mockImplementation(
+        (cmd: string) =>
+          new Promise((r) => {
+            if (cmd === 'clone_repo') finish = r as (p: string) => void;
+            else r(undefined);
+          }),
+      );
+      const { url, clone, onCloned } = setup();
+      await fireEvent.input(url, { target: { value: 'https://github.com/acme/web.git' } });
+      await fireEvent.click(clone());
+      await waitFor(() => expect(report).toBeTypeOf('function'));
+      report({ payload: { received: 450, total: 1000 } });
+      await waitFor(() => expect(clone()).toHaveTextContent('Cloning… 45%'));
+      finish('/Users/me/code/web');
+      await waitFor(() => expect(onCloned).toHaveBeenCalled());
+      expect(stop).toHaveBeenCalled();
+    });
+
     it('Browse… picks the location from a folder dialog', async () => {
       mockOpenDir.mockResolvedValueOnce('/Volumes/work');
       const { location } = setup();

@@ -25,6 +25,7 @@
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import LockIcon from '$lib/components/icons/LockIcon.svelte';
   import { cloneRepo } from '$lib/commands/repo';
+  import { listen } from '@tauri-apps/api/event';
   import { listAccountRepos } from '$lib/commands/forge';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
@@ -214,10 +215,21 @@
     open = false;
   }
 
+  /** Objects received of the total, while a clone runs. */
+  let progress = $state<{ received: number; total: number } | null>(null);
+  const percent = $derived(
+    progress && progress.total ? Math.floor((progress.received / progress.total) * 100) : null,
+  );
+
   async function submit() {
     if (!canClone) return;
     cloning = true;
     error = null;
+    progress = null;
+    const unlisten = await listen<{ received: number; total: number }>(
+      'clone-progress',
+      (e) => (progress = e.payload),
+    ).catch(() => () => {});
     try {
       const canonical = await cloneRepo(url.trim(), dest);
       onCloned(canonical);
@@ -226,7 +238,9 @@
     } catch (e) {
       error = (e as AppError)?.message ?? String(e);
     } finally {
+      unlisten();
       cloning = false;
+      progress = null;
     }
   }
 </script>
@@ -379,7 +393,8 @@
           disabled={!canClone}
           chord="Mod+Enter"
         >
-          {#if cloning}<Spinner size={12} /> Cloning…{:else}Clone{/if}
+          {#if cloning}<Spinner size={12} />
+            {percent === null ? 'Cloning…' : `Cloning… ${percent}%`}{:else}Clone{/if}
         </ActionButton>
       </footer>
     </div>
