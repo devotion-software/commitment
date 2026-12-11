@@ -499,7 +499,8 @@ pub(crate) async fn resolve_creds(
     let url = registry
         .with_repo(path, |repo| Ok(remote::remote_url(repo, remote)))
         .ok()??;
-    creds_for_url(config, keychain, &url).await
+    let preferred = config.repo_account(path).await;
+    creds_for_account(config, keychain, &url, preferred.as_deref()).await
 }
 
 /// HTTPS credentials for `url` from the linked account that matches it, if any.
@@ -508,9 +509,20 @@ pub(crate) async fn creds_for_url(
     keychain: &crate::commands::credentials::AppKeychain,
     url: &str,
 ) -> remote::RemoteCreds {
+    creds_for_account(config, keychain, url, None).await
+}
+
+/// [`creds_for_url`], preferring account `preferred` (a repository's choice)
+/// when several are linked for the host.
+pub(crate) async fn creds_for_account(
+    config: &ConfigStore,
+    keychain: &crate::commands::credentials::AppKeychain,
+    url: &str,
+    preferred: Option<&str>,
+) -> remote::RemoteCreds {
     let url = url.to_string();
     let accounts = config.list_accounts().await.ok()?;
-    let account = crate::credentials::accounts::resolve(&accounts, &url, None)?;
+    let account = crate::credentials::accounts::resolve(&accounts, &url, preferred)?;
     let token = crate::credentials::tokens::access_token(keychain, account)
         .await
         .ok()??;

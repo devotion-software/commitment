@@ -60,7 +60,8 @@ async fn provider_for(
     if backed_off(&host) {
         return None;
     }
-    let account = accounts::resolve(&list, &url, None)?;
+    let preferred = config.repo_account(path).await;
+    let account = accounts::resolve(&list, &url, preferred.as_deref())?;
     let username = account.username.clone();
     let token = crate::credentials::tokens::access_token(keychain.inner(), account)
         .await

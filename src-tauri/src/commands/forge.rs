@@ -57,7 +57,8 @@ async fn provider_for(
         parse_slug(&url).ok_or_else(|| AppError::new("BAD_REMOTE", "cannot parse owner/repo"))?;
 
     // Find a linked account for this host and read its token.
-    let account = accounts::resolve(&list, &url, None)
+    let preferred = config.repo_account(path).await;
+    let account = accounts::resolve(&list, &url, preferred.as_deref())
         .ok_or_else(|| AppError::new("NO_ACCOUNT", "no linked account for this forge"))?;
     let token = crate::credentials::tokens::access_token(keychain, account)
         .await?
@@ -418,7 +419,8 @@ pub async fn my_pull_requests(
         if !seen.insert(key) {
             continue;
         }
-        let Some(account) = accounts::resolve(&list, &url, None).cloned() else {
+        let preferred = config.repo_account(&r.path).await;
+        let Some(account) = accounts::resolve(&list, &url, preferred.as_deref()).cloned() else {
             problems.push(MyPullRequestsProblem {
                 repo_path: r.path,
                 repo_name: r.name,

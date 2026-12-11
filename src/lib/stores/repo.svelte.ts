@@ -219,7 +219,15 @@ export class RepoStore {
     return `commitment_commit_author:${this.path}`;
   }
 
+  /** Tell the backend which account this repo uses (its forge requests and
+   *  HTTPS sign-in, when several are linked for the host). */
+  #shareAuthor(): void {
+    const id = this.rememberAuthor ? (this.commitAuthorId ?? '') : '';
+    void setSetting(`repo_account:${this.path}`, id).catch(() => {});
+  }
+
   #saveAuthor(): void {
+    this.#shareAuthor();
     try {
       if (this.rememberAuthor) {
         localStorage.setItem(this.#authorKey(), JSON.stringify({ id: this.commitAuthorId }));
@@ -240,6 +248,8 @@ export class RepoStore {
       if (!saved) return;
       this.rememberAuthor = saved.remember !== false;
       if (this.rememberAuthor) this.commitAuthorId = saved.id ?? null;
+      // Choices saved before the backend read them.
+      if (this.commitAuthorId) this.#shareAuthor();
     } catch {
       // Corrupt storage → defaults.
     }

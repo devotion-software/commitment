@@ -481,6 +481,19 @@ impl ConfigStore {
             .await
     }
 
+    // ── Per-repository account ────────────────────────────────────────────────
+
+    /// The linked account chosen for a repository (the commit box's "Commit
+    /// as"), used for its forge requests and HTTPS sign-in when several
+    /// accounts share its host. None: the oldest for the host.
+    pub async fn repo_account(&self, path: &str) -> Option<String> {
+        self.get_setting(&repo_account_key(path))
+            .await
+            .ok()
+            .flatten()
+            .filter(|id| !id.is_empty())
+    }
+
     // ── Generic settings ──────────────────────────────────────────────────────
 
     pub async fn get_setting(&self, key: &str) -> Result<Option<String>, CommitmentError> {
@@ -577,6 +590,11 @@ fn map_sqlx(e: sqlx::Error) -> CommitmentError {
     CommitmentError::Db(e.to_string())
 }
 
+/// The settings key for [`ConfigStore::repo_account`] (the frontend writes it).
+pub fn repo_account_key(path: &str) -> String {
+    format!("repo_account:{path}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -587,6 +605,23 @@ mod tests {
         let url = format!("sqlite://{}?mode=rwc", db.display());
         let store = ConfigStore::connect(&url).await.unwrap();
         (tmp, store)
+    }
+
+    #[tokio::test]
+    async fn a_repositorys_account_is_read_from_its_setting() {
+        let (_tmp, store) = temp_store().await;
+        assert_eq!(store.repo_account("/r").await, None);
+        store
+            .set_setting(&repo_account_key("/r"), "acct-2")
+            .await
+            .unwrap();
+        assert_eq!(store.repo_account("/r").await.as_deref(), Some("acct-2"));
+        // Cleared (the git-config identity chosen): no preference.
+        store
+            .set_setting(&repo_account_key("/r"), "")
+            .await
+            .unwrap();
+        assert_eq!(store.repo_account("/r").await, None);
     }
 
     #[tokio::test]
