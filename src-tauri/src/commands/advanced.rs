@@ -91,19 +91,48 @@ pub fn stash_rename(
     Ok(registry.with_repo_mut(&path, |repo| stash_info::stash_rename(repo, &oid, &message))?)
 }
 
-#[tauri::command(async)]
-pub fn stash_apply(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
-    Ok(registry.with_repo_mut(&path, |repo| stash::stash_apply(repo, index))?)
+/// The position of the stash `oid` (or the newest stash, for `None`), looked
+/// up under the same lock as the action so it can't be another stash's.
+fn stash_index(
+    repo: &mut git2::Repository,
+    oid: Option<&str>,
+) -> Result<usize, crate::error::CommitmentError> {
+    match oid {
+        None => Ok(0),
+        Some(oid) => stash_info::index_of(repo, git2::Oid::from_str(oid)?),
+    }
 }
 
 #[tauri::command(async)]
-pub fn stash_pop(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
-    Ok(registry.with_repo_mut(&path, |repo| stash::stash_pop(repo, index))?)
+pub fn stash_apply(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: Option<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| {
+        let index = stash_index(repo, oid.as_deref())?;
+        stash::stash_apply(repo, index)
+    })?)
 }
 
 #[tauri::command(async)]
-pub fn stash_drop(registry: State<RepoRegistry>, path: String, index: usize) -> AppResult<()> {
-    Ok(registry.with_repo_mut(&path, |repo| stash::stash_drop(repo, index))?)
+pub fn stash_pop(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: Option<String>,
+) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| {
+        let index = stash_index(repo, oid.as_deref())?;
+        stash::stash_pop(repo, index)
+    })?)
+}
+
+#[tauri::command(async)]
+pub fn stash_drop(registry: State<RepoRegistry>, path: String, oid: String) -> AppResult<()> {
+    Ok(registry.with_repo_mut(&path, |repo| {
+        let index = stash_index(repo, Some(&oid))?;
+        stash::stash_drop(repo, index)
+    })?)
 }
 
 // ── Cherry-pick ─────────────────────────────────────────────────────────────

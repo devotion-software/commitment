@@ -217,8 +217,8 @@
   // ── Actions ────────────────────────────────────────────────────────────────
   async function restore(s: StashInfo, andDelete: boolean) {
     try {
-      if (andDelete) await repo.stashPop(s.index);
-      else await repo.stashApply(s.index);
+      if (andDelete) await repo.stashPop(s.oid);
+      else await repo.stashApply(s.oid);
       toast.addToast(
         andDelete ? 'Restored and deleted the stash.' : 'Restored; the stash is kept.',
         'success',
@@ -313,7 +313,7 @@
   async function drop(s: StashInfo) {
     confirmDrop = null;
     try {
-      await repo.stashDrop(s.index);
+      await repo.stashDrop(s.oid);
       toast.addToast('Deleted the stash.', 'success', 2500);
     } catch {
       // Shown by the store.

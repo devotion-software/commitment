@@ -310,7 +310,10 @@ pub fn stash_file_diff(
     Ok(None)
 }
 
-fn index_of(repo: &mut Repository, oid: Oid) -> Result<usize, CommitmentError> {
+/// Where the stash `oid` is in the list now. Positions shift whenever a stash
+/// is made or dropped (from a terminal too), so actions name the stash by oid
+/// and look its position up at the last moment.
+pub(crate) fn index_of(repo: &mut Repository, oid: Oid) -> Result<usize, CommitmentError> {
     let mut found = None;
     repo.stash_foreach(|i, _, o| {
         if *o == oid {

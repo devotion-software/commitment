@@ -1299,16 +1299,17 @@ export class RepoStore {
     return this.mutate(() => adv.stashRename(this.path, oid, message));
   }
 
-  stashApply(index: number): Promise<void> {
-    return this.mutate(() => adv.stashApply(this.path, index));
+  /** Stashes are named by oid: their positions shift. `null` is the newest. */
+  stashApply(oid: string | null): Promise<void> {
+    return this.mutate(() => adv.stashApply(this.path, oid));
   }
 
-  stashPop(index: number): Promise<void> {
-    return this.mutate(() => adv.stashPop(this.path, index));
+  stashPop(oid: string | null): Promise<void> {
+    return this.mutate(() => adv.stashPop(this.path, oid));
   }
 
-  stashDrop(index: number): Promise<void> {
-    return this.mutate(() => adv.stashDrop(this.path, index));
+  stashDrop(oid: string): Promise<void> {
+    return this.mutate(() => adv.stashDrop(this.path, oid));
   }
 
   // ── Cherry-pick / rebase ──────────────────────────────────────────────────

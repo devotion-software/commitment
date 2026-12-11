@@ -118,9 +118,9 @@ describe('StashesView', () => {
     expect(panel).toHaveTextContent('✓ Restores cleanly onto your current branch.');
     expect(panel).toHaveTextContent('Staged + unstaged edits, 1 new file');
     await fireEvent.click(within(panel).getByRole('button', { name: /Restore, keep stash/ }));
-    expect(apply).toHaveBeenCalledWith(0);
+    expect(apply).toHaveBeenCalledWith('aaa');
     await fireEvent.click(within(panel).getByRole('button', { name: /Restore and delete stash/ }));
-    expect(pop).toHaveBeenCalledWith(0);
+    expect(pop).toHaveBeenCalledWith('aaa');
   });
 
   it('a conflicting stash from another branch offers Switch to <branch> and restore', async () => {
@@ -245,6 +245,6 @@ describe('StashesView', () => {
     });
     expect(drop).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(drop).toHaveBeenCalledWith(0);
+    expect(drop).toHaveBeenCalledWith('aaa');
   });
 });

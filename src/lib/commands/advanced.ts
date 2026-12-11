@@ -55,16 +55,18 @@ export function stashRename(path: string, oid: string, message: string): Promise
   return invoke('stash_rename', { path, oid, message });
 }
 
-export function stashApply(path: string, index: number): Promise<void> {
-  return invoke('stash_apply', { path, index });
+/** `oid` names the stash (positions shift); `null` is the newest one. */
+export function stashApply(path: string, oid: string | null): Promise<void> {
+  return invoke('stash_apply', { path, oid });
 }
 
-export function stashPop(path: string, index: number): Promise<void> {
-  return invoke('stash_pop', { path, index });
+/** `oid` names the stash (positions shift); `null` is the newest one. */
+export function stashPop(path: string, oid: string | null): Promise<void> {
+  return invoke('stash_pop', { path, oid });
 }
 
-export function stashDrop(path: string, index: number): Promise<void> {
-  return invoke('stash_drop', { path, index });
+export function stashDrop(path: string, oid: string): Promise<void> {
+  return invoke('stash_drop', { path, oid });
 }
 
 // ── Cherry-pick ─────────────────────────────────────────────────────────────

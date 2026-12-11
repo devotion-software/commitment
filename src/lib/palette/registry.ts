@@ -285,7 +285,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
         title: 'Pop Latest Stash',
         group: 'Actions',
         keywords: ['stash', 'unstash', 'restore'],
-        run: () => repo.stashPop(0),
+        run: () => repo.stashPop(null),
       });
     }
     items.push({

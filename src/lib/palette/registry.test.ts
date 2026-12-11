@@ -300,7 +300,7 @@ describe('buildItems', () => {
       const repo = fullRepo({ stashes: [{ index: 0 }] });
       const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:stash-pop');
-      expect(repo.stashPop).toHaveBeenCalledWith(0);
+      expect(repo.stashPop).toHaveBeenCalledWith(null);
     });
 
     it('Stage All / Unstage All switch to Changes and pass every path', () => {

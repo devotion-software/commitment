@@ -447,7 +447,7 @@
             repo?.stashSave(null, true);
             break;
           case 'stash-pop':
-            repo?.stashPop(0);
+            repo?.stashPop(null);
             break;
           case 'bisect':
             if (repo) repo.bisectDialogOpen = true;
