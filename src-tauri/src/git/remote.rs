@@ -536,13 +536,7 @@ fn normal_merge(
     fetch_commit: &AnnotatedCommit,
 ) -> Result<PullOutcome, CommitmentError> {
     // Staged changes would be swept into the merge commit: refuse, as git does.
-    let head_tree = repo.head()?.peel_to_tree()?;
-    let staged = repo.diff_tree_to_index(Some(&head_tree), None, None)?;
-    if staged.deltas().len() > 0 {
-        return Err(CommitmentError::Refused(
-            "You have staged changes. Commit or stash them before pulling.".into(),
-        ));
-    }
+    super::conflict::refuse_if_staged(repo, "pulling")?;
     let mut opts = git2::build::CheckoutBuilder::new();
     opts.safe();
     repo.merge(&[fetch_commit], None, Some(&mut opts))

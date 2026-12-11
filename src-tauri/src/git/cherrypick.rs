@@ -10,6 +10,7 @@ use crate::error::CommitmentError;
 pub fn cherry_pick(repo: &Repository, oid_str: &str) -> Result<Option<String>, CommitmentError> {
     let oid = Oid::from_str(oid_str)?;
     let commit = repo.find_commit(oid)?;
+    super::conflict::refuse_if_staged(repo, "cherry-picking")?;
 
     repo.cherrypick(&commit, None)?;
 

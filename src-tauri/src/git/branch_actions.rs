@@ -72,6 +72,7 @@ pub fn merge_into_head(repo: &Repository, branch: &str) -> Result<PullOutcome, C
         return Ok(PullOutcome::FastForwarded);
     }
 
+    super::conflict::refuse_if_staged(repo, "merging")?;
     let mut opts = CheckoutBuilder::new();
     opts.safe();
     repo.merge(&[&theirs], None, Some(&mut opts))

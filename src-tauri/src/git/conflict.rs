@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use git2::{Repository, RepositoryState, ResetType};
+use git2::{Repository, RepositoryState};
 
 use super::dto::{ConflictFile, ConflictSection, OperationState};
 use crate::error::CommitmentError;
@@ -354,13 +354,75 @@ pub fn continue_operation(repo: &Repository) -> Result<String, CommitmentError> 
     Ok(new_oid.to_string())
 }
 
-/// Abort the in-progress operation: hard-reset to HEAD and clear the state.
+/// Refuse to start a merge, cherry-pick or revert while anything is staged.
+/// The operation would sweep it into its own result, and an abort couldn't
+/// tell it apart from the operation's changes (git refuses too).
+pub(crate) fn refuse_if_staged(repo: &Repository, doing: &str) -> Result<(), CommitmentError> {
+    let head_tree = match repo.head().and_then(|h| h.peel_to_tree()) {
+        Ok(t) => t,
+        // An unborn branch has nothing to merge into anyway.
+        Err(_) => return Ok(()),
+    };
+    let staged = repo.diff_tree_to_index(Some(&head_tree), None, None)?;
+    if staged.deltas().len() > 0 {
+        return Err(CommitmentError::Refused(format!(
+            "You have staged changes. Commit or stash them before {doing}."
+        )));
+    }
+    Ok(())
+}
+
+/// Abort the in-progress operation, like `git merge --abort` (`reset --merge`):
+/// only the files the operation touched go back to HEAD. Operations start with
+/// nothing staged ([`refuse_if_staged`]), so those are exactly the paths where
+/// the index now differs from HEAD, conflicts included. Edits to other files
+/// that weren't staged are left alone.
 pub fn abort_operation(repo: &Repository) -> Result<(), CommitmentError> {
     if super::rebase::paused(repo).is_some() {
         return super::rebase::abort_rebase(repo);
     }
-    let head = repo.head()?.peel_to_commit()?;
-    repo.reset(head.as_object(), ResetType::Hard, None)?;
+    let head_tree = repo.head()?.peel_to_tree()?;
+
+    let mut touched: std::collections::BTreeSet<std::path::PathBuf> = conflicted_paths(repo)?
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let staged = repo.diff_tree_to_index(Some(&head_tree), None, None)?;
+    for delta in staged.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            if let Some(p) = file.path() {
+                touched.insert(p.to_path_buf());
+            }
+        }
+    }
+
+    // The index back to HEAD (a mixed reset that leaves HEAD alone).
+    let mut index = repo.index()?;
+    index.read_tree(&head_tree)?;
+    index.write()?;
+
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?
+        .to_path_buf();
+    let mut restore = git2::build::CheckoutBuilder::new();
+    restore.force();
+    let mut any = false;
+    for path in &touched {
+        if head_tree.get_path(path).is_ok() {
+            restore.path(path);
+            any = true;
+        } else {
+            // Added by the operation: not in HEAD, so it goes.
+            let full = workdir.join(path);
+            if full.is_file() || full.is_symlink() {
+                std::fs::remove_file(&full)?;
+            }
+        }
+    }
+    if any {
+        repo.checkout_head(Some(&mut restore))?;
+    }
     repo.cleanup_state()?;
     Ok(())
 }
@@ -508,6 +570,62 @@ mod tests {
         assert!(!repo.index().unwrap().has_conflicts());
         let content = std::fs::read_to_string(repo.workdir().unwrap().join("f.txt")).unwrap();
         assert_eq!(content, "mainline\n");
+    }
+
+    #[test]
+    fn abort_keeps_edits_the_merge_didnt_touch() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "f.txt", "base\n", "base");
+        commit_file(&repo, "other.txt", "other\n", "other");
+        create_branch(&repo, "feature", None).unwrap();
+        checkout_branch(&repo, "feature").unwrap();
+        commit_file(&repo, "f.txt", "feature\n", "feature edit");
+        commit_file(&repo, "added.txt", "new\n", "feature adds a file");
+        {
+            let base = repo
+                .revparse_single("HEAD~2")
+                .unwrap()
+                .peel_to_commit()
+                .unwrap();
+            repo.branch("main2", &base, true).unwrap();
+        }
+        checkout_branch(&repo, "main2").unwrap();
+        commit_file(&repo, "f.txt", "mainline\n", "main edit");
+        let head_before = repo.head().unwrap().target().unwrap();
+
+        // An unrelated edit, not staged, made before the merge starts.
+        let root = repo.workdir().unwrap().to_path_buf();
+        std::fs::write(root.join("other.txt"), "my edit\n").unwrap();
+        std::fs::write(root.join("scratch.txt"), "untracked\n").unwrap();
+
+        let their = repo
+            .find_branch("feature", git2::BranchType::Local)
+            .unwrap();
+        let their = repo
+            .find_annotated_commit(their.get().target().unwrap())
+            .unwrap();
+        repo.merge(&[&their], None, None).unwrap();
+        assert!(repo.index().unwrap().has_conflicts());
+        assert!(root.join("added.txt").exists());
+
+        abort_operation(&repo).unwrap();
+
+        assert_eq!(repo.state(), RepositoryState::Clean);
+        assert_eq!(repo.head().unwrap().target().unwrap(), head_before);
+        assert!(!repo.index().unwrap().has_conflicts());
+        assert_eq!(
+            std::fs::read_to_string(root.join("f.txt")).unwrap(),
+            "mainline\n"
+        );
+        assert!(!root.join("added.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("other.txt")).unwrap(),
+            "my edit\n"
+        );
+        assert!(root.join("scratch.txt").exists());
+        let status = crate::git::status::get_status(&repo).unwrap();
+        assert!(status.staged.is_empty());
     }
 
     #[test]

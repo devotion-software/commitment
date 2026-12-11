@@ -52,6 +52,7 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<Option<String>,
             "Undoing a merge commit isn't supported yet.".into(),
         ));
     }
+    super::conflict::refuse_if_staged(repo, "undoing a commit")?;
     repo.revert(&commit, None)?;
     let mut index = repo.index()?;
     if index.has_conflicts() {
