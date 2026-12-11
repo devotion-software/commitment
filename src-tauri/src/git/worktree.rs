@@ -243,11 +243,19 @@ pub fn remove_worktree(repo: &Repository, name: &str, force: bool) -> Result<(),
     let wt = repo.find_worktree(name)?;
     let path = wt.path().to_path_buf();
     if path.exists() && !force {
-        if let (_, _, Some(n)) = checkout_state(&path) {
-            if n > 0 {
+        match checkout_state(&path) {
+            (_, _, Some(0)) => {}
+            (_, _, Some(n)) => {
                 return Err(CommitmentError::InvalidPath(format!(
                     "The worktree {name} has uncommitted changes in {n} file{}. Commit or stash them there first, or remove it anyway.",
                     if n == 1 { "" } else { "s" }
+                )));
+            }
+            // Its status couldn't be read: it may hold changes, so don't
+            // delete it unasked.
+            (_, _, None) => {
+                return Err(CommitmentError::InvalidPath(format!(
+                    "Couldn't check the worktree {name} for uncommitted changes. Look there first, or remove it anyway."
                 )));
             }
         }
@@ -633,6 +641,23 @@ mod tests {
         // Still there, files and all.
         assert!(target.join("one.txt").exists());
         assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn remove_refuses_a_worktree_whose_status_cant_be_read() {
+        let (_tmp, repo, dir) = repo_and_wt_dir();
+        new_branch(&repo, "side");
+        let target = dir.path().join("side");
+        add_worktree(&repo, target.to_str().unwrap(), "side", false, None).unwrap();
+        write_file(&target, "work.txt", "unsaved");
+        // Its `.git` link is broken, so it can't be opened to check.
+        std::fs::write(target.join(".git"), "gitdir: /nowhere\n").unwrap();
+
+        let err = remove_worktree(&repo, "side", false).unwrap_err();
+        assert!(err.to_string().contains("Couldn't check"), "{err}");
+        assert!(target.join("work.txt").exists());
+        remove_worktree(&repo, "side", true).unwrap();
+        assert!(!target.exists());
     }
 
     #[test]

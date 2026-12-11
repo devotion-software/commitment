@@ -95,6 +95,10 @@
       parts.push(
         `It has ${plural(wt.changes, 'uncommitted file')} — they'll be lost. Commit or stash them there first to keep them.`,
       );
+    else if (wt.changes === null)
+      parts.push(
+        'Its changes couldn’t be checked, so anything not committed there will be lost. Look there first to be sure.',
+      );
     if (wt.locked) parts.push(`It's locked${wt.lockReason ? ` (${wt.lockReason})` : ''}.`);
     if (wt.branch) parts.push(`The branch ${wt.branch} and its commits are kept.`);
     return parts.join(' ');
