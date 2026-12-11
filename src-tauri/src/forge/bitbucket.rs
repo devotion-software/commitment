@@ -655,8 +655,21 @@ impl ForgeProvider for BitbucketProvider {
                 &get_json(self.auth(client.get(url))).await?,
             ));
         }
-        let url = self.repo_url(&format!("/pullrequests/{number}/comments"));
-        let v = get_json(self.auth(client.get(url))).await?;
+        let mut url = Some(self.repo_url(&format!("/pullrequests/{number}/comments?pagelen=100")));
+        let mut all = Vec::new();
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let page = get_json(self.auth(client.get(u))).await?;
+            all.extend(
+                page.get("values")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            url = page.get("next").and_then(Value::as_str).map(str::to_string);
+        }
+        let v = serde_json::json!({ "values": all });
         Ok(v.get("values")
             .and_then(Value::as_array)
             .map(|arr| {

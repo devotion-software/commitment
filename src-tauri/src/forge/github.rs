@@ -997,8 +997,16 @@ impl ForgeProvider for GithubProvider {
 
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
         let client = http_client()?;
-        let url = self.repo_url(&format!("/issues/{number}/comments"));
-        let v = get_json(self.auth(client.get(url))).await?;
+        // Every page: one page (30) would stop the count, and the thread.
+        let mut url = Some(self.repo_url(&format!("/issues/{number}/comments?per_page=100")));
+        let mut all = Vec::new();
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let (page, next) = get_json_page(self.auth(client.get(u))).await?;
+            all.extend(page.as_array().into_iter().flatten().cloned());
+            url = next;
+        }
+        let v = Value::Array(all);
         Ok(v.as_array()
             .map(|arr| {
                 arr.iter()

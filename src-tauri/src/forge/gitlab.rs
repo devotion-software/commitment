@@ -803,8 +803,18 @@ impl ForgeProvider for GitlabProvider {
 
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
         let client = http_client()?;
-        let url = self.project_url(&format!("/merge_requests/{number}/notes"));
-        let v = get_json(self.auth(client.get(url))).await?;
+        // Every page, oldest first (the default is 20, newest first).
+        let mut url = Some(self.project_url(&format!(
+            "/merge_requests/{number}/notes?per_page=100&sort=asc"
+        )));
+        let mut all = Vec::new();
+        for _ in 0..super::MAX_PR_PAGES {
+            let Some(u) = url.take() else { break };
+            let (page, next) = get_json_page(self.auth(client.get(u))).await?;
+            all.extend(page.as_array().into_iter().flatten().cloned());
+            url = next;
+        }
+        let v = Value::Array(all);
         Ok(v.as_array()
             .map(|arr| {
                 arr.iter()

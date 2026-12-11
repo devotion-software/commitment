@@ -109,14 +109,16 @@ async fn build_snapshot(
         } else {
             "none".to_string()
         };
+        // Other people's comments only: yours aren't news to you. (The
+        // list's own count includes yours, so the comments are read.)
         let comment_count = if mine && kinds.comments {
-            match pr.comment_count {
-                Some(n) => n as usize,
-                None => match provider.list_comments(pr.number).await {
-                    Ok(c) => c.len(),
-                    Err(e @ CommitmentError::RateLimited(_)) => return Err(e),
-                    Err(_) => before.map_or(0, |b| b.comment_count),
-                },
+            match provider.list_comments(pr.number).await {
+                Ok(c) => c
+                    .iter()
+                    .filter(|c| !c.system && !c.author.eq_ignore_ascii_case(username))
+                    .count(),
+                Err(e @ CommitmentError::RateLimited(_)) => return Err(e),
+                Err(_) => before.map_or(0, |b| b.comment_count),
             }
         } else {
             0
@@ -451,5 +453,64 @@ mod tests {
         assert_eq!(snap[&1].comment_count, 4);
         // So the next poll that reads them again announces nothing new.
         assert!(crate::notifications::detect_changes("r", Some(&previous), &snap).is_empty());
+    }
+
+    /// Flaky's pull request, with comments from you and others.
+    struct Chatty;
+
+    #[async_trait]
+    impl ForgeProvider for Chatty {
+        async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+            let mut prs = Flaky.list_pull_requests().await?;
+            // The list's own count includes yours.
+            prs[0].comment_count = Some(3);
+            Ok(prs)
+        }
+        async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn get_ci_status(&self, _: &str) -> Result<CiStatus, CommitmentError> {
+            Err(CommitmentError::Network("timed out".into()))
+        }
+        async fn list_comments(&self, _: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
+            let c = |author: &str, system: bool| ReviewComment {
+                system,
+                id: String::new(),
+                author: author.into(),
+                body: String::new(),
+                path: None,
+                line: None,
+                created_at: String::new(),
+            };
+            Ok(vec![c("Me", false), c("ana", false), c("bot", true)])
+        }
+        async fn post_comment(&self, _: u64, _: &str) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn merge_pr(&self, _: u64, _: MergeMethod) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn create_pr(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: bool,
+        ) -> Result<PullRequest, CommitmentError> {
+            Err(CommitmentError::Refused("no".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn your_own_comments_and_system_notes_dont_count() {
+        let kinds = NotifyKinds {
+            comments: true,
+            ..Default::default()
+        };
+        let (snap, _) = build_snapshot(&Chatty, "me", None, &kinds, None)
+            .await
+            .unwrap();
+        assert_eq!(snap[&1].comment_count, 1);
     }
 }
