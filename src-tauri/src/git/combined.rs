@@ -174,7 +174,9 @@ pub fn diff_file_full(repo: &Repository, file: &str) -> Result<FileDiff, Commitm
 /// One reconstructed patch line.
 struct Emitted {
     prefix: char,
-    content: String,
+    /// The line's bytes as they are in the file: never decoded, so a file
+    /// in Latin-1 or Shift-JIS comes back byte for byte.
+    content: Vec<u8>,
     no_newline: bool,
 }
 
@@ -186,11 +188,11 @@ fn build_checked_patch(
     patch: &Patch,
     file: &str,
     checked: &HashMap<usize, HashSet<usize>>,
-) -> Result<Option<String>, CommitmentError> {
-    let mut out = String::new();
-    out.push_str(&format!("diff --git a/{file} b/{file}\n"));
-    out.push_str(&format!("--- a/{file}\n"));
-    out.push_str(&format!("+++ b/{file}\n"));
+) -> Result<Option<Vec<u8>>, CommitmentError> {
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
+    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
+    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
     let mut any_hunk = false;
     // Net lines added (+) or removed (−) by the hunks emitted so far. The
     // patch's new side is HEAD plus only the checked changes, so a hunk's new
@@ -212,8 +214,8 @@ fn build_checked_patch(
                 '-' => '-',
                 _ => continue,
             };
-            let content = String::from_utf8_lossy(line.content()).into_owned();
-            let no_newline = !content.ends_with('\n');
+            let content = line.content().to_vec();
+            let no_newline = !content.ends_with(b"\n");
 
             if prefix != ' ' {
                 let is_checked = sel.map(|s| s.contains(&l)).unwrap_or(false);
@@ -273,22 +275,25 @@ fn build_checked_patch(
         } else {
             first_new
         };
-        out.push_str(&format!(
-            "@@ -{},{} +{},{} @@\n",
-            hunk.old_start(),
-            old_count,
-            new_start.max(0),
-            new_count
-        ));
+        out.extend_from_slice(
+            format!(
+                "@@ -{},{} +{},{} @@\n",
+                hunk.old_start(),
+                old_count,
+                new_start.max(0),
+                new_count
+            )
+            .as_bytes(),
+        );
         offset += new_count as i64 - old_count as i64;
         for e in &emitted {
-            out.push(e.prefix);
-            out.push_str(&e.content);
-            if !e.content.ends_with('\n') {
-                out.push('\n');
+            out.push(e.prefix as u8);
+            out.extend_from_slice(&e.content);
+            if !e.content.ends_with(b"\n") {
+                out.push(b'\n');
             }
             if e.no_newline {
-                out.push_str("\\ No newline at end of file\n");
+                out.extend_from_slice(b"\\ No newline at end of file\n");
             }
         }
         any_hunk = true;
@@ -364,10 +369,10 @@ pub fn set_staged(
 fn staged_entry(
     repo: &Repository,
     file: &str,
-    patch: &str,
+    patch: &[u8],
 ) -> Result<git2::IndexEntry, CommitmentError> {
     let head_tree = repo.head()?.peel_to_tree()?;
-    let diff = Diff::from_buffer(patch.as_bytes())?;
+    let diff = Diff::from_buffer(patch)?;
     let applied = repo.apply_to_tree(&head_tree, &diff, None)?;
     applied
         .get_path(std::path::Path::new(file), 0)
@@ -450,11 +455,11 @@ fn build_revert_patch(
     patch: &Patch,
     file: &str,
     selected: &HashMap<usize, HashSet<usize>>,
-) -> Result<Option<String>, CommitmentError> {
-    let mut out = String::new();
-    out.push_str(&format!("diff --git a/{file} b/{file}\n"));
-    out.push_str(&format!("--- a/{file}\n"));
-    out.push_str(&format!("+++ b/{file}\n"));
+) -> Result<Option<Vec<u8>>, CommitmentError> {
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
+    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
+    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
     let mut any_hunk = false;
     // Net lines added/removed by the hunks emitted so far — see
     // build_checked_patch: the new side's start must account for earlier hunks.
@@ -473,8 +478,8 @@ fn build_revert_patch(
                 continue; // skip EOF markers
             }
             let is_selected = is_change && sel.map(|s| s.contains(&l)).unwrap_or(false);
-            let content = String::from_utf8_lossy(line.content()).into_owned();
-            let no_newline = !content.ends_with('\n');
+            let content = line.content().to_vec();
+            let no_newline = !content.ends_with(b"\n");
 
             let prefix = match origin {
                 ' ' => ' ',
@@ -527,22 +532,25 @@ fn build_revert_patch(
         } else {
             first_new
         };
-        out.push_str(&format!(
-            "@@ -{},{} +{},{} @@\n",
-            hunk.new_start(),
-            old_count,
-            new_start.max(0),
-            new_count
-        ));
+        out.extend_from_slice(
+            format!(
+                "@@ -{},{} +{},{} @@\n",
+                hunk.new_start(),
+                old_count,
+                new_start.max(0),
+                new_count
+            )
+            .as_bytes(),
+        );
         offset += new_count as i64 - old_count as i64;
         for e in &emitted {
-            out.push(e.prefix);
-            out.push_str(&e.content);
-            if !e.content.ends_with('\n') {
-                out.push('\n');
+            out.push(e.prefix as u8);
+            out.extend_from_slice(&e.content);
+            if !e.content.ends_with(b"\n") {
+                out.push(b'\n');
             }
             if e.no_newline {
-                out.push_str("\\ No newline at end of file\n");
+                out.extend_from_slice(b"\\ No newline at end of file\n");
             }
         }
         any_hunk = true;
@@ -589,7 +597,7 @@ pub fn discard_lines(
     // anything, so a failure leaves both as they were.
     let revert = match &revert_text {
         Some(text) => {
-            let diff = Diff::from_buffer(text.as_bytes())?;
+            let diff = Diff::from_buffer(text)?;
             let mut check = git2::ApplyOptions::new();
             check.check(true);
             repo.apply(&diff, ApplyLocation::WorkDir, Some(&mut check))?;
@@ -649,6 +657,68 @@ mod tests {
         pred: impl Fn(&super::super::dto::DiffLine) -> bool,
     ) -> usize {
         fd.hunks[hunk].lines.iter().position(pred).unwrap()
+    }
+
+    /// Commit `bytes` as `file`, then leave `worktree` in the working tree.
+    fn latin1_repo(file: &str, head: &[u8], worktree: &[u8]) -> (tempfile::TempDir, Repository) {
+        let (tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let dir = repo.workdir().unwrap().to_path_buf();
+        std::fs::write(dir.join(file), head).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(file)).unwrap();
+        index.write().unwrap();
+        {
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = repo.signature().unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "latin-1", &tree, &[])
+                .unwrap();
+        }
+        std::fs::write(dir.join(file), worktree).unwrap();
+        (tmp, repo)
+    }
+
+    fn staged_bytes(repo: &Repository, file: &str) -> Vec<u8> {
+        let mut index = repo.index().unwrap();
+        index.read(true).unwrap();
+        let id = index.get_path(Path::new(file), 0).unwrap().id;
+        repo.find_blob(id).unwrap().content().to_vec()
+    }
+
+    #[test]
+    fn staging_and_discarding_lines_keep_non_utf8_bytes() {
+        // "café" and "über" in Latin-1: é = 0xE9, ü = 0xFC, not valid UTF-8.
+        let head = b"caf\xe9\nb\nend\n";
+        let work = b"caf\xe9 au lait\nb\n\xfcber\nend\n";
+        let (_tmp, repo) = latin1_repo("f.txt", head, work);
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let line = |text: &str, kind: DiffLineKind| {
+            ordinal(&fd, 0, |l| l.kind == kind && l.content.starts_with(text))
+        };
+        // Stage only "café" → "café au lait".
+        let del = line("caf", DiffLineKind::Deletion);
+        let add = line("caf", DiffLineKind::Addition);
+        set_staged(&repo, "f.txt", &[sel(0, &[del, add])]).unwrap();
+        assert_eq!(staged_bytes(&repo, "f.txt"), b"caf\xe9 au lait\nb\nend\n");
+
+        // Discard the "über" line: the working tree keeps the rest, byte for byte.
+        let fd = diff_file_full(&repo, "f.txt").unwrap();
+        let uber = ordinal(&fd, 0, |l| {
+            l.kind == DiffLineKind::Addition && l.content.ends_with("ber\n")
+        });
+        discard_lines(&repo, "f.txt", &[sel(0, &[uber])]).unwrap();
+        let wt = std::fs::read(repo.workdir().unwrap().join("f.txt")).unwrap();
+        assert_eq!(wt, b"caf\xe9 au lait\nb\nend\n");
+        assert_eq!(staged_bytes(&repo, "f.txt"), b"caf\xe9 au lait\nb\nend\n");
+    }
+
+    #[test]
+    fn staging_a_hunk_keeps_non_utf8_bytes() {
+        let head = b"caf\xe9\n";
+        let work = b"caf\xe9\n\xfcber\n";
+        let (_tmp, repo) = latin1_repo("g.txt", head, work);
+        crate::git::hunk::stage_hunk(&repo, "g.txt", 0).unwrap();
+        assert_eq!(staged_bytes(&repo, "g.txt"), work.to_vec());
     }
 
     #[test]
@@ -748,7 +818,7 @@ mod tests {
 
         // A patch whose context isn't in HEAD's f.txt.
         let bad = "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n x\n-y\n+z\n";
-        assert!(staged_entry(&repo, "f.txt", bad).is_err());
+        assert!(staged_entry(&repo, "f.txt", bad.as_bytes()).is_err());
         let after = repo
             .index()
             .unwrap()

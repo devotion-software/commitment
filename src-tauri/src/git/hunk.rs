@@ -19,7 +19,9 @@ use crate::error::CommitmentError;
 /// One line to emit into a reconstructed patch.
 struct Emitted {
     prefix: char,
-    content: String,
+    /// The line's bytes as they are in the file: never decoded, so a file
+    /// in Latin-1 or Shift-JIS comes back byte for byte.
+    content: Vec<u8>,
     no_newline: bool,
 }
 
@@ -97,7 +99,7 @@ fn build_patch(
     hunk_index: usize,
     selected: Option<&HashSet<usize>>,
     reverse: bool,
-) -> Result<Option<String>, CommitmentError> {
+) -> Result<Option<Vec<u8>>, CommitmentError> {
     let (hunk, line_count) = patch.hunk(hunk_index)?;
 
     let mut emitted: Vec<Emitted> = Vec::new();
@@ -106,8 +108,8 @@ fn build_patch(
         let Some(mut prefix) = classify(line.origin()) else {
             continue;
         };
-        let content = String::from_utf8_lossy(line.content()).into_owned();
-        let no_newline = !content.ends_with('\n');
+        let content = line.content().to_vec();
+        let no_newline = !content.ends_with(b"\n");
 
         if let Some(sel) = selected {
             if prefix != ' ' && !sel.contains(&l) {
@@ -160,10 +162,10 @@ fn build_patch(
         .filter(|e| e.prefix == ' ' || e.prefix == '+')
         .count();
 
-    let mut out = String::new();
-    out.push_str(&format!("diff --git a/{file} b/{file}\n"));
-    out.push_str(&format!("--- a/{file}\n"));
-    out.push_str(&format!("+++ b/{file}\n"));
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(format!("diff --git a/{file} b/{file}\n").as_bytes());
+    out.extend_from_slice(format!("--- a/{file}\n").as_bytes());
+    out.extend_from_slice(format!("+++ b/{file}\n").as_bytes());
 
     // The patch holds just this hunk, so its post-image starts where its
     // pre-image does — the diff's own other-side start already includes the
@@ -177,9 +179,9 @@ fn build_patch(
     };
     let first = pre_start as i64 + if pre_count == 0 { 1 } else { 0 };
     let post_start = (if post_count == 0 { first - 1 } else { first }).max(0);
-    out.push_str(&format!(
-        "@@ -{pre_start},{pre_count} +{post_start},{post_count} @@\n"
-    ));
+    out.extend_from_slice(
+        format!("@@ -{pre_start},{pre_count} +{post_start},{post_count} @@\n").as_bytes(),
+    );
 
     for e in &emitted {
         let prefix = if reverse {
@@ -191,13 +193,13 @@ fn build_patch(
         } else {
             e.prefix
         };
-        out.push(prefix);
-        out.push_str(&e.content);
-        if !e.content.ends_with('\n') {
-            out.push('\n');
+        out.push(prefix as u8);
+        out.extend_from_slice(&e.content);
+        if !e.content.ends_with(b"\n") {
+            out.push(b'\n');
         }
         if e.no_newline {
-            out.push_str("\\ No newline at end of file\n");
+            out.extend_from_slice(b"\\ No newline at end of file\n");
         }
     }
 
@@ -207,10 +209,10 @@ fn build_patch(
 /// Apply a reconstructed patch to the given location.
 fn apply(
     repo: &Repository,
-    patch_text: &str,
+    patch_text: &[u8],
     location: ApplyLocation,
 ) -> Result<(), CommitmentError> {
-    let diff = Diff::from_buffer(patch_text.as_bytes())?;
+    let diff = Diff::from_buffer(patch_text)?;
     repo.apply(&diff, location, None)?;
     Ok(())
 }
