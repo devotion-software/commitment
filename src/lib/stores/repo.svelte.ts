@@ -1,3 +1,4 @@
+import { describeError, type FriendlyError } from '$lib/errors';
 import type {
   AppError,
   BisectState,
@@ -75,13 +76,7 @@ export interface CommitDetail {
 const PR_FRESH_MS = 30_000;
 
 function errorMessage(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) {
-    const err = e as AppError;
-    // A hook's refusal means little without what it printed (pre-push).
-    if (err.code === 'HOOK_FAILED' && err.detail) return `${err.message}\n${err.detail}`;
-    return String(err.message);
-  }
-  return String(e);
+  return describeError(e).message;
 }
 
 /**
@@ -173,6 +168,22 @@ export class RepoStore {
 
   // Pre-commit secret findings awaiting user confirmation.
   secretFindings = $state<SecretFinding[]>([]);
+  /**
+   * The latest failure, as an event: `n` grows with each one, so the same
+   * error twice still shows twice. `retry` repeats what failed, when that's
+   * safe to offer.
+   */
+  errorEvent = $state<{ n: number; error: FriendlyError; retry: (() => unknown) | null } | null>(
+    null,
+  );
+  #errorSeq = 0;
+
+  /** Record a failure: `error` for code that reads it, and an event to show. */
+  fail(e: unknown, retry: (() => unknown) | null = null): void {
+    this.error = errorMessage(e);
+    this.errorEvent = { n: ++this.#errorSeq, error: describeError(e), retry };
+  }
+
   /** A git hook that stopped the last commit, and what it printed. */
   hookFailure = $state<{ hook: string; message: string; output: string } | null>(null);
 
@@ -438,7 +449,7 @@ export class RepoStore {
       // the whole history makes sure older ones are loaded.
       if (this.historyFilter !== 'all') await this.setHistoryFilter('all');
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e, () => this.showFileHistory(file));
     }
   }
 
@@ -483,7 +494,7 @@ export class RepoStore {
       );
       if (n === this.graphRequest) this.graph = graph;
     } catch (e) {
-      if (n === this.graphRequest) this.error = errorMessage(e);
+      if (n === this.graphRequest) this.fail(e, () => this.loadGraph());
     } finally {
       if (n === this.graphRequest) this.graphLoading = false;
     }
@@ -520,7 +531,7 @@ export class RepoStore {
       this.commitDetail = { info, files, signature };
     } catch (e) {
       if (this.selectedCommit !== oid) return;
-      this.error = errorMessage(e);
+      this.fail(e, () => this.selectCommit(oid));
       this.commitDetail = null;
     }
   }
@@ -600,7 +611,7 @@ export class RepoStore {
         this.refreshViewData(),
       ]);
     } catch (e) {
-      if (current()) this.error = errorMessage(e);
+      if (current()) this.fail(e, () => this.refresh(scope));
     } finally {
       if (current()) {
         this.loading = false;
@@ -792,7 +803,7 @@ export class RepoStore {
     try {
       this.activeConflict = await adv.getConflict(this.path, file);
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
       this.activeConflict = null;
     }
   }
@@ -824,7 +835,7 @@ export class RepoStore {
     try {
       await useOpenWith().open(this.path, file);
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
     }
   }
 
@@ -887,7 +898,11 @@ export class RepoStore {
     return this.mutate(() => git.discardSelectedLines(this.path, file, selections));
   }
 
-  private async mutate(fn: () => Promise<void>): Promise<void> {
+  private async mutate(
+    fn: () => Promise<void>,
+    handled: (e: unknown) => boolean = () => false,
+    retry: (() => unknown) | null = null,
+  ): Promise<void> {
     this.busy = true;
     this.error = null;
     try {
@@ -896,7 +911,8 @@ export class RepoStore {
       this.pendingRefresh = null;
       await this.refresh();
     } catch (e) {
-      this.error = errorMessage(e);
+      // The caller shows this one itself.
+      if (!handled(e)) this.fail(e, retry);
       throw e;
     } finally {
       this.busy = false;
@@ -995,21 +1011,23 @@ export class RepoStore {
         }
       } catch (e) {
         // A scan failure must not block committing — log to error and proceed.
-        this.error = errorMessage(e);
+        this.fail(e);
       }
     }
     this.secretFindings = [];
     this.hookFailure = null;
     this.resetSections();
     try {
-      await this.mutate(async () => {
-        await git.createCommit(this.path, message, author, verify);
-      });
+      // A hook's refusal is shown in the commit box, with its output.
+      await this.mutate(
+        async () => {
+          await git.createCommit(this.path, message, author, verify);
+        },
+        (e) => (e as AppError | null)?.code === 'HOOK_FAILED',
+      );
     } catch (e) {
       const err = e as AppError | null;
       if (err?.code !== 'HOOK_FAILED') throw e;
-      // Shown in the commit box with its output, not as an error banner.
-      this.error = null;
       this.hookFailure = {
         hook: err.message.match(/The (\S+) hook/)?.[1] ?? 'commit',
         message: err.message,
@@ -1038,7 +1056,7 @@ export class RepoStore {
       this.secretRules = rules;
       this.disabledSecretRules = new Set(disabled);
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
     }
   }
 
@@ -1244,7 +1262,11 @@ export class RepoStore {
 
   fetch(remote = 'origin'): Promise<void> {
     this.resetSections();
-    return this.mutate(() => git.fetch(this.path, remote));
+    return this.mutate(
+      () => git.fetch(this.path, remote),
+      undefined,
+      () => this.fetch(remote),
+    );
   }
 
   async pull(remote = 'origin'): Promise<git.PullOutcome> {
@@ -1297,7 +1319,12 @@ export class RepoStore {
   /** Push the current branch; `force` overwrites a diverged remote branch. */
   push(remote = 'origin', force = false): Promise<void> {
     this.resetSections();
-    return this.mutate(() => git.push(this.path, remote, force));
+    return this.mutate(
+      () => git.push(this.path, remote, force),
+      undefined,
+      // A force push asks first; don't repeat it from a toast.
+      force ? null : () => this.push(remote),
+    );
   }
 
   // ── Stash ────────────────────────────────────────────────────────────────
@@ -1422,9 +1449,12 @@ export class RepoStore {
   async undoLastCommit(): Promise<boolean> {
     const c = this.undoableCommit;
     if (!c) {
-      this.error = this.status?.detached
-        ? "You're not on a branch, so there's no latest commit to undo."
-        : 'Every commit on this branch has been pushed: use Revert commit in History instead.';
+      this.fail({
+        code: 'REFUSED',
+        message: this.status?.detached
+          ? "You're not on a branch, so there's no latest commit to undo."
+          : 'Every commit on this branch has been pushed: use Revert commit in History instead.',
+      });
       return false;
     }
     let message = '';
@@ -1623,7 +1653,7 @@ export class RepoStore {
         this.pullRequests = [];
       } else if (this.view === 'prs') {
         // Elsewhere it's a background load for the count: stay quiet.
-        this.error = errorMessage(e);
+        this.fail(e, () => this.loadPullRequests());
       }
     } finally {
       this.prLoading = false;
@@ -1661,7 +1691,7 @@ export class RepoStore {
       this.prOtherNext = { ...this.prOtherNext, [state]: page.next };
     } catch (e) {
       if (token !== this.#prOtherToken[state]) return;
-      this.error = errorMessage(e);
+      this.fail(e, () => this.loadPrState(state, query));
       this.prOther = { ...this.prOther, [state]: [] };
     }
   }
@@ -1688,7 +1718,7 @@ export class RepoStore {
       };
       this.prOtherNext = { ...this.prOtherNext, [state]: page.next };
     } catch (e) {
-      if (token === this.#prOtherToken[state]) this.error = errorMessage(e);
+      if (token === this.#prOtherToken[state]) this.fail(e, () => this.loadMorePrs(state));
     } finally {
       if (token === this.#prOtherToken[state])
         this.prOtherMoreLoading = { ...this.prOtherMoreLoading, [state]: false };
@@ -1798,7 +1828,7 @@ export class RepoStore {
       if (!keep) this.prSelectedFile = diffs[0]?.path ?? null;
     } catch (e) {
       // With a cached copy showing, a failed refresh isn't worth an error.
-      if (!cached) this.error = errorMessage(e);
+      if (!cached) this.fail(e, () => this.selectPr(pr));
     } finally {
       if (this.selectedPr?.number === pr.number) this.prDiffLoading = false;
     }
@@ -1829,7 +1859,7 @@ export class RepoStore {
       const cached = this.prCache.get(number);
       if (cached) cached.comments = this.prComments;
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
       throw e;
     }
   }
@@ -1911,7 +1941,7 @@ export class RepoStore {
       await forge.resolvePrThread(this.path, pr.number, threadId, resolved);
       await this.refreshPrDetails(pr.number);
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
       throw e;
     }
   }
@@ -1923,7 +1953,7 @@ export class RepoStore {
       await forge.replyPrThread(this.path, pr.number, threadId, body);
       await this.refreshPrDetails(pr.number);
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
       throw e;
     }
   }
@@ -1938,7 +1968,7 @@ export class RepoStore {
       this.selectedPr = next;
       this.pullRequests = this.pullRequests.map((p) => (p.number === pr.number ? next : p));
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e);
       throw e;
     }
   }
@@ -1954,7 +1984,7 @@ export class RepoStore {
       const cached = this.prCache.get(pr.number);
       if (cached) cached.ci = this.prCiStatus;
     } catch (e) {
-      this.error = errorMessage(e);
+      this.fail(e, () => this.rerunPrChecks());
       throw e;
     }
   }
@@ -1975,8 +2005,11 @@ export class RepoStore {
     if (!remote()) await this.fetch();
     const r = remote();
     if (!r) {
-      this.error = `Couldn't find ${src} on the remote. It may be on someone's fork.`;
-      throw new Error(this.error);
+      this.fail({
+        code: 'REFUSED',
+        message: `Couldn't find ${src} on the remote. It may be on someone's fork.`,
+      });
+      throw new Error(this.error ?? '');
     }
     return this.switchToRemoteBranch(r.shorthand);
   }

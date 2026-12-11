@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
@@ -134,7 +135,7 @@
       showOpened(canonical);
       return canonical;
     } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      toast.addToast(describeError(e).message, 'error', 0);
       return null;
     }
   }
@@ -218,7 +219,7 @@
         resolveBusy = false;
         resolveOpen = true;
       } else {
-        toast.addToast((e as AppError)?.message ?? String(e), 'error');
+        toast.addToast(describeError(e).message, 'error', 0);
       }
     }
   }
@@ -233,7 +234,7 @@
       if (successMessage) toast.addToast(successMessage, 'success');
       resolveOpen = false;
     } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      toast.addToast(describeError(e).message, 'error', 0);
     } finally {
       resolveBusy = false;
     }
@@ -261,7 +262,7 @@
       openProject(canonical);
       projects.load();
     } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      toast.addToast(describeError(e).message, 'error', 0);
     }
   }
 

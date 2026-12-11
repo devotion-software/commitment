@@ -1,22 +1,46 @@
 <script lang="ts">
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
+  import { actionLabel, type ErrorAction } from '$lib/errors';
 
   // Branch, upstream and sync state live in the header. The status bar is
-  // only shown during an in-progress merge/rebase with conflicts. The last
-  // operation's error pops up as a toast instead.
-  let { repo }: { repo: RepoStore } = $props();
+  // only shown during an in-progress merge/rebase with conflicts. Failures pop
+  // up as error toasts that stay until dismissed, with the step that fixes
+  // them when there is one.
+  let { repo, onManageAccounts }: { repo: RepoStore; onManageAccounts?: () => void } = $props();
 
   const toast = useToast();
 
-  // Each new error (the store clears it when the next action starts, so a
-  // repeat of the same message still shows) becomes an error toast.
-  let shown: string | null = null;
+  // Each failure is a new event (`n`), so the same error twice shows twice.
+  let shown = 0;
   $effect(() => {
-    const err = repo.error;
-    if (err && err !== shown) toast.addToast(err, 'error', 8000);
-    shown = err;
+    const ev = repo.errorEvent;
+    if (!ev || ev.n === shown) return;
+    shown = ev.n;
+    const run = actionFor(ev.error.action, ev.retry);
+    toast.addToast(
+      ev.error.message,
+      'error',
+      0,
+      run ? { label: actionLabel(ev.error.action!), onClick: run } : undefined,
+      ev.error.detail,
+    );
   });
+
+  function actionFor(action: ErrorAction | null, retry: (() => unknown) | null) {
+    // A failure is shown by the store again; nothing more to catch here.
+    const quietly = (p: unknown) => Promise.resolve(p).catch(() => {});
+    switch (action) {
+      case 'link-account':
+        return onManageAccounts ?? null;
+      case 'pull':
+        return () => quietly(repo.pull());
+      case 'retry':
+        return retry ? () => quietly(retry()) : null;
+      default:
+        return null;
+    }
+  }
 </script>
 
 {#if repo.resolving}

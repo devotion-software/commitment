@@ -154,7 +154,7 @@
     {/if}
     <!-- Conflicts show in a slim strip at the foot of the view (only while
          there are some); errors pop up as toasts. -->
-    <StatusBar {repo} />
+    <StatusBar {repo} {onManageAccounts} />
   </div>
 </div>
 

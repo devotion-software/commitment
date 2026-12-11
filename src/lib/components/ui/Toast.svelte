@@ -31,7 +31,7 @@
     <div
       class="toast toast--{toast.type}"
       transition:toastMotion
-      role="status"
+      role={toast.type === 'error' ? 'alert' : 'status'}
       aria-label="{toast.type}: {toast.message}"
     >
       <span class="toast-icon" aria-hidden="true">
@@ -61,7 +61,11 @@
         <button
           class="toast-copy"
           class:copied={copied[toast.id]}
-          onclick={() => copyMessage(toast.id, toast.message)}
+          onclick={() =>
+            copyMessage(
+              toast.id,
+              toast.detail ? `${toast.message}\n\n${toast.detail}` : toast.message,
+            )}
           aria-label={copied[toast.id] ? 'Copied' : 'Copy error message'}
           title={copied[toast.id] ? 'Copied' : 'Copy'}
         >

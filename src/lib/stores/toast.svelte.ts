@@ -17,6 +17,8 @@ export interface Toast {
   type: ToastType;
   duration: number;
   action?: ToastAction;
+  /** The original text behind a reworded error: Copy includes it. */
+  detail?: string | null;
 }
 
 const MAX_TOASTS = 5;
@@ -39,9 +41,14 @@ export function useToast() {
       type: ToastType = 'info',
       duration = 4000,
       action?: ToastAction,
+      detail?: string | null,
     ): string {
       const id = nextId();
-      const toast: Toast = { id, message, type, duration, action };
+      const toast: Toast = { id, message, type, duration, action, detail };
+      // The same error again replaces the one showing (it moves to the end)
+      // rather than stacking copies.
+      if (type === 'error')
+        toasts = toasts.filter((t) => !(t.type === 'error' && t.message === message));
 
       // Cap at MAX_TOASTS — drop the oldest if we're over.
       if (toasts.length >= MAX_TOASTS) {
