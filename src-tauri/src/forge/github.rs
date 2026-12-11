@@ -631,22 +631,10 @@ impl ForgeProvider for GithubProvider {
                 "Can't load the image at {url}."
             )));
         }
-        let host = url["https://".len()..]
-            .split('/')
-            .next()
-            .unwrap_or_default();
-        let api_host = self.api_base["https://".len()..]
-            .split('/')
-            .next()
-            .unwrap_or_default();
         // Attachments on private repositories need the token; a redirect to
         // the storage host drops it again (reqwest strips it across hosts).
-        let ours = host == "github.com"
-            || host.ends_with(".githubusercontent.com")
-            || host == api_host
-            || api_host.strip_prefix("api.") == Some(host);
         let req = http_client()?.get(url);
-        let req = if ours {
+        let req = if image_needs_token(&self.api_base, url) {
             req.header("Authorization", format!("Bearer {}", self.token))
         } else {
             req
@@ -1030,8 +1018,81 @@ impl ForgeProvider for GithubProvider {
     }
 }
 
+/// Whether an image at `url` belongs to the same GitHub as `api_base`, so the
+/// account's token may go with the request. github.com and its
+/// githubusercontent.com hosts count only for a github.com account: a GitHub
+/// Enterprise token must never be sent to public GitHub. For an Enterprise
+/// server, only its own host and its subdomains (media., raw., ...) count.
+fn image_needs_token(api_base: &str, url: &str) -> bool {
+    fn host_of(u: &str) -> Option<String> {
+        let rest = u.strip_prefix("https://")?;
+        let authority = rest.split(['/', '?', '#']).next()?;
+        // Drop any userinfo and port, so `github.com@evil.com` can't pass.
+        let host = authority.rsplit('@').next()?;
+        let host = host.split(':').next()?;
+        (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    }
+    let (Some(host), Some(api_host)) = (host_of(url), host_of(api_base)) else {
+        return false;
+    };
+    if api_host == "api.github.com" {
+        return host == "github.com"
+            || host == "api.github.com"
+            || host.ends_with(".githubusercontent.com");
+    }
+    let server = api_host.strip_prefix("api.").unwrap_or(&api_host);
+    host == api_host || host == server || host.ends_with(&format!(".{server}"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn image_token_stays_with_its_own_github() {
+        let dotcom = "https://api.github.com";
+        assert!(super::image_needs_token(
+            dotcom,
+            "https://github.com/user-attachments/assets/x"
+        ));
+        assert!(super::image_needs_token(
+            dotcom,
+            "https://raw.githubusercontent.com/o/r/x.png"
+        ));
+        assert!(!super::image_needs_token(
+            dotcom,
+            "https://example.com/x.png"
+        ));
+        assert!(!super::image_needs_token(
+            dotcom,
+            "https://github.com@evil.com/x.png"
+        ));
+
+        let ghe = "https://ghe.corp.com/api/v3";
+        assert!(super::image_needs_token(
+            ghe,
+            "https://ghe.corp.com/o/r/assets/x"
+        ));
+        assert!(super::image_needs_token(
+            ghe,
+            "https://media.ghe.corp.com/user/1/x.png"
+        ));
+        assert!(super::image_needs_token(
+            ghe,
+            "https://raw.ghe.corp.com/o/r/x.png"
+        ));
+        assert!(!super::image_needs_token(
+            ghe,
+            "https://raw.githubusercontent.com/o/r/x.png"
+        ));
+        assert!(!super::image_needs_token(
+            ghe,
+            "https://github.com/user-attachments/assets/x"
+        ));
+        assert!(!super::image_needs_token(
+            ghe,
+            "https://evilghe.corp.com/x.png"
+        ));
+    }
+
     use super::*;
 
     #[test]
