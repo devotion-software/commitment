@@ -494,6 +494,25 @@ describe('HistoryView', () => {
     const picker = screen.getByRole('dialog', { name: 'Copy to branch' });
     await fireEvent.click(within(picker).getByText('release'));
     expect(copy).toHaveBeenCalledWith('aaaaaaa1', 'release');
+
+    // By keyboard: ↓ moves, Enter picks the one highlighted (not the first).
+    copy.mockClear();
+    await fireEvent.click(within(panel).getByRole('button', { name: /Copy to branch/ }));
+    const input = screen.getByRole('textbox', { name: 'Find a branch' });
+    await fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByRole('option', { name: /release/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(copy).toHaveBeenCalledWith('aaaaaaa1', 'release');
+
+    // Clicking away closes it.
+    await fireEvent.click(within(panel).getByRole('button', { name: /Copy to branch/ }));
+    await fireEvent.blur(screen.getByRole('textbox', { name: 'Find a branch' }));
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Copy to branch' })).toBeNull(),
+    );
   });
 
   it('the latest commit, not pushed yet, can be undone outright', async () => {

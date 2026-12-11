@@ -8,8 +8,8 @@
 <script lang="ts">
   import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
-  import { fuzzyFilter } from '$lib/util/fuzzy';
-  import { panelSlide, reveal, pop } from '$lib/util/motion';
+  import BranchPicker from './BranchPicker.svelte';
+  import { panelSlide, reveal } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, GraphCommit, RefLabel } from '$lib/types';
   import CommitGraph from './CommitGraph.svelte';
@@ -529,15 +529,10 @@
     if (chosen) copyText(chosen.info.oid, 'Commit SHA copied');
   }
 
-  // Copy to branch…: a small picker of local branches.
+  // Copy to branch…: a small picker of local branches (current first).
   let branchPicker = $state(false);
-  let branchFilter = $state('');
   const localBranches = $derived(
-    fuzzyFilter(
-      repo.branches.filter((b) => !b.isRemote).sort((a, b) => Number(b.isHead) - Number(a.isHead)),
-      branchFilter,
-      (b) => b.shorthand,
-    ),
+    repo.branches.filter((b) => !b.isRemote).sort((a, b) => Number(b.isHead) - Number(a.isHead)),
   );
   async function copyTo(branch: string) {
     if (!chosen) return;
@@ -576,7 +571,6 @@
         const path = targetFile();
         if (path) void repo.openInExternalEditor(path);
       } else {
-        branchFilter = '';
         branchPicker = true;
       }
     });
@@ -595,8 +589,6 @@
 
   // ── Go to branch: jump to a branch's latest commit ─────────────────────────
   let jumpOpen = $state(false);
-  let jumpFilter = $state('');
-  let jumpIndex = $state(0);
   /** Local branches (current first), then remote ones with no local copy. */
   const jumpBranches = $derived.by(() => {
     const locals = repo.branches.filter((b) => !b.isRemote);
@@ -606,18 +598,12 @@
       const slash = b.shorthand.indexOf('/');
       return !localNames.has(slash < 0 ? b.shorthand : b.shorthand.slice(slash + 1));
     });
-    return fuzzyFilter(
-      [...locals.sort((a, b) => Number(b.isHead) - Number(a.isHead)), ...remotes].filter(
-        (b) => !!b.targetOid,
-      ),
-      jumpFilter,
-      (b) => b.shorthand,
+    return [...locals.sort((a, b) => Number(b.isHead) - Number(a.isHead)), ...remotes].filter(
+      (b) => !!b.targetOid,
     );
   });
 
   function openJump() {
-    jumpFilter = '';
-    jumpIndex = 0;
     jumpOpen = true;
   }
 
@@ -646,22 +632,6 @@
     listEl
       ?.querySelector<HTMLElement>(`[data-nav-index="${i}"]`)
       ?.scrollIntoView?.({ block: 'center' });
-  }
-
-  function onJumpKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeJump();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const n = jumpBranches.length;
-      if (n) jumpIndex = (jumpIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const b = jumpBranches[Math.min(jumpIndex, jumpBranches.length - 1)];
-      if (b?.targetOid) void goToBranch(b.shorthand, b.targetOid);
-    }
   }
 
   // ── Context menu (kept: rebase, copy summary) ──────────────────────────────
@@ -706,38 +676,13 @@
           onclick={() => (jumpOpen ? closeJump() : openJump())}>Go to branch</ActionButton
         >
         {#if jumpOpen}
-          <div class="picker jump-picker" role="dialog" aria-label="Go to branch" out:pop>
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="picker-filter"
-              placeholder="Branch"
-              aria-label="Find a branch"
-              autofocus
-              bind:value={jumpFilter}
-              oninput={() => (jumpIndex = 0)}
-              onkeydown={onJumpKeydown}
-              onblur={(e) => {
-                if (!(e.relatedTarget as Element | null)?.closest('.jump-picker')) closeJump(false);
-              }}
-            />
-            <div class="picker-list" role="listbox" aria-label="Branches">
-              {#each jumpBranches as b, i (b.name)}
-                <button
-                  class="picker-row"
-                  class:active={i === jumpIndex}
-                  role="option"
-                  aria-selected={i === jumpIndex}
-                  tabindex="-1"
-                  onclick={() => b.targetOid && goToBranch(b.shorthand, b.targetOid)}
-                >
-                  <span class="branch-name">{b.shorthand}</span>
-                  {#if b.isHead}<span class="current">current</span>{/if}
-                </button>
-              {:else}
-                <p class="picker-empty">No branch matches.</p>
-              {/each}
-            </div>
-          </div>
+          <BranchPicker
+            label="Go to branch"
+            down
+            branches={jumpBranches}
+            onpick={(b) => b.targetOid && goToBranch(b.shorthand, b.targetOid)}
+            onclose={closeJump}
+          />
         {/if}
       </span>
       {#if repo.graphLoading}
@@ -1071,42 +1016,16 @@
               chord={kb.chordFor('copy-to-branch')}
               disabled={repo.busy}
               title="Cherry-pick this commit onto another branch"
-              onclick={() => {
-                branchFilter = '';
-                branchPicker = !branchPicker;
-              }}>Copy to branch…</ActionButton
+              onclick={() => (branchPicker = !branchPicker)}>Copy to branch…</ActionButton
             >
             {#if branchPicker}
-              <div class="picker" role="dialog" aria-label="Copy to branch" out:pop>
-                <!-- svelte-ignore a11y_autofocus -->
-                <input
-                  class="picker-filter"
-                  placeholder="Branch"
-                  aria-label="Find a branch"
-                  autofocus
-                  bind:value={branchFilter}
-                  onkeydown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      branchPicker = false;
-                    } else if (e.key === 'Enter' && localBranches[0]) {
-                      e.preventDefault();
-                      void copyTo(localBranches[0].shorthand);
-                    }
-                  }}
-                />
-                <div class="picker-list">
-                  {#each localBranches as b (b.name)}
-                    <button class="picker-row" onclick={() => copyTo(b.shorthand)}>
-                      <span class="branch-name">{b.shorthand}</span>
-                      {#if b.isHead}<span class="current">current</span>{/if}
-                    </button>
-                  {:else}
-                    <p class="picker-empty">No matching branch.</p>
-                  {/each}
-                </div>
-              </div>
+              <BranchPicker
+                label="Copy to branch"
+                branches={localBranches}
+                empty="No matching branch."
+                onpick={(b) => copyTo(b.shorthand)}
+                onclose={() => (branchPicker = false)}
+              />
             {/if}
           </div>
           <ActionButton
@@ -1183,7 +1102,6 @@
       onclick={() => {
         void pick(m.commit.oid);
         if (!panels.details) panels.setDetails(true);
-        branchFilter = '';
         branchPicker = true;
         commitMenu = null;
       }}>Copy to branch…</CtxItem
@@ -1768,80 +1686,8 @@
     position: relative;
     min-width: 0;
   }
-  .picker {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 6px);
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 280px;
-    max-height: 320px;
-    padding: 6px;
-    border: 1px solid var(--color-border-kbd);
-    border-radius: var(--radius-lg);
-    background:
-      linear-gradient(var(--color-bg-control), var(--color-bg-control)), var(--color-bg-opaque);
-    box-shadow: var(--shadow-overlay);
-    animation: pop var(--duration-menu) var(--ease-out) both;
-    transform-origin: bottom left;
-  }
-  .picker-filter {
-    height: var(--control-height);
-    padding: 0 var(--spacing-2);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-input);
-    color: var(--color-text-primary);
-  }
-  .picker-list {
-    overflow-y: auto;
-  }
-  /* Go to branch opens downwards from the toolbar. */
   .jump {
     position: relative;
-  }
-  .jump-picker {
-    top: calc(100% + 6px);
-    bottom: auto;
-  }
-  .picker-row.active {
-    background: var(--color-bg-hover);
-  }
-  .picker-empty {
-    margin: 0;
-    padding: 6px var(--spacing-2);
-    color: var(--color-text-faint);
-    font-size: var(--font-size-sm);
-  }
-  .picker-row {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
-    width: 100%;
-    padding: 6px var(--spacing-2);
-    border-radius: var(--radius-md);
-    text-align: left;
-    font-size: var(--font-size-md);
-  }
-  .picker-row:hover,
-  .picker-row:focus-visible {
-    background: var(--color-bg-hover);
-    outline: none;
-  }
-  .branch-name {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-sm);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .current {
-    flex-shrink: 0;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
   }
 
   .full-diff {
@@ -1871,16 +1717,6 @@
     min-height: 0;
   }
 
-  @keyframes pop {
-    from {
-      opacity: 0;
-      transform: scale(0.96);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
   .file-chip {
     display: inline-flex;
     align-items: center;
