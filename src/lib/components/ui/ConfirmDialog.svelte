@@ -12,6 +12,8 @@
     /** When set, shown below the message in a scrollable monospace code block. */
     code?: string;
     zindex?: number;
+    /** More to show (and choose) under the message. */
+    children?: import('svelte').Snippet;
     onconfirm: () => void;
     oncancel: () => void;
   }
@@ -25,6 +27,7 @@
     requireTypedText,
     code,
     zindex,
+    children,
     onconfirm,
     oncancel,
   }: Props = $props();
@@ -55,6 +58,7 @@
       {#if code}
         <pre class="modal-code">{code}</pre>
       {/if}
+      {@render children?.()}
       {#if requireTypedText}
         <p class="type-confirm-hint">
           Type <strong>{requireTypedText}</strong> to confirm:

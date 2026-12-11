@@ -208,6 +208,54 @@ describe('RepoStore', () => {
     expect(mocked.getStatus).toHaveBeenCalledTimes(1);
   });
 
+  it('mergePr deletes the branch only when asked, it is ours, and nothing would be lost', async () => {
+    const pr = (over: Partial<PullRequest>) =>
+      ({
+        number: 7,
+        title: 't',
+        sourceBranch: 'feature',
+        targetBranch: 'main',
+        fromFork: false,
+        ...over,
+      }) as PullRequest;
+    const branch = (shorthand: string, isRemote: boolean, targetOid: string) =>
+      ({
+        name: shorthand,
+        shorthand,
+        isRemote,
+        isHead: false,
+        upstream: null,
+        targetOid,
+      }) as BranchInfo;
+    mocked.deleteRemoteBranch.mockReset().mockResolvedValue(undefined);
+    mocked.deleteBranch.mockReset().mockResolvedValue(undefined);
+    const store = new RepoStore('/repo');
+    store.remotes = [{ name: 'origin', url: 'x' }];
+
+    // Asked, ours, local copy matches the remote one: both go.
+    store.branches = [branch('feature', false, 'a1'), branch('origin/feature', true, 'a1')];
+    store.selectedPr = pr({});
+    let out = await store.mergePr('squash', true);
+    expect(vi.mocked(forge.mergePr)).toHaveBeenCalledWith('/repo', 7, 'squash');
+    expect(out.deleted).toEqual(['origin/feature', 'feature']);
+
+    // The local copy has commits the remote one didn't: it stays.
+    mocked.deleteBranch.mockClear();
+    store.branches = [branch('feature', false, 'b2'), branch('origin/feature', true, 'a1')];
+    store.selectedPr = pr({});
+    out = await store.mergePr('squash', true);
+    expect(mocked.deleteBranch).not.toHaveBeenCalled();
+    expect(out.kept[0]).toMatch(/^feature \(has commits/);
+
+    // A fork's branch, or not asked: nothing is deleted.
+    mocked.deleteRemoteBranch.mockClear();
+    store.selectedPr = pr({ fromFork: true });
+    await store.mergePr('merge', true);
+    store.selectedPr = pr({});
+    await store.mergePr('merge', false);
+    expect(mocked.deleteRemoteBranch).not.toHaveBeenCalled();
+  });
+
   it('refresh loads status, branches and remotes', async () => {
     const store = new RepoStore('/repo');
     await store.refresh();

@@ -118,6 +118,15 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             .get("mergeable_state")
             .and_then(Value::as_str)
             .map(|s| s == "dirty"),
+        from_fork: match (
+            v.pointer("/head/repo/full_name").and_then(Value::as_str),
+            v.pointer("/base/repo/full_name").and_then(Value::as_str),
+        ) {
+            (Some(head), Some(base)) => Some(!head.eq_ignore_ascii_case(base)),
+            // A deleted fork: its branch is nowhere we could delete.
+            (None, Some(_)) if v.pointer("/head/repo").is_some_and(Value::is_null) => Some(true),
+            _ => None,
+        },
     }
 }
 
@@ -249,7 +258,7 @@ pub fn aggregate(checks: &[CiCheck]) -> String {
 }
 
 /// The fields of a pull request in a list, for `parse_pull_node`.
-const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft url body createdAt updatedAt author{login} headRefName baseRefName labels(first:20){nodes{name}} comments{totalCount}}";
+const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft url body createdAt updatedAt author{login} headRefName baseRefName isCrossRepository labels(first:20){nodes{name}} comments{totalCount}}";
 /// One page of a state's pull requests, most recently updated first.
 const PULLS_PAGE_QUERY: &str = "query($owner:String!,$repo:String!,$states:[PullRequestState!],$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:$states,first:$n,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{...F}}}}";
 /// One page of a search across all of them.
@@ -313,6 +322,7 @@ pub fn parse_pull_node(v: &Value) -> PullRequest {
         requested_reviewers: Vec::new(),
         comment_count: v.pointer("/comments/totalCount").and_then(Value::as_u64),
         has_conflicts: None,
+        from_fork: v.get("isCrossRepository").and_then(Value::as_bool),
     }
 }
 
@@ -1254,6 +1264,28 @@ mod tests {
             Some("checkout.spec: 1 failed")
         );
         assert_eq!(ci.checks[0].duration_secs, Some(200));
+    }
+
+    #[test]
+    fn parse_pull_says_whether_the_branch_is_in_a_fork() {
+        let same = serde_json::json!({
+            "head": {"ref": "fix", "repo": {"full_name": "acme/app"}},
+            "base": {"ref": "main", "repo": {"full_name": "acme/app"}}
+        });
+        assert_eq!(parse_pull(&same).from_fork, Some(false));
+        let fork = serde_json::json!({
+            "head": {"ref": "fix", "repo": {"full_name": "someone/app"}},
+            "base": {"ref": "main", "repo": {"full_name": "acme/app"}}
+        });
+        assert_eq!(parse_pull(&fork).from_fork, Some(true));
+        let gone = serde_json::json!({
+            "head": {"ref": "fix", "repo": null},
+            "base": {"ref": "main", "repo": {"full_name": "acme/app"}}
+        });
+        assert_eq!(parse_pull(&gone).from_fork, Some(true));
+        assert_eq!(parse_pull(&serde_json::json!({})).from_fork, None);
+        let node = serde_json::json!({"isCrossRepository": false});
+        assert_eq!(parse_pull_node(&node).from_fork, Some(false));
     }
 
     #[test]

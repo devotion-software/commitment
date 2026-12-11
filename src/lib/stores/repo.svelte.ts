@@ -1808,14 +1808,63 @@ export class RepoStore {
     }
   }
 
-  async mergePr(method: import('$lib/types').MergeMethod): Promise<void> {
-    if (!this.selectedPr) return;
-    const number = this.selectedPr.number;
+  /** Asked to merge the selected pull request (its shortcut, from the keymap). */
+  mergePrRequest = $state(0);
+
+  /**
+   * Merge the selected pull request on the forge. With `deleteBranch`, then
+   * delete its branch: on the remote (only when it's known to be this
+   * repository's, never a fork's) and the local copy, unless that's checked
+   * out or has commits the remote branch didn't. Resolves with what was kept
+   * and why, for the toast.
+   */
+  async mergePr(
+    method: import('$lib/types').MergeMethod,
+    deleteBranch = false,
+  ): Promise<{ deleted: string[]; kept: string[] }> {
+    const out = { deleted: [] as string[], kept: [] as string[] };
+    const pr = this.selectedPr;
+    if (!pr) return out;
     await this.mutate(async () => {
-      await forge.mergePr(this.path, number, method);
+      await forge.mergePr(this.path, pr.number, method);
       this.closePr();
+      if (deleteBranch && this.canDeletePrBranch(pr)) {
+        const src = pr.sourceBranch;
+        const remote = this.syncRemote;
+        const tracking = this.branches.find(
+          (b) => b.isRemote && b.shorthand === `${remote}/${src}`,
+        );
+        try {
+          await git.deleteRemoteBranch(this.path, remote, src);
+          out.deleted.push(`${remote}/${src}`);
+        } catch (e) {
+          out.kept.push(`${remote}/${src} (${errorMessage(e)})`);
+        }
+        const local = this.branches.find((b) => !b.isRemote && b.shorthand === src);
+        if (local) {
+          if (local.isHead || this.status?.branch === src) {
+            out.kept.push(`${src} (checked out)`);
+          } else if (tracking && local.targetOid !== tracking.targetOid) {
+            out.kept.push(`${src} (has commits that weren't in the pull request)`);
+          } else {
+            try {
+              await git.deleteBranch(this.path, src);
+              out.deleted.push(src);
+            } catch (e) {
+              out.kept.push(`${src} (${errorMessage(e)})`);
+            }
+          }
+        }
+      }
       await this.loadPullRequests();
     });
+    return out;
+  }
+
+  /** Whether a pull request's branch can be deleted after merging: it's in
+   *  this repository (the forge said so) and isn't the branch it merges into. */
+  canDeletePrBranch(pr: PullRequest): boolean {
+    return pr.fromFork === false && pr.sourceBranch !== pr.targetBranch && !!pr.sourceBranch;
   }
 
   private async refreshPrDetails(number: number): Promise<void> {

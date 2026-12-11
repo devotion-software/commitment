@@ -44,6 +44,10 @@ pub struct PullRequest {
     pub comment_count: Option<u64>,
     /// Whether it conflicts with its target, when the forge says.
     pub has_conflicts: Option<bool>,
+    /// Whether its branch lives in another repository (a fork), when the forge
+    /// says. Only a branch known to be in this repository is ever deleted
+    /// after a merge: a fork's branch of the same name is somebody else's.
+    pub from_fork: Option<bool>,
 }
 
 /// Pull requests per page of a merged / closed list.
@@ -949,6 +953,7 @@ mod tests {
                 requested_reviewers: vec![],
                 comment_count: None,
                 has_conflicts: None,
+                from_fork: None,
             }])
         }
         async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
@@ -1049,6 +1054,7 @@ mod tests {
             requested_reviewers: vec![],
             comment_count: None,
             has_conflicts: None,
+            from_fork: None,
         };
         for q in ["", "login", "LOGIN", "#42", "42", "octo", "fix/"] {
             assert!(pr_matches(&pr, q), "{q}");

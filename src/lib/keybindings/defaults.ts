@@ -189,6 +189,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'n',
   },
   {
+    id: 'merge-pr',
+    label: 'Merge the Selected Pull Request… (asks first)',
+    category: 'Pull Requests',
+    defaultChord: 'Mod+Alt+m',
+  },
+  {
     id: 'clone-repo',
     label: 'Clone Repository…',
     category: 'General',

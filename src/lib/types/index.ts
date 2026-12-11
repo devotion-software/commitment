@@ -592,6 +592,9 @@ export interface PullRequest {
   commentCount: number | null;
   /** Conflicts with its target, when the forge says. */
   hasConflicts: boolean | null;
+  /** Its branch is in another repository (a fork), when the forge says.
+   *  Optional so older fixtures still type-check. */
+  fromFork?: boolean | null;
 }
 
 /** One reviewer's latest verdict. */

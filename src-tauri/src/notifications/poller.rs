@@ -312,6 +312,7 @@ mod tests {
                 requested_reviewers: vec![],
                 comment_count: None,
                 has_conflicts: None,
+                from_fork: None,
             }])
         }
         async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {

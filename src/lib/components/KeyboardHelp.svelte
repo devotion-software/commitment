@@ -106,7 +106,10 @@
       id: 'prs',
       title: 'Pull requests',
       regions: [],
-      rows: [{ keys: [bound('new-pull-request')], label: 'New pull request (on its page)' }],
+      rows: [
+        { keys: [bound('new-pull-request')], label: 'New pull request (on its page)' },
+        { keys: [bound('merge-pr')], label: 'Merge the selected pull request (asks first)' },
+      ],
     },
     {
       id: 'panels',

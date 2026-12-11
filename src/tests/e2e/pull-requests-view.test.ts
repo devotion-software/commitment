@@ -3,7 +3,7 @@
  * details panel whose verdict and checklist come from reviews, checks and
  * conflicts.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/svelte';
 import type { PullRequest } from '$lib/types';
 
@@ -187,6 +187,46 @@ describe('PullRequestsView', () => {
     const merge = screen.getByRole('button', { name: 'Merge (blocked)' }) as HTMLButtonElement;
     expect(merge.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Open on GitHub' })).toBeTruthy();
+  });
+
+  it('merging asks first, naming the method and target, and can delete the branch', async () => {
+    const ci = vi.mocked(forgeCmd.getCiStatus);
+    const reviews = vi.mocked(forgeCmd.getPrReviews);
+    const det = vi.mocked(forgeCmd.getPrDetails);
+    const saved = {
+      ci: ci.getMockImplementation(),
+      reviews: reviews.getMockImplementation(),
+      det: det.getMockImplementation(),
+    };
+    const details = await det('/repo', 1);
+    ci.mockResolvedValue({ state: 'success', checks: [] });
+    reviews.mockResolvedValue([]);
+    det.mockResolvedValue({ ...details, requiredApprovals: 0, threads: [] });
+    onTestFinished(() => {
+      ci.mockImplementation(saved.ci!);
+      reviews.mockImplementation(saved.reviews!);
+      det.mockImplementation(saved.det!);
+    });
+    const repo = new RepoStore('/repo');
+    repo.hasForge = true;
+    repo.prLoaded = true;
+    repo.remotes = [{ name: 'origin', url: 'git@github.com:a/b.git' } as never];
+    repo.pullRequests = [pr({ number: 482, fromFork: false })];
+    const mergePr = vi.spyOn(repo, 'mergePr').mockResolvedValue({ deleted: [], kept: [] });
+    render(PullRequestsView, { repo });
+
+    const button = await screen.findByRole('button', { name: /Squash and merge…/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    await fireEvent.click(button);
+    expect(mergePr).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Squash and merge #482?' });
+    expect(dialog).toHaveTextContent('goes into main on GitHub');
+    const del = within(dialog).getByRole('checkbox', { name: /Delete branch feature\/checkout/ });
+    expect(del).not.toBeChecked();
+    await fireEvent.click(del);
+    await fireEvent.click(within(dialog).getByRole('button', { name: /^Squash and merge/ }));
+    expect(mergePr).toHaveBeenCalledWith('squash', true);
+    expect(localStorage.getItem('commitment.prDeleteBranchAfterMerge')).toBe('1');
   });
 
   it('formats comments: Markdown, replies under their author, forge notes and images', async () => {

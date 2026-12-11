@@ -606,6 +606,10 @@
       const repo = activeRepo();
       if (repo?.view === 'prs') repo.newPrRequest++;
     },
+    'merge-pr': () => {
+      const repo = activeRepo();
+      if (repo && !showHome && repo.view === 'prs') repo.mergePrRequest++;
+    },
     'copy-branch-name': () => branchAction('copy-name'),
     'compare-branches': () => {
       const repo = activeRepo();

@@ -112,6 +112,13 @@ pub fn parse_mr(v: &Value) -> PullRequest {
         requested_reviewers: super::names_in(v, "reviewers", "username"),
         comment_count: v.get("user_notes_count").and_then(Value::as_u64),
         has_conflicts: v.get("has_conflicts").and_then(Value::as_bool),
+        from_fork: match (
+            v.get("source_project_id").and_then(Value::as_u64),
+            v.get("target_project_id").and_then(Value::as_u64),
+        ) {
+            (Some(s), Some(t)) => Some(s != t),
+            _ => None,
+        },
     }
 }
 

@@ -28,6 +28,7 @@
   import { openInExternalEditor } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
+  import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
   import Markdown from '$lib/components/ui/Markdown.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -466,12 +467,54 @@
     }
   }
 
-  async function merge() {
-    const pr = selected;
-    if (!pr || !mergeable) return;
-    await repo.mergePr(method);
-    if (!repo.error) toast.addToast(`Merged #${pr.number}.`, 'success', 2500);
+  // Merging is public and can't be undone, so it asks first: the method, the
+  // branch it goes into, and whether to delete the branch afterwards.
+  let confirmingMerge = $state<PullRequest | null>(null);
+  const DELETE_AFTER_KEY = 'commitment.prDeleteBranchAfterMerge';
+  let deleteAfter = $state(readDeleteAfter());
+  function readDeleteAfter(): boolean {
+    try {
+      return localStorage.getItem(DELETE_AFTER_KEY) === '1';
+    } catch {
+      return false;
+    }
   }
+  function setDeleteAfter(on: boolean) {
+    deleteAfter = on;
+    try {
+      localStorage.setItem(DELETE_AFTER_KEY, on ? '1' : '0');
+    } catch {
+      // Not remembered; fine.
+    }
+  }
+
+  function merge() {
+    const pr = selected;
+    if (!pr || !mergeable || repo.busy) return;
+    confirmingMerge = pr;
+  }
+
+  async function confirmMerge() {
+    const pr = confirmingMerge;
+    confirmingMerge = null;
+    if (!pr || repo.selectedPr?.number !== pr.number) return;
+    const del = deleteAfter && repo.canDeletePrBranch(pr);
+    const { deleted, kept } = await repo.mergePr(method, del);
+    if (repo.error) return;
+    const parts = [`Merged #${pr.number} into ${pr.targetBranch}.`];
+    if (deleted.length) parts.push(`Deleted ${deleted.join(' and ')}.`);
+    if (kept.length) parts.push(`Kept ${kept.join(', ')}.`);
+    toast.addToast(parts.join(' '), kept.length ? 'info' : 'success', kept.length ? 6000 : 3000);
+  }
+
+  // ⌘⌥M from the keymap — only requests made while this view shows.
+  let lastMergeRequest = untrack(() => repo.mergePrRequest);
+  $effect(() => {
+    const n = repo.mergePrRequest;
+    if (n === lastMergeRequest) return;
+    lastMergeRequest = n;
+    untrack(merge);
+  });
 
   async function checkOut(pr: PullRequest | null) {
     if (!pr) return;
@@ -1128,7 +1171,12 @@
                 class:primary={mergeable}
                 disabled={!mergeable || repo.busy}
                 title={mergeable ? '' : verdict}
-                onclick={merge}>{mergeable ? METHOD_LABEL[method] : 'Merge (blocked)'}</button
+                onclick={merge}
+                ><span>{mergeable ? `${METHOD_LABEL[method]}…` : 'Merge (blocked)'}</span>
+                {#if mergeable && kb.chordFor('merge-pr')}<Kbd
+                    single
+                    chord={kb.chordFor('merge-pr') ?? ''}
+                  />{/if}</button
               >
             </div>
           {/if}
@@ -1154,6 +1202,30 @@
 </div>
 
 <RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
+
+{#if confirmingMerge}
+  {@const pr = confirmingMerge}
+  <ConfirmDialog
+    title="{METHOD_LABEL[method]} #{pr.number}?"
+    message="#{pr.number} “{pr.title}” goes into {pr.targetBranch} on {forge}. Everyone sees it, and it can't be undone from here."
+    confirmText={METHOD_LABEL[method]}
+    onconfirm={confirmMerge}
+    oncancel={() => (confirmingMerge = null)}
+  >
+    {#if repo.canDeletePrBranch(pr)}
+      <label class="delete-after">
+        <input
+          type="checkbox"
+          checked={deleteAfter}
+          onchange={(e) => setDeleteAfter((e.currentTarget as HTMLInputElement).checked)}
+        />
+        Delete branch {pr.sourceBranch} afterwards (on {repo.syncRemote} and here)
+      </label>
+    {:else if pr.fromFork}
+      <p class="delete-after-note">Its branch is on a fork, so it's left alone.</p>
+    {/if}
+  </ConfirmDialog>
+{/if}
 
 <style>
   .prs {
@@ -1797,6 +1869,21 @@
   }
   /* A button too wide to share the row (a narrow panel) drops onto its own
      line at full width rather than wrapping its words. */
+  .delete-after {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-2);
+    margin-top: var(--spacing-3);
+    font-size: var(--font-size-sm);
+  }
+  .delete-after input {
+    margin-top: 2px;
+  }
+  .delete-after-note {
+    margin-top: var(--spacing-3);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
   .merge-row {
     display: flex;
     flex-wrap: wrap;

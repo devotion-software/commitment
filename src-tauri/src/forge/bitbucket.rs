@@ -172,6 +172,15 @@ pub fn parse_pull(v: &Value) -> PullRequest {
             .unwrap_or_default(),
         comment_count: v.get("comment_count").and_then(Value::as_u64),
         has_conflicts: None,
+        from_fork: match (
+            v.pointer("/source/repository/full_name")
+                .and_then(Value::as_str),
+            v.pointer("/destination/repository/full_name")
+                .and_then(Value::as_str),
+        ) {
+            (Some(s), Some(d)) => Some(!s.eq_ignore_ascii_case(d)),
+            _ => None,
+        },
     }
 }
 
@@ -309,6 +318,13 @@ pub fn parse_server_pull(v: &Value) -> PullRequest {
             .and_then(|p| p.get("commentCount"))
             .and_then(Value::as_u64),
         has_conflicts: None,
+        from_fork: match (
+            v.pointer("/fromRef/repository/id").and_then(Value::as_u64),
+            v.pointer("/toRef/repository/id").and_then(Value::as_u64),
+        ) {
+            (Some(s), Some(d)) => Some(s != d),
+            _ => None,
+        },
     }
 }
 
@@ -847,6 +863,7 @@ mod tests {
                 requested_reviewers: vec!["Eve".into(), "Frank".into()],
                 comment_count: Some(5),
                 has_conflicts: None,
+                from_fork: None,
             }
         );
     }
