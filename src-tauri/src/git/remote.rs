@@ -344,11 +344,21 @@ pub fn push_branch(
     repo.find_reference(&ref_name)?;
     let plus = if force { "+" } else { "" };
     let refspec = format!("{plus}{ref_name}:{ref_name}");
+    // A force push only overwrites what we last saw there
+    // (`--force-with-lease`): our remote-tracking ref, or nothing at all for a
+    // branch we have never fetched.
+    let lease = force.then(|| Lease {
+        ref_name: ref_name.clone(),
+        expected: repo
+            .refname_to_id(&format!("refs/remotes/{remote_name}/{branch_name}"))
+            .unwrap_or_else(|_| git2::Oid::zero()),
+    });
 
-    let mut remote = repo.find_remote(remote_name)?;
-    let mut opts = PushOptions::new();
-    opts.remote_callbacks(callbacks(creds));
-    remote.push(&[refspec.as_str()], Some(&mut opts))?;
+    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, lease)? {
+        return Err(CommitmentError::Refused(format!(
+            "{remote_name} refused the push to {branch_name}: {msg}"
+        )));
+    }
 
     if let Ok(mut branch) = repo.find_branch(branch_name, git2::BranchType::Local) {
         if branch.upstream().is_err() {
@@ -358,6 +368,74 @@ pub fn push_branch(
         }
     }
     Ok(())
+}
+
+/// What a force push expects the remote's ref to be before it overwrites it.
+struct Lease {
+    ref_name: String,
+    /// Zero when the branch shouldn't exist there yet.
+    expected: git2::Oid,
+}
+
+/// Push one refspec to `remote_name`. libgit2 reports a ref the server turned
+/// down (a protected branch, a hook that said no, missing write access) only
+/// through `push_update_reference`, while `push` itself still returns `Ok`, so
+/// this hands back the server's reason when it refused the update.
+///
+/// With a `lease`, the push is cancelled before anything is sent when the
+/// remote's ref no longer points where we expect, so a force push can't wipe
+/// out commits someone else pushed since our last fetch.
+fn push_refspec(
+    repo: &Repository,
+    remote_name: &str,
+    refspec: &str,
+    creds: RemoteCreds,
+    lease: Option<Lease>,
+) -> Result<Option<String>, CommitmentError> {
+    let mut remote = repo.find_remote(remote_name)?;
+    let mut cb = callbacks(creds);
+    let stale = std::rc::Rc::new(std::cell::Cell::new(false));
+    if let Some(lease) = lease {
+        let stale = stale.clone();
+        cb.push_negotiation(move |updates| {
+            let moved = updates.iter().any(|u| {
+                u.dst_refname() == Some(lease.ref_name.as_str()) && u.src() != lease.expected
+            });
+            if moved {
+                stale.set(true);
+                return Err(git2::Error::from_str(
+                    "the remote branch moved since the last fetch",
+                ));
+            }
+            Ok(())
+        });
+    }
+    let rejected = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let sink = rejected.clone();
+    cb.push_update_reference(move |_refname, status| {
+        if let Some(msg) = status {
+            *sink.borrow_mut() = Some(msg.to_string());
+        }
+        Ok(())
+    });
+    let mut opts = PushOptions::new();
+    opts.remote_callbacks(cb);
+    let pushed = remote.push(&[refspec], Some(&mut opts));
+    drop(opts);
+    if stale.get() {
+        let branch = refspec
+            .rsplit(':')
+            .next()
+            .and_then(|r| r.strip_prefix("refs/heads/"))
+            .unwrap_or(refspec);
+        return Err(CommitmentError::Refused(format!(
+            "Someone pushed to {remote_name}/{branch} since you last fetched. \
+             Pull (or fetch) first so their commits aren't overwritten."
+        )));
+    }
+    pushed?;
+    let msg = rejected.borrow_mut().take();
+    Ok(msg)
 }
 
 /// Delete branch `branch_name` on `remote_name` (pushes `:refs/heads/<branch>`)
@@ -370,21 +448,7 @@ pub fn delete_remote_branch(
     creds: RemoteCreds,
 ) -> Result<(), CommitmentError> {
     let refspec = format!(":refs/heads/{branch_name}");
-    let mut remote = repo.find_remote(remote_name)?;
-    let mut cb = callbacks(creds);
-    let rejected = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-    let sink = rejected.clone();
-    cb.push_update_reference(move |_refname, status| {
-        if let Some(msg) = status {
-            *sink.borrow_mut() = Some(msg.to_string());
-        }
-        Ok(())
-    });
-    let mut opts = PushOptions::new();
-    opts.remote_callbacks(cb);
-    remote.push(&[refspec.as_str()], Some(&mut opts))?;
-    drop(opts);
-    if let Some(msg) = rejected.borrow_mut().take() {
+    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, None)? {
         return Err(CommitmentError::InvalidPath(format!(
             "{remote_name} refused to delete {branch_name}: {msg}"
         )));
@@ -1003,8 +1067,31 @@ mod tests {
         assert!(push(&s.clone, "origin", None, false).is_err());
         assert_eq!(s.bare.refname_to_id(&server_ref).unwrap(), theirs);
 
+        // Force, without having seen their commit: the lease refuses.
+        let err = push(&s.clone, "origin", None, true).unwrap_err();
+        assert!(
+            matches!(&err, CommitmentError::Refused(m) if m.contains("since you last fetched")),
+            "{err:?}"
+        );
+        assert_eq!(s.bare.refname_to_id(&server_ref).unwrap(), theirs);
+
+        // Once fetched, forcing over it is a deliberate choice and goes through.
+        fetch(&s.clone, "origin", None).unwrap();
         push(&s.clone, "origin", None, true).unwrap();
         assert_eq!(s.bare.refname_to_id(&server_ref).unwrap().to_string(), ours);
+    }
+
+    #[test]
+    fn force_push_of_a_branch_we_never_fetched_is_refused() {
+        let s = server();
+        let tip = s.seed.head().unwrap().peel_to_commit().unwrap();
+        s.seed.branch("side", &tip, false).unwrap();
+        push_branch(&s.seed, "origin", "side", None, false).unwrap();
+        // The clone makes its own "side" without fetching the server's.
+        let mine = s.clone.head().unwrap().peel_to_commit().unwrap();
+        s.clone.branch("side", &mine, true).unwrap();
+        assert!(push_branch(&s.clone, "origin", "side", None, true).is_err());
+        assert_eq!(s.bare.refname_to_id("refs/heads/side").unwrap(), tip.id());
     }
 
     #[test]
