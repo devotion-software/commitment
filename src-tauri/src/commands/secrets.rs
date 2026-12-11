@@ -50,5 +50,9 @@ pub async fn scan_staged_secrets(
         .await?
         .into_iter()
         .collect();
-    Ok(registry.with_repo(&path, |repo| scan_staged(repo, &disabled))?)
+    // On a blocking thread, off the lock: the whole staged diff, through
+    // every rule.
+    Ok(registry
+        .detached(&path, move |repo| scan_staged(repo, &disabled))
+        .await?)
 }

@@ -349,12 +349,15 @@ pub fn set_git_identity(
 }
 
 /// Recent authors on HEAD (for co-author trailers).
-#[tauri::command(async)]
-pub fn contributors(
-    registry: State<RepoRegistry>,
+/// Off the repository's lock: it walks up to 2,000 commits.
+#[tauri::command]
+pub async fn contributors(
+    registry: State<'_, RepoRegistry>,
     path: String,
 ) -> AppResult<Vec<crate::git::dto::Contributor>> {
-    Ok(registry.with_repo(&path, |repo| commit::contributors(repo, 2000))?)
+    Ok(registry
+        .detached(&path, |repo| commit::contributors(repo, 2000))
+        .await?)
 }
 
 #[tauri::command]

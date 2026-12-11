@@ -41,8 +41,10 @@ async fn provider_for(
     keychain: &AppKeychain,
     path: &str,
 ) -> AppResult<Box<dyn ForgeProvider>> {
+    // Off the lock (a long rebase or fetch can hold it), on a blocking thread.
     let url = registry
-        .with_repo(path, |repo| Ok(remote::remote_url(repo, "origin")))?
+        .detached(path, |repo| Ok(remote::remote_url(repo, "origin")))
+        .await?
         .ok_or_else(|| AppError::new("NO_REMOTE", "repository has no 'origin' remote"))?;
 
     let list = config.list_accounts().await?;

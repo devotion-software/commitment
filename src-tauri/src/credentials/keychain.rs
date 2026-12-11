@@ -79,6 +79,10 @@ impl SecretStore for KeyringStore {
 /// A namespaced secret keychain over some [`SecretStore`].
 pub struct Keychain<S: SecretStore> {
     store: S,
+    /// What's been read or written, by (service, account): the OS keychain is
+    /// slow and can ask for a password, and forge requests read a token each
+    /// time. Only this app writes these secrets, so it stays true.
+    cache: std::sync::Mutex<std::collections::HashMap<(String, String), Option<String>>>,
 }
 
 /// The store the app runs on: the OS keychain, or in debug builds a file that
@@ -119,21 +123,28 @@ impl Keychain<AppStore> {
         #[cfg(debug_assertions)]
         if std::env::var("COMMITMENT_DEV_SECRETS").as_deref() != Ok("keychain") {
             if let Ok(path) = super::dev_store::default_path() {
-                return Keychain {
-                    store: AppStore::Dev(super::dev_store::DevFileStore::new(path, KeyringStore)),
-                };
+                return Keychain::new(AppStore::Dev(super::dev_store::DevFileStore::new(
+                    path,
+                    KeyringStore,
+                )));
             }
         }
-        Keychain {
-            store: AppStore::Os(KeyringStore),
-        }
+        Keychain::new(AppStore::Os(KeyringStore))
     }
 }
 
 impl<S: SecretStore> Keychain<S> {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(store: S) -> Self {
-        Keychain { store }
+        Keychain {
+            store,
+            cache: Default::default(),
+        }
+    }
+
+    fn remember(&self, service: String, account_id: &str, secret: Option<String>) {
+        if let Ok(mut c) = self.cache.lock() {
+            c.insert((service, account_id.to_string()), secret);
+        }
     }
 
     pub fn store(
@@ -142,7 +153,10 @@ impl<S: SecretStore> Keychain<S> {
         account_id: &str,
         secret: &str,
     ) -> Result<(), CommitmentError> {
-        self.store.set(&service_for(kind), account_id, secret)
+        let service = service_for(kind);
+        self.store.set(&service, account_id, secret)?;
+        self.remember(service, account_id, Some(secret.to_string()));
+        Ok(())
     }
 
     pub fn get(
@@ -150,11 +164,22 @@ impl<S: SecretStore> Keychain<S> {
         kind: SecretKind,
         account_id: &str,
     ) -> Result<Option<String>, CommitmentError> {
-        self.store.get(&service_for(kind), account_id)
+        let service = service_for(kind);
+        let key = (service.clone(), account_id.to_string());
+        if let Some(hit) = self.cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+            return Ok(hit);
+        }
+        // A failed read (a refused keychain prompt) isn't remembered.
+        let secret = self.store.get(&service, account_id)?;
+        self.remember(service, account_id, secret.clone());
+        Ok(secret)
     }
 
     pub fn delete(&self, kind: SecretKind, account_id: &str) -> Result<(), CommitmentError> {
-        self.store.delete(&service_for(kind), account_id)
+        let service = service_for(kind);
+        self.store.delete(&service, account_id)?;
+        self.remember(service, account_id, None);
+        Ok(())
     }
 
     /// Remove every secret associated with an account (called on unlink).
@@ -205,6 +230,43 @@ mod tests {
 
     fn kc() -> Keychain<MemoryStore> {
         Keychain::new(MemoryStore::default())
+    }
+
+    /// Counts reads that reach the store.
+    #[derive(Default)]
+    struct Counting {
+        inner: MemoryStore,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    impl SecretStore for Counting {
+        fn set(&self, s: &str, a: &str, v: &str) -> Result<(), CommitmentError> {
+            self.inner.set(s, a, v)
+        }
+        fn get(&self, s: &str, a: &str) -> Result<Option<String>, CommitmentError> {
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.inner.get(s, a)
+        }
+        fn delete(&self, s: &str, a: &str) -> Result<(), CommitmentError> {
+            self.inner.delete(s, a)
+        }
+    }
+
+    #[test]
+    fn reads_are_remembered_and_writes_keep_them_true() {
+        let kc = Keychain::new(Counting::default());
+        let reads = || kc.store.reads.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(kc.get(SecretKind::Token, "a").unwrap(), None);
+        assert_eq!(kc.get(SecretKind::Token, "a").unwrap(), None);
+        assert_eq!(reads(), 1);
+        kc.store(SecretKind::Token, "a", "t1").unwrap();
+        assert_eq!(
+            kc.get(SecretKind::Token, "a").unwrap().as_deref(),
+            Some("t1")
+        );
+        kc.delete(SecretKind::Token, "a").unwrap();
+        assert_eq!(kc.get(SecretKind::Token, "a").unwrap(), None);
+        assert_eq!(reads(), 1);
     }
 
     #[test]

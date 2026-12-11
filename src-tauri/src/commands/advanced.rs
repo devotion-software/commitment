@@ -388,9 +388,10 @@ pub fn lfs_untrack(registry: State<RepoRegistry>, path: String, pattern: String)
     Ok(registry.with_repo(&path, |repo| lfs::lfs_untrack(repo, &pattern))?)
 }
 
-#[tauri::command(async)]
-pub fn lfs_pull(registry: State<RepoRegistry>, path: String) -> AppResult<()> {
-    Ok(registry.with_repo(&path, lfs::lfs_pull)?)
+/// Off the repository's lock: it downloads (status and diffs carry on).
+#[tauri::command]
+pub async fn lfs_pull(registry: State<'_, RepoRegistry>, path: String) -> AppResult<()> {
+    Ok(registry.detached(&path, lfs::lfs_pull).await?)
 }
 
 // ── Interactive rebase ────────────────────────────────────────────────────────
@@ -404,14 +405,18 @@ pub fn rebase_todo(
     Ok(registry.with_repo(&path, |repo| rebase::rebase_todo(repo, &base))?)
 }
 
-#[tauri::command(async)]
-pub fn run_rebase(
-    registry: State<RepoRegistry>,
+/// Off the repository's lock: a long rebase (and its hooks) would hold up
+/// every status and diff meanwhile.
+#[tauri::command]
+pub async fn run_rebase(
+    registry: State<'_, RepoRegistry>,
     path: String,
     base: String,
     todos: Vec<RebaseTodo>,
 ) -> AppResult<RebaseResult> {
-    Ok(registry.with_repo(&path, |repo| rebase::run_rebase(repo, &base, &todos))?)
+    Ok(registry
+        .detached(&path, move |repo| rebase::run_rebase(repo, &base, &todos))
+        .await?)
 }
 
 // ── Bisect ────────────────────────────────────────────────────────────────────
@@ -493,9 +498,15 @@ pub fn take_conflict_side(
     Ok(registry.with_repo(&path, |repo| conflict::take_side(repo, &file, &side))?)
 }
 
-#[tauri::command(async)]
-pub fn continue_operation(registry: State<RepoRegistry>, path: String) -> AppResult<String> {
-    Ok(registry.with_repo(&path, conflict::continue_operation)?)
+/// Off the repository's lock: continuing a rebase replays the rest of it.
+#[tauri::command]
+pub async fn continue_operation(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+) -> AppResult<String> {
+    Ok(registry
+        .detached(&path, conflict::continue_operation)
+        .await?)
 }
 
 #[tauri::command(async)]
