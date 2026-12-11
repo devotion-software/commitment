@@ -7,6 +7,7 @@
   or a click.
 -->
 <script lang="ts">
+  import { plural } from '$lib/util/wording';
   import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
@@ -62,26 +63,50 @@
     label: string;
     command: string;
     count?: number | null;
+    /** The count in words, for screen readers: "3 changed files". */
+    says?: (_count: number) => string;
   };
 
   const views = $derived<Item[]>([
-    { id: 'changes', label: 'Changes', command: 'show-changes', count: changedCount },
+    {
+      id: 'changes',
+      label: 'Changes',
+      command: 'show-changes',
+      count: changedCount,
+      says: (n) => plural(n, 'changed file'),
+    },
     { id: 'history', label: 'History', command: 'show-history' },
     {
       id: 'branches',
       label: 'Branches',
       command: 'show-branches',
       count: repo.branches.filter((b) => !b.isRemote).length,
+      says: (n) => plural(n, 'branch', 'branches'),
     },
-    { id: 'stashes', label: 'Stashes', command: 'show-stashes', count: repo.stashes.length },
+    {
+      id: 'stashes',
+      label: 'Stashes',
+      command: 'show-stashes',
+      count: repo.stashes.length,
+      says: (n) => plural(n, 'stash', 'stashes'),
+    },
     {
       id: 'prs',
       label: 'Pull requests',
       command: 'show-prs',
       count: prAttention,
+      says: (n) => `${n} need${n === 1 ? 's' : ''} you`,
     },
     { id: 'checks', label: 'Checks', command: 'show-checks' },
   ]);
+
+  /** Name and count, read out the same compact or not (the badge itself is
+   *  hidden): "Changes, 3 changed files". */
+  function spoken(item: Item): string {
+    const n = item.count;
+    if (n == null || !item.says || (n === 0 && item.id !== 'changes')) return item.label;
+    return `${item.label}, ${item.says(n)}`;
+  }
 
   const items = $derived<Item[]>([
     ...views,
@@ -137,7 +162,7 @@
           aria-current={item.id === repo.view ? 'page' : undefined}
           data-nav-index={i}
           tabindex={focusIndex === i ? 0 : -1}
-          aria-label={compact ? item.label : undefined}
+          aria-label={spoken(item)}
           title={compact ? tip(item.label, item.count, item.command) : undefined}
           onclick={() => activate(i)}
         >
@@ -151,7 +176,7 @@
             <span class="label">
               {item.label}
               {#if item.count != null && (item.count > 0 || item.id === 'changes')}
-                <span class="count">{item.count}</span>
+                <span class="count" aria-hidden="true">{item.count}</span>
               {/if}
             </span>
             <Kbd single chord={kb.chordFor(item.command)} />

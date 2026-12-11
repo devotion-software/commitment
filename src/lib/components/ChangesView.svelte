@@ -1318,6 +1318,7 @@
         title="Committed"
         description={mergedGone ? `already in ${status?.mergedInto}` : `not on ${remote} yet`}
         count={pushCount}
+        countNoun="commit"
         hasAction={pushCount > 0}
         fade={!allEmpty}
       >

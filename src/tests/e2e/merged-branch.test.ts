@@ -88,7 +88,7 @@ describe('A merged branch deleted on the remote', () => {
     const { leave } = setup(true, [edited]);
     expect(screen.queryByText('Merged into main')).toBeNull();
     const committed = screen
-      .getByRole('button', { name: 'Show or hide Committed' })
+      .getByRole('button', { name: /^Show or hide Committed/ })
       .closest('section') as HTMLElement;
     expect(committed).toHaveTextContent('already in origin/main');
     expect(committed).not.toHaveTextContent('not on GitLab');
@@ -109,7 +109,7 @@ describe('A merged branch deleted on the remote', () => {
     expect(screen.queryByText(/Merged into/)).toBeNull();
     expect(screen.queryByText(/local only/)).toBeNull();
     const committed = screen
-      .getByRole('button', { name: 'Show or hide Committed' })
+      .getByRole('button', { name: /^Show or hide Committed/ })
       .closest('section') as HTMLElement;
     expect(committed).toHaveTextContent('First');
     const remote = screen

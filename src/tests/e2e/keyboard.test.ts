@@ -568,7 +568,7 @@ describe('changes view keys', () => {
     expect(screen.getByRole('button', { name: /^Stage Space/ })).toBeInTheDocument();
     // Nothing selected in Staged: no (useless) Unstage button.
     expect(screen.queryByRole('button', { name: /^Unstage Space/ })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Show or hide Changed' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Show or hide Changed/ }));
     await tick();
     expect(repo.selection).toBeNull();
     expect(screen.queryByRole('button', { name: /^Stage Space/ })).toBeNull();
@@ -576,7 +576,9 @@ describe('changes view keys', () => {
 
   it('with no file selected, ↓ picks the first file and opens its section', async () => {
     const { repo } = setup();
-    const chev = screen.getByRole('button', { name: 'Show or hide Changed' });
+    const chev = screen.getByRole('button', { name: /^Show or hide Changed/ });
+    // The count is in its name, in words.
+    expect(chev).toHaveAccessibleName(/^Show or hide Changed, \d+ files?$/);
     await fireEvent.click(chev);
     await tick();
     expect(repo.selection).toBeNull();
@@ -596,10 +598,10 @@ describe('changes view keys', () => {
 
   it('a section with nothing to do is collapsed and faded until opened by hand, which unfades it', async () => {
     const { repo } = setup({ ahead: 0 });
-    const committed = screen.getByRole('button', { name: 'Show or hide Committed' });
+    const committed = screen.getByRole('button', { name: /^Show or hide Committed/ });
     expect(committed).toHaveAttribute('aria-expanded', 'false');
     expect(committed.closest('section')).toHaveClass('faded');
-    expect(screen.getByRole('button', { name: 'Show or hide Changed' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^Show or hide Changed/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     );

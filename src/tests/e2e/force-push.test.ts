@@ -53,7 +53,7 @@ function repoWith(ahead: number, behind: number, rewritten = true) {
 }
 
 const committedCard = () =>
-  screen.getByRole('button', { name: 'Show or hide Committed' }).closest('section') as HTMLElement;
+  screen.getByRole('button', { name: /^Show or hide Committed/ }).closest('section') as HTMLElement;
 
 describe('Force push', () => {
   beforeEach(() => {

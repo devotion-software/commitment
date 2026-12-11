@@ -135,7 +135,7 @@ describe('On GitHub card', () => {
     repo.remoteOverview = { ...repo.remoteOverview!, onBase: true, baseAhead: 0, baseBehind: 0 };
     const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
     // In the Committed card, beside Push.
-    const card = (await screen.findByRole('button', { name: 'Show or hide Committed' })).closest(
+    const card = (await screen.findByRole('button', { name: /^Show or hide Committed/ })).closest(
       'section',
     ) as HTMLElement;
     const buttons = await within(card).findAllByRole('button', { name: /^Compare…/ });

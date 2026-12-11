@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
   import { reveal } from '$lib/util/motion';
+  import { plural } from '$lib/util/wording';
   import type { Snippet } from 'svelte';
   import type { RepoStore, ChangesSection } from '$lib/stores/repo.svelte';
 
@@ -21,6 +22,8 @@
     description: string;
     /** The count badge; omitted when null. */
     count?: number | null;
+    /** What the count counts, for screen readers: "file" → "3 files". */
+    countNoun?: string;
     tone?: 'warning' | 'accent' | 'success' | 'neutral' | 'muted';
     /** There is something to do here: open and full strength by default. */
     hasAction: boolean;
@@ -40,6 +43,7 @@
     title,
     description,
     count = null,
+    countNoun = 'file',
     tone = 'neutral',
     hasAction,
     keepActions = false,
@@ -47,6 +51,7 @@
     actions,
     children,
   }: Props = $props();
+  const counted = $derived(count === null ? null : plural(count, countNoun));
 
   const open = $derived(repo.sectionOverrides[id] ?? hasAction);
 
@@ -66,7 +71,7 @@
         class="chev"
         aria-expanded={open}
         aria-controls="section-{id}-body"
-        aria-label="Show or hide {title}"
+        aria-label="Show or hide {title}{counted ? `, ${counted}` : ''}"
         onclick={toggle}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" class:shut={!open}>
@@ -78,7 +83,7 @@
       {/if}
       <h3 class="title {tone}" id="section-{id}-title">
         {title}
-        {#if count !== null}<span class="sr-only">({count})</span>{/if}
+        {#if counted}<span class="sr-only">({counted})</span>{/if}
       </h3>
       <span class="desc">· {description}</span>
     </span>

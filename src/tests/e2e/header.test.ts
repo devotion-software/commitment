@@ -401,8 +401,10 @@ describe('ViewsSidebar', () => {
 
   it('compact: icons only, with the name, count and key in each tooltip', () => {
     setup(true);
-    const changes = screen.getByRole('button', { name: 'Changes' });
+    // Screen readers get the count too, in words.
+    const changes = screen.getByRole('button', { name: 'Changes, 2 changed files' });
     expect(changes).toHaveAttribute('title', 'Changes · 2 (C)');
+    expect(screen.getByRole('button', { name: 'Branches, 2 branches' })).toBeInTheDocument();
     expect(changes).not.toHaveTextContent('Changes');
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
   });
@@ -414,6 +416,7 @@ describe('ViewsSidebar', () => {
     expect(changes).toHaveAttribute('aria-current', 'page');
     // a.ts is partly staged: it counts once.
     expect(changes).toHaveTextContent('Changes 2');
+    expect(changes).toHaveAccessibleName('Changes, 2 changed files');
     expect(within(nav).getByRole('button', { name: /Branches/ })).toHaveTextContent('Branches 2');
     expect(within(nav).queryByRole('button', { name: /All shortcuts/ })).toBeNull();
     for (const name of ['History', 'Stashes', 'Pull requests', 'Settings', 'Collapse sidebar']) {
