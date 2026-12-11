@@ -198,7 +198,10 @@ mod tests {
         let who = git_identity(&repo).unwrap();
         assert_eq!(who.name, "Ada Lovelace");
         assert_eq!(who.email, "ada@example.com");
-        assert_eq!(user_signature(&repo).unwrap().email(), Some("ada@example.com"));
+        assert_eq!(
+            user_signature(&repo).unwrap().email(),
+            Some("ada@example.com")
+        );
         assert!(set_git_identity(&repo, "", "x@y", false).is_err());
         assert!(set_git_identity(&repo, "A", "  ", false).is_err());
     }
