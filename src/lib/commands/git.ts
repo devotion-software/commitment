@@ -371,6 +371,34 @@ export function getCommitFileDiff(path: string, oid: string, file: string): Prom
   return invoke<FileDiff>('get_commit_file_diff', { path, oid, file });
 }
 
+/** What History's search looks for; every part given must match. */
+export interface SearchSpec {
+  /** In the message, author or the start of the SHA. */
+  text: string;
+  /** A file or folder the commit changed. */
+  path: string;
+  /** Changed text: how often it appears changed (git log -S), or with
+   *  `regex`, an added or removed line matches (git log -G). */
+  content: string;
+  regex: boolean;
+  allBranches: boolean;
+  limit: number;
+}
+
+export interface SearchResult {
+  commits: CommitInfo[];
+  /** Commits looked at. */
+  scanned: number;
+  /** Stopped at the limit: there may be more. */
+  more: boolean;
+}
+
+/** Search the whole history (a newer search for the repository stops this
+ *  one, which then fails). */
+export function searchHistory(path: string, spec: SearchSpec): Promise<SearchResult> {
+  return invoke<SearchResult>('search_history', { path, spec });
+}
+
 export function searchCommits(path: string, query: string, limit?: number): Promise<CommitInfo[]> {
   return invoke<CommitInfo[]>('search_commits', { path, query, limit: limit ?? null });
 }

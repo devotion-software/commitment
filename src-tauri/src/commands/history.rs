@@ -97,6 +97,31 @@ pub async fn search_commits(
         .await?)
 }
 
+/// Each repository's latest History search, so a newer one stops the last.
+static SEARCHES: std::sync::LazyLock<
+    dashmap::DashMap<String, std::sync::Arc<crate::git::search::Generation>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// History's search: text, a path, and changed content, over the whole
+/// history. A newer search for the same repository stops this one.
+#[tauri::command]
+pub async fn search_history(
+    registry: State<'_, RepoRegistry>,
+    path: String,
+    spec: crate::git::search::SearchSpec,
+) -> AppResult<crate::git::search::SearchResult> {
+    use std::sync::atomic::Ordering;
+    let generation = SEARCHES.entry(path.clone()).or_default().clone();
+    let mine = generation.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut spec = spec;
+    spec.limit = spec.limit.clamp(1, 1000);
+    Ok(registry
+        .detached(&path, move |repo| {
+            crate::git::search::search_history(repo, &spec, &generation, mine)
+        })
+        .await?)
+}
+
 #[tauri::command]
 pub async fn list_tree_files(
     registry: State<'_, RepoRegistry>,

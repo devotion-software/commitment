@@ -26,6 +26,7 @@
   import NewBranchHereDialog from '$lib/components/NewBranchHereDialog.svelte';
   import ResetDialog from '$lib/components/ResetDialog.svelte';
   import NewTagDialog from '$lib/components/NewTagDialog.svelte';
+  import HistorySearch from '$lib/components/HistorySearch.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
@@ -668,6 +669,9 @@
   let resetAt = $state<{ oid: string; summary: string } | null>(null);
   let tagAt = $state<{ oid: string; summary: string } | null>(null);
   let commitMenu = $state<{ x: number; y: number; commit: GraphCommit } | null>(null);
+
+  /** History's search is in use: its results show instead of the list. */
+  let searching = $state(false);
 </script>
 
 <div class="history">
@@ -746,10 +750,13 @@
         <span><Kbd single chord="Home" /> <Kbd single chord="End" /> top / bottom</span>
         <span><Kbd single chord={kb.chordFor('focus-scope-chips') ?? 'v'} /> show</span>
         <span><Kbd single chord="g" /> go to branch</span>
+        <span><Kbd single chord="/" /> search</span>
       </span>
     </div>
 
-    <div class="list-wrap">
+    <HistorySearch {repo} bind:active={searching} />
+
+    <div class="list-wrap" hidden={searching}>
       <section
         class="list-card"
         aria-label="History"
@@ -1307,6 +1314,9 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+  }
+  .list-wrap[hidden] {
+    display: none;
   }
   .ends {
     position: absolute;

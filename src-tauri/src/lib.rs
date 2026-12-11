@@ -129,6 +129,7 @@ pub fn run() {
             commands::history::get_commit_files,
             commands::history::get_commit_file_diff,
             commands::history::search_commits,
+            commands::history::search_history,
             commands::history::list_tree_files,
             commands::history::compare_branches,
             commands::history::compare_file_diff,

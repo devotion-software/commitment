@@ -36,6 +36,7 @@ pub mod move_commits;
 pub mod project_info;
 pub mod rebase;
 pub mod remote;
+pub mod search;
 pub mod signing;
 pub mod stage;
 pub mod stash;
