@@ -70,8 +70,13 @@ pub fn rebase_todo(repo: &Repository, base_oid: &str) -> Result<Vec<CommitInfo>,
     walk.hide(base)?;
     let mut commits: Vec<CommitInfo> = Vec::new();
     for oid in walk {
-        let oid = oid?;
-        commits.push(commit_info(&repo.find_commit(oid)?));
+        let commit = repo.find_commit(oid?)?;
+        // Like `git rebase`: merge commits aren't replayed, the commits they
+        // brought in are (the history comes out straight).
+        if commit.parent_count() > 1 {
+            continue;
+        }
+        commits.push(commit_info(&commit));
     }
     commits.reverse(); // oldest first
     Ok(commits)
@@ -205,7 +210,7 @@ fn replay<'a>(
         match todo.action {
             RebaseAction::Drop => continue,
             RebaseAction::Pick | RebaseAction::Reword => {
-                let mut index = repo.cherrypick_commit(&commit, &tip, 0, None)?;
+                let mut index = repo.cherrypick_commit(&commit, &tip, mainline(&commit), None)?;
                 if index.has_conflicts() {
                     return Ok(Replayed::Conflict {
                         tip,
@@ -214,6 +219,12 @@ fn replay<'a>(
                     });
                 }
                 let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+                // Its change is already there (upstream has it): like git,
+                // drop it rather than make an empty commit. One that was
+                // empty to begin with is kept.
+                if tree.id() == tip.tree_id() && !was_empty(&commit) {
+                    continue;
+                }
                 let message = pick_message(todo, &commit);
                 let new_oid = super::signing::write_commit(
                     repo,
@@ -236,7 +247,7 @@ fn replay<'a>(
                     ));
                 }
                 // Meld `commit` into the current tip, replacing it in place.
-                let mut index = repo.cherrypick_commit(&commit, &tip, 0, None)?;
+                let mut index = repo.cherrypick_commit(&commit, &tip, mainline(&commit), None)?;
                 if index.has_conflicts() {
                     return Ok(Replayed::Conflict {
                         tip,
@@ -250,6 +261,24 @@ fn replay<'a>(
         }
     }
     Ok(Replayed::Done { tip, rewritten })
+}
+
+/// Which parent a commit's change is taken against: the first for a merge
+/// (its change relative to the branch it was merged into), none otherwise.
+fn mainline(commit: &Commit) -> u32 {
+    if commit.parent_count() > 1 {
+        1
+    } else {
+        0
+    }
+}
+
+/// A commit that changed nothing (made with `--allow-empty`).
+fn was_empty(commit: &Commit) -> bool {
+    match commit.parent(0) {
+        Ok(p) => p.tree_id() == commit.tree_id(),
+        Err(_) => commit.tree().map(|t| t.is_empty()).unwrap_or(false),
+    }
 }
 
 /// A pick / reword's message: a blank/whitespace-only reword keeps the
@@ -388,6 +417,7 @@ fn pause(repo: &Repository, tip: &Commit, state: &PausedRebase) -> Result<(), Co
     // Apply the commit to the index and files, conflicts and all; git's own
     // cherry-pick bookkeeping is cleared (this rebase keeps its own).
     let mut pick = git2::CherrypickOptions::new();
+    pick.mainline(mainline(&commit));
     let mut co = git2::build::CheckoutBuilder::new();
     co.allow_conflicts(true).conflict_style_merge(true);
     pick.checkout_builder(co);
@@ -815,6 +845,67 @@ mod tests {
         assert_eq!(head.parent(0).unwrap().parent_id(0).unwrap(), other);
         assert!(head.tree().unwrap().get_name("o.txt").is_some());
         assert_eq!(count_since(&repo, &other_tip), 2);
+    }
+
+    #[test]
+    fn a_pick_already_upstream_is_dropped_and_merges_are_left_out_of_the_todo() {
+        let (_tmp, repo, c1, _c2, _c3) = setup();
+        let main_ref = repo.head().unwrap().name().unwrap().to_string();
+        let main_tip = repo.head().unwrap().peel_to_commit().unwrap();
+        // "other" starts at c1 and already has c2's change (b.txt).
+        let c1_commit = repo.find_commit(git2::Oid::from_str(&c1).unwrap()).unwrap();
+        repo.branch("other", &c1_commit, false).unwrap();
+        repo.set_head("refs/heads/other").unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let c2_blob = main_tip.tree().unwrap().get_name("b.txt").unwrap().id();
+        let content = repo.find_blob(c2_blob).unwrap().content().to_vec();
+        let other_tip = commit_file(
+            &repo,
+            "b.txt",
+            std::str::from_utf8(&content).unwrap(),
+            "same as c2",
+        );
+        // ...and a merge commit of its own, which a todo of it leaves out.
+        let side = commit_file(&repo, "s.txt", "s\n", "side");
+        let side = repo
+            .find_commit(git2::Oid::from_str(&side).unwrap())
+            .unwrap();
+        let back = repo
+            .find_commit(git2::Oid::from_str(&other_tip).unwrap())
+            .unwrap();
+        let sig = git2::Signature::now("t", "t@example.com").unwrap();
+        let merge = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "merge",
+                &side.tree().unwrap(),
+                &[&back, &side],
+            )
+            .unwrap();
+        let listed = rebase_todo(&repo, &c1).unwrap();
+        assert!(listed.iter().all(|c| c.oid != merge.to_string()));
+        repo.set_head(&main_ref).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+
+        let todos: Vec<RebaseTodo> = rebase_todo(&repo, "refs/heads/other")
+            .unwrap()
+            .iter()
+            .map(|c| RebaseTodo {
+                oid: c.oid.clone(),
+                action: RebaseAction::Pick,
+                message: None,
+            })
+            .collect();
+        assert_eq!(todos.len(), 2);
+        run_rebase(&repo, "refs/heads/other", &todos).unwrap();
+        // c3 is replayed; c2's change was already on other, so it's gone.
+        assert_eq!(count_since(&repo, &merge.to_string()), 1);
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_ne!(head.tree_id(), head.parent(0).unwrap().tree_id());
     }
 
     /// main: c1 (a.txt "a"), c2 (a.txt "ours"), c3 (b.txt). other: c1 then
