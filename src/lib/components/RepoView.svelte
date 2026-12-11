@@ -49,9 +49,16 @@
   });
 
   // History needs the commit graph, however the view was reached (H, the
-  // sidebar, or a repository opening on History by default).
+  // sidebar, or a repository opening on History by default). Not again after
+  // a failure: History shows it with Try again (or the next refresh retries).
   $effect(() => {
-    if (repo.view === 'history' && repo.loadedOnce && repo.graph === null && !repo.graphLoading) {
+    if (
+      repo.view === 'history' &&
+      repo.loadedOnce &&
+      repo.graph === null &&
+      !repo.graphLoading &&
+      !repo.graphError
+    ) {
       repo.loadGraph();
     }
   });

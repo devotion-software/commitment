@@ -133,6 +133,9 @@ export class RepoStore {
   view = $state<ViewMode>('changes');
   graph = $state.raw<CommitGraph | null>(null);
   graphLoading = $state(false);
+  /** Why the last graph load failed (shown in History with Try again); the
+   *  graph isn't loaded again by itself until the repo changes or a retry. */
+  graphError = $state<string | null>(null);
   selectedCommit = $state<string | null>(null);
   commitDetail = $state.raw<CommitDetail | null>(null);
 
@@ -514,9 +517,13 @@ export class RepoStore {
       if (n === this.graphRequest) {
         this.graph = graph;
         this.#graphSig = sig;
+        this.graphError = null;
       }
     } catch (e) {
-      if (n === this.graphRequest) this.fail(e, () => this.loadGraph());
+      if (n === this.graphRequest) {
+        this.graphError = describeError(e).message;
+        this.fail(e, () => this.loadGraph());
+      }
     } finally {
       if (n === this.graphRequest) this.graphLoading = false;
     }

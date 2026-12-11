@@ -289,6 +289,19 @@ describe('RepoStore', () => {
     expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
   });
 
+  it('a failed graph load is remembered until a load succeeds', async () => {
+    mocked.getCommitGraph.mockRejectedValueOnce({ code: 'GIT_ERROR', message: 'broken pack' });
+    const store = new RepoStore('/repo');
+    await store.loadGraph();
+    expect(store.graph).toBeNull();
+    expect(store.graphLoading).toBe(false);
+    expect(store.graphError).toContain('broken pack');
+    mocked.getCommitGraph.mockResolvedValueOnce({ commits: [], edges: [], columns: 0 });
+    await store.loadGraph();
+    expect(store.graphError).toBeNull();
+    expect(store.graph).not.toBeNull();
+  });
+
   it('History loads 500 commits, and Load more asks for the next 500', async () => {
     const page = (n: number) => ({
       commits: Array.from({ length: n }, (_, i) => ({ oid: `c${i}` })),

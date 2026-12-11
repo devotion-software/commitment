@@ -756,7 +756,12 @@
           </button>
         {/if}
 
-        {#if commits.length === 0 && !repo.graphLoading}
+        {#if !repo.graph && repo.graphError && !repo.graphLoading}
+          <div class="placeholder graph-error" role="alert">
+            <p>Couldn’t load the history: {repo.graphError}</p>
+            <button class="load-more" onclick={() => void repo.loadGraph()}>Try again</button>
+          </div>
+        {:else if commits.length === 0 && !repo.graphLoading}
           <div class="placeholder">
             {repo.fileHistory
               ? 'No loaded commits changed this file.'
@@ -1441,6 +1446,10 @@
   .placeholder {
     padding: var(--spacing-6);
     color: var(--color-text-muted);
+  }
+
+  .graph-error p {
+    margin: 0 0 var(--spacing-3);
   }
 
   /* ── The details panel ── */
