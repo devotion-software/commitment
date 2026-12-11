@@ -83,6 +83,10 @@ Map to code: `ViewsSidebar.svelte` (views), `header/` (title bar),
 
 **Decided — one repository per window.** No tabs and no projects rail: the
 Repositories page (§8) switches repository (`stores/activeRepo.svelte.ts`).
+More repositories at once means more windows: File › New Window (⌘⇧N), or
+**Open in New Window** (⌘⏎) on a Repositories card. A repository is only ever
+open in one window (opening it again brings that window forward), and the
+windows open at quit come back at launch (`src-tauri/src/windows.rs`).
 
 ---
 
@@ -536,6 +540,8 @@ resolution:
 | README (⌘.) | — | ⌘. cancels on macOS; use Space (Quick Look style) |
 | New group ⌘⇧G, move to group ⌘G, jump 1–9, ⌥↑↓ groups | — | add (scoped to Repositories) |
 | Line/hunk staging: Space, S, U, ↑↓ | M3 | keep, scoped to the diff panel |
+| New window (⌘⇧N) | ⌘⇧N = make a branch from stash | **Decided:** ⌘⇧N = `new-window` (as in Finder and browsers); `stash-to-branch` moves to ⌘⌥N |
+| Open in new window (Repositories) | — | ⌘⏎ on a card, and in its menu |
 
 Scope single-letter keys (S, U, R, F, H) to the focused list/panel so they
 never fire while typing.

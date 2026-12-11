@@ -236,8 +236,7 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
             if let Some(path) = id.strip_prefix(REPO_ITEM_PREFIX) {
-                reveal_main_window(app);
-                let _ = app.emit(TRAY_OPEN_REPO_EVENT, path.to_string());
+                open_in_window(app, path);
                 return;
             }
             match id {
@@ -708,8 +707,7 @@ pub fn tray_action(app: AppHandle, action: String, path: Option<String>) {
     match action.as_str() {
         "open" => {
             if let Some(path) = path {
-                reveal_main_window(&app);
-                let _ = app.emit(TRAY_OPEN_REPO_EVENT, path);
+                open_in_window(&app, &path);
             }
         }
         "show" => reveal_main_window(&app),
@@ -733,12 +731,29 @@ pub fn tray_fit(app: AppHandle, height: f64) {
     }
 }
 
-/// Bring the main window to the foreground.
+/// Open `path` from the menu bar: in the window showing it, else the one in
+/// front (brought forward).
+fn open_in_window(app: &AppHandle, path: &str) {
+    if let Some(w) = crate::windows::window_for(app, path) {
+        let _ = app.emit_to(w.label(), TRAY_OPEN_REPO_EVENT, path.to_string());
+    }
+}
+
+/// Bring a repository window to the foreground: main, else the one in front,
+/// else a new one.
 pub fn reveal_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+    let window = app
+        .get_webview_window(crate::windows::MAIN)
+        .or_else(|| crate::windows::focused_window(app));
+    match window {
+        Some(w) => {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        None => {
+            let _ = crate::windows::open(app, None);
+        }
     }
 }
 

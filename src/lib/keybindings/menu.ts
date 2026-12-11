@@ -18,6 +18,7 @@ export const MENU_BINDINGS: MenuBinding[] = [
   { menuId: 'settings', command: 'open-settings', native: true },
   { menuId: 'manage-accounts', command: 'manage-accounts', native: true },
   // File
+  { menuId: 'new-window', command: 'new-window' },
   { menuId: 'open-repo', command: 'open-repo' },
   { menuId: 'init-repo', command: 'init-repo' },
   { menuId: 'clone-repo', command: 'clone-repo' },

@@ -447,7 +447,7 @@ export class RepoStore {
     kind: 'stage-all' | 'unstage-all' | 'discard-all';
     n: number;
   } | null>(null);
-  /** Stashes' "make a branch from it" request (⌘⇧N), for the selected stash. */
+  /** Stashes' "make a branch from it" request (⌘⌥N), for the selected stash. */
   stashBranchRequest = $state(0);
   /** A force push asked for, waiting for the page to confirm it. */
   forcePushPending = $state<{ branch: string; remote: string } | null>(null);

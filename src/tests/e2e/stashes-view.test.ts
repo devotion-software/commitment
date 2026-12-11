@@ -218,12 +218,12 @@ describe('StashesView', () => {
     expect(parseInt(panel.style.width)).toBeGreaterThan(400);
   });
 
-  it('⌘⇧N starts a new branch from the selected stash', async () => {
+  it('⌘⌥N starts a new branch from the selected stash', async () => {
     const repo = setup();
     const panel = screen.getByRole('complementary', { name: 'Stash details' });
     expect(
       within(panel).getByRole('button', { name: /Make a new branch from it/ }),
-    ).toHaveTextContent('⌘⇧N');
+    ).toHaveTextContent('⌘⌥N');
     repo.stashBranchRequest++;
     expect(await screen.findByRole('textbox', { name: 'New branch name' })).toBeInTheDocument();
   });

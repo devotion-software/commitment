@@ -11,6 +11,7 @@ mod notifications;
 mod secrets;
 mod tray;
 mod watcher;
+mod windows;
 
 use db::ConfigStore;
 use git::bisect::BisectManager;
@@ -37,6 +38,7 @@ pub fn run() {
             app.manage(NotificationManager::new());
             app.manage(credentials::keychain::Keychain::os());
             app.manage(credentials::flows::DeviceFlows::new());
+            app.manage(windows::WindowRepos::new());
             // Initialise the config/session store synchronously at startup.
             let config = tauri::async_runtime::block_on(ConfigStore::init())
                 .expect("failed to initialise config database");
@@ -48,11 +50,34 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| {
-            // Relay menu selections to the frontend, which owns the actions.
-            let _ = app.emit("menu", event.id().0.clone());
+            // Relay menu selections to the window in front, which owns the
+            // actions (each window listens for its own).
+            let id = event.id().0.clone();
+            if id == "new-window" {
+                let _ = windows::open(app, None);
+                return;
+            }
+            match windows::focused_window(app) {
+                Some(w) => {
+                    let _ = app.emit_to(w.label(), "menu", id);
+                }
+                None => {
+                    let _ = app.emit("menu", id);
+                }
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                windows::closed(window.app_handle(), window.label());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             set_menu_items,
+            windows::this_window,
+            windows::set_window_repo,
+            windows::focus_window_showing,
+            windows::open_window,
+            windows::restore_windows,
             tray::set_tray_status,
             tray::tray_repos,
             tray::tray_action,
@@ -285,8 +310,14 @@ pub fn run() {
             commands::themes::themes_export,
             commands::themes::themes_import,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Commitment");
+        .build(tauri::generate_context!())
+        .expect("error while building Commitment")
+        .run(|app, event| {
+            // Windows closing as the app quits stay saved for next launch.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                app.state::<windows::WindowRepos>().set_quitting();
+            }
+        });
 }
 
 /// Build the native application menu. Selections are emitted to the frontend via
@@ -336,7 +367,19 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let open_repo = MenuItem::with_id(app, "open-repo", "Open Repository…", true, Some("cmd+o"))?;
     let init_repo = MenuItem::with_id(app, "init-repo", "New Repository…", true, Some("cmd+n"))?;
     let clone_repo = MenuItem::with_id(app, "clone-repo", "Clone Repository…", true, None::<&str>)?;
-    let file_menu = Submenu::with_items(app, "File", true, &[&open_repo, &init_repo, &clone_repo])?;
+    let new_window = MenuItem::with_id(app, "new-window", "New Window", true, Some("cmd+shift+n"))?;
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &new_window,
+            &PredefinedMenuItem::separator(app)?,
+            &open_repo,
+            &init_repo,
+            &clone_repo,
+        ],
+    )?;
 
     let edit_menu = Submenu::with_items(
         app,

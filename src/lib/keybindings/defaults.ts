@@ -15,6 +15,12 @@ export const COMMANDS: CommandDef[] = [
   },
   { id: 'open-repo', label: 'Open Repository…', category: 'General', defaultChord: 'Mod+o' },
   {
+    id: 'new-window',
+    label: 'New Window (another repository alongside)',
+    category: 'General',
+    defaultChord: 'Mod+Shift+n',
+  },
+  {
     id: 'init-repo',
     label: 'New Repository… (start one in a folder)',
     category: 'General',
@@ -231,7 +237,7 @@ export const COMMANDS: CommandDef[] = [
     id: 'stash-to-branch',
     label: 'Make a Branch from Stash',
     category: 'Stashes',
-    defaultChord: 'Mod+Shift+n',
+    defaultChord: 'Mod+Alt+n',
   },
   {
     id: 'merge-branch',

@@ -266,7 +266,7 @@
   let branching = $state(false);
   let branchName = $state('');
   let branchEl = $state<HTMLInputElement>();
-  // ⌘⇧N (from the keymap): make a branch from the selected stash.
+  // ⌘⌥N (from the keymap): make a branch from the selected stash.
   let lastBranchRequest = untrack(() => repo.stashBranchRequest);
   $effect(() => {
     const n = repo.stashBranchRequest;

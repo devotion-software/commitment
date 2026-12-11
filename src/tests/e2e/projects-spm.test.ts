@@ -37,6 +37,11 @@ vi.mock('$lib/commands/git', () => ({
   projectReadme: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock('$lib/commands/windows', () => ({
+  openWindow: vi.fn().mockResolvedValue('repo-1'),
+}));
+import { openWindow } from '$lib/commands/windows';
+
 const cards = () => within(screen.getByRole('region', { name: 'Repos' })).getAllByRole('listitem');
 
 import ProjectsHome from '$lib/components/ProjectsHome.svelte';
@@ -185,6 +190,20 @@ describe('Repositories filter and settings', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'More for alpha' }));
     expect(await screen.findByText('Repository settings…')).toBeInTheDocument();
     expect(screen.getByText('Refresh details and line counts')).toBeInTheDocument();
+  });
+
+  it('a repository opens in a new window from its menu, or with ⌘⏎', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('button', { name: 'More for beta' }));
+    await fireEvent.click(await screen.findByText('Open in New Window'));
+    expect(openWindow).toHaveBeenCalledWith('/b');
+    vi.mocked(openWindow).mockClear();
+    const region = screen.getByRole('region', { name: 'Repos' });
+    await fireEvent.keyDown(region.querySelector('[tabindex="0"]') ?? region, {
+      key: 'Enter',
+      metaKey: true,
+    });
+    expect(openWindow).toHaveBeenCalledWith('/a');
   });
 
   it("a group's menu offers to add other repositories to it", async () => {

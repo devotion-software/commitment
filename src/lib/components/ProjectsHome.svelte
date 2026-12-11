@@ -5,6 +5,7 @@
   repository behind the page; Enter or Open shows it.
 -->
 <script lang="ts">
+  import { openWindow } from '$lib/commands/windows';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { fuzzyMatches } from '$lib/util/fuzzy';
   import Select from '$lib/components/ui/Select.svelte';
@@ -286,6 +287,14 @@
     moveTo(best.i);
   }
 
+  async function openNewWindow(path: string) {
+    try {
+      await openWindow(path);
+    } catch (e) {
+      toast.addToast(`Couldn't open a new window: ${errorText(e)}`, 'error', 6000);
+    }
+  }
+
   function onCardsKeydown(e: KeyboardEvent) {
     if (renamingId != null || (e.target as HTMLElement).closest('input, select')) return;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
@@ -298,6 +307,13 @@
     if (plain && e.key === ' ' && current) {
       e.preventDefault();
       readmeFor = current;
+      return;
+    }
+    // ⌘⏎: open it in a window of its own.
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && current) {
+      e.preventDefault();
+      e.stopPropagation();
+      void openNewWindow(current.path);
       return;
     }
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -856,6 +872,13 @@
         activate(p.path);
         cardMenu = null;
       }}>Open</CtxItem
+    >
+    <CtxItem
+      shortcut="Mod+Enter"
+      onclick={() => {
+        void openNewWindow(p.path);
+        cardMenu = null;
+      }}>Open in New Window</CtxItem
     >
     <CtxItem
       onclick={() => {

@@ -6,6 +6,14 @@
   import { panelSlide } from '$lib/util/motion';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
+  import {
+    focusWindowShowing,
+    listenHere,
+    openWindow,
+    restoreWindows,
+    setWindowRepo,
+    thisWindow,
+  } from '$lib/commands/windows';
   import RepoView from '$lib/components/RepoView.svelte';
   import ProjectsHome from '$lib/components/ProjectsHome.svelte';
   import MyPullRequestsPage from '$lib/components/MyPullRequestsPage.svelte';
@@ -117,6 +125,13 @@
     }
   }
 
+  /** Is `canonical` open in another window? Then that window comes forward,
+   *  and this one leaves it be (one window per repository). */
+  async function shownElsewhere(canonical: string): Promise<boolean> {
+    if (current.repo?.path === canonical) return false;
+    return focusWindowShowing(canonical).catch(() => false);
+  }
+
   /** Make `canonical` (already opened in the backend, so watched) the open
    *  repository, one at a time. */
   function showOpened(canonical: string) {
@@ -135,6 +150,8 @@
       const canonical = await openRepo(path);
       // Arrowing on to another repository meanwhile: that one wins.
       if (seq !== switchSeq) return null;
+      // Open in another window already: that one comes forward instead.
+      if (await shownElsewhere(canonical)) return null;
       showOpened(canonical);
       return canonical;
     } catch (e) {
@@ -143,8 +160,10 @@
     }
   }
 
-  /** Show a repository the backend has just opened (its canonical path). */
-  function openProject(canonical: string) {
+  /** Show a repository the backend has just opened (its canonical path),
+   *  unless another window shows it already. */
+  async function openProject(canonical: string) {
+    if (await shownElsewhere(canonical)) return;
     showOpened(canonical);
     showHome = false;
   }
@@ -425,7 +444,20 @@
       projects.load();
       // Restore the previous session: re-register each repo in the backend
       // (which also starts its file watcher), dropping any that no longer exist.
-      if (prefs.current.restoreSession) {
+      const me = await thisWindow().catch(() => null);
+      isMainWindow = me?.main ?? true;
+      if (!isMainWindow) {
+        // A new window: the repository it was opened for, if any.
+        if (me?.repo) {
+          try {
+            current.open(await openRepo(me.repo));
+          } catch {
+            // Gone since: start on Repositories.
+          }
+        }
+      } else if (prefs.current.restoreSession) {
+        // The other windows open when the app last quit come back too.
+        restoreWindows().catch(() => {});
         try {
           const session = await loadSession();
           // One repository per window: the one that was showing (older
@@ -454,7 +486,7 @@
         }),
       );
       keep(
-        await listen<string>('tray-open-repo', (e) => {
+        await listenHere<string>('tray-open-repo', (e) => {
           if (current.repo?.path === e.payload) showHome = false;
           else void openRepoHere(e.payload);
         }),
@@ -466,7 +498,7 @@
         }),
       );
       keep(
-        await listen<string>('menu', (e) => {
+        await listenHere<string>('menu', (e) => {
           const active = current.repo;
           const repo = active ? useRepo(active.path) : null;
           switch (e.payload) {
@@ -563,10 +595,27 @@
   });
 
   // Persist the session whenever the open repository changes (after the initial restore).
+  /** The app's first window: it keeps the saved session (others are saved
+   *  as windows by Rust). */
+  let isMainWindow = true;
   $effect(() => {
     const snapshot = current.snapshot();
-    if (!restored) return;
+    if (!restored || !isMainWindow) return;
     saveSession(snapshot).catch(() => {});
+  });
+  // Rust keeps which window shows what. If another window got there first,
+  // this one lets it go (that window is brought forward).
+  $effect(() => {
+    const path = current.repo?.path ?? null;
+    if (!restored) return;
+    void setWindowRepo(path)
+      .then((ok) => {
+        if (ok || current.repo?.path !== path || !path) return;
+        current.close();
+        disposeRepo(path);
+        showHome = true;
+      })
+      .catch(() => {});
   });
 
   // Action handlers keyed by command id — the keymap resolves an event to a
@@ -574,6 +623,7 @@
   const actions: Record<string, () => void> = {
     'command-palette': () => (paletteOpen = !paletteOpen),
     'open-repo': handleOpenRepo,
+    'new-window': () => void openWindow(null),
     'open-settings': () => openSettings('appearance'),
     'manage-accounts': () => openSettings('accounts'),
     'cycle-theme': () => theme.cycle(),
