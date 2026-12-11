@@ -256,24 +256,26 @@ impl NotificationManager {
         Self::default()
     }
 
-    /// Compare `snapshot` against the stored one and record it, returning the
-    /// notices for any changes.
-    pub fn observe(&self, repo: &str, snapshot: RepoSnapshot) -> Vec<Notice> {
+    /// Compare `snapshot` against the one stored for the repository at `path`
+    /// and record it, returning the notices for any changes. Snapshots are
+    /// keyed by the full path, so two repositories with the same folder name
+    /// don't overwrite each other; `name` is only what the notices show.
+    pub fn observe(&self, path: &str, name: &str, snapshot: RepoSnapshot) -> Vec<Notice> {
         let Ok(mut guard) = self.snapshots.lock() else {
             return Vec::new();
         };
-        let notices = detect_changes(repo, guard.get(repo), &snapshot);
-        guard.insert(repo.to_string(), snapshot);
+        let notices = detect_changes(name, guard.get(path), &snapshot);
+        guard.insert(path.to_string(), snapshot);
         notices
     }
 
     /// The same for the checked-out branch.
-    pub fn observe_branch(&self, repo: &str, state: BranchState) -> Vec<Notice> {
+    pub fn observe_branch(&self, path: &str, name: &str, state: BranchState) -> Vec<Notice> {
         let Ok(mut guard) = self.branches.lock() else {
             return Vec::new();
         };
-        let notices = detect_branch_changes(repo, guard.get(repo), &state);
-        guard.insert(repo.to_string(), state);
+        let notices = detect_branch_changes(name, guard.get(path), &state);
+        guard.insert(path.to_string(), state);
         notices
     }
 }
@@ -377,11 +379,23 @@ mod tests {
         let mgr = NotificationManager::new();
         // First observe: silent, records.
         assert!(mgr
-            .observe("repo", snap(&[(1, pr("A", "pending", 0))]))
+            .observe("/r/repo", "repo", snap(&[(1, pr("A", "pending", 0))]))
             .is_empty());
         // Second observe with a failure: one notice.
-        let notices = mgr.observe("repo", snap(&[(1, pr("A", "failure", 0))]));
+        let notices = mgr.observe("/r/repo", "repo", snap(&[(1, pr("A", "failure", 0))]));
         assert_eq!(notices.len(), 1);
+    }
+
+    #[test]
+    fn repositories_with_the_same_folder_name_keep_their_own_snapshots() {
+        let mgr = NotificationManager::new();
+        let work = snap(&[(1, pr("A", "failure", 0))]);
+        let home = snap(&[(7, pr("B", "success", 2))]);
+        assert!(mgr.observe("/work/app", "app", work.clone()).is_empty());
+        assert!(mgr.observe("/home/app", "app", home.clone()).is_empty());
+        // Polling each again, unchanged, says nothing.
+        assert!(mgr.observe("/work/app", "app", work).is_empty());
+        assert!(mgr.observe("/home/app", "app", home).is_empty());
     }
 
     #[test]

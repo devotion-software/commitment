@@ -240,12 +240,12 @@ pub async fn poll_once(app: &AppHandle) {
                             );
                         }
                     }
-                    notices.extend(manager.observe(&repo_name, snapshot));
+                    notices.extend(manager.observe(&path, &repo_name, snapshot));
                 }
             }
         }
         if let Some(state) = branch_state {
-            notices.extend(manager.observe_branch(&repo_name, state));
+            notices.extend(manager.observe_branch(&path, &repo_name, state));
         }
 
         let notices: Vec<_> = notices
