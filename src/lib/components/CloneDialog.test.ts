@@ -7,7 +7,12 @@ import type { RemoteRepo } from '$lib/commands/forge';
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
 import { open as openDirDialog } from '@tauri-apps/plugin-dialog';
-import CloneDialog, { __clearCloneRepoCache } from './CloneDialog.svelte';
+import CloneDialog, * as cloneDialogModule from './CloneDialog.svelte';
+
+// A `<script module>` export: plain tsc only knows a .svelte file's default.
+const { __clearCloneRepoCache } = cloneDialogModule as unknown as {
+  __clearCloneRepoCache: () => void;
+};
 import { useAccounts, __resetAccountsStore } from '$lib/stores/accounts.svelte';
 import { usePreferences, __resetPreferencesStore } from '$lib/stores/preferences.svelte';
 
