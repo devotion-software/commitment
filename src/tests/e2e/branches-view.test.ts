@@ -273,7 +273,7 @@ describe('BranchesView', () => {
     expect(writeText).toHaveBeenLastCalledWith('spike/apple-pay');
     // A teammate's branch copies the name to check out, without "origin/".
     await fireEvent.click(row('feature/gift-cards'));
-    repo.branchAction = { kind: 'copy-name', n: 99 };
+    repo.requests.send('branches', 'copy-name');
     await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/gift-cards'));
   });
 
@@ -332,7 +332,7 @@ describe('BranchesView', () => {
     expect(open).toHaveBeenLastCalledWith('main', 'feature/checkout');
     // From the keymap (⌘⌥C), for the selected branch.
     await fireEvent.click(row('fix/cart'));
-    repo.branchAction = { kind: 'compare', n: 1 };
+    repo.requests.send('branches', 'compare');
     await tick();
     expect(open).toHaveBeenLastCalledWith('feature/checkout', 'fix/cart');
   });
@@ -363,7 +363,7 @@ describe('BranchesView', () => {
   it('⌘⇧M asks to merge the selected branch into the current one', async () => {
     const repo = setup();
     await fireEvent.click(row('spike/apple-pay'));
-    repo.branchAction = { kind: 'merge', n: 1 };
+    repo.requests.send('branches', 'merge');
     expect(await screen.findByText(/Merge spike\/apple-pay into/)).toBeInTheDocument();
   });
   it('rebases the current branch onto the selected one: its action, ⌘⌥R, and the base from anywhere', async () => {
@@ -388,7 +388,7 @@ describe('BranchesView', () => {
       ]),
     );
     // From the title bar (or ⌘⌥R elsewhere): onto main, whatever is selected.
-    repo.branchAction = { kind: 'rebase-base', n: 1 };
+    repo.requests.send('branches', 'rebase-base');
     expect(
       await screen.findByRole('dialog', { name: 'Rebase feature/checkout onto main' }),
     ).toBeInTheDocument();

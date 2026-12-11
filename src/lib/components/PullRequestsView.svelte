@@ -570,13 +570,7 @@
   }
 
   // n from the keymap — only requests made while this view shows.
-  let lastNewPr = untrack(() => repo.newPrRequest);
-  $effect(() => {
-    const n = repo.newPrRequest;
-    if (n === lastNewPr) return;
-    lastNewPr = n;
-    untrack(newPullRequest);
-  });
+  $effect(() => repo.requests.on('new-pr', () => newPullRequest()));
 
   // ── Checks ─────────────────────────────────────────────────────────────────
   let rerunning = $state(false);

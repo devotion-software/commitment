@@ -224,14 +224,13 @@ describe('changes view keys', () => {
       };
     });
     screen.getByRole('option', { name: /a\.ts/ }).focus();
-    repo.changesAction = { kind: 'stage-all', n: 1 };
+    repo.requests.send('changes', 'stage-all');
     await vi.waitFor(() => {
       const row = screen.getByRole('option', { name: /a\.ts/ });
       expect(row.closest('[data-file-list]')).toHaveAttribute('data-file-list', 'staged');
       expect(document.activeElement).toBe(row);
     });
     expect(repo.selection).toEqual({ file: 'a.ts', staged: true });
-    expect(repo.changesAction).toBeNull();
   });
 
   it('focus on the empty part of the page goes on to the selected file', async () => {
@@ -433,7 +432,7 @@ describe('changes view keys', () => {
   it('Discard all (from the palette) always asks, then discards everything', async () => {
     const { repo } = setup();
     const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
-    repo.changesAction = { kind: 'discard-all', n: 1 };
+    repo.requests.send('changes', 'discard-all');
     const dialog = await screen.findByRole('dialog', { name: 'Discard all changes?' });
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard 2' }));
     expect(many).toHaveBeenCalledWith(['b.ts', 'a.ts'], true);

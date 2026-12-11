@@ -211,20 +211,16 @@
 
   // ⌘⏎ / ⌘⇧⏎ from elsewhere in Changes (or the menu): commit if there's a
   // summary, else put the cursor in it. ⌘⇧⏎ stages every change first.
-  let lastRequest = untrack(() => repo.commitRequest?.n ?? 0);
-  $effect(() => {
-    const r = repo.commitRequest;
-    if (!r || r.n === lastRequest) return;
-    lastRequest = r.n;
-    untrack(async () => {
-      if (r.mode === 'all') {
+  $effect(() =>
+    repo.requests.on('commit', async (mode) => {
+      if (mode === 'all') {
         const unstaged = repo.status?.unstaged ?? [];
         if (unstaged.length) await repo.stageAll(unstaged.map((e) => e.path));
       }
       if (summary.trim() && (repo.status?.staged.length ?? 0) > 0) await doCommit();
       else summaryEl?.focus();
-    });
-  });
+    }),
+  );
 
   /** Put the cursor in the summary (Tab from the file lists). False when the
    *  message box isn't showing. */

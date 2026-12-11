@@ -609,8 +609,6 @@
 
   // Requests from the keymap / palette (⌘⇧M merge, ⌘↑ push or publish,
   // ⌘⇧O open pull request), for the selected branch.
-  // Only requests made while this view shows (not one from an earlier visit).
-  let lastAction = untrack(() => repo.branchAction?.n ?? 0);
   /** Clean up… asked for before the branches have loaded. */
   let pendingCleanup = $state(false);
   /** A rebase asked for before the branches have loaded (true: onto the base). */
@@ -629,34 +627,31 @@
       else toast.addToast('Nothing to clean up: no merged or deleted branches.', 'info', 3000);
     });
   });
-  $effect(() => {
-    const a = repo.branchAction;
-    if (!a || a.n === lastAction) return;
-    lastAction = a.n;
-    untrack(() => {
+  $effect(() =>
+    repo.requests.on('branches', (kind) => {
       const b = selected;
-      if (a.kind === 'merge') {
+      if (kind === 'merge') {
         if (b && !b.isHead && currentName && !isMerged(b)) confirmMerge = b.name;
-      } else if (a.kind === 'rebase' || a.kind === 'rebase-base') {
-        if (repo.branchStats === null) pendingRebase = a.kind === 'rebase-base';
-        else rebaseRequest(a.kind === 'rebase-base');
-      } else if (a.kind === 'clean-up') {
+      } else if (kind === 'rebase' || kind === 'rebase-base') {
+        if (repo.branchStats === null) pendingRebase = kind === 'rebase-base';
+        else rebaseRequest(kind === 'rebase-base');
+      } else if (kind === 'clean-up') {
         pendingCleanup = true;
-      } else if (a.kind === 'compare') {
+      } else if (kind === 'compare') {
         const target = b ?? ordered.find((x) => x.isHead);
         if (target) compare(target);
-      } else if (a.kind === 'copy-name') {
+      } else if (kind === 'copy-name') {
         const target = b ?? ordered.find((x) => x.isHead);
         if (target) copyName(target);
-      } else if (a.kind === 'push') {
+      } else if (kind === 'push') {
         if (b && !b.isHead && localOnly(b) && repo.remotes.length) void publish(b);
         else void push();
       } else {
         const target = b?.upstream && b.base && !isBase(b) ? b : ordered.find((x) => x.isHead);
         if (target) openPullRequest(target);
       }
-    });
-  });
+    }),
+  );
 
   function openPullRequest(b: BranchStats) {
     const remote =

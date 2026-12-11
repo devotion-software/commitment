@@ -75,7 +75,7 @@
       await repo.setView('branches');
       await tick();
     }
-    repo.branchAction = { kind: 'rebase-base', n: (repo.branchAction?.n ?? 0) + 1 };
+    repo.requests.send('branches', 'rebase-base');
   }
 
   async function leaveMerged() {

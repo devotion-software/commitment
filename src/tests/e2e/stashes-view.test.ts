@@ -224,7 +224,7 @@ describe('StashesView', () => {
     expect(
       within(panel).getByRole('button', { name: /Make a new branch from it/ }),
     ).toHaveTextContent('⌘⌥N');
-    repo.stashBranchRequest++;
+    repo.requests.send('stash-branch', true);
     expect(await screen.findByRole('textbox', { name: 'New branch name' })).toBeInTheDocument();
   });
 

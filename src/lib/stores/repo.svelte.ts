@@ -1,4 +1,5 @@
 import { describeError, type FriendlyError } from '$lib/errors';
+import { Requests } from './requests';
 import type {
   AppError,
   BisectState,
@@ -158,9 +159,9 @@ export class RepoStore {
   addRemoteOpen = $state(false);
   /** The header's branch picker popover (also opened by keybinding). */
   branchPickerOpen = $state(false);
-  /** A commit request from the keymap or menu (⌘⏎ commits what's staged;
-   *  ⌘⇧⏎ stages everything first), carried out by the commit composer. */
-  commitRequest = $state<{ mode: 'staged' | 'all'; n: number } | null>(null);
+  /** Requests to a view from the keymap, palette or menus (commit, stage
+   *  all, merge, revert…), each carried out by the view it's for. */
+  readonly requests = new Requests();
   /** Bumped when the saved commit draft changes outside the commit box, so
    *  the box re-reads it. */
   draftVersion = $state(0);
@@ -416,39 +417,6 @@ export class RepoStore {
   /** Data loaded for a view that went out of date while another view showed. */
   private stale = { graph: false, branchStats: false, stashInfo: false };
 
-  /** History's commit-action requests (from the keymap / palette), handled
-   *  by the History view, which owns the toasts and the branch picker. */
-  historyAction = $state<{
-    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history' | 'open-file';
-    n: number;
-  } | null>(null);
-  /** New pull request asked for from the keymap (n), handled by the Pull
-   *  Requests view. Bumped per request. */
-  newPrRequest = $state(0);
-  /** Branches' action requests (merge / push-or-publish / open PR), handled
-   *  by the Branches view for its selected branch. */
-  branchAction = $state<{
-    /** `rebase`: onto the selected branch (else the base); `rebase-base`:
-     *  onto the base branch, whatever is selected. */
-    kind:
-      | 'merge'
-      | 'push'
-      | 'open-pr'
-      | 'copy-name'
-      | 'clean-up'
-      | 'rebase'
-      | 'rebase-base'
-      | 'compare';
-    n: number;
-  } | null>(null);
-  /** Stage all / unstage all from the keymap (⌘⇧S / ⌘⇧U), handled by the
-   *  Changes view so the keyboard follows the files to their new list. */
-  changesAction = $state<{
-    kind: 'stage-all' | 'unstage-all' | 'discard-all';
-    n: number;
-  } | null>(null);
-  /** Stashes' "make a branch from it" request (⌘⌥N), for the selected stash. */
-  stashBranchRequest = $state(0);
   /** A force push asked for, waiting for the page to confirm it. */
   forcePushPending = $state<{ branch: string; remote: string } | null>(null);
 

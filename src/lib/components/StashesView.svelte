@@ -267,15 +267,11 @@
   let branchName = $state('');
   let branchEl = $state<HTMLInputElement>();
   // ⌘⌥N (from the keymap): make a branch from the selected stash.
-  let lastBranchRequest = untrack(() => repo.stashBranchRequest);
-  $effect(() => {
-    const n = repo.stashBranchRequest;
-    if (n === lastBranchRequest) return;
-    lastBranchRequest = n;
-    untrack(() => {
+  $effect(() =>
+    repo.requests.on('stash-branch', () => {
       if (selected) void startBranch(selected);
-    });
-  });
+    }),
+  );
 
   async function startBranch(s: StashInfo) {
     branchName = s.branch ? `${s.branch}-stash` : 'from-stash';

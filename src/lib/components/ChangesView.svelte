@@ -484,17 +484,12 @@
   }
 
   // ⌘⇧S / ⌘⇧U / Discard all from the keymap.
-  let lastChangesAction = 0;
-  $effect(() => {
-    const a = repo.changesAction;
-    if (!a || a.n === lastChangesAction) return;
-    lastChangesAction = a.n;
-    repo.changesAction = null;
-    untrack(() => {
-      if (a.kind === 'discard-all') requestDiscard(everything, true, true);
-      else void moveAll(a.kind === 'stage-all' ? 'changed' : 'staged');
-    });
-  });
+  $effect(() =>
+    repo.requests.on('changes', (kind) => {
+      if (kind === 'discard-all') requestDiscard(everything, true, true);
+      else void moveAll(kind === 'stage-all' ? 'changed' : 'staged');
+    }),
+  );
 
   function moveSelected(side: Side) {
     if (rangeFiles(side)) return void moveRange(side);

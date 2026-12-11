@@ -6,6 +6,7 @@
   import { panelSlide } from '$lib/util/motion';
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
+  import type { BranchRequest, HistoryRequest } from '$lib/stores/requests';
   import {
     focusWindowShowing,
     listenHere,
@@ -703,12 +704,12 @@
     },
     'stash-to-branch': () => {
       const repo = activeRepo();
-      if (repo && !showHome && repo.view === 'stashes') repo.stashBranchRequest++;
+      if (repo && !showHome && repo.view === 'stashes') repo.requests.send('stash-branch', true);
     },
     'open-pull-request': () => branchAction('open-pr'),
     'new-pull-request': () => {
       const repo = activeRepo();
-      if (repo?.view === 'prs') repo.newPrRequest++;
+      if (repo?.view === 'prs') repo.requests.send('new-pr', true);
     },
     'merge-pr': () => {
       const repo = activeRepo();
@@ -825,7 +826,7 @@
       // The Changes list does it, keeping the keyboard on the files; with
       // the list hidden (the diff filling the window), do it directly.
       if (workspaceEl?.querySelector('[data-focus-region="changes"]')) {
-        repo.changesAction = { kind: 'stage-all', n: ++changesActionSeq };
+        repo.requests.send('changes', 'stage-all');
       } else {
         void repo.stageAll(files.map((e) => e.path));
       }
@@ -838,7 +839,7 @@
       // The Changes list asks first; show it if the diff is filling the window.
       panels.setCollapsed('changes', false);
       await tick();
-      repo.changesAction = { kind: 'discard-all', n: ++changesActionSeq };
+      repo.requests.send('changes', 'discard-all');
     },
     'unstage-all': async () => {
       const repo = activeRepo();
@@ -849,7 +850,7 @@
       // The Changes list does it, keeping the keyboard on the files; with
       // the list hidden (the diff filling the window), do it directly.
       if (workspaceEl?.querySelector('[data-focus-region="changes"]')) {
-        repo.changesAction = { kind: 'unstage-all', n: ++changesActionSeq };
+        repo.requests.send('changes', 'unstage-all');
       } else {
         void repo.unstageAll(files.map((e) => e.path));
       }
@@ -976,19 +977,9 @@
     await focusRegion(panel === 'files' ? 'changes' : 'diff');
   }
 
-  /** Hand a commit action to the History view (it acts on the selected
-   *  commit); only while History is showing. */
-  function branchAction(
-    kind:
-      | 'merge'
-      | 'push'
-      | 'open-pr'
-      | 'copy-name'
-      | 'clean-up'
-      | 'rebase'
-      | 'rebase-base'
-      | 'compare',
-  ) {
+  /** Hand a branch action to the Branches view (it acts on the selected
+   *  branch); elsewhere, push and copy-name act on the current branch. */
+  function branchAction(kind: BranchRequest) {
     const repo = activeRepo();
     if (!repo || showHome) return;
     if (repo.view !== 'branches') {
@@ -999,7 +990,7 @@
       }
       return;
     }
-    repo.branchAction = { kind, n: (repo.branchAction?.n ?? 0) + 1 };
+    repo.requests.send('branches', kind);
   }
 
   /** ⌘0: check out the main branch. */
@@ -1019,12 +1010,12 @@
     await undoLastCommitWithNotice(toast, repo, repo.undoableCommit?.summary);
   }
 
-  function historyAction(
-    kind: 'revert' | 'copy-to-branch' | 'copy-sha' | 'file-history' | 'open-file',
-  ) {
+  /** Hand a commit action to the History view (it acts on the selected
+   *  commit); only while History is showing. */
+  function historyAction(kind: HistoryRequest) {
     const repo = activeRepo();
     if (!repo || repo.view !== 'history' || !repo.selectedCommit) return;
-    repo.historyAction = { kind, n: (repo.historyAction?.n ?? 0) + 1 };
+    repo.requests.send('history', kind);
   }
 
   // ── Commit / push / pull from the keyboard ──────────────────────────────────
@@ -1039,7 +1030,7 @@
       await showView('changes');
       await tick();
     }
-    repo.commitRequest = { mode, n: (repo.commitRequest?.n ?? 0) + 1 };
+    repo.requests.send('commit', mode);
   }
 
   async function remoteAction(kind: 'push' | 'force-push' | 'pull') {
@@ -1172,7 +1163,6 @@
   // pressed with nothing focused returns focus to the last-used panel.
 
   /** Numbers each stage all / unstage all request to the Changes list. */
-  let changesActionSeq = 0;
 
   /** The panel (`data-focus-region`) that most recently held focus. */
   let lastRegion: HTMLElement | null = null;

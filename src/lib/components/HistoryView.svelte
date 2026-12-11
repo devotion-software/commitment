@@ -559,26 +559,22 @@
   }
 
   // Requests from the keymap / palette.
-  let lastAction = 0;
-  $effect(() => {
-    const a = repo.historyAction;
-    if (!a || a.n === lastAction) return;
-    lastAction = a.n;
-    untrack(() => {
+  $effect(() =>
+    repo.requests.on('history', (kind) => {
       if (!panels.details) panels.setDetails(true);
-      if (a.kind === 'revert') void revert();
-      else if (a.kind === 'copy-sha') copySha();
-      else if (a.kind === 'file-history') {
+      if (kind === 'revert') void revert();
+      else if (kind === 'copy-sha') copySha();
+      else if (kind === 'file-history') {
         const path = targetFile();
         if (path) void repo.showFileHistory(path);
-      } else if (a.kind === 'open-file') {
+      } else if (kind === 'open-file') {
         const path = targetFile();
         if (path) void repo.openInExternalEditor(path);
       } else {
         branchPicker = true;
       }
-    });
-  });
+    }),
+  );
 
   // ── Load more: the next page of older commits ──────────────────────────────
   async function loadMore(moveOn = false) {

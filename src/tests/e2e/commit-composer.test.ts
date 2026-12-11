@@ -96,12 +96,12 @@ describe('CommitComposer', () => {
 
   it('⌘⏎ from the keymap commits when there is a summary, else focuses it', async () => {
     const { repo, commit, summary } = setup();
-    repo.commitRequest = { mode: 'staged', n: 1 };
+    repo.requests.send('commit', 'staged');
     await tick();
     expect(commit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(summary);
     await fireEvent.input(summary, { target: { value: 'Fix the cart' } });
-    repo.commitRequest = { mode: 'staged', n: 2 };
+    repo.requests.send('commit', 'staged');
     await tick();
     await tick();
     expect(commit).toHaveBeenCalledWith('Fix the cart', false, null, true);

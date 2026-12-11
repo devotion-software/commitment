@@ -457,7 +457,7 @@ describe('HistoryView', () => {
     const repo = setup(1, true);
     const show = vi.spyOn(repo, 'showFileHistory').mockResolvedValue();
     await tick();
-    repo.historyAction = { kind: 'file-history', n: 1 };
+    repo.requests.send('history', 'file-history');
     await tick();
     expect(show).toHaveBeenCalledWith('src/a.ts');
   });
