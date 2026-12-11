@@ -374,8 +374,10 @@
   // side's line numbers). A trackpad swipe or ⇧-scroll moves it.
   const scrollMode = $derived(prefs.current.diffLongLines === 'scroll');
   let sideScroll = $state({ old: 0, new: 0 });
+  // Back to column 0 for another file or layout, not when the same file's
+  // diff is reloaded (a watcher event, staging a line).
   $effect(() => {
-    void diff;
+    void diff?.path;
     void view;
     sideScroll = { old: 0, new: 0 };
   });
