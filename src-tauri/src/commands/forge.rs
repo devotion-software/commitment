@@ -359,6 +359,9 @@ pub struct MyPullRequests {
     pub problems: Vec<MyPullRequestsProblem>,
 }
 
+/// How many repositories My pull requests asks at once.
+const MY_PRS_AT_ONCE: usize = 6;
+
 /// Whether `login` is `me` (forges compare user names case-insensitively).
 fn is_me(login: &str, me: &str) -> bool {
     !me.is_empty() && login.eq_ignore_ascii_case(me)
@@ -377,6 +380,9 @@ pub async fn my_pull_requests(
     let mut seen = std::collections::HashSet::new();
     let mut set = tokio::task::JoinSet::new();
     let mut problems = Vec::new();
+    // A few repositories at a time: hundreds of requests at once trip the
+    // forges' secondary rate limits.
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(MY_PRS_AT_ONCE));
 
     for r in repos {
         let path = r.path.clone();
@@ -436,7 +442,9 @@ pub async fn my_pull_requests(
             continue;
         };
         let me = account.username.clone();
+        let gate = gate.clone();
         set.spawn(async move {
+            let _turn = gate.acquire_owned().await;
             let prs = forge.list_pull_requests().await;
             let out = match prs {
                 Err(e) => Err(AppError::from(e).message),
