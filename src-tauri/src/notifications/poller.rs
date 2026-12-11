@@ -215,8 +215,26 @@ fn read_branch(repo: &Repository, branch: &str, upstream: Option<&str>) -> Branc
     state
 }
 
-/// A single polling pass over every repo with notifications on.
+/// Held for the length of a polling pass, so passes never overlap.
+static POLLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A single polling pass over every repo with notifications on. One asked
+/// for while another is running (a "Check for activity" click during the
+/// background poll, or several clicks) waits for that one instead of
+/// starting its own: two passes would fetch the same repos at once, and the
+/// older one's snapshot landing last would bring back notices already seen.
 pub async fn poll_once(app: &AppHandle) {
+    let _pass = match POLLING.try_lock() {
+        Ok(guard) => guard,
+        Err(_) => {
+            drop(POLLING.lock().await);
+            return;
+        }
+    };
+    poll_pass(app).await;
+}
+
+async fn poll_pass(app: &AppHandle) {
     let config = app.state::<ConfigStore>();
     let Ok(repos) = config.notification_repos().await else {
         return;
@@ -386,6 +404,22 @@ mod tests {
         back_off("forge.test", 5);
         assert!(backed_off("forge.test"), "at least a minute");
         assert!(!backed_off("other.test"));
+    }
+
+    #[tokio::test]
+    async fn a_pass_asked_for_during_another_waits_for_it() {
+        let held = POLLING.lock().await;
+        // A second caller can't start its own pass while one runs...
+        assert!(POLLING.try_lock().is_err());
+        let waiter = tokio::spawn(async {
+            drop(POLLING.lock().await);
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        // ...and is released when it ends.
+        drop(held);
+        waiter.await.unwrap();
+        assert!(POLLING.try_lock().is_ok());
     }
 
     #[tokio::test]
