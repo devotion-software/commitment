@@ -81,6 +81,7 @@ vi.mock('$lib/commands/secrets', () => ({
 vi.mock('$lib/commands/forge', () => ({
   hasForge: vi.fn(),
   listPullRequests: vi.fn(),
+  listPullRequestPage: vi.fn(),
   getPrDiff: vi.fn(),
   getCiStatus: vi.fn(),
   getPrComments: vi.fn(),
@@ -413,6 +414,46 @@ describe('RepoStore', () => {
     store.view = 'prs';
     await store.loadPullRequests();
     expect(store.error).toBe('offline');
+  });
+
+  it('an older pull-request load finishing last doesn’t overwrite a newer one', async () => {
+    const pr = (n: number) => ({ number: n }) as PullRequest;
+    let finishOld!: (v: PullRequest[]) => void;
+    mockedForge.listPullRequests
+      .mockReturnValueOnce(new Promise((r) => (finishOld = r)))
+      .mockResolvedValueOnce([pr(2)]);
+    const store = new RepoStore('/repo');
+    store.hasForge = true;
+    const old = store.loadPullRequests();
+    await store.loadPullRequests();
+    finishOld([pr(1)]);
+    await old;
+    expect(store.pullRequests.map((p) => p.number)).toEqual([2]);
+    expect(store.prLoading).toBe(false);
+  });
+
+  it('a pull-request sync doesn’t strand a merged search under way, and refetches it next time', async () => {
+    const pr = (n: number) => ({ number: n }) as PullRequest;
+    let finishMerged!: (v: { items: PullRequest[]; next: null }) => void;
+    mockedForge.listPullRequestPage.mockReturnValueOnce(
+      new Promise((r) => (finishMerged = r)) as never,
+    );
+    mockedForge.listPullRequests.mockResolvedValue([]);
+    const store = new RepoStore('/repo');
+    store.hasForge = true;
+    const search = store.loadPrState('merged');
+    await store.loadPullRequests();
+    finishMerged({ items: [pr(7)], next: null });
+    await search;
+    expect(store.prOther.merged?.map((p) => p.number)).toEqual([7]);
+    // Stale after the sync: asked again, it fetches, keeping the list meanwhile.
+    mockedForge.listPullRequestPage.mockResolvedValueOnce({ items: [pr(8)], next: null } as never);
+    const again = store.loadPrState('merged');
+    expect(store.prOther.merged?.map((p) => p.number)).toEqual([7]);
+    await again;
+    expect(store.prOther.merged?.map((p) => p.number)).toEqual([8]);
+    await store.loadPrState('merged');
+    expect(mockedForge.listPullRequestPage).toHaveBeenCalledTimes(2);
   });
 
   it('refresh records an error message on failure', async () => {

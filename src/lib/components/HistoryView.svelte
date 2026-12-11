@@ -475,11 +475,15 @@
   }
 
   // ── Actions (SPEC §4) ──────────────────────────────────────────────────────
+  /** The details of the selected commit, and only that one: right after
+   *  arrowing on, the panel still shows the previous commit's until the new
+   *  one's arrive, and an action then mustn't act on it. */
+  const chosen = $derived(detail && detail.info.oid === repo.selectedCommit ? detail : null);
   async function checkOut() {
-    if (!detail) return;
-    const short = detail.info.shortOid;
+    if (!chosen) return;
+    const short = chosen.info.shortOid;
     try {
-      await repo.checkoutCommit(detail.info.oid);
+      await repo.checkoutCommit(chosen.info.oid);
       const back = repo.detachedFrom;
       toast.addToast(
         back
@@ -496,19 +500,19 @@
 
   /** The selected commit is the branch's latest and not pushed yet: it can
    *  be undone outright rather than reverted. */
-  const canUndo = $derived(!!detail && repo.undoableCommit?.oid === detail.info.oid);
+  const canUndo = $derived(!!chosen && repo.undoableCommit?.oid === chosen.info.oid);
 
   async function undo() {
-    if (!canUndo || !detail) return;
-    const summary = detail.info.summary;
+    if (!canUndo || !chosen) return;
+    const summary = chosen.info.summary;
     if (await repo.undoLastCommit())
       toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
   }
 
   async function revert() {
-    if (!detail) return;
+    if (!chosen) return;
     try {
-      const made = await repo.revertCommit(detail.info.oid);
+      const made = await repo.revertCommit(chosen.info.oid);
       toast.addToast(
         made
           ? 'Reverted with a new commit that reverses it.'
@@ -522,7 +526,7 @@
   }
 
   function copySha() {
-    if (detail) copyText(detail.info.oid, 'Commit SHA copied');
+    if (chosen) copyText(chosen.info.oid, 'Commit SHA copied');
   }
 
   // Copy to branch…: a small picker of local branches.
@@ -536,10 +540,10 @@
     ),
   );
   async function copyTo(branch: string) {
-    if (!detail) return;
+    if (!chosen) return;
     branchPicker = false;
     try {
-      const made = await repo.copyToBranch(detail.info.oid, branch);
+      const made = await repo.copyToBranch(chosen.info.oid, branch);
       const current = repo.status?.branch === branch;
       toast.addToast(
         made

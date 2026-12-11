@@ -271,6 +271,8 @@ export class RepoStore {
     closed: false,
   });
   #prOtherToken: Record<'merged' | 'closed', number> = { merged: 0, closed: 0 };
+  /** Merged and closed lists to fetch again when next shown (a sync ran). */
+  #prOtherStale: Record<'merged' | 'closed', boolean> = { merged: false, closed: false };
   /** Checks and size per row, fetched in the background after the list. */
   prRowInfo = $state<Record<number, { ci: CiStatus | null; details: PrDetails | null }>>({});
   /** A pull request to select once the Pull requests view has it (set when
@@ -768,22 +770,37 @@ export class RepoStore {
   /** Where the branch stands on its remote (the "On GitHub" card). */
   remoteOverview = $state<import('$lib/types').RemoteOverview | null>(null);
 
+  #tickets = new Map<string, number>();
+  /** A load of `key` starts: the returned check says whether it's still the
+   *  latest one, so an older load that finishes last doesn't overwrite a
+   *  newer one's result. */
+  private ticket(key: string): () => boolean {
+    const n = (this.#tickets.get(key) ?? 0) + 1;
+    this.#tickets.set(key, n);
+    return () => this.#tickets.get(key) === n;
+  }
+
   /** Load the remote overview (best-effort: a failure shows none). */
   async loadRemoteOverview(): Promise<void> {
+    const latest = this.ticket('remoteOverview');
     try {
-      this.remoteOverview = await git.remoteOverview(this.path);
+      const overview = await git.remoteOverview(this.path);
+      if (latest()) this.remoteOverview = overview;
     } catch {
-      this.remoteOverview = null;
+      if (latest()) this.remoteOverview = null;
     }
   }
 
   /** Load the git-config identity (best-effort: a failure shows none). */
   async loadIdentity(): Promise<void> {
+    const latest = this.ticket('identity');
     try {
-      this.identity = await git.gitIdentity(this.path);
+      const identity = await git.gitIdentity(this.path);
+      if (!latest()) return;
+      this.identity = identity;
       this.identityChecked = true;
     } catch {
-      this.identity = null;
+      if (latest()) this.identity = null;
     }
   }
 
@@ -797,10 +814,12 @@ export class RepoStore {
 
   /** Load the unpushed commits (best-effort: a failure shows none). */
   async loadUnpushed(): Promise<void> {
+    const latest = this.ticket('unpushed');
     try {
-      this.unpushed = await git.unpushedCommits(this.path, 100);
+      const unpushed = await git.unpushedCommits(this.path, 100);
+      if (latest()) this.unpushed = unpushed;
     } catch {
-      this.unpushed = [];
+      if (latest()) this.unpushed = [];
     }
   }
 
@@ -840,6 +859,7 @@ export class RepoStore {
   /** Load worktrees, submodules, LFS, signing and bisect state (best-effort —
    *  a failure in any one does not fail the whole refresh). */
   async loadAdvanced(): Promise<void> {
+    const latest = this.ticket('advanced');
     const results = await Promise.allSettled([
       adv.listWorktrees(this.path),
       adv.listSubmodules(this.path),
@@ -849,6 +869,7 @@ export class RepoStore {
       adv.operationState(this.path),
       forge.hasForge(this.path),
     ]);
+    if (!latest()) return;
     if (results[0].status === 'fulfilled') this.worktrees = results[0].value;
     if (results[1].status === 'fulfilled') this.submodules = results[1].value;
     if (results[2].status === 'fulfilled') this.lfsPatterns = results[2].value?.patterns ?? [];
@@ -1704,19 +1725,20 @@ export class RepoStore {
 
   async loadPullRequests(): Promise<void> {
     if (!this.hasForge) return;
+    const latest = this.ticket('pullRequests');
     this.prLoading = true;
     try {
-      this.pullRequests = await forge.listPullRequests(this.path);
+      const prs = await forge.listPullRequests(this.path);
+      if (!latest()) return;
+      this.pullRequests = prs;
       this.prNeedsAccount = false;
       // Rows keep their last checks and size while fresh ones load.
       this.prSyncedAt = Math.floor(Date.now() / 1000);
-      this.prOther = { merged: null, closed: null };
-      this.prOtherNext = { merged: null, closed: null };
-      this.#prOtherToken = {
-        merged: this.#prOtherToken.merged + 1,
-        closed: this.#prOtherToken.closed + 1,
-      };
+      // Merged and closed ones are fetched again when next shown; a search
+      // of them under way still lands (and isn't left loading for ever).
+      this.#prOtherStale = { merged: true, closed: true };
     } catch (e) {
+      if (!latest()) return;
       const code = (e as AppError | null)?.code;
       if (code === 'NO_ACCOUNT' || code === 'NO_TOKEN') {
         // Not an error: nothing's linked yet. (This also runs in the
@@ -1728,8 +1750,10 @@ export class RepoStore {
         this.fail(e, () => this.loadPullRequests());
       }
     } finally {
-      this.prLoading = false;
-      this.prLoaded = true;
+      if (latest()) {
+        this.prLoading = false;
+        this.prLoaded = true;
+      }
     }
   }
 
@@ -1751,11 +1775,16 @@ export class RepoStore {
    *  new search loads. */
   async loadPrState(state: 'merged' | 'closed', query = ''): Promise<void> {
     query = query.trim();
-    if (this.prOther[state] && this.prOtherQuery[state] === query) return;
+    const sameQuery = this.prOther[state] !== null && this.prOtherQuery[state] === query;
+    if (sameQuery && !this.#prOtherStale[state]) return;
     const token = ++this.#prOtherToken[state];
+    this.#prOtherStale = { ...this.#prOtherStale, [state]: false };
     this.prOtherQuery = { ...this.prOtherQuery, [state]: query };
-    this.prOther = { ...this.prOther, [state]: null };
-    this.prOtherNext = { ...this.prOtherNext, [state]: null };
+    // A new search shows as loading; a resync keeps the list meanwhile.
+    if (!sameQuery) {
+      this.prOther = { ...this.prOther, [state]: null };
+      this.prOtherNext = { ...this.prOtherNext, [state]: null };
+    }
     try {
       const page = await forge.listPullRequestPage(this.path, state, query);
       if (token !== this.#prOtherToken[state]) return;
