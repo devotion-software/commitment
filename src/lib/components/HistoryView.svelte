@@ -22,6 +22,7 @@
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import NewBranchHereDialog from '$lib/components/NewBranchHereDialog.svelte';
+  import ResetDialog from '$lib/components/ResetDialog.svelte';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
@@ -666,6 +667,7 @@
 
   // ── Context menu (kept: rebase, copy summary) ──────────────────────────────
   let branchAt = $state<{ oid: string; summary: string } | null>(null);
+  let resetAt = $state<{ oid: string; summary: string } | null>(null);
   let commitMenu = $state<{ x: number; y: number; commit: GraphCommit } | null>(null);
 </script>
 
@@ -1153,6 +1155,13 @@
       }}>New branch here…</CtxItem
     >
     <CtxItem
+      disabled={repo.busy || repo.inConflict}
+      onclick={() => {
+        resetAt = { oid: m.commit.oid, summary: m.commit.summary };
+        commitMenu = null;
+      }}>Reset branch to here…</CtxItem
+    >
+    <CtxItem
       disabled={repo.busy}
       onclick={() => {
         rebaseBase = m.commit.oid;
@@ -1164,6 +1173,7 @@
 
 <RebaseDialog {repo} bind:base={rebaseBase} />
 <NewBranchHereDialog {repo} bind:commit={branchAt} />
+<ResetDialog {repo} bind:commit={resetAt} />
 
 <style>
   .history {

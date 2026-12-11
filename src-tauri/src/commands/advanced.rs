@@ -173,6 +173,30 @@ pub fn undo_last_commit(
     Ok(registry.with_repo(&path, |repo| commit_actions::undo_last_commit(repo, &oid))?)
 }
 
+/// What resetting the branch to a commit would do (History › Reset branch
+/// to here…).
+#[tauri::command(async)]
+pub fn reset_preview(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+) -> AppResult<commit_actions::ResetPreview> {
+    Ok(registry.with_repo(&path, |repo| commit_actions::reset_preview(repo, &oid))?)
+}
+
+/// Reset the branch to a commit: `soft`, `mixed` or `hard`.
+#[tauri::command(async)]
+pub fn reset_to_commit(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    mode: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| {
+        commit_actions::reset_to_commit(repo, &oid, &mode)
+    })?)
+}
+
 /// Copy a commit onto a branch (History › Copy to branch…).
 #[tauri::command(async)]
 pub fn cherry_pick_onto(

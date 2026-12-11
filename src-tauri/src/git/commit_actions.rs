@@ -193,6 +193,92 @@ pub fn cherry_pick_onto(
     Ok(Some(new_oid.to_string()))
 }
 
+/// What resetting the current branch to a commit would do, for the dialog
+/// to spell out before anything moves.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPreview {
+    /// The branch that would move (None when not on one).
+    pub branch: Option<String>,
+    /// Commits the branch would no longer include.
+    pub leaving: usize,
+    /// Of those, how many are pushed (resetting past them rewrites history
+    /// others may have).
+    pub leaving_pushed: usize,
+    /// Commits it would gain (a target that isn't behind it).
+    pub gaining: usize,
+    /// Tracked files with uncommitted changes (a hard reset loses them).
+    pub uncommitted: Vec<String>,
+}
+
+/// See [`ResetPreview`].
+pub fn reset_preview(repo: &Repository, oid_str: &str) -> Result<ResetPreview, CommitmentError> {
+    let target = repo.find_commit(Oid::from_str(oid_str)?)?.id();
+    let head_ref = repo.head()?;
+    let branch = head_ref
+        .is_branch()
+        .then(|| head_ref.shorthand().map(str::to_string))
+        .flatten();
+    let head = head_ref.peel_to_commit()?.id();
+    let walk = |from: Oid, hide: Oid| -> Result<Vec<Oid>, CommitmentError> {
+        let mut w = repo.revwalk()?;
+        w.push(from)?;
+        w.hide(hide)?;
+        Ok(w.collect::<Result<Vec<_>, _>>()?)
+    };
+    let leaving = walk(head, target)?;
+    let mut leaving_pushed = 0;
+    for oid in &leaving {
+        if is_pushed(repo, *oid)? {
+            leaving_pushed += 1;
+        }
+    }
+    let gaining = walk(target, head)?.len();
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(false).include_ignored(false);
+    let uncommitted = repo
+        .statuses(Some(&mut opts))?
+        .iter()
+        .filter_map(|e| e.path().map(str::to_string))
+        .collect();
+    Ok(ResetPreview {
+        branch,
+        leaving: leaving.len(),
+        leaving_pushed,
+        gaining,
+        uncommitted,
+    })
+}
+
+/// Move the current branch to commit `oid` (`git reset`): `soft` keeps
+/// everything since as staged changes, `mixed` as unstaged ones, `hard`
+/// throws it away (and any uncommitted changes to tracked files; untracked
+/// files stay).
+pub fn reset_to_commit(
+    repo: &Repository,
+    oid_str: &str,
+    mode: &str,
+) -> Result<(), CommitmentError> {
+    let kind = match mode {
+        "soft" => ResetType::Soft,
+        "mixed" => ResetType::Mixed,
+        "hard" => ResetType::Hard,
+        _ => {
+            return Err(CommitmentError::Refused(format!(
+                "Unknown reset mode “{mode}”."
+            )))
+        }
+    };
+    if super::rebase::operation_in_progress(repo) {
+        return Err(CommitmentError::Refused(
+            "Finish or abort the operation under way before resetting.".into(),
+        ));
+    }
+    let commit = repo.find_commit(Oid::from_str(oid_str)?)?;
+    repo.reset(commit.as_object(), kind, None)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,5 +604,50 @@ mod checkout_tests {
         assert!(checkout_commit(&repo, "0123456789abcdef0123456789abcdef01234567").is_err());
         assert!(checkout_commit(&repo, "not-a-sha").is_err());
         assert_eq!(repo.head().unwrap().target().unwrap().to_string(), head);
+    }
+
+    #[test]
+    fn reset_preview_and_the_three_modes() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        let first = commit_file(&repo, "a.txt", "one\n", "first");
+        commit_file(&repo, "a.txt", "two\n", "second");
+        commit_file(&repo, "b.txt", "b\n", "third");
+        std::fs::write(repo.workdir().unwrap().join("a.txt"), "edited\n").unwrap();
+
+        let p = reset_preview(&repo, &first).unwrap();
+        assert_eq!(p.leaving, 2);
+        assert_eq!(p.leaving_pushed, 0);
+        assert_eq!(p.gaining, 0);
+        assert_eq!(p.uncommitted, vec!["a.txt".to_string()]);
+        assert!(p.branch.is_some());
+
+        // Soft: the branch moves, the changes since stay staged.
+        let tip = repo.head().unwrap().target().unwrap();
+        reset_to_commit(&repo, &first, "soft").unwrap();
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), first);
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("edited\n"));
+        let staged = repo.statuses(None).unwrap();
+        assert!(staged
+            .iter()
+            .any(|s| s.path() == Some("b.txt") && s.status().contains(git2::Status::INDEX_NEW)));
+
+        // Mixed: unstaged instead.
+        repo.reset(
+            repo.find_commit(tip).unwrap().as_object(),
+            ResetType::Soft,
+            None,
+        )
+        .unwrap();
+        reset_to_commit(&repo, &first, "mixed").unwrap();
+        let st = repo.statuses(None).unwrap();
+        assert!(st
+            .iter()
+            .any(|s| s.path() == Some("b.txt") && s.status().contains(git2::Status::WT_NEW)));
+
+        // Hard: gone, and the edit too.
+        reset_to_commit(&repo, &first, "hard").unwrap();
+        assert_eq!(read(&repo, "a.txt").as_deref(), Some("one\n"));
+        assert!(reset_to_commit(&repo, &first, "sideways").is_err());
     }
 }

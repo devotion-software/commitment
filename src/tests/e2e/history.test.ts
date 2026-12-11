@@ -28,6 +28,13 @@ vi.mock('$lib/commands/advanced', () => ({
     possiblyFirstBad: [],
   }),
   operationState: vi.fn().mockResolvedValue({ kind: 'clean', conflicted: [] }),
+  resetPreview: vi.fn().mockResolvedValue({
+    branch: 'feature',
+    leaving: 1,
+    leavingPushed: 1,
+    gaining: 0,
+    uncommitted: ['src/a.ts'],
+  }),
 }));
 
 import HistoryView from '$lib/components/HistoryView.svelte';
@@ -156,6 +163,26 @@ describe('HistoryView', () => {
     expect(create).toHaveBeenCalledWith('fix/old-bug', false, 'bbbbbbb2');
     await tick();
     expect(screen.queryByRole('dialog', { name: 'New branch here' })).toBeNull();
+  });
+
+  it('Reset branch to here explains each mode; discarding is a danger button listing what’s lost', async () => {
+    const repo = setup();
+    const reset = vi.spyOn(repo, 'resetTo').mockResolvedValue();
+    const row = document.querySelectorAll<HTMLElement>('.commit-row')[1];
+    await fireEvent.contextMenu(row);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Reset branch to here/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reset branch to here' });
+    expect(await within(dialog).findByText(/1 commit after it will no longer/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/already\s+pushed/);
+    // Mixed by default: a plain Reset, nothing listed as lost.
+    expect(within(dialog).getByRole('radio', { name: /unstaged/ })).toBeChecked();
+    expect(within(dialog).queryByText('src/a.ts')).toBeNull();
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /Discard everything/ }));
+    expect(within(dialog).getByText('src/a.ts')).toBeInTheDocument();
+    const go = within(dialog).getByRole('button', { name: 'Discard and reset' });
+    expect(go).toHaveClass('danger');
+    await fireEvent.click(go);
+    expect(reset).toHaveBeenCalledWith('bbbbbbb2', 'hard');
   });
 
   it('g opens Go to branch; picking one selects its latest commit', async () => {

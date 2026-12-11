@@ -1539,6 +1539,12 @@ export class RepoStore {
    *  hadn't been made: its changes come back staged, and its message back in
    *  the commit box (unless a message is being written there). False when
    *  there was nothing to undo or it was refused (the reason in `error`). */
+  /** Move the branch to commit `oid` (History › Reset branch to here…). */
+  resetTo(oid: string, mode: adv.ResetMode): Promise<void> {
+    this.resetSections();
+    return this.mutate(() => adv.resetToCommit(this.path, oid, mode));
+  }
+
   async undoLastCommit(): Promise<boolean> {
     const c = this.undoableCommit;
     if (!c) {

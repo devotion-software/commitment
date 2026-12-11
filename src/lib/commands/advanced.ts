@@ -87,6 +87,26 @@ export function undoLastCommit(path: string, oid: string): Promise<string> {
   return invoke<string>('undo_last_commit', { path, oid });
 }
 
+/** What resetting the branch to a commit would do. */
+export interface ResetPreview {
+  branch: string | null;
+  leaving: number;
+  leavingPushed: number;
+  gaining: number;
+  uncommitted: string[];
+}
+
+export type ResetMode = 'soft' | 'mixed' | 'hard';
+
+export function resetPreview(path: string, oid: string): Promise<ResetPreview> {
+  return invoke<ResetPreview>('reset_preview', { path, oid });
+}
+
+/** Move the branch to a commit (git reset --soft / --mixed / --hard). */
+export function resetToCommit(path: string, oid: string, mode: ResetMode): Promise<void> {
+  return invoke<void>('reset_to_commit', { path, oid, mode });
+}
+
 /** Revert a commit: a new commit that reverses it; null on conflicts. */
 export function revertCommit(path: string, oid: string): Promise<string | null> {
   return invoke<string | null>('revert_commit', { path, oid });
