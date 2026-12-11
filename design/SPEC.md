@@ -61,26 +61,28 @@ History, Branches, Stashes, Pull requests.
 **Sidebar** (212px, `--color-bg-chrome`, 1px right border):
 - Views, each with an icon, a count and a keycap: **Changes** (file count) C, **History**
   H, **Branches** (local count) B, **Stashes** (count) S, **Pull requests**
-  (count needing your attention: yours + review requested) P. Repos is R.
+  (count needing your attention: yours + review requested) P, **Checks**
+  (CI runs, §7a) K. Repos is R.
   These single letters only fire when you're not typing and the focused list
   doesn't use the key itself.
 - Current view: `--color-bg-active` background, semibold.
 - ↑/↓ open each view as the cursor reaches it (the keyboard stays in the
   sidebar); ⏎ or a click opens it and moves into its list. Settings opens
   only on ⏎ or a click.
-- Bottom: **Settings** ⌘, and **All shortcuts ?** (existing `KeyboardHelp`).
-- Three states, cycled by ⌘B (`toggle-sidebar`) or the sidebar icon button at
-  the left of the title bar: **full** → **compact** (a 56px rail of icons; each
-  item's name, count and key in its tooltip, counts as small badges) →
-  **hidden**. Remembered between launches.
+- Bottom: **Settings** ⌘,. All shortcuts (`KeyboardHelp`) is **?** from
+  anywhere, the palette, or Settings › Keyboard — not a sidebar entry (it was
+  one; dropped as clutter).
+- Two states, toggled by ⌘B (`toggle-sidebar`) or the button at its foot:
+  **full** ↔ **compact** (a 56px rail of icons; each item's name, count and key
+  in its tooltip, counts as small badges). **Hidden** is a setting (Settings ›
+  General › Hide Sidebar), not a third ⌘B state: with it on, views are reached
+  by their keys and the palette. Remembered between launches.
 
-Map to code: `Sidebar.svelte` (views), `header/` (title bar), `RepoView.svelte`
-(view switching), `KeyboardHelp`, `CommandPalette`.
+Map to code: `ViewsSidebar.svelte` (views), `header/` (title bar),
+`RepoView.svelte` (view switching), `KeyboardHelp`, `CommandPalette`.
 
-**Open question — tabs & projects rail.** The mockups show one repo per window
-with Repositories as a full page; they don't show the existing `TabBar` or
-`ProjectsRail`. Do not delete those; ask the owner whether the redesign keeps
-tabs (likely: keep tabs above the title-bar row, hide the rail by default).
+**Decided — one repository per window.** No tabs and no projects rail: the
+Repositories page (§8) switches repository (`stores/activeRepo.svelte.ts`).
 
 ---
 
@@ -134,8 +136,8 @@ Map to code: `ChangesView.svelte`, `StatusRow.svelte`, `DiffViewer.svelte`,
 - ⇧↑ / ⇧↓ select a range of files in one list; Space (or the header
   button, which becomes "Stage N" / "Unstage N") acts on all of them. A
   plain arrow, a click or Esc ends the range.
-- Header buttons — Changed: **Stage (Space)**, **Stage all**, **Stash all for
-  later (⌘S)**. Staged: **Unstage (Space)**, **Unstage all**. Every button shows
+- Header buttons — Changed: **Stage (Space)**, **Stage all**, **Stash for
+  later (⌘⌥S)** — ⌘S stays free for "save" conventions (§13). Staged: **Unstage (Space)**, **Unstage all**. Every button shows
   its keycap.
 
 ### 3.4 Diff panel (⌘I / ⇧⏎) — line & hunk staging
@@ -331,6 +333,25 @@ Keep the contextual right-hand PR panel if the owner wants both.
     settings; dropdown for merge/squash/rebase), otherwise disabled "Merge
     (blocked)" with the verdict as tooltip · **Check out** (⏎) · **Open on
     GitHub**.
+
+---
+
+## 7a. Checks screen (K) — no mockup
+
+Added after the mockups: CI for the repository, on GitHub (Actions runs) or
+GitLab (pipelines). Map to code: `ChecksView.svelte`, `commands/forge.ts`
+(`listCiRuns`, `listCiJobs`, `getCiJobLog`, `rerunCiRun`).
+
+- Toolbar chips: **This branch (name)** · **All branches**. Refreshes while any
+  run is going.
+- Row: status icon · run title · branch (mono) · who started it and why
+  (push, pull request…) · started (relative, exact time in the tooltip) ·
+  duration.
+- **Details panel** (⌘I): the run's jobs and their steps; **Re-run failed** /
+  **Re-run all**; **Open on GitHub / GitLab**. A job's log opens in the panel,
+  scrolled to its first error.
+- With no GitHub or GitLab remote: say why, with **Add remote…** (and **Edit
+  remotes…** when there are remotes elsewhere), as Pull requests does.
 
 ---
 

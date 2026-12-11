@@ -1187,7 +1187,7 @@
               chord={kb.chordFor('stash')}
               disabled={!allFiles.length || repo.busy || repo.inConflict}
               title="Put all uncommitted changes aside for later"
-              onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
+              onclick={() => repo.stashSave(null, true)}>Stash for later</ActionButton
             >
           {/snippet}
           {#if allFiles.length}
@@ -1250,7 +1250,7 @@
               chord={kb.chordFor('stash')}
               disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
               title="Put all uncommitted changes aside for later"
-              onclick={() => repo.stashSave(null, true)}>Stash</ActionButton
+              onclick={() => repo.stashSave(null, true)}>Stash for later</ActionButton
             >
           {/snippet}
           {#if changed.length}
