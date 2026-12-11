@@ -138,6 +138,26 @@ describe('HistoryView', () => {
     __resetPreferencesStore();
   });
 
+  it('a commit’s menu makes a new branch there, switched to or not', async () => {
+    const repo = setup();
+    const create = vi.spyOn(repo, 'createBranch').mockResolvedValue();
+    const row = document.querySelectorAll<HTMLElement>('.commit-row')[1];
+    await fireEvent.contextMenu(row);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /New branch here/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'New branch here' });
+    expect(within(dialog).getByText('bbbbbbb')).toBeInTheDocument();
+    const create_ = within(dialog).getByRole('button', { name: 'Create branch' });
+    expect(create_).toBeDisabled();
+    await fireEvent.input(within(dialog).getByLabelText('New branch name'), {
+      target: { value: 'fix/old-bug' },
+    });
+    await fireEvent.click(within(dialog).getByRole('checkbox', { name: /Switch to it/ }));
+    await fireEvent.click(create_);
+    expect(create).toHaveBeenCalledWith('fix/old-bug', false, 'bbbbbbb2');
+    await tick();
+    expect(screen.queryByRole('dialog', { name: 'New branch here' })).toBeNull();
+  });
+
   it('g opens Go to branch; picking one selects its latest commit', async () => {
     const repo = setup();
     repo.branches = [

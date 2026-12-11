@@ -1132,10 +1132,11 @@ export class RepoStore {
     this.detachedFrom = null;
   }
 
-  async createBranch(name: string, checkout = true): Promise<void> {
+  /** A new branch at `startPoint` (a commit), or where you are. */
+  async createBranch(name: string, checkout = true, startPoint?: string): Promise<void> {
     if (checkout) this.resetSections();
     await this.mutate(async () => {
-      await git.createBranch(this.path, name);
+      await git.createBranch(this.path, name, startPoint);
       if (checkout) await git.checkoutBranch(this.path, name);
     });
   }

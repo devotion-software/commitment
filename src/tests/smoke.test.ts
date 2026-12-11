@@ -164,8 +164,14 @@ describe('Smoke: open → stage → commit → branch → checkout', () => {
 
     // 5. Create + checkout a branch.
     await repo.createBranch('feature');
-    expect(mocked.createBranch).toHaveBeenCalledWith('/repo', 'feature');
+    expect(mocked.createBranch).toHaveBeenCalledWith('/repo', 'feature', undefined);
     expect(mocked.checkoutBranch).toHaveBeenCalledWith('/repo', 'feature');
+
+    // 6. A branch at an older commit, not switched to.
+    mocked.checkoutBranch.mockClear();
+    await repo.createBranch('older', false, 'abc1234');
+    expect(mocked.createBranch).toHaveBeenLastCalledWith('/repo', 'older', 'abc1234');
+    expect(mocked.checkoutBranch).not.toHaveBeenCalled();
     expect(repo.error).toBeNull();
   });
 
