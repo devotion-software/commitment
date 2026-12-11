@@ -180,7 +180,7 @@ class Component extends DCLogic {
     const cur = { msg: c[2], who: c[3], when: c[4], sha: c[5],
       pill: unpushed ? 'Committed · not on GitHub yet' : 'On GitHub',
       pillStyle: 'align-self:flex-start;font-size:calc(11px*var(--fs));font-weight:600;padding:calc(2px*var(--sp)) calc(8px*var(--sp));border-radius:calc(10px*var(--r));' + (unpushed ? 'background:var(--accent-bg-2);color:var(--accent-text);' : 'background:var(--ok-bg);color:var(--ok-text);') };
-    const actions = [['Check out','Look at the code as it was — your branch is not changed','⌘O'],['Undo commit','Adds a new commit that reverses this one (safe)','⌘⇧R'],['Copy to branch…','Cherry-pick this commit onto another branch','⌘⇧C'],['Copy SHA', c[5], '⌘C']].map(a => ({ label: a[0], hint: a[1], key: a[2] }));
+    const actions = [['Check out','Look at the code as it was — your branch is not changed','⌘O'],['Revert','Adds a new commit that reverses this one (safe)','⌘⇧R'],['Copy to branch…','Cherry-pick this commit onto another branch','⌘⇧C'],['Copy SHA', c[5], '⌘C']].map(a => ({ label: a[0], hint: a[1], key: a[2] }));
     const D = (n, m, t) => ({ n, m, t, style: 'display:flex;gap:calc(6px*var(--sp));padding:0 calc(12px*var(--sp));' + (m === '+' ? 'background:var(--add-bg);color:var(--add-text);' : m === '−' ? 'background:var(--del-bg);color:var(--del-text);' : 'color:var(--text-2);') });
     const FILES = {
       a41c9e2: [

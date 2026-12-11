@@ -232,8 +232,9 @@ Map to code: `HistoryView.svelte`, `CommitGraph.svelte`.
     file opens automatically** when a commit is selected.
   - Actions as a **2×2 grid** of buttons with keycaps; the plain explanation is
     the tooltip: **Check out** (⌘O — "Look at the code as it was — your branch is
-    not changed"), **Undo commit** ("Adds a new commit that reverses this one
-    (safe)" — i.e. revert), **Copy to branch…** (cherry-pick), **Copy SHA** (⌘C).
+    not changed"), **Revert** ("Adds a new commit that reverses this one
+    (safe)"). **Undo last commit** (⌘⌥Z) is a different thing: it takes back
+    an unpushed commit, its changes returning as uncommitted ones, **Copy to branch…** (cherry-pick), **Copy SHA** (⌘C).
 
 ---
 
@@ -474,7 +475,8 @@ Keep `core-tokens.css` identical to Rowmance: add NEW tokens to
 | remote-tracking ref | on GitHub |
 | upstream gone | Deleted on GitHub |
 | no upstream | Only on this Mac / Branch not on GitHub yet |
-| revert | Undo commit (adds a new commit that reverses it) |
+| revert | Revert (adds a new commit that reverses it) |
+| reset --soft HEAD~1 | Undo last commit (its changes come back; only if not pushed) |
 | cherry-pick | Copy to branch… |
 | checkout <sha> | Check out (look at the code as it was) |
 | stash push | Stash for later |

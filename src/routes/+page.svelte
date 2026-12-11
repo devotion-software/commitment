@@ -949,7 +949,7 @@
    *  move the caret) or have text selected (⌘C copies it). */
   // ⌘C copies as usual when there's text to copy; ⌘⏎ in the commit box is
   // the box's own.
-  // ⌘Z undoes typing in a text field, not the last commit.
+  // ⌘⌥Z in a text field is the field's own (redo, in some), not the last commit.
   const TEXT_SAFE = new Set([
     'commit',
     'commit-all',

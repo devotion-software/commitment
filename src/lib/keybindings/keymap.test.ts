@@ -152,7 +152,8 @@ describe('default keymap', () => {
     expect(COMMANDS.find((c) => c.id === 'new-pull-request')?.defaultChord).toBe('n');
   });
 
-  it('undoes the last commit with ⌘Z', () => {
-    expect(COMMANDS.find((c) => c.id === 'undo-last-commit')?.defaultChord).toBe('Mod+z');
+  it('undoes the last commit with ⌘⌥Z, leaving ⌘Z alone', () => {
+    expect(COMMANDS.find((c) => c.id === 'undo-last-commit')?.defaultChord).toBe('Mod+Alt+z');
+    expect(COMMANDS.some((c) => c.defaultChord === 'Mod+z')).toBe(false);
   });
 });

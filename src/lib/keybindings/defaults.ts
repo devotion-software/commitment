@@ -137,7 +137,9 @@ export const COMMANDS: CommandDef[] = [
     id: 'undo-last-commit',
     label: 'Undo Last Commit (if not pushed: its changes come back)',
     category: 'History',
-    defaultChord: 'Mod+z',
+    // Not ⌘Z: that's expected to undo the last action (staging, discarding),
+    // not to reset a commit.
+    defaultChord: 'Mod+Alt+z',
   },
   {
     id: 'copy-to-branch',
