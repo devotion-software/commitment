@@ -127,6 +127,14 @@
   const stagedByPath = $derived(new Map(staged.map((e) => [e.path, e])));
   /** Every file with uncommitted changes, once each (a partly staged one is
    *  in both lists). */
+  /** Whether the last commit has a file at `path` (Blame shows it as
+   *  committed): not a new file, or a rename's new name. A deleted one is
+   *  still there. */
+  function inLastCommit(path: string): boolean {
+    const s = stagedByPath.get(path);
+    if (s) return s.status !== 'new' && s.status !== 'renamed';
+    return changedByPath.get(path)?.status !== 'new';
+  }
   const everything = $derived([...staged, ...changed.filter((e) => !stagedByPath.has(e.path))]);
 
   const entries = (side: Side) => (side === 'changed' ? changed : staged);
@@ -1784,7 +1792,7 @@
           fileMenu = null;
         }}>File history</CtxItem
       >
-      {#if (changedByPath.get(m.path) ?? stagedByPath.get(m.path))?.status !== 'deleted' || m.inUnstaged}
+      {#if inLastCommit(m.path)}
         <CtxItem
           onclick={() => {
             repo.showBlame(m.path);

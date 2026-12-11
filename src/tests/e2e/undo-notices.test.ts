@@ -16,6 +16,7 @@ vi.mock('$lib/commands/git', async (orig) => ({
   getCommit: vi.fn(async (_p: string, rev: string) => ({ oid: `tip-of-${rev}` })),
   deleteBranch: vi.fn(async () => {}),
   createBranch: vi.fn(async () => {}),
+  restoreRef: vi.fn(async () => {}),
 }));
 vi.mock('$lib/commands/advanced', async (orig) => ({
   ...(await orig<typeof import('$lib/commands/advanced')>()),
@@ -71,7 +72,8 @@ describe('Undo notices', () => {
     expect(await store().undoPoint()).toBe('tip-of-HEAD');
     expect(await store(true).undoPoint()).toBeNull();
     await store().undoTo('tip-of-HEAD');
-    expect(adv.resetToCommit).toHaveBeenCalledWith('/repo', 'tip-of-HEAD', 'hard');
+    // Through the guarded restore, which refuses to overwrite untracked files.
+    expect(git.restoreRef).toHaveBeenCalledWith('/repo', 'HEAD', 'tip-of-HEAD', false);
   });
 
   it('Undo commit’s notice makes the commit again', async () => {

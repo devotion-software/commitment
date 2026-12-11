@@ -1341,9 +1341,10 @@ export class RepoStore {
     return this.mutate(() => git.restoreRef(this.path, name, oid, keepChanges));
   }
 
-  /** Put the branch back at `oid` (Undo after a merge or rebase). */
+  /** Put the branch back at `oid` (Undo after a merge or rebase). Refused
+   *  when it would overwrite uncommitted or untracked files. */
   undoTo(oid: string): Promise<void> {
-    return this.resetTo(oid, 'hard');
+    return this.restoreRef('HEAD', oid, false);
   }
 
   /** Make the commit Undo commit took back again: its changes are still
@@ -2328,8 +2329,8 @@ export class RepoStore {
   async #prAction(
     fn: (number: number) => Promise<void>,
     patch: Partial<PullRequest> = {},
+    pr: PullRequest | null = this.selectedPr,
   ): Promise<void> {
-    const pr = this.selectedPr;
     if (!pr) return;
     this.error = null;
     try {
@@ -2343,11 +2344,13 @@ export class RepoStore {
       if (this.selectedPr?.number === pr.number) this.selectedPr = next;
       this.pullRequests = this.pullRequests.map((p) => (p.number === pr.number ? next : p));
     }
-    await this.refreshPrDetails(pr.number);
-    try {
-      this.prReviews = await forge.getPrReviews(this.path, pr.number);
-    } catch {
-      // Keep what's shown.
+    if (this.selectedPr?.number === pr.number) {
+      await this.refreshPrDetails(pr.number);
+      try {
+        this.prReviews = await forge.getPrReviews(this.path, pr.number);
+      } catch {
+        // Keep what's shown.
+      }
     }
     void this.loadPullRequests().catch(() => {});
   }
@@ -2357,11 +2360,13 @@ export class RepoStore {
     return this.#prAction((n) => forge.submitPrReview(this.path, n, verdict, body));
   }
 
-  /** Close the selected pull request without merging, or reopen it. */
-  setPrOpen(open: boolean): Promise<void> {
-    return this.#prAction((n) => forge.setPrOpen(this.path, n, open), {
-      state: open ? 'open' : 'closed',
-    });
+  /** Close a pull request (the selected one) without merging, or reopen it. */
+  setPrOpen(open: boolean, pr: PullRequest | null = this.selectedPr): Promise<void> {
+    return this.#prAction(
+      (n) => forge.setPrOpen(this.path, n, open),
+      { state: open ? 'open' : 'closed' },
+      pr,
+    );
   }
 
   /** Take the selected pull request out of draft. */

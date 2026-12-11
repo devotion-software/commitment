@@ -98,6 +98,7 @@ import PullRequestsView from '$lib/components/PullRequestsView.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { __resetPanelsStore } from '$lib/stores/panels.svelte';
 import * as forgeCmd from '$lib/commands/forge';
+import { useToast } from '$lib/stores/toast.svelte';
 
 function pr(over: Partial<PullRequest> & { number: number }): PullRequest {
   return {
@@ -473,7 +474,13 @@ describe('PullRequestsView', () => {
         '',
       ),
     );
-    await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    // Focus stays where it was (keyboard users carry on from there).
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    approve.focus();
+    await fireEvent.click(approve);
+    await waitFor(() => expect(forgeCmd.submitPrReview).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: 'Approve' })).toHaveFocus();
     await waitFor(() =>
       expect(forgeCmd.submitPrReview).toHaveBeenLastCalledWith('/repo', 482, 'approve', ''),
     );
@@ -489,7 +496,15 @@ describe('PullRequestsView', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Close without merging…' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(forgeCmd.setPrOpen).toHaveBeenCalledWith('/repo', 482, false));
-    await waitFor(() => expect(repo.selectedPr?.state).toBe('closed'));
+    // It leaves the Open list, so its notice has Reopen.
+    const toast = useToast();
+    const closed = await vi.waitFor(() => {
+      const t = toast.toasts.find((t) => t.message === 'Closed #482 without merging.');
+      if (!t) throw new Error('no notice yet');
+      return t;
+    });
+    closed.action!.onClick();
+    await waitFor(() => expect(forgeCmd.setPrOpen).toHaveBeenLastCalledWith('/repo', 482, true));
 
     // A draft can be made ready.
     const rows = within(screen.getByRole('listbox', { name: 'Pull requests' })).getAllByRole(

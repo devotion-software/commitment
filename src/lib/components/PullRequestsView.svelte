@@ -26,6 +26,7 @@
   import RebaseDialog from './RebaseDialog.svelte';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
+  import { UNDO_MS } from '$lib/util/undoNotice';
   import { openInExternalEditor } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
@@ -706,18 +707,31 @@
   }
 
   let confirmingClose = $state<PullRequest | null>(null);
-  async function setOpen(open: boolean) {
+  async function setOpen(open: boolean, pr: PullRequest | null = repo.selectedPr) {
     confirmingClose = null;
-    const n = repo.selectedPr?.number;
+    if (!pr) return;
     try {
-      await repo.setPrOpen(open);
-      toast.addToast(open ? `Reopened #${n}.` : `Closed #${n} without merging.`, 'success', 3000);
+      await repo.setPrOpen(open, pr);
     } catch {
-      // Shown by the store.
+      return; // Shown by the store.
     }
+    if (open) {
+      toast.addToast(`Reopened #${pr.number}.`, 'success', 3000);
+      return;
+    }
+    // It leaves the Open list, so Reopen is on the notice (and under Closed).
+    toast.addToast(
+      `Closed #${pr.number} without merging.`,
+      'success',
+      UNDO_MS,
+      forge === 'Bitbucket'
+        ? undefined
+        : { label: 'Reopen', onClick: () => void setOpen(true, { ...pr, state: 'closed' }) },
+    );
   }
 
-  async function toggleAutoMerge(on: boolean) {
+  async function toggleAutoMerge(box: HTMLInputElement) {
+    const on = box.checked;
     try {
       await repo.setPrAutoMerge(method, on);
       toast.addToast(
@@ -728,7 +742,8 @@
         3500,
       );
     } catch {
-      // Shown by the store.
+      // Shown by the store; the box shows it's still as it was.
+      box.checked = !on;
     }
   }
 </script>
@@ -1262,7 +1277,7 @@
                   type="checkbox"
                   checked={details.autoMerge}
                   disabled={repo.busy}
-                  onchange={(e) => toggleAutoMerge((e.currentTarget as HTMLInputElement).checked)}
+                  onchange={(e) => toggleAutoMerge(e.currentTarget as HTMLInputElement)}
                 />
                 Merge by itself when ready
               </label>
@@ -1370,7 +1385,7 @@
       : ' You can reopen it later.'}"
     confirmText="Close"
     danger
-    onconfirm={() => setOpen(false)}
+    onconfirm={() => setOpen(false, pr)}
     oncancel={() => (confirmingClose = null)}
   />
 {/if}

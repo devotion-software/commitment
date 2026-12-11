@@ -775,11 +775,16 @@ impl ForgeProvider for BitbucketProvider {
         if self.server {
             return Err(super::unsupported("Marking ready on Bitbucket Server"));
         }
+        // `draft` is a documented pull request field; the update takes a pull
+        // request object, so send its title too rather than rely on a
+        // partial body being accepted.
         let client = http_client()?;
         let url = self.repo_url(&format!("/pullrequests/{number}"));
+        let pr = get_json(self.auth(client.get(&url))).await?;
+        let title = pr.get("title").and_then(Value::as_str).unwrap_or_default();
         get_json(
             self.auth(client.put(url))
-                .json(&serde_json::json!({ "draft": false })),
+                .json(&serde_json::json!({ "title": title, "draft": false })),
         )
         .await
         .map(|_| ())
