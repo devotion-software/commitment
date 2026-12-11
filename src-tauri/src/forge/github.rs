@@ -24,7 +24,7 @@ pub fn api_base(host: &str) -> String {
         "https://api.github.com".to_string()
     } else {
         // GitHub Enterprise Server.
-        format!("https://{host}/api/v3")
+        format!("{}/api/v3", crate::credentials::accounts::web_base(host))
     }
 }
 

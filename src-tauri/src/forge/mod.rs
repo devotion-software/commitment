@@ -686,6 +686,20 @@ pub fn detect_provider(url: &str) -> Provider {
     exact.or_else(partial).unwrap_or(Provider::Generic)
 }
 
+/// [`detect_provider`], falling back to the forge of an account linked for
+/// the remote's host: a self-hosted GitLab on `git.corp.com` has no forge
+/// name in it.
+pub fn detect_provider_with(
+    accounts: &[crate::credentials::accounts::Account],
+    url: &str,
+) -> Provider {
+    match detect_provider(url) {
+        Provider::Generic => crate::credentials::accounts::resolve(accounts, url, None)
+            .map_or(Provider::Generic, |a| a.provider),
+        p => p,
+    }
+}
+
 /// Configuration for building a provider instance.
 pub struct ForgeConfig {
     pub provider: Provider,
@@ -902,6 +916,31 @@ mod tests {
     fn parse_slug_rejects_incomplete() {
         assert!(parse_slug("https://github.com/onlyowner").is_none());
         assert!(parse_slug("not a url").is_none());
+    }
+
+    #[test]
+    fn a_linked_account_names_the_forge_of_a_custom_domain() {
+        use crate::credentials::accounts::{Account, AuthType};
+        let acct = Account {
+            id: "a".into(),
+            provider: Provider::Gitlab,
+            host: "git.corp.com:8443".into(),
+            username: "me".into(),
+            display_name: None,
+            email: None,
+            auth_type: AuthType::Pat,
+            created_at: 1,
+            label: None,
+        };
+        let url = "git@git.corp.com:team/app.git";
+        assert_eq!(detect_provider(url), Provider::Generic);
+        assert_eq!(detect_provider_with(&[acct.clone()], url), Provider::Gitlab);
+        assert_eq!(detect_provider_with(&[], url), Provider::Generic);
+        // A name in the host still wins.
+        assert_eq!(
+            detect_provider_with(&[acct], "https://github.com/a/b"),
+            Provider::Github
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::commands::credentials::AppKeychain;
 use crate::credentials::accounts::{self, parse_host, Provider};
 use crate::db::ConfigStore;
 use crate::error::CommitmentError;
-use crate::forge::{build_provider, detect_provider, parse_slug, ForgeConfig, ForgeProvider};
+use crate::forge::{build_provider, parse_slug, ForgeConfig, ForgeProvider};
 use crate::git::{remote, RepoRegistry};
 
 /// Event emitted to the frontend when background monitoring sees activity, so
@@ -50,7 +50,8 @@ async fn provider_for(
         .with_repo(path, |repo| Ok(remote::remote_url(repo, "origin")))
         .ok()
         .flatten()?;
-    let provider = detect_provider(&url);
+    let list = config.list_accounts().await.ok()?;
+    let provider = crate::forge::detect_provider_with(&list, &url);
     if provider == Provider::Generic {
         return None;
     }
@@ -59,7 +60,6 @@ async fn provider_for(
     if backed_off(&host) {
         return None;
     }
-    let list = config.list_accounts().await.ok()?;
     let account = accounts::resolve(&list, &url, None)?;
     let username = account.username.clone();
     let token = crate::credentials::tokens::access_token(keychain.inner(), account)
@@ -68,7 +68,7 @@ async fn provider_for(
 
     let p = build_provider(ForgeConfig {
         provider,
-        host: host.clone(),
+        host: account.host.clone(),
         owner: slug.owner,
         repo: slug.repo,
         token,

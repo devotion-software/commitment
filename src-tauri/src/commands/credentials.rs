@@ -50,7 +50,7 @@ pub async fn link_account(
     let account = Account {
         id: uuid::Uuid::new_v4().to_string(),
         provider: Provider::from_str(&provider),
-        host,
+        host: crate::credentials::accounts::normalise_account_host(&host),
         username,
         display_name,
         email,

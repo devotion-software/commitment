@@ -29,10 +29,16 @@ pub fn identity_url(provider: Provider, host: &str) -> Result<String, Commitment
                 Ok("https://api.github.com/user".to_string())
             } else {
                 // GitHub Enterprise: https://<host>/api/v3/user
-                Ok(format!("https://{host}/api/v3/user"))
+                Ok(format!(
+                    "{}/api/v3/user",
+                    crate::credentials::accounts::web_base(host)
+                ))
             }
         }
-        Provider::Gitlab => Ok(format!("https://{host}/api/v4/user")),
+        Provider::Gitlab => Ok(format!(
+            "{}/api/v4/user",
+            crate::credentials::accounts::web_base(host)
+        )),
         Provider::Bitbucket | Provider::Generic => Err(CommitmentError::Auth(format!(
             "identity fetch is not supported for {}",
             provider.as_str()
@@ -53,12 +59,18 @@ pub async fn fetch_orgs(
             if host == "github.com" {
                 "https://api.github.com/user/orgs?per_page=100".to_string()
             } else {
-                format!("https://{host}/api/v3/user/orgs?per_page=100")
+                format!(
+                    "{}/api/v3/user/orgs?per_page=100",
+                    crate::credentials::accounts::web_base(host)
+                )
             },
             "login",
         ),
         Provider::Gitlab => (
-            format!("https://{host}/api/v4/groups?min_access_level=10&per_page=100"),
+            format!(
+                "{}/api/v4/groups?min_access_level=10&per_page=100",
+                crate::credentials::accounts::web_base(host)
+            ),
             "full_path",
         ),
         Provider::Bitbucket => (

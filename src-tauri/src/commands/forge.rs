@@ -7,8 +7,8 @@ use crate::credentials::accounts::{self, parse_host};
 use crate::db::ConfigStore;
 use crate::error::{AppError, AppResult};
 use crate::forge::{
-    build_provider, detect_provider, parse_slug, CiJob, CiRun, CiStatus, ForgeConfig,
-    ForgeProvider, MergeMethod, PullRequest, PullRequestPage, ReviewComment,
+    build_provider, detect_provider, detect_provider_with, parse_slug, CiJob, CiRun, CiStatus,
+    ForgeConfig, ForgeProvider, MergeMethod, PullRequest, PullRequestPage, ReviewComment,
 };
 use crate::git::dto::FileDiff;
 use crate::git::{remote, RepoRegistry};
@@ -16,15 +16,21 @@ use crate::git::{remote, RepoRegistry};
 /// True when the repo's origin maps to a known forge — the UI shows/hides the
 /// PR panel based on this.
 #[tauri::command(async)]
-pub fn has_forge(registry: State<RepoRegistry>, path: String) -> AppResult<bool> {
+pub async fn has_forge(
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    path: String,
+) -> AppResult<bool> {
     let url = registry
         .with_repo(&path, |repo| Ok(remote::remote_url(repo, "origin")))
         .ok()
         .flatten();
-    Ok(match url {
-        Some(u) => detect_provider(&u) != crate::credentials::accounts::Provider::Generic,
-        None => false,
-    })
+    let Some(u) = url else { return Ok(false) };
+    if detect_provider(&u) != crate::credentials::accounts::Provider::Generic {
+        return Ok(true);
+    }
+    let list = config.list_accounts().await.unwrap_or_default();
+    Ok(detect_provider_with(&list, &u) != crate::credentials::accounts::Provider::Generic)
 }
 
 /// Build a provider for the repo's origin remote, resolving the token from a
@@ -39,7 +45,8 @@ async fn provider_for(
         .with_repo(path, |repo| Ok(remote::remote_url(repo, "origin")))?
         .ok_or_else(|| AppError::new("NO_REMOTE", "repository has no 'origin' remote"))?;
 
-    let provider = detect_provider(&url);
+    let list = config.list_accounts().await?;
+    let provider = detect_provider_with(&list, &url);
     if provider == crate::credentials::accounts::Provider::Generic {
         return Err(AppError::new(
             "NO_FORGE",
@@ -48,19 +55,18 @@ async fn provider_for(
     }
     let slug =
         parse_slug(&url).ok_or_else(|| AppError::new("BAD_REMOTE", "cannot parse owner/repo"))?;
-    let host = parse_host(&url).unwrap_or_default();
 
     // Find a linked account for this host and read its token.
-    let list = config.list_accounts().await?;
     let account = accounts::resolve(&list, &url, None)
         .ok_or_else(|| AppError::new("NO_ACCOUNT", "no linked account for this forge"))?;
     let token = crate::credentials::tokens::access_token(keychain, account)
         .await?
         .ok_or_else(|| AppError::new("NO_TOKEN", "no token stored for this account"))?;
 
+    // The account's host: it keeps a port or plain http the remote doesn't say.
     build_provider(ForgeConfig {
         provider,
-        host,
+        host: account.host.clone(),
         owner: slug.owner,
         repo: slug.repo,
         token,
@@ -395,7 +401,7 @@ pub async fn my_pull_requests(
         .ok()
         .flatten();
         let Some(url) = url else { continue };
-        let provider = detect_provider(&url);
+        let provider = detect_provider_with(&list, &url);
         if provider == crate::credentials::accounts::Provider::Generic {
             continue;
         }
@@ -434,7 +440,7 @@ pub async fn my_pull_requests(
         };
         let Some(forge) = build_provider(ForgeConfig {
             provider,
-            host,
+            host: account.host.clone(),
             owner: slug.owner,
             repo: slug.repo,
             token,

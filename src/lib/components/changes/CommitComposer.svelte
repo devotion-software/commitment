@@ -242,6 +242,13 @@
   };
   const accountName = (a: Account) => a.displayName || a.username;
   const accountKind = (a: Account) => PROVIDERS[a.provider] ?? a.host;
+  /** An account's host without scheme or port ("http://git.corp:8080" →
+   *  "git.corp"), to compare with the remote's. */
+  const hostName = (h: string) =>
+    h
+      .replace(/^[a-z]+:\/\//i, '')
+      .split(/[/:]/)[0]
+      .toLowerCase();
   /** The account type the user gave it ("Work"), else the forge's name. */
   const accountType = (a: Account) => a.label || accountKind(a);
 
@@ -402,7 +409,7 @@
   /** Is the account on the repo's host and the owner itself or a member of it?
    *  When its organisations couldn't be listed, the host alone decides. */
   function linkedHere(a: Account): boolean {
-    if (!repoHost || a.host.toLowerCase() !== repoHost) return false;
+    if (!repoHost || hostName(a.host) !== repoHost) return false;
     const owner = repoOwner.toLowerCase();
     if (!owner || a.username.toLowerCase() === owner) return true;
     const orgs = accounts.orgs[a.id];
@@ -522,7 +529,7 @@
   {#if mismatch && chosen}
     <div class="warn" role="note" transition:reveal>
       ⚠ This repo's remote is {repoHost}/{repoOwner}.
-      {#if chosen.host.toLowerCase() !== repoHost}
+      {#if hostName(chosen.host) !== repoHost}
         Commits from {chosen.email} won't be linked to an account on {repoHost}.
       {:else}
         Commits from {chosen.email} won't be linked to your {ownerName} profile.

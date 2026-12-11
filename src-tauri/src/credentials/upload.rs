@@ -15,10 +15,16 @@ pub fn upload_url(provider: Provider, host: &str) -> Result<String, CommitmentEr
                 Ok("https://api.github.com/user/keys".to_string())
             } else {
                 // GitHub Enterprise: https://<host>/api/v3/user/keys
-                Ok(format!("https://{host}/api/v3/user/keys"))
+                Ok(format!(
+                    "{}/api/v3/user/keys",
+                    crate::credentials::accounts::web_base(host)
+                ))
             }
         }
-        Provider::Gitlab => Ok(format!("https://{host}/api/v4/user/keys")),
+        Provider::Gitlab => Ok(format!(
+            "{}/api/v4/user/keys",
+            crate::credentials::accounts::web_base(host)
+        )),
         Provider::Bitbucket | Provider::Generic => Err(CommitmentError::Auth(format!(
             "SSH key upload is not supported for {}",
             provider.as_str()

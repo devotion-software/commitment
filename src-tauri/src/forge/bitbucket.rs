@@ -42,7 +42,10 @@ pub fn api_base(host: &str) -> String {
         "https://api.bitbucket.org/2.0".to_string()
     } else {
         // Bitbucket Server / Data Center.
-        format!("https://{host}/rest/api/1.0")
+        format!(
+            "{}/rest/api/1.0",
+            crate::credentials::accounts::web_base(host)
+        )
     }
 }
 
@@ -64,7 +67,7 @@ impl BitbucketProvider {
         Self {
             api_base: api_base(host),
             server,
-            host_base: format!("https://{host}"),
+            host_base: crate::credentials::accounts::web_base(host),
             workspace: if server {
                 server_project(owner)
             } else {

@@ -124,6 +124,50 @@ fn normalise_host(host: &str) -> Option<String> {
     }
 }
 
+/// An account's host as typed when linking it ("https://GitLab.corp.com:8443/"),
+/// kept as `host[:port]`, lower case, with `http://` kept for a forge served
+/// without TLS (https is the default, so it's dropped).
+pub fn normalise_account_host(input: &str) -> String {
+    let s = input.trim();
+    let (scheme, rest) = match s.split_once("://") {
+        Some((sc, rest)) => (sc.to_ascii_lowercase(), rest),
+        None => ("https".to_string(), s),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    let authority = authority.trim_end_matches('.').to_lowercase();
+    if scheme == "http" {
+        format!("http://{authority}")
+    } else {
+        authority
+    }
+}
+
+/// Just the host name of an account host (no scheme, no port), to compare
+/// with a remote's.
+pub fn host_name(account_host: &str) -> String {
+    let rest = account_host
+        .split_once("://")
+        .map_or(account_host, |(_, r)| r);
+    let rest = rest.split('/').next().unwrap_or(rest);
+    rest.split(':')
+        .next()
+        .unwrap_or(rest)
+        .trim_end_matches('.')
+        .to_lowercase()
+}
+
+/// The web address of a forge host: `https://host[:port]`, or the `http://`
+/// one an account was linked with.
+pub fn web_base(host: &str) -> String {
+    let h = host.trim_end_matches('/');
+    if h.starts_with("http://") || h.starts_with("https://") {
+        h.to_string()
+    } else {
+        format!("https://{h}")
+    }
+}
+
 /// Resolve the best account for a remote URL: the one whose host matches. When
 /// several accounts share a host, `preferred_id` (a per-repo override) wins,
 /// otherwise the first by creation order.
@@ -133,7 +177,10 @@ pub fn resolve<'a>(
     preferred_id: Option<&str>,
 ) -> Option<&'a Account> {
     let host = parse_host(remote_url)?;
-    let matching: Vec<&Account> = accounts.iter().filter(|a| a.host == host).collect();
+    let matching: Vec<&Account> = accounts
+        .iter()
+        .filter(|a| host_name(&a.host) == host)
+        .collect();
     if matching.is_empty() {
         return None;
     }
@@ -207,6 +254,33 @@ mod tests {
     fn parse_empty_is_none() {
         assert_eq!(parse_host(""), None);
         assert_eq!(parse_host("   "), None);
+    }
+
+    #[test]
+    fn account_hosts_keep_port_and_plain_http() {
+        assert_eq!(
+            normalise_account_host("https://GitLab.Corp.com/"),
+            "gitlab.corp.com"
+        );
+        assert_eq!(
+            normalise_account_host(" git.corp.com:8443/some/path "),
+            "git.corp.com:8443"
+        );
+        assert_eq!(
+            normalise_account_host("http://git.corp.com:8080"),
+            "http://git.corp.com:8080"
+        );
+        assert_eq!(host_name("http://git.corp.com:8080"), "git.corp.com");
+        assert_eq!(web_base("git.corp.com:8443"), "https://git.corp.com:8443");
+        assert_eq!(
+            web_base("http://git.corp.com:8080"),
+            "http://git.corp.com:8080"
+        );
+        let a = acct("a", "git.corp.com:8443", 1);
+        assert_eq!(
+            resolve(&[a], "git@git.corp.com:team/app.git", None).map(|a| a.id.as_str()),
+            Some("a")
+        );
     }
 
     #[test]

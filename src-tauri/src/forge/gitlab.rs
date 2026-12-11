@@ -21,7 +21,7 @@ pub struct GitlabProvider {
 /// REST API base for a GitLab host.
 pub fn api_base(host: &str) -> String {
     let host = if host.is_empty() { "gitlab.com" } else { host };
-    format!("https://{host}/api/v4")
+    format!("{}/api/v4", crate::credentials::accounts::web_base(host))
 }
 
 /// GitLab identifies projects by URL-encoded full path (`group%2Fsub%2Frepo`).
