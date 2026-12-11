@@ -2,19 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main", "commitment-*"],
+  "windows": ["main"],
   "permissions": [
     "core:default",
-    "core:window:allow-create",
     "core:window:allow-start-dragging",
-    "core:webview:allow-create-webview-window",
-    "fs:default",
     "dialog:default",
     "shell:default",
     "shell:allow-open",
     "opener:default",
     "notification:default",
     "updater:default",
-    "process:default"
+    "process:allow-restart"
   ]
 }
