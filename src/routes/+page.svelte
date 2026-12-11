@@ -111,31 +111,46 @@
     }
   }
 
-  /** Make `path` the open repository (one at a time), staying on the
-   *  Repositories page if it's showing. */
-  function switchProject(path: string) {
+  /** Make `canonical` (already opened in the backend, so watched) the open
+   *  repository, one at a time. */
+  function showOpened(canonical: string) {
     for (const t of [...tabs.tabs]) {
-      if (t.path !== path) handleCloseTab(t.id);
+      if (t.path !== canonical) handleCloseTab(t.id);
     }
-    tabs.open(path);
+    tabs.open(canonical);
   }
 
-  /** Open a repository and show it. */
-  function openProject(path: string) {
-    switchProject(path);
+  /** Make `path` the open repository, staying on the Repositories page if
+   *  it's showing. Opens it in the backend first, which starts watching it
+   *  for live updates and gives its canonical path. Returns that path, or
+   *  null (with a toast) when it can't be opened. */
+  let switchSeq = 0;
+  async function switchProject(path: string): Promise<string | null> {
+    const seq = ++switchSeq;
+    try {
+      const canonical = await openRepo(path);
+      // Arrowing on to another repository meanwhile: that one wins.
+      if (seq !== switchSeq) return null;
+      showOpened(canonical);
+      return canonical;
+    } catch (e) {
+      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      return null;
+    }
+  }
+
+  /** Show a repository the backend has just opened (its canonical path). */
+  function openProject(canonical: string) {
+    showOpened(canonical);
     showHome = false;
   }
 
   /** Open a repository in this window (a worktree, or one picked in the
    *  menu bar). */
   async function openRepoHere(path: string) {
-    try {
-      const canonical = await openRepo(path);
-      openProject(canonical);
-      projects.load();
-    } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
-    }
+    if (!(await switchProject(path))) return;
+    showHome = false;
+    projects.load();
   }
   provideOpenRepo(openRepoHere);
 
@@ -164,11 +179,16 @@
 
   /** Open one of My pull requests in its repository's Pull requests view. */
   async function openMyPullRequest(item: MyPullRequest) {
-    if (tabs.active?.path !== item.repoPath) switchProject(item.repoPath);
+    let path = item.repoPath;
+    if (tabs.active?.path !== path) {
+      const canonical = await switchProject(path);
+      if (!canonical) return;
+      path = canonical;
+    }
     showHome = false;
     homePage = 'repos';
     await tick();
-    const repo = useRepo(item.repoPath);
+    const repo = useRepo(path);
     repo.prToSelect = item.pr.number;
     if (repo.view !== 'prs') await repo.setView('prs');
   }
