@@ -314,6 +314,11 @@ export interface TransferProgress {
 
 export const TRANSFER_EVENT = 'transfer-progress';
 
+/** Add a line to the repository's .gitignore; false when it was there. */
+export function addToGitignore(path: string, pattern: string): Promise<boolean> {
+  return invoke<boolean>('add_to_gitignore', { path, pattern });
+}
+
 /** Stop the fetch, pull or push running in `path`. */
 export function cancelTransfer(path: string): Promise<void> {
   return invoke('cancel_transfer', { path });

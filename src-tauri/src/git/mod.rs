@@ -29,6 +29,7 @@ pub mod git_credential;
 pub mod history;
 pub mod hooks;
 pub mod hunk;
+pub mod ignore;
 pub mod lfs;
 pub mod memo;
 pub mod move_commits;

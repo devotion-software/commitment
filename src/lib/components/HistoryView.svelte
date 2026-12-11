@@ -476,11 +476,15 @@
    *  arrowing on, the panel still shows the previous commit's until the new
    *  one's arrive, and an action then mustn't act on it. */
   const chosen = $derived(detail && detail.info.oid === repo.selectedCommit ? detail : null);
-  async function checkOut() {
-    if (!chosen) return;
-    const short = chosen.info.shortOid;
+  /** A commit an action is for: the one open in the panel, or one
+   *  right-clicked in the list. */
+  type Target = { oid: string; shortOid: string; summary: string };
+
+  async function checkOut(c: Target | undefined = chosen?.info) {
+    if (!c) return;
+    const short = c.shortOid;
     try {
-      await repo.checkoutCommit(chosen.info.oid);
+      await repo.checkoutCommit(c.oid);
       const back = repo.detachedFrom;
       toast.addToast(
         back
@@ -504,10 +508,10 @@
     await undoLastCommitWithNotice(toast, repo, chosen.info.summary);
   }
 
-  async function revert() {
-    if (!chosen) return;
+  async function revert(c: Target | undefined = chosen?.info) {
+    if (!c) return;
     try {
-      const made = await repo.revertCommit(chosen.info.oid);
+      const made = await repo.revertCommit(c.oid);
       toast.addToast(
         made
           ? 'Reverted with a new commit that reverses it.'
@@ -1025,7 +1029,7 @@
             chord="Enter"
             disabled={repo.busy}
             title="Look at the code as it was — your branch is not changed"
-            onclick={checkOut}>Check out</ActionButton
+            onclick={() => checkOut()}>Check out</ActionButton
           >
           {#if canUndo}
             <ActionButton
@@ -1041,7 +1045,7 @@
             chord={kb.chordFor('revert-commit')}
             disabled={repo.busy}
             title="Adds a new commit that reverses this one (safe, even once pushed)"
-            onclick={revert}>Revert commit</ActionButton
+            onclick={() => revert()}>Revert commit</ActionButton
           >
           <div class="pop-anchor">
             <ActionButton
@@ -1128,8 +1132,47 @@
 
 {#if commitMenu}
   {@const m = commitMenu}
+  {@const undoable = repo.undoableCommit?.oid === m.commit.oid}
   <ContextMenu x={m.x} y={m.y} open onclose={() => (commitMenu = null)}>
     <CtxItem
+      disabled={repo.busy || repo.inConflict}
+      shortcut="Enter"
+      onclick={() => {
+        void checkOut(m.commit);
+        commitMenu = null;
+      }}>Check out (look at it)</CtxItem
+    >
+    {#if undoable}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          void undoLastCommitWithNotice(toast, repo, m.commit.summary);
+          commitMenu = null;
+        }}>Undo commit</CtxItem
+      >
+    {/if}
+    <CtxItem
+      disabled={repo.busy || repo.inConflict}
+      shortcut={kb.chordFor('revert-commit')}
+      onclick={() => {
+        void revert(m.commit);
+        commitMenu = null;
+      }}>Revert commit</CtxItem
+    >
+    <CtxItem
+      disabled={repo.busy}
+      shortcut={kb.chordFor('copy-to-branch')}
+      onclick={() => {
+        void pick(m.commit.oid);
+        if (!panels.details) panels.setDetails(true);
+        branchFilter = '';
+        branchPicker = true;
+        commitMenu = null;
+      }}>Copy to branch…</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      shortcut={kb.chordFor('copy-sha')}
       onclick={() => {
         copyText(m.commit.oid, 'Commit SHA copied');
         commitMenu = null;

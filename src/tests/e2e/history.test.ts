@@ -165,6 +165,19 @@ describe('HistoryView', () => {
     expect(screen.queryByRole('dialog', { name: 'New branch here' })).toBeNull();
   });
 
+  it('a commit’s menu checks it out and reverts it, like its panel', async () => {
+    const repo = setup();
+    const checkout = vi.spyOn(repo, 'checkoutCommit').mockResolvedValue();
+    const revert = vi.spyOn(repo, 'revertCommit').mockResolvedValue('new');
+    const row = document.querySelectorAll<HTMLElement>('.commit-row')[1];
+    await fireEvent.contextMenu(row);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Check out/ }));
+    expect(checkout).toHaveBeenCalledWith('bbbbbbb2');
+    await fireEvent.contextMenu(row);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Revert commit/ }));
+    expect(revert).toHaveBeenCalledWith('bbbbbbb2');
+  });
+
   it('Reset branch to here explains each mode; discarding is a danger button listing what’s lost', async () => {
     const repo = setup();
     const reset = vi.spyOn(repo, 'resetTo').mockResolvedValue();

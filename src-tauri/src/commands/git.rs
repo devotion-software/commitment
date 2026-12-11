@@ -666,6 +666,19 @@ async fn with_transfer<T: Send + 'static>(
     Ok(result?)
 }
 
+/// Add a pattern to the repository's .gitignore (a new file's menu); false
+/// when it was already there.
+#[tauri::command(async)]
+pub fn add_to_gitignore(
+    registry: State<RepoRegistry>,
+    path: String,
+    pattern: String,
+) -> AppResult<bool> {
+    Ok(registry.with_repo(&path, |repo| {
+        crate::git::ignore::add_to_gitignore(repo, &pattern)
+    })?)
+}
+
 /// Stop the fetch, pull or push running in a repository (its Cancel button).
 #[tauri::command]
 pub fn cancel_transfer(path: String) {

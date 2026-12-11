@@ -247,4 +247,25 @@ describe('StashesView', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(drop).toHaveBeenCalledWith('aaa');
   });
+
+  it('right-clicking a stash opens a menu with the panel’s actions', async () => {
+    const repo = setup();
+    const apply = vi.spyOn(repo, 'stashApply').mockResolvedValue();
+    const drop = vi.spyOn(repo, 'stashDrop').mockResolvedValue();
+    await fireEvent.contextMenu(rows()[0]);
+    expect(rows()[0]).toHaveAttribute('aria-selected', 'true');
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Restore, keep stash/ }));
+    expect(apply).toHaveBeenCalledWith('aaa');
+
+    await fireEvent.contextMenu(rows()[0]);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Rename…/ }));
+    expect(
+      await screen.findByRole('textbox', { name: /rename|stash message/i }),
+    ).toBeInTheDocument();
+
+    await fireEvent.contextMenu(rows()[0]);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Delete stash…/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(drop).toHaveBeenCalledWith('aaa');
+  });
 });

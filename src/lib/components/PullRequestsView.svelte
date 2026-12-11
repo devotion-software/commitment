@@ -30,13 +30,16 @@
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Markdown from '$lib/components/ui/Markdown.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
   import { checksSummary } from '$lib/util/checks';
   import { relTime, timeTip } from '$lib/util/time';
-  import { openExternal } from '$lib/util/os';
+  import { copyText, openExternal } from '$lib/util/os';
   import { onMount, tick, untrack } from 'svelte';
 
   let {
@@ -517,6 +520,9 @@
     untrack(merge);
   });
 
+  // The right-click menu: the panel's actions for that pull request.
+  let menu = $state<{ x: number; y: number; pr: PullRequest } | null>(null);
+
   async function checkOut(pr: PullRequest | null) {
     if (!pr) return;
     try {
@@ -766,6 +772,11 @@
                   tabindex={selectedNumber === pr.number || (selectedIndex < 0 && i === 0) ? 0 : -1}
                   onclick={() => (selectedNumber = pr.number)}
                   ondblclick={() => checkOut(pr)}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    selectedNumber = pr.number;
+                    menu = { x: e.clientX, y: e.clientY, pr };
+                  }}
                 >
                   <span class="line1">
                     <span class="pill {p.tone}">{p.label}</span>
@@ -1203,6 +1214,37 @@
 </div>
 
 <RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
+
+{#if menu}
+  {@const pr = menu.pr}
+  {@const open = pr.state !== 'merged' && pr.state !== 'closed'}
+  {@const run = (fn: () => unknown) => {
+    // Started before the menu closes: the item is read from the menu.
+    void fn();
+    menu = null;
+  }}
+  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
+    {#if open}
+      <CtxItem disabled={repo.busy} shortcut="Enter" onclick={() => run(() => checkOut(pr))}
+        >Check out {pr.sourceBranch}</CtxItem
+      >
+      <CtxItem
+        disabled={repo.busy || !mergeable || selected?.number !== pr.number}
+        shortcut={kb.chordFor('merge-pr')}
+        onclick={() => run(merge)}>Merge…</CtxItem
+      >
+      <CtxItem disabled={repo.busy || preparingRebase} onclick={() => run(() => rebasePr(pr))}
+        >Rebase onto {pr.targetBranch}…</CtxItem
+      >
+      <CtxSep />
+    {/if}
+    <CtxItem onclick={() => run(() => openExternal(pr.webUrl))}>Open on {forge}</CtxItem>
+    <CtxItem onclick={() => run(() => copyText(pr.webUrl, 'Link copied'))}>Copy link</CtxItem>
+    <CtxItem onclick={() => run(() => copyText(pr.sourceBranch, 'Branch name copied'))}
+      >Copy branch name</CtxItem
+    >
+  </ContextMenu>
+{/if}
 
 {#if confirmingMerge}
   {@const pr = confirmingMerge}

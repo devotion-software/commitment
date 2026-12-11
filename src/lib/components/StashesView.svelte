@@ -18,6 +18,10 @@
   import { stashFileDiff } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
+  import CtxItem from '$lib/components/ui/CtxItem.svelte';
+  import CtxSep from '$lib/components/ui/CtxSep.svelte';
+  import { copyText } from '$lib/util/os';
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -312,6 +316,17 @@
   }
 
   let confirmDrop = $state<StashInfo | null>(null);
+
+  // The right-click menu: the details panel's actions for that stash.
+  let menu = $state<{ x: number; y: number; stash: StashInfo } | null>(null);
+  /** Select `s` with its panel open, for the actions that edit in it. */
+  async function inPanel(s: StashInfo, start: (s: StashInfo) => Promise<void>) {
+    menu = null;
+    selectedOid = s.oid;
+    if (!panels.details) panels.setDetails(true);
+    await tick();
+    await start(s);
+  }
   async function drop(s: StashInfo) {
     confirmDrop = null;
     try {
@@ -382,6 +397,11 @@
                   tabindex={selectedOid === s.oid || (selectedIndex < 0 && i === 0) ? 0 : -1}
                   onclick={() => (selectedOid = s.oid)}
                   ondblclick={() => restore(s, false)}
+                  oncontextmenu={(e) => {
+                    e.preventDefault();
+                    selectedOid = s.oid;
+                    menu = { x: e.clientX, y: e.clientY, stash: s };
+                  }}
                 >
                   <span class="line1">
                     <span class="index" title="stash@{'{'}{s.index}{'}'}">{s.index}</span>
@@ -577,6 +597,51 @@
   {/if}
 </div>
 
+{#if menu}
+  {@const s = menu.stash}
+  {@const run = (fn: () => unknown) => {
+    // Started before the menu closes: the item is read from the menu.
+    void fn();
+    menu = null;
+  }}
+  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
+    {#if canSwitch(s)}
+      <CtxItem disabled={repo.busy} onclick={() => run(() => switchAndRestore(s))}
+        >Switch to {s.branch} and restore</CtxItem
+      >
+    {:else if branchGone(s)}
+      <CtxItem disabled={repo.busy} onclick={() => run(() => recreate(s))}
+        >Make {s.branch} again and restore</CtxItem
+      >
+    {/if}
+    <CtxItem
+      disabled={repo.busy}
+      shortcut={canSwitch(s) || branchGone(s) ? null : 'Enter'}
+      onclick={() => run(() => restore(s, false))}>Restore, keep stash</CtxItem
+    >
+    <CtxItem disabled={repo.busy} shortcut="Mod+Enter" onclick={() => run(() => restore(s, true))}
+      >Restore and delete stash</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      disabled={repo.busy}
+      shortcut={kb.chordFor('stash-to-branch')}
+      onclick={() => void inPanel(s, startBranch)}>Make a new branch from it…</CtxItem
+    >
+    <CtxItem shortcut="F2" onclick={() => void inPanel(s, startRename)}>Rename…</CtxItem>
+    <CtxItem onclick={() => run(() => copyText(s.summary, 'Stash message copied'))}
+      >Copy message</CtxItem
+    >
+    <CtxSep />
+    <CtxItem
+      danger
+      disabled={repo.busy}
+      shortcut="Mod+Backspace"
+      onclick={() => run(() => (confirmDrop = s))}>Delete stash…</CtxItem
+    >
+  </ContextMenu>
+{/if}
+
 {#if confirmDrop}
   {@const s = confirmDrop}
   <ConfirmDialog
@@ -584,7 +649,7 @@
     message="“{s.summary}” — {plural(
       s.files.length,
       'file',
-    )}. Deleting it can't be undone from here."
+    )}. The notice after has Undo, for a few seconds."
     confirmText="Delete"
     danger
     onconfirm={() => drop(s)}

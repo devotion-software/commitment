@@ -1023,6 +1023,16 @@ export class RepoStore {
     }
   }
 
+  /** Ignore files matching `pattern` (a .gitignore line). Resolves with
+   *  whether the line was added (false: it was already there). */
+  async addToGitignore(pattern: string): Promise<boolean> {
+    let added = false;
+    await this.mutate(async () => {
+      added = await git.addToGitignore(this.path, pattern);
+    });
+    return added;
+  }
+
   stage(file: string): Promise<void> {
     return this.mutate(() => git.stageFile(this.path, file));
   }

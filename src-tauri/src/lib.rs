@@ -108,6 +108,7 @@ pub fn run() {
             commands::git::list_remotes,
             commands::git::add_remote,
             commands::git::cancel_transfer,
+            commands::git::add_to_gitignore,
             commands::git::list_tags,
             commands::git::create_tag,
             commands::git::delete_tag,

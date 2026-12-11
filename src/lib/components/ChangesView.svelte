@@ -27,7 +27,7 @@
   import { usePanels } from '$lib/stores/panels.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { useOpenWith } from '$lib/stores/openWith.svelte';
-  import { copyText } from '$lib/util/os';
+  import { copyText, revealPath } from '$lib/util/os';
   import {
     handleListKeydown,
     focusListItem,
@@ -686,6 +686,36 @@
       toggle: (j) => void moveRow(side, j),
       activate: (j) => choose(side, list[j]),
     });
+  }
+
+  /** .gitignore lines that would ignore a new file: it, its kind, its folder. */
+  function ignoreChoices(path: string): { label: string; pattern: string }[] {
+    const slash = path.lastIndexOf('/');
+    const name = path.slice(slash + 1);
+    const dot = name.lastIndexOf('.');
+    const out = [{ label: `Ignore ${name}`, pattern: `/${path}` }];
+    if (dot > 0) {
+      const ext = name.slice(dot);
+      out.push({ label: `Ignore all ${ext} files`, pattern: `*${ext}` });
+    }
+    if (slash > 0) {
+      const dir = path.slice(0, slash);
+      out.push({ label: `Ignore the folder ${dir}/`, pattern: `/${dir}/` });
+    }
+    return out;
+  }
+  async function ignore(pattern: string) {
+    fileMenu = null;
+    try {
+      const added = await repo.addToGitignore(pattern);
+      toast.addToast(
+        added ? `Added ${pattern} to .gitignore.` : `.gitignore already has ${pattern}.`,
+        added ? 'success' : 'info',
+        3000,
+      );
+    } catch {
+      // Shown by the store.
+    }
   }
 
   function openFileMenu(e: MouseEvent, side: Side, i: number, path: string) {
@@ -1737,10 +1767,30 @@
     >
     <CtxItem
       onclick={() => {
+        revealPath(`${repo.path}/${m.path}`);
+        fileMenu = null;
+      }}>Reveal in file manager</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
         copyText(m.path, 'Path copied');
         fileMenu = null;
       }}>Copy path</CtxItem
     >
+    {#if (changedByPath.get(m.path) ?? stagedByPath.get(m.path))?.status !== 'new'}
+      <CtxItem
+        onclick={() => {
+          void repo.showFileHistory(m.path);
+          fileMenu = null;
+        }}>File history</CtxItem
+      >
+    {:else if !m.inStaged && !m.range}
+      <!-- Not tracked yet: it can be ignored instead. -->
+      <CtxSep />
+      {#each ignoreChoices(m.path) as c (c.pattern)}
+        <CtxItem disabled={repo.busy} onclick={() => ignore(c.pattern)}>{c.label}</CtxItem>
+      {/each}
+    {/if}
   </ContextMenu>
 {/if}
 
