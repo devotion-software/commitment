@@ -20,7 +20,11 @@
   import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import { COMMIT_TYPES, parseConventional, withPart } from '$lib/util/conventional';
   import {
+    commitTemplate,
     contributors as loadContributors,
     getCommit,
     type CommitAuthor,
@@ -62,6 +66,8 @@
   let amendOid = $state<string | null>(null);
   /** What the box held before Amend filled it. */
   let beforeAmend: { summary: string; description: string } | null = null;
+  /** The message commit.template filled the box with (null: none). */
+  let template = $state<string | null>(null);
   let draftPath: string | null = null;
   let draftVersion = -1;
 
@@ -86,11 +92,38 @@
     summary = nl < 0 ? draft : draft.slice(0, nl);
     description = nl < 0 ? '' : draft.slice(nl + 1).replace(/^\n+/, '');
     descOpen = description.length > 0;
+    template = null;
+    if (!draft.trim()) void startFromTemplate();
   });
   $effect(() => {
     const text = description ? `${summary}\n\n${description}` : summary;
     if (draftPath) setCommitDraft(draftPath, text);
   });
+
+  // ── commit.template ────────────────────────────────────────────────────────
+  // An empty box starts from git's commit template, as `git commit` does; a
+  // message left exactly as the template is not a message (git refuses it).
+
+  async function startFromTemplate() {
+    const path = repo.path;
+    let text: string | null = null;
+    try {
+      text = await commitTemplate(path);
+    } catch {
+      return; // no template to start from
+    }
+    if (repo.path !== path || amending || summary || description) return;
+    if (!text) return;
+    fill(text);
+    template = message;
+  }
+  const untouchedTemplate = $derived(template !== null && message === template);
+
+  // ── Conventional Commits: type(scope): subject ─────────────────────────────
+  const prefs = usePreferences();
+  const conventional = $derived(parseConventional(summary));
+  const showConventional = $derived(prefs.current.conventionalCommits || !!conventional);
+  const subjectLength = $derived(conventional ? conventional.subject.length : summary.length);
 
   let summaryEl = $state<HTMLInputElement>();
   let descEl = $state<HTMLTextAreaElement>();
@@ -159,6 +192,7 @@
         summary = '';
         description = '';
         descOpen = false;
+        void startFromTemplate();
         await tick();
         onBackToFiles?.();
       }
@@ -169,6 +203,7 @@
       summary = '';
       description = '';
       descOpen = false;
+      void startFromTemplate();
       await tick();
       onBackToFiles?.();
     }
@@ -262,7 +297,11 @@
     idName.trim().length > 0 && idEmail.trim().includes('@') && !repo.busy,
   );
   const canCommit = $derived(
-    (staged.length > 0 || amending) && summary.trim().length > 0 && !repo.busy && !needsIdentity,
+    (staged.length > 0 || amending) &&
+      summary.trim().length > 0 &&
+      !untouchedTemplate &&
+      !repo.busy &&
+      !needsIdentity,
   );
 
   async function saveIdentity(e?: Event) {
@@ -471,6 +510,40 @@
 <div class="composer">
   <!-- 1. The message field -->
   <div class="msgbox">
+    {#if showConventional}
+      <div class="conventional-row">
+        <Select
+          aria-label="Commit type"
+          size="sm"
+          value={conventional?.type ?? ''}
+          options={[
+            { value: '', label: 'Type…' },
+            ...COMMIT_TYPES.map((t) => ({ value: t.type, label: `${t.type}: ${t.hint}` })),
+          ]}
+          onchange={(v) => (summary = withPart(summary, { type: v }))}
+        />
+        <input
+          class="scope"
+          aria-label="Commit scope"
+          placeholder="scope (optional)"
+          autocomplete="off"
+          spellcheck="false"
+          disabled={!conventional}
+          value={conventional?.scope ?? ''}
+          oninput={(e) => (summary = withPart(summary, { scope: e.currentTarget.value }))}
+        />
+        <label class="breaking" title="A breaking change: adds ! after the type">
+          <input
+            type="checkbox"
+            disabled={!conventional}
+            checked={conventional?.breaking ?? false}
+            onchange={(e) => (summary = withPart(summary, { breaking: e.currentTarget.checked }))}
+          />
+          Breaking
+        </label>
+      </div>
+      <div class="hairline"></div>
+    {/if}
     <div class="summary-row">
       <input
         bind:this={summaryEl}
@@ -486,7 +559,9 @@
       <span
         class="counter"
         class:over={summary.length > SUMMARY_LIMIT}
-        title="Keep the summary under {SUMMARY_LIMIT} characters so it reads well everywhere"
+        title={conventional
+          ? `The subject is ${subjectLength} characters; keep the whole line under ${SUMMARY_LIMIT} so it reads well everywhere`
+          : `Keep the summary under ${SUMMARY_LIMIT} characters so it reads well everywhere`}
         >{summary.length} / {SUMMARY_LIMIT}</span
       >
       <button
@@ -797,7 +872,12 @@
       Amend
     </label>
 
-    <button class="commit" disabled={!canCommit} onclick={() => doCommit()}>
+    <button
+      class="commit"
+      disabled={!canCommit}
+      title={untouchedTemplate ? 'Fill in the commit template first' : undefined}
+      onclick={() => doCommit()}
+    >
       {#if amending}
         {staged.length ? `Amend with ${plural(staged.length, 'file')}` : 'Amend commit'}
       {:else}
@@ -835,6 +915,34 @@
   .msgbox:focus-within {
     border-color: var(--color-accent-border);
     box-shadow: 0 0 0 3px var(--color-accent-faint);
+  }
+  .conventional-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: var(--spacing-1) var(--spacing-2);
+  }
+  .scope {
+    flex: 1;
+    min-width: 0;
+    padding: 2px var(--spacing-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-xs);
+    font-family: var(--font-mono);
+  }
+  .scope:disabled {
+    opacity: 0.5;
+  }
+  .breaking {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    white-space: nowrap;
   }
   .summary-row {
     display: flex;

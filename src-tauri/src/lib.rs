@@ -124,6 +124,7 @@ pub fn run() {
             commands::git::pull,
             commands::git::pull_branch,
             commands::git::pull_settings,
+            commands::git::commit_template,
             commands::git::set_pull_strategy,
             commands::git::push,
             // History / graph

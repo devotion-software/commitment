@@ -489,6 +489,12 @@ export function setGitIdentity(
   return invoke<Person>('set_git_identity', { path, name, email, global });
 }
 
+/** The message git's `commit.template` starts from (comments left out), or
+ *  null when none is set. */
+export function commitTemplate(path: string): Promise<string | null> {
+  return invoke<string | null>('commit_template', { path });
+}
+
 /** Recent authors on HEAD, most commits first (for co-author trailers). */
 export function contributors(path: string): Promise<Contributor[]> {
   return invoke<Contributor[]>('contributors', { path });

@@ -25,6 +25,8 @@ export interface AppPreferences {
   /** Changes page: one list of files, each with a tickbox for staged,
    *  instead of separate Changed and Staged lists. */
   combineChangeLists: boolean;
+  /** The commit box offers a Conventional Commits type and scope. */
+  conventionalCommits: boolean;
   /** Show every date and time as DD/MM/YY HH:mm, not "5m ago" / "Mon". */
   absoluteTimes: boolean;
   /** Show people by their first name only ("Joe", not "Joe Herbert"). */
@@ -79,6 +81,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoFetchMinutes: 10,
   showCommitGraph: true,
   combineChangeLists: false,
+  conventionalCommits: false,
   absoluteTimes: false,
   firstNamesOnly: false,
   hideSidebar: false,

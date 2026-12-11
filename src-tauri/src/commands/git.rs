@@ -704,6 +704,15 @@ pub async fn pull(
     .await
 }
 
+/// The message git's `commit.template` starts from (comments left out), if
+/// one is set.
+#[tauri::command(async)]
+pub fn commit_template(registry: State<RepoRegistry>, path: String) -> AppResult<Option<String>> {
+    Ok(registry.with_repo(&path, |repo| {
+        Ok::<_, crate::error::CommitmentError>(crate::git::commit_template::commit_template(repo))
+    })?)
+}
+
 /// How a pull combines diverged changes here, and what each git config level
 /// sets.
 #[tauri::command(async)]

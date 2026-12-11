@@ -235,6 +235,7 @@
       prefs.isDefault('diffLongLines') &&
       prefs.isDefault('showCommitGraph') &&
       prefs.isDefault('combineChangeLists') &&
+      prefs.isDefault('conventionalCommits') &&
       prefs.isDefault('absoluteTimes') &&
       prefs.isDefault('firstNamesOnly') &&
       prefs.isDefault('hideSidebar') &&
@@ -253,6 +254,7 @@
     await prefs.reset('diffLongLines');
     await prefs.reset('showCommitGraph');
     await prefs.reset('combineChangeLists');
+    await prefs.reset('conventionalCommits');
     await prefs.reset('absoluteTimes');
     await prefs.reset('firstNamesOnly');
     await prefs.reset('hideSidebar');
@@ -462,6 +464,20 @@
                   aria-label="One List for Changes"
                   checked={prefs.current.combineChangeLists}
                   onchange={(c) => prefs.set('combineChangeLists', c)}
+                />
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="label-text">Conventional Commits</span>
+                  <span class="label-hint"
+                    >In the commit box, pick a type and scope (feat, fix(api)…) that start the
+                    summary. Shown anyway when a summary already starts that way</span
+                  >
+                </div>
+                <Checkbox
+                  aria-label="Conventional Commits"
+                  checked={prefs.current.conventionalCommits}
+                  onchange={(c) => prefs.set('conventionalCommits', c)}
                 />
               </div>
               <div class="setting-row">

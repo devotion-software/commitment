@@ -13,6 +13,7 @@ vi.mock('$lib/commands/credentials', () => ({
 }));
 vi.mock('$lib/commands/git', async (orig) => ({
   ...(await orig<typeof import('$lib/commands/git')>()),
+  commitTemplate: vi.fn().mockResolvedValue(null),
   contributors: vi.fn().mockResolvedValue([
     { name: 'Tom Ellis', email: 'tom@acme.com', commits: 12 },
     { name: 'Priya Shah', email: 'priya@acme.com', commits: 30 },
@@ -29,6 +30,8 @@ vi.mock('$lib/commands/git', async (orig) => ({
   }),
 }));
 
+import * as gitCommands from '$lib/commands/git';
+import { usePreferences, __resetPreferencesStore } from '$lib/stores/preferences.svelte';
 import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
 import { RepoStore } from '$lib/stores/repo.svelte';
 import { useAccounts } from '$lib/stores/accounts.svelte';
@@ -328,5 +331,43 @@ describe('CommitComposer', () => {
     const go = screen.getByRole('button', { name: /Amend with 2 files/ });
     await fireEvent.click(go);
     expect(amend).toHaveBeenCalledWith('Add address step\n\nCollect it in one step.', null, false);
+  });
+
+  it('an empty box starts from commit.template; left as it is, it cannot be committed', async () => {
+    vi.mocked(gitCommands.commitTemplate).mockResolvedValueOnce('feat: \n\nTicket:');
+    const { summary, commit } = setup();
+    await vi.waitFor(() => expect(summary).toHaveValue('feat: '));
+    const desc = screen.getByRole('textbox', { name: 'Commit description' });
+    expect(desc).toHaveValue('Ticket:');
+    const button = screen.getByRole('button', { name: /Commit 2 files/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'Fill in the commit template first');
+    await fireEvent.input(summary, { target: { value: 'feat: address step' } });
+    expect(button).toBeEnabled();
+    await fireEvent.click(button);
+    expect(commit).toHaveBeenCalledWith('feat: address step\n\nTicket:', false, null, true);
+  });
+
+  it('Conventional Commits: the type and scope pickers write the summary', async () => {
+    __resetPreferencesStore();
+    usePreferences().current = { ...usePreferences().current, conventionalCommits: true };
+    const { summary } = setup();
+    await fireEvent.input(summary, { target: { value: 'Add address step' } });
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Commit type' }));
+    await fireEvent.mouseDown(screen.getByRole('option', { name: /^feat:/ }));
+    expect(summary).toHaveValue('feat: Add address step');
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Commit scope' }), {
+      target: { value: 'checkout' },
+    });
+    expect(summary).toHaveValue('feat(checkout): Add address step');
+    __resetPreferencesStore();
+  });
+
+  it('the type row shows itself when a summary is already conventional', async () => {
+    const { summary } = setup();
+    expect(screen.queryByRole('combobox', { name: 'Commit type' })).toBeNull();
+    await fireEvent.input(summary, { target: { value: 'fix(api): crash' } });
+    expect(screen.getByRole('combobox', { name: 'Commit type' })).toHaveTextContent('fix');
+    expect(screen.getByRole('textbox', { name: 'Commit scope' })).toHaveValue('api');
   });
 });

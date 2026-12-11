@@ -21,6 +21,7 @@ pub mod cherrypick;
 pub mod combined;
 pub mod commit;
 pub mod commit_actions;
+pub mod commit_template;
 pub mod conflict;
 pub mod datewalk;
 pub mod diff;
