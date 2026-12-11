@@ -660,6 +660,21 @@ pub(crate) fn stash_branch(message: &str) -> Option<&str> {
 /// Where each branch is checked out — this repo's working tree and any linked
 /// worktrees — and whether that checkout has uncommitted changes.
 pub(crate) fn checkouts(repo: &Repository) -> HashMap<String, (String, bool)> {
+    checkouts_with(repo, is_dirty)
+}
+
+/// Where each branch is checked out, without the (costly) dirty check.
+pub(crate) fn checkout_paths(repo: &Repository) -> HashMap<String, String> {
+    checkouts_with(repo, |_| false)
+        .into_iter()
+        .map(|(name, (path, _))| (name, path))
+        .collect()
+}
+
+fn checkouts_with(
+    repo: &Repository,
+    dirty: impl Fn(&Repository) -> bool,
+) -> HashMap<String, (String, bool)> {
     let mut out = HashMap::new();
     let mut add = |r: &Repository| {
         let Ok(head) = r.head() else { return };
@@ -671,7 +686,7 @@ pub(crate) fn checkouts(repo: &Repository) -> HashMap<String, (String, bool)> {
         };
         out.insert(
             name.to_string(),
-            (dir.to_string_lossy().into_owned(), is_dirty(r)),
+            (dir.to_string_lossy().into_owned(), dirty(r)),
         );
     };
     add(repo);

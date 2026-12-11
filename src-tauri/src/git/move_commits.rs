@@ -106,7 +106,7 @@ pub fn move_commits(
     } else {
         repo.find_branch(target, git2::BranchType::Local)
             .map_err(|_| CommitmentError::Refused(format!("There's no branch called {target}.")))?;
-        if let Some((dir, _)) = branch_stats::checkouts(repo).get(target) {
+        if let Some(dir) = branch_stats::checkout_paths(repo).get(target) {
             return refuse(format!(
                 "{target} is checked out in another worktree ({dir}). Move them from there, or switch it to another branch first."
             ));

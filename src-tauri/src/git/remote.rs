@@ -53,7 +53,7 @@ pub fn pull_branch(
     branch_name: &str,
     creds: RemoteCreds,
 ) -> Result<BranchPullOutcome, CommitmentError> {
-    if let Some((path, _)) = crate::git::branch_stats::checkouts(repo).get(branch_name) {
+    if let Some(path) = crate::git::branch_stats::checkout_paths(repo).get(branch_name) {
         return Ok(BranchPullOutcome::CheckedOut { path: path.clone() });
     }
     let ref_name = format!("refs/heads/{branch_name}");

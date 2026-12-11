@@ -97,6 +97,16 @@ fn classify_git<'a>(mut parts: impl Iterator<Item = std::borrow::Cow<'a, str>>) 
     match second.as_ref() {
         "index" => Change::Files,
         "objects" | "COMMIT_EDITMSG" | "hooks" | "info" | "description" | "gc.log" => Change::None,
+        // A linked worktree's own files: it watches itself, and staging or
+        // committing there changes nothing in this checkout (a new branch
+        // shows in `refs`).
+        "worktrees" => Change::None,
+        // A submodule's git folder: only a moved HEAD or its staging can
+        // change how the submodule shows in this repo's status.
+        "modules" => match name {
+            "HEAD" | "index" => Change::Files,
+            _ => Change::None,
+        },
         // Reflogs, except the stash's (the stash list lives there).
         "logs" => {
             if rest.first().map(|s| s.as_ref()) == Some("refs")
@@ -371,6 +381,15 @@ mod tests {
         assert_eq!(c("/r/.git/refs/heads/main.lock"), Change::None);
         assert_eq!(c("/r/.git/packed-refs"), Change::Refs);
         assert_eq!(c("/r/.git/MERGE_HEAD"), Change::Refs);
+        // Linked worktrees and submodules don't refresh the main checkout's refs.
+        assert_eq!(c("/r/.git/worktrees/wt/index"), Change::None);
+        assert_eq!(c("/r/.git/worktrees/wt/HEAD"), Change::None);
+        assert_eq!(c("/r/.git/worktrees/wt/rebase-merge/done"), Change::None);
+        assert_eq!(c("/r/.git/modules/sub/HEAD"), Change::Files);
+        assert_eq!(c("/r/.git/modules/sub/index"), Change::Files);
+        assert_eq!(c("/r/.git/modules/sub/refs/heads/main"), Change::None);
+        assert_eq!(c("/r/.git/modules/sub/FETCH_HEAD"), Change::None);
+        assert_eq!(c("/r/.git/modules/a/modules/b/HEAD"), Change::Files);
         assert_eq!(c("/elsewhere/x"), Change::None);
         // The root itself (a rescan of everything beneath it).
         assert_eq!(c("/r"), Change::Files);
