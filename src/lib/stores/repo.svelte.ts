@@ -75,6 +75,8 @@ export interface CommitDetail {
 
 /** How long a pull request's cached details count as fresh. */
 const PR_FRESH_MS = 30_000;
+/** Pull requests whose details (diff included) are kept to show again at once. */
+export const PR_CACHE_MAX = 12;
 
 function errorMessage(e: unknown): string {
   return describeError(e).message;
@@ -1993,7 +1995,9 @@ export class RepoStore {
       if (!latest()) return;
       this.pullRequests = prs;
       this.prNeedsAccount = false;
-      // Rows keep their last checks and size while fresh ones load.
+      // Rows keep their last checks and size while fresh ones load; those
+      // of pull requests no longer open are dropped.
+      this.#keepRowInfoFor(new Set(prs.map((p) => p.number)));
       this.prSyncedAt = Math.floor(Date.now() / 1000);
       // Merged and closed ones are fetched again when next shown; a search
       // of them under way still lands (and isn't left loading for ever).
@@ -2149,6 +2153,28 @@ export class RepoStore {
   /** When each row's checks and size were last asked for. */
   private prRowAt = new Map<number, number>();
 
+  /** Remember `number`'s details as the most recently used, forgetting the
+   *  least recently used beyond PR_CACHE_MAX (each holds a whole diff). */
+  #cachePr(number: number, entry: NonNullable<ReturnType<typeof this.prCache.get>>): void {
+    this.prCache.delete(number);
+    this.prCache.set(number, entry);
+    while (this.prCache.size > PR_CACHE_MAX) {
+      const oldest = this.prCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.prCache.delete(oldest);
+    }
+  }
+
+  /** Drop row checks and sizes for pull requests not in `open`. */
+  #keepRowInfoFor(open: Set<number>): void {
+    for (const n of this.prRowAt.keys()) if (!open.has(n)) this.prRowAt.delete(n);
+    if (Object.keys(this.prRowInfo).some((n) => !open.has(Number(n)))) {
+      this.prRowInfo = Object.fromEntries(
+        Object.entries(this.prRowInfo).filter(([n]) => open.has(Number(n))),
+      );
+    }
+  }
+
   /** Select a PR and load its comments, CI status and file diff — from the
    *  cache straight away when it's been shown before, refreshed in the
    *  background once that copy is more than a few seconds old. */
@@ -2156,6 +2182,7 @@ export class RepoStore {
     this.selectedPr = pr;
     const cached = this.prCache.get(pr.number);
     if (cached) {
+      this.#cachePr(pr.number, cached); // Now the most recently used.
       this.prComments = cached.comments;
       this.prCiStatus = cached.ci;
       this.prReviews = cached.reviews;
@@ -2181,7 +2208,7 @@ export class RepoStore {
         (async () => forge.getPrReviews(this.path, pr.number))().catch(() => []),
         (async () => forge.getPrDetails(this.path, pr.number))().catch(() => null),
       ]);
-      this.prCache.set(pr.number, { comments, ci, diffs, reviews, details, at: Date.now() });
+      this.#cachePr(pr.number, { comments, ci, diffs, reviews, details, at: Date.now() });
       if (details) this.prRowInfo[pr.number] = { ci, details };
       if (this.selectedPr?.number !== pr.number) return;
       this.prComments = comments;
