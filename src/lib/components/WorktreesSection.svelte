@@ -45,7 +45,12 @@
   const cursorClamped = $derived(Math.min(cursor, Math.max(0, repo.worktrees.length - 1)));
   function onKeydown(e: KeyboardEvent) {
     const wt = repo.worktrees[cursorClamped];
-    if (wt && (e.key === 'Backspace' || e.key === 'Delete') && canRemove(wt)) {
+    if (
+      wt &&
+      (e.key === 'Backspace' || e.key === 'Delete') &&
+      (e.metaKey || e.ctrlKey) &&
+      canRemove(wt)
+    ) {
       e.preventDefault();
       pendingRemove = wt;
       return;
@@ -218,7 +223,7 @@
       <CtxItem
         danger
         disabled={repo.busy}
-        shortcut="Backspace"
+        shortcut="Mod+Backspace"
         onclick={() => {
           pendingRemove = wt;
           menu = null;

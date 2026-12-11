@@ -159,7 +159,7 @@
 
   // Several files at once, as in the two lists: ⇧↑ / ⇧↓ / ⇧-click grow a
   // range from where it started, ⌘A takes every file; Space ticks or unticks
-  // them all, ⌫ discards them. A plain move or click ends it.
+  // them all, ⌘⌫ discards them. A plain move or click ends it.
   let allRange = $state<number | null>(null);
   const allBounds = $derived.by((): [number, number] | null => {
     if (allRange === null || combinedIdx < 0 || combinedIdx === allRange) return null;
@@ -270,7 +270,7 @@
       allRange = null;
       return;
     }
-    if (cur && plain && !repo.busy && DISCARD_KEYS.includes(e.key)) {
+    if (cur && isDiscardKey(e) && !repo.busy) {
       e.preventDefault();
       const files = allRangeEntries ?? [cur];
       requestDiscard(
@@ -522,7 +522,7 @@
     void selectAndFocus(side, i);
   }
   /** ⌘A: every file in `side` (the range runs from the first to the last,
-   *  with the last selected), ready for Space, ⌫ or the header buttons. */
+   *  with the last selected), ready for Space, ⌘⌫ or the header buttons. */
   async function selectAll(side: Side) {
     const list = entries(side);
     if (!list.length) return;
@@ -537,7 +537,7 @@
   function isSelectAll(e: KeyboardEvent): boolean {
     return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A');
   }
-  /** ⌫: the range, else the selected file. */
+  /** ⌘⌫: the range, else the selected file. */
   function discardSelected(side: Side) {
     const cur = entries(side)[selectedIndex(side)];
     const files = rangeEntries(side) ?? (cur ? [cur] : []);
@@ -562,10 +562,14 @@
 
   /**
    * Row keys: Space stages / unstages, ⏎ toggles the preview, ⇧⏎ opens the
-   * full diff, `u` unstages, ⌫ discards (asking first when that setting is
+   * full diff, `u` unstages, ⌘⌫ discards (asking first when that setting is
    * on). ↓ off the end of Changed carries on into Staged, and ↑ back.
    */
   const DISCARD_KEYS = ['Backspace', 'Delete'];
+  /** ⌘⌫ (or ⌘⌦) discards: every action that destroys something takes ⌘ (the
+   *  same as deleting a branch or a stash), so a stray ⌫ can't. */
+  const isDiscardKey = (e: KeyboardEvent) =>
+    (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && DISCARD_KEYS.includes(e.key);
   const toast = useToast();
   async function undoLast() {
     const summary = repo.undoableCommit?.summary;
@@ -648,11 +652,12 @@
         void repo.unstage(cur.path);
         return;
       }
-      if (DISCARD_KEYS.includes(e.key)) {
-        e.preventDefault();
-        discardSelected(side);
-        return;
-      }
+      if (DISCARD_KEYS.includes(e.key)) return; // Plain ⌫ does nothing: ⌘⌫ discards.
+    }
+    if (cur && isDiscardKey(e) && !repo.busy) {
+      e.preventDefault();
+      discardSelected(side);
+      return;
     }
     // One keyboard focus down the page: ↓ off the end of a list carries on
     // into the next open list (Changed → Staged → Committed), ↑ back.
@@ -1182,7 +1187,7 @@
             {#if rangeFiles('changed')}
               {@const n = rangeFiles('changed')?.length}
               <ActionButton
-                chord="Backspace"
+                chord="Mod+Backspace"
                 disabled={repo.busy}
                 title="Throw away the unstaged changes in the {n} selected files"
                 onclick={() => discardSelected('changed')}>Discard {n}…</ActionButton
@@ -1698,7 +1703,7 @@
           requestDiscard(m.range ?? [], m.side === 'staged');
           fileMenu = null;
         }}
-        shortcut="Backspace">Discard {m.range.length} files…</CtxItem
+        shortcut="Mod+Backspace">Discard {m.range.length} files…</CtxItem
       >
     {:else if m.side === 'changed' && m.inUnstaged}
       <CtxItem
@@ -1709,7 +1714,7 @@
           if (e) requestDiscard([e]);
           fileMenu = null;
         }}
-        shortcut="Backspace">Discard changes…</CtxItem
+        shortcut="Mod+Backspace">Discard changes…</CtxItem
       >
     {:else if m.side === 'staged'}
       <CtxItem
@@ -1720,7 +1725,7 @@
           if (e) requestDiscard([e], true);
           fileMenu = null;
         }}
-        shortcut="Backspace">Discard changes (staged too)…</CtxItem
+        shortcut="Mod+Backspace">Discard changes (staged too)…</CtxItem
       >
     {/if}
     <CtxSep />

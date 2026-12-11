@@ -54,7 +54,7 @@
         { keys: ['Space'], label: 'Stage (in Changed) / unstage (in Staged) the file' },
         {
           keys: ['Shift+ArrowUp', 'Shift+ArrowDown'],
-          label: 'Select several files (Space and ⌫ act on all; or ⇧-click)',
+          label: 'Select several files (Space and ⌘⌫ act on all; or ⇧-click)',
         },
         { keys: ['Enter'], label: 'Show the start of its diff (with details hidden)' },
         { keys: ['Shift+Enter'], label: 'Open the full diff' },
@@ -65,7 +65,7 @@
         },
         { keys: [bound('undo-last-commit')], label: 'Undo the last commit, if not pushed' },
         { keys: ['u'], label: 'Unstage' },
-        { keys: ['Backspace'], label: 'Discard changes (in Staged: staged ones too)' },
+        { keys: ['Mod+Backspace'], label: 'Discard changes (in Staged: staged ones too)' },
         { keys: [bound('stage-all')], label: 'Stage everything' },
         { keys: [bound('unstage-all')], label: 'Unstage everything' },
         { keys: [bound('stash')], label: 'Stash all' },
@@ -81,8 +81,8 @@
         { keys: ['Shift+ArrowUp', 'Shift+ArrowDown'], label: 'Select a range of lines' },
         { keys: ['[', ']'], label: 'Previous / next hunk' },
         { keys: ['Shift+Space'], label: 'Stage / unstage the whole hunk' },
-        { keys: ['Backspace'], label: 'Discard the line, or the selected range' },
-        { keys: ['Shift+Backspace'], label: 'Discard the whole hunk' },
+        { keys: ['Mod+Backspace'], label: 'Discard the line, or the selected range' },
+        { keys: ['Mod+Shift+Backspace'], label: 'Discard the whole hunk' },
         { keys: ['Escape'], label: 'Clear the range, else back to the file list' },
         { keys: [bound('toggle-diff-layout')], label: 'Unified / split' },
       ],
@@ -130,6 +130,7 @@
         { keys: [bound('fetch')], label: 'Fetch: check for new commits' },
         { keys: [bound('switch-branch')], label: 'Switch or create a branch' },
         { keys: ['/'], label: 'Filter the current list' },
+        { keys: [bound('focus-scope-chips')], label: 'Choose what the view shows (then ←/→)' },
         { keys: [bound('command-palette')], label: 'Command palette' },
         {
           keys: [

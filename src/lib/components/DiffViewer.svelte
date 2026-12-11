@@ -564,8 +564,15 @@
       toggleLines(lines);
       return;
     }
-    // ⌫ discards the range, else the line under the cursor; ⇧⌫ the hunk.
-    if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && actions && diff) {
+    // ⌘⌫ discards the range, else the line under the cursor; ⌘⇧⌫ the hunk.
+    // (Every destructive key takes ⌘, so a stray ⌫ can't.)
+    if (
+      (e.key === 'Backspace' || e.key === 'Delete') &&
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      actions &&
+      diff
+    ) {
       const cur = navItems[cursorIndex];
       e.preventDefault();
       if (range) discardRows(navItems.slice(range[0], range[1] + 1));
@@ -734,7 +741,7 @@
                 type="button"
                 tabindex="-1"
                 disabled={busy}
-                title="Throw away this hunk's changes (⇧⌫)"
+                title="Throw away this hunk's changes (⌘⇧⌫)"
                 aria-label="Discard hunk {hi + 1}"
                 onclick={() => discardHunk(hi)}>Discard</button
               >
@@ -838,7 +845,7 @@
         <span><Kbd single chord="Space" /> Stage / unstage line</span>
         <span><Kbd single chord="Shift+Click" /> Stage / unstage range</span>
         <span><Kbd single chord="s" /> / <Kbd single chord="u" /> Stage / unstage hunk</span>
-        <span><Kbd single chord="Backspace" /> Discard line / range</span>
+        <span><Kbd single chord="Mod+Backspace" /> Discard line / range</span>
       </div>
     {/if}
   {/if}
@@ -887,7 +894,7 @@
     <ContextMenu x={m.x} y={m.y} open onclose={() => (lineMenu = null)}>
       {#if actions && m.rows}
         {@const rows = m.rows}
-        <CtxItem danger disabled={busy} shortcut="Backspace" onclick={() => discardRows(rows)}
+        <CtxItem danger disabled={busy} shortcut="Mod+Backspace" onclick={() => discardRows(rows)}
           >Discard {changedCount(rows)} selected lines</CtxItem
         >
       {/if}
@@ -896,12 +903,15 @@
           <CtxItem
             danger
             disabled={busy}
-            shortcut="Backspace"
+            shortcut="Mod+Backspace"
             onclick={() => discardLine(m.hi, m.li)}>Discard line</CtxItem
           >
         {/if}
-        <CtxItem danger disabled={busy} shortcut="Shift+Backspace" onclick={() => discardHunk(m.hi)}
-          >Discard hunk</CtxItem
+        <CtxItem
+          danger
+          disabled={busy}
+          shortcut="Mod+Shift+Backspace"
+          onclick={() => discardHunk(m.hi)}>Discard hunk</CtxItem
         >
       {/if}
       {#if actions && (m.rows || isChange(m.line))}

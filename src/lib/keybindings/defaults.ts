@@ -137,7 +137,7 @@ export const COMMANDS: CommandDef[] = [
     id: 'discard-all',
     label: 'Discard All Changes (staged and not)…',
     category: 'Changes',
-    defaultChord: null,
+    defaultChord: 'Mod+Alt+Backspace',
   },
   {
     id: 'revert-commit',

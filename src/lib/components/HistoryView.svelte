@@ -70,8 +70,6 @@
     { id: 'all', label: 'All branches' },
     { id: 'mine', label: 'Only mine' },
   ];
-  const nextFilter = () =>
-    FILTERS[(FILTERS.findIndex((f) => f.id === repo.historyFilter) + 1) % FILTERS.length].id;
 
   /** My emails: git config plus every linked account. */
   const myEmails = $derived(
@@ -267,11 +265,6 @@
 
   function onListKeydown(e: KeyboardEvent) {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (plain && e.key.toLowerCase() === 'f' && !e.shiftKey) {
-      e.preventDefault();
-      void repo.setHistoryFilter(nextFilter());
-      return;
-    }
     if (plain && e.key.toLowerCase() === 'g' && !e.shiftKey) {
       e.preventDefault();
       openJump();
@@ -746,7 +739,7 @@
         <span><Kbd single chord="ArrowUp" /> <Kbd single chord="ArrowDown" /> move</span>
         <span><Kbd single chord="Enter" /> open</span>
         <span><Kbd single chord="Home" /> <Kbd single chord="End" /> top / bottom</span>
-        <span><Kbd single chord="f" /> filter</span>
+        <span><Kbd single chord={kb.chordFor('focus-scope-chips') ?? 'v'} /> show</span>
         <span><Kbd single chord="g" /> go to branch</span>
       </span>
     </div>

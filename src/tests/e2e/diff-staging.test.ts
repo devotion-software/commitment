@@ -163,26 +163,29 @@ describe('Diff viewer gutter staging', () => {
     expect(actions.discardLines).toHaveBeenCalledWith([{ hunk: 0, lines: [2] }]);
   });
 
-  it('⌫ discards the line under the cursor, a ⇧-range, or (⇧⌫) the hunk', async () => {
+  it('⌘⌫ discards the line under the cursor, a ⇧-range, or (⌘⇧⌫) the hunk', async () => {
     const { actions, container } = setup();
     const viewer = container.querySelector('.diff-viewer') as HTMLElement;
     const confirm = async () =>
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }));
-    // The cursor starts on the first change (the deletion).
+    // A plain ⌫ does nothing.
     await fireEvent.keyDown(viewer, { key: 'Backspace' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The cursor starts on the first change (the deletion).
+    await fireEvent.keyDown(viewer, { key: 'Backspace', metaKey: true });
     expect(screen.getByRole('dialog')).toHaveTextContent('Discard this line?');
     await confirm();
     expect(actions.discardLines).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1] }]);
     // ⇧↓ ⇧↓ then ⌫: the three changed lines.
     await fireEvent.keyDown(viewer, { key: 'ArrowDown', shiftKey: true });
     await fireEvent.keyDown(viewer, { key: 'ArrowDown', shiftKey: true });
-    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true });
+    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true, metaKey: true });
     expect(screen.getByRole('dialog')).toHaveTextContent('Discard these 3 changed lines?');
     await confirm();
     expect(actions.discardLines).toHaveBeenLastCalledWith([{ hunk: 0, lines: [1, 2, 3] }]);
     // ⇧⌫ with no range: the hunk.
     await fireEvent.keyDown(viewer, { key: 'Escape' });
-    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true });
+    await fireEvent.keyDown(viewer, { key: 'Backspace', shiftKey: true, metaKey: true });
     expect(screen.getByRole('dialog')).toHaveTextContent('the 3 changed lines in this hunk');
   });
 

@@ -361,20 +361,22 @@ describe('changes view keys', () => {
     expect(document.activeElement).toBe(within(list).getByRole('option', { name: /f399\.ts/ }));
   });
 
-  it('Backspace asks before discarding the selected file', async () => {
+  it('⌘⌫ asks before discarding the selected file; a plain ⌫ does nothing', async () => {
     const { list, discard } = setup();
     await fireEvent.keyDown(list, { key: 'Backspace' });
+    expect(screen.queryByText(/Discard all changes to “a.ts”/)).toBeNull();
+    await fireEvent.keyDown(list, { key: 'Backspace', metaKey: true });
     expect(discard).not.toHaveBeenCalled();
     expect(screen.getByText(/Discard all changes to “a.ts”/)).toBeInTheDocument();
   });
 
-  it('⇧↓ then ⌫ discards several files; ⇧-click makes the range too', async () => {
+  it('⇧↓ then ⌘⌫ discards several files; ⇧-click makes the range too', async () => {
     const { repo, list } = setup({
       unstaged: [entry('a.ts', false), entry('c.ts', false), entry('d.ts', false)],
     });
     const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
     await fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true });
-    await fireEvent.keyDown(list, { key: 'Backspace' });
+    await fireEvent.keyDown(list, { key: 'Backspace', metaKey: true });
     const dialog = screen.getByRole('dialog', { name: 'Discard changes to 2 files?' });
     expect(dialog).toHaveTextContent('anything staged is kept');
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard 2' }));
@@ -390,13 +392,13 @@ describe('changes view keys', () => {
     expect(many).toHaveBeenLastCalledWith(['a.ts', 'c.ts', 'd.ts'], false);
   });
 
-  it('⌫ in Staged discards the file staged changes and all', async () => {
+  it('⌘⌫ in Staged discards the file staged changes and all', async () => {
     const { repo } = setup();
     const many = vi.spyOn(repo, 'discardFiles').mockResolvedValue();
     repo.selection = { file: 'b.ts', staged: true };
     await tick();
     const stagedList = screen.getByRole('listbox', { name: 'Staged files' });
-    await fireEvent.keyDown(stagedList, { key: 'Backspace' });
+    await fireEvent.keyDown(stagedList, { key: 'Backspace', metaKey: true });
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('staged or not');
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));

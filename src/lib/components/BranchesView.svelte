@@ -204,7 +204,8 @@
 
   function onListKeydown(e: KeyboardEvent) {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (plain && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    // / filters, as in every list (f and d jump between panels).
+    if (plain && e.key === '/') {
       e.preventDefault();
       filterEl?.focus();
       return;
@@ -708,7 +709,7 @@
             }
           }}
         />
-        <Kbd single chord="f" />
+        <Kbd single chord="/" />
       </label>
       <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
         {#each CHIPS as c (c.id)}
