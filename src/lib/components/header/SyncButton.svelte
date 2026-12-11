@@ -90,6 +90,20 @@
     }
   }
 
+  const t = $derived(repo.transfer);
+  const pct = $derived(t && t.total ? Math.floor((t.done / t.total) * 100) : null);
+  const progressLabel = $derived.by(() => {
+    if (!t) return '';
+    if (t.cancelling) return 'Stopping…';
+    const verb = { fetch: 'Fetching', pull: 'Pulling', push: 'Pushing' }[t.op];
+    return pct === null ? `${verb}…` : `${verb}… ${pct}%`;
+  });
+  const progressTitle = $derived.by(() => {
+    if (!t?.total) return progressLabel;
+    const what = t.phase === 'sending' ? 'sent' : 'received';
+    return `${t.done} of ${t.total} objects ${what} (${(t.bytes / 1024 / 1024).toFixed(1)} MB)`;
+  });
+
   function openMenu() {
     if (!groupEl) return;
     const r = groupEl.getBoundingClientRect();
@@ -98,7 +112,7 @@
 </script>
 
 <div class="sync" bind:this={groupEl}>
-  <button class="main" title={hint} disabled={repo.busy} onclick={run}>
+  <button class="main" title={t ? progressTitle : hint} disabled={repo.busy} onclick={run}>
     <span class="icon">
       {#if repo.busy}
         <Spinner size={11} label="Working" />
@@ -112,15 +126,23 @@
         <RefreshIcon width={12} height={12} />
       {/if}
     </span>
-    <span>{label}</span>
-    {#if mode === 'pull' || mode === 'push'}
+    <span>{t ? progressLabel : label}</span>
+    {#if !t && (mode === 'pull' || mode === 'push')}
       <span class="counts">
         {#if behind > 0}<span>↓{behind}</span>{/if}
         {#if ahead > 0}<span>↑{ahead}</span>{/if}
       </span>
     {/if}
   </button>
-  {#if repo.remotes.length > 0}
+  {#if t}
+    <button
+      class="more cancel"
+      title={t.op === 'push' ? 'Stop the push (only before it starts sending)' : `Stop the ${t.op}`}
+      aria-label="Cancel {t.op}"
+      disabled={t.cancelling}
+      onclick={() => void repo.cancelTransfer()}>✕</button
+    >
+  {:else if repo.remotes.length > 0}
     <button
       class="more"
       title="More sync actions"
@@ -194,6 +216,13 @@
   .main:disabled,
   .more:disabled {
     cursor: default;
+  }
+
+  .cancel {
+    font-size: var(--font-size-xs);
+  }
+  .cancel:hover:not(:disabled) {
+    color: var(--color-danger);
   }
 
   .icon {

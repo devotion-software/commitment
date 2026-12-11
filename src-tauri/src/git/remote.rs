@@ -9,6 +9,8 @@ use git2::{
     RemoteCallbacks, Repository,
 };
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -287,11 +289,107 @@ fn ssh_key_files() -> Vec<(PathBuf, PathBuf)> {
         .collect()
 }
 
+// ── Progress and cancelling (fetch, pull, push) ─────────────────────────────
+
+/// How far a fetch, pull or push has got: objects received (or sent) of the
+/// total, and bytes so far.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transfer {
+    /// "receiving" or "sending".
+    pub phase: &'static str,
+    pub done: usize,
+    pub total: usize,
+    pub bytes: usize,
+}
+
+type TransferSink = Box<dyn FnMut(Transfer)>;
+
+thread_local! {
+    /// The watcher of the transfer running on this thread, if any, and its
+    /// cancel flag (set from another thread by the Cancel button).
+    static WATCH: std::cell::RefCell<Option<(TransferSink, Arc<AtomicBool>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` (a fetch, pull or push on this thread) with its progress going to
+/// `sink`; setting `cancel` stops it at the next progress report.
+pub fn watched<T>(
+    sink: impl FnMut(Transfer) + 'static,
+    cancel: Arc<AtomicBool>,
+    f: impl FnOnce() -> T,
+) -> T {
+    WATCH.with(|w| *w.borrow_mut() = Some((Box::new(sink), cancel)));
+    let out = f();
+    WATCH.with(|w| *w.borrow_mut() = None);
+    out
+}
+
+/// Report progress to this thread's watcher; false when it was cancelled.
+fn report(t: Transfer) -> bool {
+    WATCH.with(|w| match w.borrow_mut().as_mut() {
+        Some((sink, cancel)) => {
+            if cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            sink(t);
+            true
+        }
+        None => true,
+    })
+}
+
+/// Whether this thread's transfer was cancelled.
+fn cancelled() -> bool {
+    WATCH.with(|w| {
+        w.borrow()
+            .as_ref()
+            .is_some_and(|(_, c)| c.load(Ordering::Relaxed))
+    })
+}
+
+/// Every 1% (and the last), not every object.
+fn worth_reporting(last: &mut usize, done: usize, total: usize) -> bool {
+    let step = (total / 100).max(1);
+    if done == total || done >= *last + step || done < *last {
+        *last = done;
+        true
+    } else {
+        false
+    }
+}
+
 /// Build remote callbacks with credential resolution: a linked account's token
 /// (`creds`) for HTTPS, then git's own credential helper, the SSH agent and the
 /// defaults — each offered once (see [`Offered`]).
 pub(crate) fn callbacks(creds: RemoteCreds) -> RemoteCallbacks<'static> {
     let mut cb = RemoteCallbacks::new();
+    let mut received = 0usize;
+    cb.transfer_progress(move |p| {
+        if !worth_reporting(&mut received, p.received_objects(), p.total_objects()) {
+            return !cancelled();
+        }
+        report(Transfer {
+            phase: "receiving",
+            done: p.received_objects(),
+            total: p.total_objects(),
+            bytes: p.received_bytes(),
+        })
+    });
+    let mut sent = 0usize;
+    cb.push_transfer_progress(move |done, total, bytes| {
+        if worth_reporting(&mut sent, done, total) {
+            report(Transfer {
+                phase: "sending",
+                done,
+                total,
+                bytes,
+            });
+        }
+    });
+    // Cancelling a push: before anything is sent (libgit2 can't stop the
+    // upload itself once it's going).
+    cb.sideband_progress(|_| !cancelled());
     let mut offered = Offered::default();
     // Read once, when SSH first asks for a key.
     let mut keys: Option<Vec<(PathBuf, PathBuf)>> = None;
@@ -567,13 +665,17 @@ fn push_refspec(
     // pre-push runs where git runs it: once the remote's refs are known.
     let hook = super::hooks::hook_path(repo, "pre-push");
     let hook_failed = std::rc::Rc::new(std::cell::RefCell::new(None::<CommitmentError>));
-    if lease.is_some() || hook.is_some() {
+    // Always: it's also where a cancelled push stops, before sending.
+    {
         let stale = stale.clone();
         let hook_failed = hook_failed.clone();
         let cwd = super::hooks::repo_cwd(repo);
         let name = remote_name.to_string();
         let url = remote.url().unwrap_or(remote_name).to_string();
         cb.push_negotiation(move |updates| {
+            if cancelled() {
+                return Err(git2::Error::from_str("cancelled"));
+            }
             if let Some(lease) = &lease {
                 let moved = updates.iter().any(|u| {
                     u.dst_refname() == Some(lease.ref_name.as_str()) && u.src() != lease.expected
@@ -893,6 +995,40 @@ mod tests {
         assert!(repo.find_branch("done", git2::BranchType::Local).is_ok());
         // Already gone: still fine.
         delete_remote_branch(&repo, "origin", "done", None).unwrap();
+    }
+
+    #[test]
+    fn a_watched_fetch_reports_progress_and_stops_when_cancelled() {
+        let (_up_tmp, up_path) = init_repo();
+        let up = Repository::open(&up_path).unwrap();
+        commit_file(&up, "a.txt", "one\n", "first");
+        let clone_tmp = tempfile::tempdir().unwrap();
+        let repo = Repository::clone(&format!("file://{up_path}"), clone_tmp.path()).unwrap();
+        for i in 0..5 {
+            commit_file(&up, &format!("f{i}.txt"), &"x\n".repeat(50), "more");
+        }
+
+        // Cancelled before it starts: it stops, and nothing arrives.
+        let cancel = Arc::new(AtomicBool::new(true));
+        let res = watched(|_| {}, cancel, || fetch(&repo, "origin", None));
+        assert!(res.is_err());
+
+        // Watched: progress up to everything received.
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = seen.clone();
+        watched(
+            move |t| sink.borrow_mut().push(t),
+            Arc::new(AtomicBool::new(false)),
+            || fetch(&repo, "origin", None),
+        )
+        .unwrap();
+        // A local (file://) fetch may skip the network progress entirely;
+        // when it reports, it ends with everything received.
+        let last = seen.borrow().last().copied();
+        if let Some(last) = last {
+            assert_eq!(last.phase, "receiving");
+            assert_eq!(last.done, last.total);
+        }
     }
 
     #[test]

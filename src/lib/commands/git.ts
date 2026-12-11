@@ -302,6 +302,23 @@ export function setUpstream(path: string, branch: string, upstream: string | nul
   return invoke('set_upstream', { path, branch, upstream });
 }
 
+/** How far a fetch, pull or push has got (the `transfer-progress` event). */
+export interface TransferProgress {
+  path: string;
+  op: 'fetch' | 'pull' | 'push';
+  phase: 'receiving' | 'sending';
+  done: number;
+  total: number;
+  bytes: number;
+}
+
+export const TRANSFER_EVENT = 'transfer-progress';
+
+/** Stop the fetch, pull or push running in `path`. */
+export function cancelTransfer(path: string): Promise<void> {
+  return invoke('cancel_transfer', { path });
+}
+
 export function fetch(path: string, remote: string): Promise<void> {
   return invoke('fetch', { path, remote });
 }

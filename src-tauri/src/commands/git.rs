@@ -580,6 +580,7 @@ pub(crate) async fn creds_for_account(
 
 #[tauri::command]
 pub async fn fetch(
+    app: AppHandle,
     registry: State<'_, RepoRegistry>,
     config: State<'_, ConfigStore>,
     keychain: State<'_, crate::commands::credentials::AppKeychain>,
@@ -587,13 +588,92 @@ pub async fn fetch(
     remote: String,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry
-        .detached(&path, move |repo| remote::fetch(repo, &remote, creds))
-        .await?)
+    with_transfer(&app, &registry, &path, "fetch", move |repo| {
+        remote::fetch(repo, &remote, creds)
+    })
+    .await
+}
+
+// ── Progress and Cancel for fetch / pull / push ──────────────────────────────
+
+/// The event a running fetch, pull or push reports its progress on.
+pub const TRANSFER_EVENT: &str = "transfer-progress";
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferEvent {
+    path: String,
+    op: &'static str,
+    #[serde(flatten)]
+    progress: remote::Transfer,
+}
+
+/// Each repository's running transfer's cancel flag.
+static CANCELS: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Run a fetch, pull or push (`op`) with its progress sent to the window and
+/// a Cancel that stops it ([`cancel_transfer`]).
+async fn with_transfer<T: Send + 'static>(
+    app: &AppHandle,
+    registry: &RepoRegistry,
+    path: &str,
+    op: &'static str,
+    f: impl FnOnce(&git2::Repository) -> Result<T, crate::error::CommitmentError> + Send + 'static,
+) -> AppResult<T> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Ok(mut map) = CANCELS.lock() {
+        map.insert(path.to_string(), cancel.clone());
+    }
+    let (sink_app, sink_path, flag) = (app.clone(), path.to_string(), cancel.clone());
+    let result = registry
+        .detached(path, move |repo| {
+            remote::watched(
+                move |progress| {
+                    let _ = sink_app.emit(
+                        TRANSFER_EVENT,
+                        TransferEvent {
+                            path: sink_path.clone(),
+                            op,
+                            progress,
+                        },
+                    );
+                },
+                flag,
+                || f(repo),
+            )
+        })
+        .await;
+    if let Ok(mut map) = CANCELS.lock() {
+        if map
+            .get(path)
+            .is_some_and(|c| std::sync::Arc::ptr_eq(c, &cancel))
+        {
+            map.remove(path);
+        }
+    }
+    if cancel.load(Ordering::Relaxed) && result.is_err() {
+        return Err(crate::error::AppError::new("CANCELLED", "Stopped."));
+    }
+    Ok(result?)
+}
+
+/// Stop the fetch, pull or push running in a repository (its Cancel button).
+#[tauri::command]
+pub fn cancel_transfer(path: String) {
+    if let Some(c) = CANCELS.lock().ok().and_then(|m| m.get(&path).cloned()) {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]
 pub async fn pull(
+    app: AppHandle,
     registry: State<'_, RepoRegistry>,
     config: State<'_, ConfigStore>,
     keychain: State<'_, crate::commands::credentials::AppKeychain>,
@@ -601,9 +681,10 @@ pub async fn pull(
     remote: String,
 ) -> AppResult<PullOutcome> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
-    Ok(registry
-        .detached(&path, move |repo| remote::pull(repo, &remote, creds))
-        .await?)
+    with_transfer(&app, &registry, &path, "pull", move |repo| {
+        remote::pull(repo, &remote, creds)
+    })
+    .await
 }
 
 /// Update a branch that isn't checked out from its remote branch (Branches ›
@@ -637,6 +718,7 @@ pub async fn pull_branch(
 
 #[tauri::command]
 pub async fn push(
+    app: AppHandle,
     registry: State<'_, RepoRegistry>,
     config: State<'_, ConfigStore>,
     keychain: State<'_, crate::commands::credentials::AppKeychain>,
@@ -646,9 +728,10 @@ pub async fn push(
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
     let force = force.unwrap_or(false);
-    Ok(registry
-        .detached(&path, move |repo| remote::push(repo, &remote, creds, force))
-        .await?)
+    with_transfer(&app, &registry, &path, "push", move |repo| {
+        remote::push(repo, &remote, creds, force)
+    })
+    .await
 }
 
 // ── Tags ──────────────────────────────────────────────────────────────────────

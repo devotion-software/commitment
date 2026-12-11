@@ -34,6 +34,7 @@ import { usePreferences } from '$lib/stores/preferences.svelte';
 import { useOpenWith } from '$lib/stores/openWith.svelte';
 import { getSetting, setSetting } from '$lib/commands/config';
 import { watchFailure } from '$lib/commands/repo';
+import { listen } from '@tauri-apps/api/event';
 import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
 
 const NO_BISECT: BisectState = {
@@ -1441,11 +1442,62 @@ export class RepoStore {
    *  `lastFetched`, and shouldn't be retried every minute). */
   autoFetchTriedAt = 0;
 
+  // ── Sync progress and Cancel ──────────────────────────────────────────────
+
+  /** The fetch, pull or push running now and how far it's got (the sync
+   *  button shows it, with Cancel); null when none is. */
+  transfer = $state<{
+    op: git.TransferProgress['op'];
+    phase: git.TransferProgress['phase'] | null;
+    done: number;
+    total: number;
+    bytes: number;
+    cancelling: boolean;
+  } | null>(null);
+
+  /** Run a fetch, pull or push, following its progress. */
+  async #transfer<T>(op: git.TransferProgress['op'], fn: () => Promise<T>): Promise<T> {
+    this.transfer = { op, phase: null, done: 0, total: 0, bytes: 0, cancelling: false };
+    let stop: (() => void) | null = null;
+    try {
+      stop = await listen<git.TransferProgress>(git.TRANSFER_EVENT, (e) => {
+        const p = e.payload;
+        if (p.path !== this.path || !this.transfer) return;
+        this.transfer = {
+          ...this.transfer,
+          phase: p.phase,
+          done: p.done,
+          total: p.total,
+          bytes: p.bytes,
+        };
+      });
+    } catch {
+      // No progress, but the transfer itself still runs.
+    }
+    try {
+      return await fn();
+    } finally {
+      stop?.();
+      this.transfer = null;
+    }
+  }
+
+  /** Stop the running fetch, pull or push. A push can only be stopped before
+   *  it starts sending. */
+  async cancelTransfer(): Promise<void> {
+    if (!this.transfer || this.transfer.cancelling) return;
+    this.transfer = { ...this.transfer, cancelling: true };
+    await git.cancelTransfer(this.path).catch(() => {});
+  }
+
+  /** A cancelled transfer isn't a failure: nothing to report. */
+  #stopped = (e: unknown): boolean => (e as { code?: string } | null)?.code === 'CANCELLED';
+
   fetch(remote = 'origin'): Promise<void> {
     this.resetSections();
     return this.mutate(
-      () => git.fetch(this.path, remote),
-      undefined,
+      () => this.#transfer('fetch', () => git.fetch(this.path, remote)),
+      this.#stopped,
       () => this.fetch(remote),
     );
   }
@@ -1454,8 +1506,8 @@ export class RepoStore {
     let outcome: git.PullOutcome = 'upToDate';
     this.resetSections();
     await this.mutate(async () => {
-      outcome = await git.pull(this.path, remote);
-    });
+      outcome = await this.#transfer('pull', () => git.pull(this.path, remote));
+    }, this.#stopped);
     return outcome;
   }
 
@@ -1501,8 +1553,8 @@ export class RepoStore {
   push(remote = 'origin', force = false): Promise<void> {
     this.resetSections();
     return this.mutate(
-      () => git.push(this.path, remote, force),
-      undefined,
+      () => this.#transfer('push', () => git.push(this.path, remote, force)),
+      this.#stopped,
       // A force push asks first; don't repeat it from a toast.
       force ? null : () => this.push(remote),
     );
