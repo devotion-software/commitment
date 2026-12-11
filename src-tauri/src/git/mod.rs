@@ -180,7 +180,7 @@ impl RepoRegistry {
             .lock()
             .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
         reload_index(&repo);
-        f(&repo)
+        with_lfs_content(&repo, f)
     }
 
     /// Run `f` on a fresh handle to the repository at `path`, on a blocking
@@ -197,7 +197,7 @@ impl RepoRegistry {
         tokio::task::spawn_blocking(move || {
             let repo =
                 Repository::open(&path).map_err(|_| CommitmentError::RepoNotFound(path.clone()))?;
-            f(&repo)
+            with_lfs_content(&repo, f)
         })
         .await
         .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?
@@ -213,7 +213,10 @@ impl RepoRegistry {
         tokio::task::spawn_blocking(move || {
             let mut repo =
                 Repository::open(&path).map_err(|_| CommitmentError::RepoNotFound(path.clone()))?;
-            f(&mut repo)
+            let before = WorktreeMark::of(&repo);
+            let out = f(&mut repo);
+            before.restore_lfs_if_moved(&repo);
+            out
         })
         .await
         .map_err(|e| CommitmentError::Io(std::io::Error::other(e.to_string())))?
@@ -231,7 +234,60 @@ impl RepoRegistry {
             .lock()
             .map_err(|_| CommitmentError::RepoNotOpen(path.to_string()))?;
         reload_index(&repo);
-        f(&mut repo)
+        let before = WorktreeMark::of(&repo);
+        let out = f(&mut repo);
+        before.restore_lfs_if_moved(&repo);
+        out
+    }
+}
+
+/// Run `f`, then put real content back into any LFS files it checked out as
+/// pointers (see [`WorktreeMark`]).
+fn with_lfs_content<T>(
+    repo: &Repository,
+    f: impl FnOnce(&Repository) -> Result<T, CommitmentError>,
+) -> Result<T, CommitmentError> {
+    let before = WorktreeMark::of(repo);
+    let out = f(repo);
+    before.restore_lfs_if_moved(repo);
+    out
+}
+
+/// Where HEAD pointed and when the index was last written, in a repository
+/// that uses Git LFS (`None` elsewhere, so other repositories pay nothing).
+/// libgit2 writes LFS files out as their pointers, since it has no smudge
+/// filter; anything that writes the working tree (a branch switch, pull,
+/// merge, rebase, stash, discard) moves HEAD or rewrites the index, and then
+/// `git lfs checkout` swaps the pointers for the files.
+struct WorktreeMark(Option<(Option<git2::Oid>, Option<std::time::SystemTime>)>);
+
+impl WorktreeMark {
+    fn of(repo: &Repository) -> Self {
+        if repo.is_bare() || !lfs::uses_lfs(repo) {
+            return Self(None);
+        }
+        Self(Some(Self::now(repo)))
+    }
+
+    fn now(repo: &Repository) -> (Option<git2::Oid>, Option<std::time::SystemTime>) {
+        let head = repo.head().ok().and_then(|h| h.target());
+        let index = std::fs::metadata(repo.path().join("index"))
+            .and_then(|m| m.modified())
+            .ok();
+        (head, index)
+    }
+
+    fn restore_lfs_if_moved(self, repo: &Repository) {
+        let Some(before) = self.0 else { return };
+        if Self::now(repo) == before {
+            return;
+        }
+        // Best effort: the operation itself succeeded; files whose objects
+        // aren't downloaded yet stay pointers until an LFS pull.
+        if let Err(e) = lfs::smudge_worktree(repo) {
+            eprintln!("git lfs checkout: {e}");
+        }
+        reload_index(repo);
     }
 }
 

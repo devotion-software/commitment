@@ -354,6 +354,9 @@ pub fn push_branch(
             .unwrap_or_else(|_| git2::Oid::zero()),
     });
 
+    // libgit2 runs no pre-push hook: upload the branch's LFS files first.
+    super::lfs::push_objects(repo, remote_name, branch_name)?;
+
     if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, lease)? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused the push to {branch_name}: {msg}"

@@ -1,12 +1,15 @@
 //! Git LFS support.
 //!
 //! Track/untrack/status are implemented purely by editing `.gitattributes`
-//! (no external tooling needed). `lfs_pull` shells out to the `git-lfs` binary,
-//! which is the only way to actually fetch LFS objects — this is not the git
-//! *engine* (that stays pure libgit2), just the separate LFS tool.
+//! (no external tooling needed). libgit2 has no LFS filter, so everything that
+//! moves LFS content shells out to `git` / `git-lfs`, and only in repositories
+//! that use LFS: staging an LFS file (the clean filter), restoring file content
+//! after a checkout (the smudge filter), uploading objects before a push (the
+//! pre-push hook) and pulling objects.
 
 use git2::Repository;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use super::dto::LfsStatus;
 use crate::error::CommitmentError;
@@ -102,35 +105,262 @@ fn write_lines(path: &PathBuf, lines: &[String], eol: &str) -> Result<(), Commit
     Ok(())
 }
 
-/// Fetch LFS objects for the working tree by invoking `git-lfs`. Errors clearly
-/// if the tool is not installed.
-pub fn lfs_pull(repo: &Repository) -> Result<(), CommitmentError> {
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))?;
-    let output = std::process::Command::new("git-lfs")
-        .arg("pull")
-        .current_dir(workdir)
-        .output()
-        .map_err(|e| {
-            CommitmentError::Io(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("git-lfs not available: {e}"),
-            ))
-        })?;
+/// `git-lfs`: Homebrew's or a local install first, then whatever is on PATH.
+/// An app opened from the Finder gets a PATH without /opt/homebrew/bin, so a
+/// bare `git-lfs` wouldn't be found there.
+fn lfs_binary() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = vec![
+        "/opt/homebrew/bin/git-lfs".into(),
+        "/usr/local/bin/git-lfs".into(),
+    ];
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|d| d.join("git-lfs")));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// The installed `git` and `git-lfs`, or why LFS work can't be done.
+struct Tools {
+    git: PathBuf,
+    lfs: PathBuf,
+}
+
+impl Tools {
+    fn find() -> Result<Self, CommitmentError> {
+        let git = super::git_credential::git_binary();
+        let lfs = lfs_binary();
+        match (git, lfs) {
+            (Some(git), Some(lfs)) => Ok(Self { git, lfs }),
+            (None, _) => Err(CommitmentError::Refused(
+                "This repository uses Git LFS, which needs git installed. \
+                 Install it (e.g. `brew install git git-lfs`) and try again."
+                    .into(),
+            )),
+            (_, None) => Err(CommitmentError::Refused(
+                "This repository uses Git LFS, but git-lfs isn't installed. \
+                 Install it (e.g. `brew install git-lfs`) and try again, so \
+                 large files aren't committed or pushed as plain blobs."
+                    .into(),
+            )),
+        }
+    }
+
+    /// A command for `program` run in `workdir`: never prompts in a terminal,
+    /// and finds `git` and `git-lfs` (each calls the other) even with the
+    /// Finder's short PATH.
+    fn command(&self, program: &Path, workdir: &Path) -> Command {
+        let mut dirs: Vec<PathBuf> = [&self.git, &self.lfs]
+            .iter()
+            .filter_map(|p| p.parent().map(Path::to_path_buf))
+            .collect();
+        if let Some(path) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&path));
+        }
+        let mut cmd = Command::new(program);
+        cmd.current_dir(workdir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null());
+        if let Ok(path) = std::env::join_paths(dirs) {
+            cmd.env("PATH", path);
+        }
+        cmd
+    }
+
+    /// `git` with the LFS filter configured on the command line, so it is used
+    /// even where `git lfs install` was never run.
+    fn git(&self, workdir: &Path) -> Command {
+        let lfs = shell_quote(&self.lfs.to_string_lossy());
+        let mut cmd = self.command(&self.git, workdir);
+        cmd.arg("-c")
+            .arg(format!("filter.lfs.process={lfs} filter-process"))
+            .arg("-c")
+            .arg(format!("filter.lfs.clean={lfs} clean -- %f"))
+            .arg("-c")
+            .arg(format!("filter.lfs.smudge={lfs} smudge -- %f"))
+            .arg("-c")
+            .arg("filter.lfs.required=true")
+            .arg("--literal-pathspecs");
+        cmd
+    }
+
+    fn lfs(&self, workdir: &Path) -> Command {
+        self.command(&self.lfs, workdir)
+    }
+}
+
+/// Quote `s` for the shell git runs filter commands through.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn run(mut cmd: Command, what: &str) -> Result<(), CommitmentError> {
+    let output = cmd.output().map_err(|e| {
+        CommitmentError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{what}: {e}"),
+        ))
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(CommitmentError::InvalidPath(format!(
-            "git-lfs pull failed: {stderr}"
+        return Err(CommitmentError::Refused(format!(
+            "{what} failed: {}",
+            stderr.trim()
         )));
     }
     Ok(())
+}
+
+fn workdir(repo: &Repository) -> Result<&Path, CommitmentError> {
+    repo.workdir()
+        .ok_or_else(|| CommitmentError::InvalidPath("bare repository".into()))
+}
+
+/// Whether the repository uses LFS at all: it has LFS objects, or its
+/// top-level .gitattributes sends some files through the LFS filter. Cheap
+/// enough to ask before every operation.
+pub fn uses_lfs(repo: &Repository) -> bool {
+    if repo.path().join("lfs").is_dir() {
+        return true;
+    }
+    let Some(dir) = repo.workdir() else {
+        return false;
+    };
+    std::fs::read_to_string(dir.join(".gitattributes"))
+        .map(|s| s.lines().any(is_lfs_line))
+        .unwrap_or(false)
+}
+
+/// Whether `rel_path` goes through the LFS filter (`filter=lfs` applies).
+pub fn is_lfs_path(repo: &Repository, rel_path: &str) -> bool {
+    repo.get_attr(
+        Path::new(rel_path),
+        "filter",
+        git2::AttrCheckFlags::FILE_THEN_INDEX,
+    )
+    .ok()
+    .flatten()
+        == Some("lfs")
+}
+
+/// Of `rel_paths`, those that go through the LFS filter.
+pub fn lfs_paths<'a>(repo: &Repository, rel_paths: &'a [String]) -> Vec<&'a String> {
+    if !uses_lfs(repo) {
+        return Vec::new();
+    }
+    rel_paths.iter().filter(|p| is_lfs_path(repo, p)).collect()
+}
+
+/// Stage `rel_paths` (all LFS-filtered) with git itself, so the LFS clean
+/// filter turns each into a pointer and stores its content under .git/lfs.
+/// libgit2 doesn't run that filter and would stage the whole file. A path
+/// that is gone from the working tree has its deletion staged.
+pub fn stage_with_git(repo: &Repository, rel_paths: &[&String]) -> Result<(), CommitmentError> {
+    if rel_paths.is_empty() {
+        return Ok(());
+    }
+    let tools = Tools::find()?;
+    let mut cmd = tools.git(workdir(repo)?);
+    cmd.args(["add", "-A", "--"]).args(rel_paths);
+    run(cmd, "Staging Git LFS files")
+}
+
+/// Replace LFS pointer files in the working tree with their content, for the
+/// objects already downloaded (`git lfs checkout`). libgit2 doesn't run the
+/// smudge filter, so anything it checks out (a branch switch, a pull, a
+/// rebase, a discard) leaves pointers behind. Does nothing in a repository
+/// that doesn't use LFS.
+pub fn smudge_worktree(repo: &Repository) -> Result<(), CommitmentError> {
+    if repo.is_bare() || !uses_lfs(repo) {
+        return Ok(());
+    }
+    let tools = Tools::find()?;
+    let mut cmd = tools.lfs(workdir(repo)?);
+    cmd.arg("checkout");
+    run(cmd, "Restoring Git LFS files")
+}
+
+/// Upload the LFS objects `branch` needs to `remote_name` before the branch
+/// itself is pushed (what git-lfs's pre-push hook does, which libgit2 never
+/// runs). Without this the remote would get pointers to files it doesn't have.
+pub fn push_objects(
+    repo: &Repository,
+    remote_name: &str,
+    branch: &str,
+) -> Result<(), CommitmentError> {
+    if !uses_lfs(repo) {
+        return Ok(());
+    }
+    let tools = Tools::find()?;
+    let mut cmd = tools.lfs(workdir(repo)?);
+    cmd.args(["push", "--", remote_name, branch]);
+    run(cmd, "Uploading Git LFS files")
+}
+
+/// Fetch LFS objects for the working tree by invoking `git-lfs`. Errors clearly
+/// if the tool is not installed.
+pub fn lfs_pull(repo: &Repository) -> Result<(), CommitmentError> {
+    let dir = workdir(repo)?;
+    let tools = Tools::find()?;
+    let mut cmd = tools.lfs(dir);
+    cmd.arg("pull");
+    run(cmd, "git-lfs pull")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::test_support::init_repo;
+
+    #[test]
+    fn lfs_paths_follow_the_filter_attribute() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        assert!(!uses_lfs(&repo));
+        lfs_track(&repo, "*.psd").unwrap();
+        assert!(uses_lfs(&repo));
+        assert!(is_lfs_path(&repo, "art/cover.psd"));
+        assert!(!is_lfs_path(&repo, "notes.txt"));
+        let all = vec!["a.psd".to_string(), "b.txt".to_string()];
+        assert_eq!(lfs_paths(&repo, &all), vec![&all[0]]);
+    }
+
+    #[test]
+    fn shell_quote_survives_quotes_and_spaces() {
+        assert_eq!(shell_quote("/a b/git-lfs"), "'/a b/git-lfs'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
+
+    /// An LFS file is staged as a pointer, never as the whole file: through
+    /// git-lfs when it's installed, and refused when it isn't.
+    #[test]
+    fn staging_an_lfs_file_stages_a_pointer_or_refuses() {
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        lfs_track(&repo, "*.bin").unwrap();
+        let root = repo.workdir().unwrap().to_path_buf();
+        let content = vec![7u8; 4096];
+        std::fs::write(root.join("big.bin"), &content).unwrap();
+
+        let staged = crate::git::stage::stage_file(&repo, "big.bin");
+        let index = repo.index().unwrap();
+        let entry = index.get_path(Path::new("big.bin"), 0);
+        if Tools::find().is_err() {
+            let err = staged.unwrap_err();
+            assert!(matches!(err, CommitmentError::Refused(_)), "{err}");
+            assert!(entry.is_none(), "nothing staged without git-lfs");
+            return;
+        }
+        staged.unwrap();
+        let blob = repo.find_blob(entry.expect("staged").id).unwrap();
+        let text = std::str::from_utf8(blob.content()).unwrap();
+        assert!(
+            text.starts_with("version https://git-lfs.github.com/spec/v1"),
+            "{text}"
+        );
+        assert!(blob.content().len() < 200);
+        // The working copy is untouched, and reads as unchanged.
+        assert_eq!(std::fs::read(root.join("big.bin")).unwrap(), content);
+    }
 
     #[test]
     fn track_untrack_and_status() {

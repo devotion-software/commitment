@@ -12,6 +12,11 @@ use crate::error::CommitmentError;
 /// Stage a path: add it to the index, or record its deletion if it no longer
 /// exists in the working tree (matching `git add` semantics).
 pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentError> {
+    if super::lfs::uses_lfs(repo) && super::lfs::is_lfs_path(repo, rel_path) {
+        // libgit2 would stage the whole file, not an LFS pointer.
+        super::lfs::stage_with_git(repo, &[&rel_path.to_string()])?;
+        return reread_index(repo);
+    }
     let mut index = repo.index()?;
     let path = Path::new(rel_path);
     let workdir_file = repo.workdir().map(|w| w.join(rel_path));
@@ -29,9 +34,13 @@ pub fn stage_file(repo: &Repository, rel_path: &str) -> Result<(), CommitmentErr
 
 /// Stage several paths with one index write (Stage all).
 pub fn stage_files(repo: &Repository, rel_paths: &[String]) -> Result<(), CommitmentError> {
+    let lfs = super::lfs::lfs_paths(repo, rel_paths);
     let mut index = repo.index()?;
     let workdir = repo.workdir().map(Path::to_path_buf);
     for rel in rel_paths {
+        if lfs.contains(&rel) {
+            continue;
+        }
         let path = Path::new(rel);
         let exists = workdir
             .as_ref()
@@ -44,6 +53,16 @@ pub fn stage_files(repo: &Repository, rel_paths: &[String]) -> Result<(), Commit
         }
     }
     index.write()?;
+    if !lfs.is_empty() {
+        super::lfs::stage_with_git(repo, &lfs)?;
+        reread_index(repo)?;
+    }
+    Ok(())
+}
+
+/// Pick up an index git itself just wrote (libgit2 keeps its own copy).
+fn reread_index(repo: &Repository) -> Result<(), CommitmentError> {
+    repo.index()?.read(true)?;
     Ok(())
 }
 

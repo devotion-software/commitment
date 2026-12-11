@@ -18,7 +18,7 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// usually runs), then whatever is on PATH, then the system one — but only
 /// when the developer tools are installed, as /usr/bin/git otherwise offers
 /// to install them instead of running.
-fn git_binary() -> Option<PathBuf> {
+pub(crate) fn git_binary() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> =
         vec!["/opt/homebrew/bin/git".into(), "/usr/local/bin/git".into()];
     if let Some(path) = std::env::var_os("PATH") {
