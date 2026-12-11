@@ -495,11 +495,11 @@
   function compareBase(b: BranchStats): string | null {
     if (!b.isHead) return currentName ?? 'HEAD';
     if (b.base && !isBase(b)) return repo.remoteOverview?.baseRef ?? b.base;
-    return repo.currentComparison?.base ?? null;
+    return repo.compare.currentComparison?.base ?? null;
   }
   function compare(b: BranchStats) {
     const base = compareBase(b);
-    if (base) void repo.openComparison(base, b.name);
+    if (base) void repo.compare.openComparison(base, b.name);
   }
   function askRebase(b: BranchStats) {
     if (!canRebaseOnto(b)) return;

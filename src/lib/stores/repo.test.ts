@@ -938,12 +938,12 @@ describe('RepoStore', () => {
       files: [],
     });
     const store = new RepoStore('/repo');
-    await store.compareWith('feature');
+    await store.compare.compareWith('feature');
     expect(mocked.compareBranches).toHaveBeenCalledWith('/repo', 'HEAD', 'feature', true);
-    expect(store.comparison?.ahead).toBe(2);
-    store.closeComparison();
-    expect(store.comparison).toBeNull();
-    expect(store.comparing).toBeNull();
+    expect(store.compare.comparison?.ahead).toBe(2);
+    store.compare.closeComparison();
+    expect(store.compare.comparison).toBeNull();
+    expect(store.compare.comparing).toBeNull();
   });
 
   it('a comparison loads each file diff once, and drops a stale result', async () => {
@@ -953,16 +953,16 @@ describe('RepoStore', () => {
       .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
       .mockResolvedValueOnce({ base: 'main', compare: 'b', files: [] } as never);
     const store = new RepoStore('/repo');
-    const first = store.openComparison('main', 'a');
-    await store.openComparison('main', 'b', false);
+    const first = store.compare.openComparison('main', 'a');
+    await store.compare.openComparison('main', 'b', false);
     resolveFirst({ base: 'main', compare: 'a', files: [] } as never);
     await first;
-    expect(store.comparison?.compare).toBe('b');
-    await store.loadComparisonDiff('a.ts');
-    await store.loadComparisonDiff('a.ts');
+    expect(store.compare.comparison?.compare).toBe('b');
+    await store.compare.loadComparisonDiff('a.ts');
+    await store.compare.loadComparisonDiff('a.ts');
     expect(mocked.compareFileDiff).toHaveBeenCalledTimes(1);
     expect(mocked.compareFileDiff).toHaveBeenCalledWith('/repo', 'main', 'b', false, 'a.ts');
-    expect(store.comparisonDiffs['a.ts']).toEqual({ path: 'a.ts' });
+    expect(store.compare.comparisonDiffs['a.ts']).toEqual({ path: 'a.ts' });
   });
 
   it('useRepo returns a stable per-path instance', () => {
@@ -1083,20 +1083,20 @@ describe('currentComparison', () => {
     const repo = new RepoStore('/r');
     repo.status = status({ branch: 'feature/x', upstream: 'origin/feature/x', ahead: 1 });
     repo.remoteOverview = overview(false);
-    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'feature/x' });
+    expect(repo.compare.currentComparison).toEqual({ base: 'origin/main', compare: 'feature/x' });
   });
 
   it('compares main with its remote copy when it has commits to push or pull', () => {
     const repo = new RepoStore('/r');
     repo.remoteOverview = overview(true);
     repo.status = status({ ahead: 3 });
-    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
+    expect(repo.compare.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
     repo.status = status({ behind: 1 });
-    expect(repo.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
+    expect(repo.compare.currentComparison).toEqual({ base: 'origin/main', compare: 'main' });
     repo.status = status({});
-    expect(repo.currentComparison).toBeNull();
+    expect(repo.compare.currentComparison).toBeNull();
     repo.status = status({ ahead: 3, detached: true });
-    expect(repo.currentComparison).toBeNull();
+    expect(repo.compare.currentComparison).toBeNull();
   });
 });
 

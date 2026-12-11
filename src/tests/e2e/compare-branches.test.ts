@@ -96,7 +96,7 @@ async function setup() {
   const repo = new RepoStore('/repo');
   repo.branches = [branch('main'), branch('feature'), branch('origin/main', true)];
   render(BranchCompareDialog, { props: { repo } });
-  await repo.openComparison('main', 'feature');
+  await repo.compare.openComparison('main', 'feature');
   await tick();
   return repo;
 }
@@ -152,7 +152,7 @@ describe('Compare branches', () => {
     await tick();
     await fireEvent.click(screen.getByRole('tab', { name: 'Tip to tip' }));
     expect(mocked.compareBranches).toHaveBeenLastCalledWith('/repo', 'feature', 'main', false);
-    expect(repo.comparing).toEqual({ base: 'feature', compare: 'main', sinceSplit: false });
+    expect(repo.compare.comparing).toEqual({ base: 'feature', compare: 'main', sinceSplit: false });
   });
 
   it('says so when nothing differs, and closes', async () => {
@@ -160,7 +160,7 @@ describe('Compare branches', () => {
     mocked.compareBranches.mockResolvedValueOnce(
       result({ ahead: 0, behind: 0, files: [], aheadCommits: [], behindCommits: [] }),
     );
-    await repo.openComparison('main', 'main');
+    await repo.compare.openComparison('main', 'main');
     await tick();
     expect(screen.getByRole('dialog')).toHaveTextContent('are on the same commit');
     expect(screen.getByRole('dialog')).toHaveTextContent('No files differ');
@@ -171,7 +171,7 @@ describe('Compare branches', () => {
   it('shows the error when they can’t be compared', async () => {
     const repo = await setup();
     mocked.compareBranches.mockRejectedValueOnce('revspec nope not found');
-    await repo.openComparison('main', 'nope');
+    await repo.compare.openComparison('main', 'nope');
     await tick();
     expect(screen.getByRole('dialog')).toHaveTextContent("Couldn't compare them");
   });

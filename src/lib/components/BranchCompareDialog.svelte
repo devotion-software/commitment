@@ -2,7 +2,7 @@
   Compare: two branches side by side — every file that differs (with its
   diff) and the commits each has that the other doesn't. Opened from the
   Branches page (a branch against the current one) and from Changes (the
-  current branch against main), via `repo.openComparison`.
+  current branch against main), via `repo.compare.openComparison`.
 
   By default the files are what the compared branch changed since the two
   split, as its pull request would show them; "Tip to tip" compares the two
@@ -26,8 +26,8 @@
 
   let { repo }: { repo: RepoStore } = $props();
 
-  const req = $derived(repo.comparing);
-  const cmp = $derived(repo.comparison);
+  const req = $derived(repo.compare.comparing);
+  const cmp = $derived(repo.compare.comparison);
 
   /** The branches to pick from: local, then remote, plus anything already
    *  being compared that isn't a branch (HEAD, a commit). */
@@ -52,7 +52,7 @@
   function change(next: Partial<{ base: string; compare: string; sinceSplit: boolean }>) {
     if (!req) return;
     const n = { ...req, ...next };
-    void repo.openComparison(n.base, n.compare, n.sinceSplit);
+    void repo.compare.openComparison(n.base, n.compare, n.sinceSplit);
   }
   const swap = () => req && change({ base: req.compare, compare: req.base });
 
@@ -63,7 +63,7 @@
   const added = $derived(files.reduce((n, f) => n + f.additions, 0));
   const removed = $derived(files.reduce((n, f) => n + f.deletions, 0));
   const selectedIndex = $derived(files.findIndex((f) => f.path === selected));
-  const diff = $derived(selected ? repo.comparisonDiffs[selected] : undefined);
+  const diff = $derived(selected ? repo.compare.comparisonDiffs[selected] : undefined);
 
   // A new comparison starts on its first file.
   $effect(() => {
@@ -72,7 +72,7 @@
     selected = list[0]?.path ?? null;
   });
   $effect(() => {
-    if (selected && req) void repo.loadComparisonDiff(selected);
+    if (selected && req) void repo.compare.loadComparisonDiff(selected);
   });
 
   let listEl = $state<HTMLElement>();
@@ -106,7 +106,7 @@
 {/snippet}
 
 {#if req}
-  <Modal label="Compare branches" onbackdropclick={() => repo.closeComparison()}>
+  <Modal label="Compare branches" onbackdropclick={() => repo.compare.closeComparison()}>
     <div class="compare">
       <header class="head">
         <h2>Compare</h2>
@@ -143,11 +143,13 @@
             onchange={(v) => change({ sinceSplit: v === 'split' })}
           />
         </span>
-        <ActionButton chord="Escape" onclick={() => repo.closeComparison()}>Close</ActionButton>
+        <ActionButton chord="Escape" onclick={() => repo.compare.closeComparison()}
+          >Close</ActionButton
+        >
       </header>
 
-      {#if repo.comparisonError}
-        <p class="placeholder error">Couldn't compare them: {repo.comparisonError}</p>
+      {#if repo.compare.comparisonError}
+        <p class="placeholder error">Couldn't compare them: {repo.compare.comparisonError}</p>
       {:else if !cmp}
         <p class="placeholder"><Spinner size={14} /> Comparing…</p>
       {:else}

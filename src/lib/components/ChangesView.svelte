@@ -1394,12 +1394,13 @@
               onclick={openMove}>Move…</ActionButton
             >
           {/if}
-          {#if pushCount > 0 && status?.upstream && repo.currentComparison?.base === status.upstream}
-            {@const c = repo.currentComparison}
+          {#if pushCount > 0 && status?.upstream && repo.compare.currentComparison?.base === status.upstream}
+            {@const c = repo.compare.currentComparison}
             <ActionButton
               chord={kb.chordFor('compare-branches')}
               title="Every file that differs between {c.compare} and {c.base}: what you'd push"
-              onclick={() => void repo.openComparison(c.base, c.compare)}>Compare…</ActionButton
+              onclick={() => void repo.compare.openComparison(c.base, c.compare)}
+              >Compare…</ActionButton
             >
           {/if}
           {#if repo.needsForcePush}
@@ -1556,7 +1557,7 @@
                   <button
                     class="compare-link"
                     use:tooltip={`Every file that differs between ${branch} and ${ov.base}${compareChord ? ` (${displayChord(compareChord)})` : ''}`}
-                    onclick={() => void repo.openComparison(baseRef, branch)}
+                    onclick={() => void repo.compare.openComparison(baseRef, branch)}
                     >Compare…{#if compareChord}<Kbd chord={compareChord} />{/if}</button
                   >
                 {/if}

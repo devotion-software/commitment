@@ -320,7 +320,7 @@ describe('BranchesView', () => {
 
   it('compares a branch with the current one, and the current one with main', async () => {
     const repo = setup();
-    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    const open = vi.spyOn(repo.compare, 'openComparison').mockResolvedValue();
     await fireEvent.click(row('spike/apple-pay'));
     const panel = screen.getByRole('complementary', { name: 'Branch details' });
     await fireEvent.click(

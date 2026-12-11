@@ -110,7 +110,7 @@ describe('On GitHub card', () => {
 
   it('Compare… opens the comparison of the branch with main (its remote copy)', async () => {
     const { repo, card } = setup(3);
-    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    const open = vi.spyOn(repo.compare, 'openComparison').mockResolvedValue();
     await fireEvent.click(within(card).getByRole('button', { name: /^Compare…/ }));
     expect(open).toHaveBeenCalledWith('origin/main', 'feature/checkout');
   });
@@ -133,7 +133,7 @@ describe('On GitHub card', () => {
       unstaged: [],
     } as RepoStatus;
     repo.remoteOverview = { ...repo.remoteOverview!, onBase: true, baseAhead: 0, baseBehind: 0 };
-    const open = vi.spyOn(repo, 'openComparison').mockResolvedValue();
+    const open = vi.spyOn(repo.compare, 'openComparison').mockResolvedValue();
     // In the Committed card, beside Push.
     const card = (await screen.findByRole('button', { name: /^Show or hide Committed/ })).closest(
       'section',
@@ -148,6 +148,6 @@ describe('On GitHub card', () => {
     const { repo } = setup(0);
     repo.status = { ...repo.status!, branch: 'main', upstream: 'origin/main', ahead: 0 };
     repo.remoteOverview = { ...repo.remoteOverview!, onBase: true };
-    expect(repo.currentComparison).toBeNull();
+    expect(repo.compare.currentComparison).toBeNull();
   });
 });
