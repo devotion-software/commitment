@@ -838,12 +838,12 @@ describe('RepoStore', () => {
       unstaged: [],
     } as RepoStatus;
     // Nothing unpushed: refused, with a reason.
-    expect(await store.undoLastCommit()).toBe(false);
+    expect(await store.undoLastCommit()).toBeNull();
     expect(store.error).toMatch(/pushed/);
     store.unpushed = [{ oid: 'abc', shortOid: 'abc', summary: 'Fix it' } as never];
     mockedAdv.undoLastCommit.mockResolvedValue('Fix it\n\nBecause');
     const before = store.draftVersion;
-    expect(await store.undoLastCommit()).toBe(true);
+    expect(await store.undoLastCommit()).toMatchObject({ oid: expect.any(String) });
     expect(mockedAdv.undoLastCommit).toHaveBeenCalledWith('/undo-repo', 'abc');
     expect(getCommitDraft('/undo-repo')).toBe('Fix it\n\nBecause');
     expect(store.draftVersion).toBe(before + 1);

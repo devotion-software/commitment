@@ -93,6 +93,7 @@
       message: r.action === 'reword' || r.action === 'squash' ? r.message : null,
     }));
     try {
+      const before = await repo.undoPoint();
       const result = await repo.runRebase(base, todos);
       if (result.paused) {
         const p = result.paused;
@@ -111,6 +112,7 @@
         onto
           ? `Rebased ${current} onto ${onto}: ${plural(kept, 'commit')} replayed.`
           : `Rebased ${current}.`,
+        before,
       );
       onrebased?.();
       close();

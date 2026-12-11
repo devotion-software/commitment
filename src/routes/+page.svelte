@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import { describeError } from '$lib/errors';
   import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
@@ -889,9 +890,7 @@
   async function undoLastCommit() {
     const repo = activeRepo();
     if (!repo) return;
-    const summary = repo.undoableCommit?.summary;
-    if (await repo.undoLastCommit())
-      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+    await undoLastCommitWithNotice(toast, repo, repo.undoableCommit?.summary);
   }
 
   function historyAction(

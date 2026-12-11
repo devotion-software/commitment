@@ -6,6 +6,7 @@
   previews the change and offers the actions in plain words.
 -->
 <script lang="ts">
+  import { undoAction, UNDO_MS } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -315,7 +316,12 @@
     confirmDrop = null;
     try {
       await repo.stashDrop(s.oid);
-      toast.addToast('Deleted the stash.', 'success', 2500);
+      toast.addToast(
+        'Deleted the stash.',
+        'success',
+        UNDO_MS,
+        undoAction(toast, () => repo.stashRestore(s), 'The stash is back.'),
+      );
     } catch {
       // Shown by the store.
     }

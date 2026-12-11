@@ -1251,6 +1251,7 @@ export class RepoStore {
     targets: { local?: string; remote?: string }[],
   ): Promise<{ name: string; error: string }[]> {
     const failed: { name: string; error: string }[] = [];
+    this.deletedTips = {};
     await this.mutate(async () => {
       for (const t of targets) {
         // The remote copy first: if that's refused, the local branch (and its
@@ -1270,7 +1271,10 @@ export class RepoStore {
         }
         if (t.local) {
           try {
+            // Noted first, for Undo.
+            const tip = await this.#oidOf(`refs/heads/${t.local}`);
             await git.deleteBranch(this.path, t.local);
+            if (tip) this.deletedTips[t.local] = tip;
           } catch (e) {
             failed.push({ name: t.local, error: errorMessage(e) });
           }
@@ -1278,6 +1282,51 @@ export class RepoStore {
       }
     });
     return failed;
+  }
+
+  /** The local branches the last deleteBranches deleted, and where each
+   *  pointed: what its Undo makes again. */
+  deletedTips: Record<string, string> = {};
+
+  /** Make deleted branches again where they pointed (Undo). */
+  restoreBranches(tips: Record<string, string>): Promise<void> {
+    return this.mutate(async () => {
+      for (const [name, oid] of Object.entries(tips)) await git.createBranch(this.path, name, oid);
+    });
+  }
+
+  // ── Undo for merge, rebase and Undo commit ─────────────────────────────────
+
+  /** Where HEAD is now, to go back to (Undo after a merge or rebase), when
+   *  there are no uncommitted changes that going back could lose; else null. */
+  async undoPoint(): Promise<string | null> {
+    const s = this.status;
+    if (!s || s.detached || s.staged.length || s.unstaged.length) return null;
+    return this.#oidOf('HEAD');
+  }
+
+  /** The commit a revision names, or null. */
+  async #oidOf(rev: string): Promise<string | null> {
+    try {
+      return (await git.getCommit(this.path, rev))?.oid ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Put the branch back at `oid` (Undo after a merge or rebase). */
+  undoTo(oid: string): Promise<void> {
+    return this.resetTo(oid, 'hard');
+  }
+
+  /** Make the commit Undo commit took back again: its changes are still
+   *  staged, so the branch just moves back onto it. */
+  async redoCommit(oid: string, message: string): Promise<void> {
+    await this.resetTo(oid, 'soft');
+    if (getCommitDraft(this.path).trim() === message.trim()) {
+      setCommitDraft(this.path, '');
+      this.draftVersion += 1;
+    }
   }
 
   renameBranch(oldName: string, newName: string): Promise<void> {
@@ -1609,6 +1658,12 @@ export class RepoStore {
     return this.mutate(() => adv.stashDrop(this.path, oid));
   }
 
+  /** Put a dropped stash back (Undo). */
+  stashRestore(stash: import('$lib/types').StashInfo): Promise<void> {
+    const message = stash.branch ? `On ${stash.branch}: ${stash.summary}` : stash.summary;
+    return this.mutate(() => adv.stashRestore(this.path, stash.oid, message));
+  }
+
   // ── Cherry-pick / rebase ──────────────────────────────────────────────────
 
   /** Cherry-pick a commit onto HEAD. Returns null when it hit conflicts. */
@@ -1715,8 +1770,9 @@ export class RepoStore {
   /** Undo the branch's latest commit, if it hasn't been pushed, as if it
    *  hadn't been made: its changes come back staged, and its message back in
    *  the commit box (unless a message is being written there). False when
-   *  there was nothing to undo or it was refused (the reason in `error`). */
-  async undoLastCommit(): Promise<boolean> {
+   *  there was nothing to undo or it was refused (the reason in `error`);
+   *  else the commit and its message, for Undo's own Undo (redoCommit). */
+  async undoLastCommit(): Promise<{ oid: string; message: string } | null> {
     const c = this.undoableCommit;
     if (!c) {
       this.fail({
@@ -1725,7 +1781,7 @@ export class RepoStore {
           ? "You're not on a branch, so there's no latest commit to undo."
           : 'Every commit on this branch has been pushed: use Revert commit in History instead.',
       });
-      return false;
+      return null;
     }
     let message = '';
     this.resetSections();
@@ -1734,13 +1790,13 @@ export class RepoStore {
         message = await adv.undoLastCommit(this.path, c.oid);
       });
     } catch {
-      return false;
+      return null;
     }
     if (message && !getCommitDraft(this.path).trim()) {
       setCommitDraft(this.path, message);
       this.draftVersion += 1;
     }
-    return true;
+    return { oid: c.oid, message };
   }
 
   /** Revert `oid`: a new commit that reverses it. Null on conflicts. */

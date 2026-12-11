@@ -6,6 +6,7 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
+  import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide, reveal, pop } from '$lib/util/motion';
@@ -500,9 +501,7 @@
 
   async function undo() {
     if (!canUndo || !chosen) return;
-    const summary = chosen.info.summary;
-    if (await repo.undoLastCommit())
-      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+    await undoLastCommitWithNotice(toast, repo, chosen.info.summary);
   }
 
   async function revert() {

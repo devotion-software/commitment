@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { reveal } from '$lib/util/motion';
   /**
@@ -572,9 +573,7 @@
     (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && DISCARD_KEYS.includes(e.key);
   const toast = useToast();
   async function undoLast() {
-    const summary = repo.undoableCommit?.summary;
-    if (await repo.undoLastCommit())
-      toast.addToast(`Undid “${summary}”: its changes are back, staged.`, 'success', 4000);
+    await undoLastCommitWithNotice(toast, repo, repo.undoableCommit?.summary);
   }
 
   /** The Move commits dialog, with the commits ticked to begin with: the

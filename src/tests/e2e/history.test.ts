@@ -497,7 +497,9 @@ describe('HistoryView', () => {
     repo.unpushed = [
       { oid: 'aaaaaaa1', shortOid: 'aaaaaaa', summary: 'Latest', timestamp: 0 } as never,
     ];
-    const undo = vi.spyOn(repo, 'undoLastCommit').mockResolvedValue(true);
+    const undo = vi
+      .spyOn(repo, 'undoLastCommit')
+      .mockResolvedValue({ oid: 'aaaaaaa1', message: 'Latest' });
     await tick();
     const panel = screen.getByRole('complementary', { name: 'Commit details' });
     await fireEvent.click(within(panel).getByRole('button', { name: /Undo commit/ }));

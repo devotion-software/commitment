@@ -381,10 +381,12 @@ describe('BranchesView', () => {
     });
     expect(await within(dialog).findByText('Add checkout')).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Rebase' }));
-    expect(run).toHaveBeenCalledWith('refs/heads/spike/apple-pay', [
-      { oid: 'a'.repeat(40), action: 'pick', message: null },
-      { oid: 'b'.repeat(40), action: 'pick', message: null },
-    ]);
+    await vi.waitFor(() =>
+      expect(run).toHaveBeenCalledWith('refs/heads/spike/apple-pay', [
+        { oid: 'a'.repeat(40), action: 'pick', message: null },
+        { oid: 'b'.repeat(40), action: 'pick', message: null },
+      ]),
+    );
     // From the title bar (or ⌘⌥R elsewhere): onto main, whatever is selected.
     repo.branchAction = { kind: 'rebase-base', n: 1 };
     expect(

@@ -7,6 +7,7 @@
   sense for it.
 -->
 <script lang="ts">
+  import { undoAction, UNDO_MS } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
@@ -454,6 +455,7 @@
   async function merge(name: string) {
     confirmMerge = null;
     try {
+      const before = await repo.undoPoint();
       const outcome = await repo.mergeIntoCurrent(name);
       const text = {
         upToDate: `${currentName} already has everything from ${name}.`,
@@ -461,7 +463,15 @@
         merged: `Merged ${name} into ${currentName}.`,
         conflicts: 'The merge stopped on conflicts — resolve them to finish.',
       }[outcome];
-      toast.addToast(text, outcome === 'conflicts' ? 'error' : 'success', 3500);
+      const undoable = before && (outcome === 'fastForwarded' || outcome === 'merged');
+      toast.addToast(
+        text,
+        outcome === 'conflicts' ? 'error' : 'success',
+        undoable ? UNDO_MS : 3500,
+        undoable
+          ? undoAction(toast, () => repo.undoTo(before), `${currentName} is back as it was.`)
+          : undefined,
+      );
     } catch {
       // Shown by the store.
     }
@@ -680,7 +690,23 @@
         : targets.some((x) => x.remote)
           ? ` here and on ${forge}`
           : '';
-      toast.addToast(`Deleted ${what}${where}.`, 'success', 3000);
+      // Undo makes the local branches again (not their remote copies).
+      const tips = { ...repo.deletedTips };
+      const n = Object.keys(tips).length;
+      toast.addToast(
+        `Deleted ${what}${where}.`,
+        'success',
+        n ? UNDO_MS : 3000,
+        n
+          ? undoAction(
+              toast,
+              () => repo.restoreBranches(tips),
+              n > 1
+                ? `${plural(n, 'branch', 'branches')} are back.`
+                : `${Object.keys(tips)[0]} is back${where ? ` here (not on ${forge})` : ''}.`,
+            )
+          : undefined,
+      );
     } catch {
       // Shown by the store.
     }

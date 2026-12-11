@@ -135,6 +135,17 @@ pub fn stash_drop(registry: State<RepoRegistry>, path: String, oid: String) -> A
     })?)
 }
 
+/// Put a dropped stash back (its notice's Undo).
+#[tauri::command(async)]
+pub fn stash_restore(
+    registry: State<RepoRegistry>,
+    path: String,
+    oid: String,
+    message: String,
+) -> AppResult<()> {
+    Ok(registry.with_repo(&path, |repo| stash::stash_restore(repo, &oid, &message))?)
+}
+
 // ── Cherry-pick ─────────────────────────────────────────────────────────────
 
 #[tauri::command(async)]

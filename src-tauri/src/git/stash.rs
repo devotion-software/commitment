@@ -77,8 +77,64 @@ pub fn stash_drop(repo: &mut Repository, index: usize) -> Result<(), CommitmentE
     Ok(())
 }
 
+/// Put a dropped stash back, on top of the list (Undo after deleting one):
+/// what `git stash store` does. The commit is still there until git cleans up
+/// unreachable objects.
+pub fn stash_restore(repo: &Repository, oid: &str, message: &str) -> Result<(), CommitmentError> {
+    let oid = git2::Oid::from_str(oid)?;
+    // A stash is a merge commit of the working tree; refuse anything else.
+    let commit = repo.find_commit(oid).map_err(|_| {
+        CommitmentError::Refused("That stash is gone for good; it can't be put back.".into())
+    })?;
+    if commit.parent_count() < 2 {
+        return Err(CommitmentError::Refused(
+            "That commit isn't a stash.".into(),
+        ));
+    }
+    repo.reference("refs/stash", oid, true, message)?;
+    // libgit2 only logs refs/stash once it has a log: make sure the list
+    // (which is that log) has this stash on top.
+    let mut log = repo.reflog("refs/stash")?;
+    if log.get(0).map(|e| e.id_new()) != Some(oid) {
+        let sig = repo
+            .signature()
+            .or_else(|_| git2::Signature::now("Commitment", "commitment@localhost"))?;
+        log.append(oid, &sig, Some(message))?;
+        log.write()?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dropped_stash_can_be_put_back() {
+        let (_tmp, path) = init_repo();
+        let mut repo = Repository::open(&path).unwrap();
+        commit_file(&repo, "a.txt", "one\n", "init");
+        write_file(repo.workdir().unwrap(), "a.txt", "two\n");
+        stash_save(&mut repo, Some("first"), false).unwrap();
+        write_file(repo.workdir().unwrap(), "a.txt", "three\n");
+        stash_save(&mut repo, Some("second"), false).unwrap();
+
+        // One of two, then the last one.
+        for _ in 0..2 {
+            let list = stash_list(&mut repo).unwrap();
+            let gone = list.last().unwrap().clone();
+            stash_drop(&mut repo, gone.index).unwrap();
+            assert_eq!(stash_list(&mut repo).unwrap().len(), list.len() - 1);
+            stash_restore(&repo, &gone.oid, &gone.message).unwrap();
+            let back = stash_list(&mut repo).unwrap();
+            assert_eq!(back.len(), list.len());
+            assert_eq!(back[0].oid, gone.oid);
+            assert_eq!(back[0].message, gone.message);
+            stash_drop(&mut repo, 0).unwrap();
+        }
+        assert!(stash_list(&mut repo).unwrap().is_empty());
+        let head = repo.head().unwrap().target().unwrap().to_string();
+        assert!(stash_restore(&repo, &head, "x").is_err());
+    }
+
     use super::*;
     use crate::git::status::get_status;
     use crate::git::test_support::{commit_file, init_repo, write_file};

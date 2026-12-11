@@ -69,6 +69,11 @@ export function stashDrop(path: string, oid: string): Promise<void> {
   return invoke('stash_drop', { path, oid });
 }
 
+/** Put a dropped stash back, on top (its notice's Undo). */
+export function stashRestore(path: string, oid: string, message: string): Promise<void> {
+  return invoke('stash_restore', { path, oid, message });
+}
+
 // ── Cherry-pick ─────────────────────────────────────────────────────────────
 
 /** Returns the new commit oid, or null when the cherry-pick hit conflicts. */

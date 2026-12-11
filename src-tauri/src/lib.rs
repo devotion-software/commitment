@@ -157,6 +157,7 @@ pub fn run() {
             commands::advanced::stash_apply,
             commands::advanced::stash_pop,
             commands::advanced::stash_drop,
+            commands::advanced::stash_restore,
             // Cherry-pick
             commands::advanced::cherry_pick,
             commands::advanced::checkout_commit,
