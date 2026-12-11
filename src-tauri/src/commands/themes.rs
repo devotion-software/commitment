@@ -35,8 +35,12 @@ fn themes_dir() -> Result<PathBuf, AppError> {
     Ok(base.join("commitment").join("themes"))
 }
 
-fn theme_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!("{name}.json"))
+/// The file for theme `name` in `dir`. Every path goes through here, so a
+/// name that would leave the directory (`../../x`) is refused for every
+/// command, reads and deletes included.
+fn theme_path(dir: &Path, name: &str) -> AppResult<PathBuf> {
+    validate_name(name)?;
+    Ok(dir.join(format!("{name}.json")))
 }
 
 /// Reject names that would escape the themes directory or produce odd files.
@@ -45,7 +49,7 @@ fn validate_name(name: &str) -> AppResult<()> {
     if trimmed.is_empty() {
         return Err(AppError::new("INVALID_NAME", "theme name cannot be empty"));
     }
-    if trimmed.contains(['/', '\\']) || trimmed.contains("..") {
+    if trimmed.contains(['/', '\\', '\0']) || trimmed.contains("..") {
         return Err(AppError::new(
             "INVALID_NAME",
             "theme name cannot contain path separators",
@@ -83,23 +87,22 @@ pub(crate) fn list_in_dir(dir: &Path) -> AppResult<Vec<ThemeMeta>> {
 }
 
 pub(crate) fn read_in_dir(dir: &Path, name: &str) -> AppResult<ThemeData> {
-    let path = theme_path(dir, name);
+    let path = theme_path(dir, name)?;
     let raw =
         std::fs::read_to_string(&path).map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
     serde_json::from_str(&raw).map_err(|e| AppError::new("SERIALISATION_ERROR", e.to_string()))
 }
 
 pub(crate) fn write_in_dir(dir: &Path, name: &str, data: &ThemeData) -> AppResult<()> {
-    validate_name(name)?;
+    let path = theme_path(dir, name)?;
     std::fs::create_dir_all(dir).map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
-    let path = theme_path(dir, name);
     let json = serde_json::to_string_pretty(data)
         .map_err(|e| AppError::new("SERIALISATION_ERROR", e.to_string()))?;
     std::fs::write(&path, json).map_err(|e| AppError::new("IO_ERROR", e.to_string()))
 }
 
 pub(crate) fn delete_in_dir(dir: &Path, name: &str) -> AppResult<()> {
-    let path = theme_path(dir, name);
+    let path = theme_path(dir, name)?;
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| AppError::new("IO_ERROR", e.to_string()))?;
     }
@@ -111,8 +114,7 @@ pub(crate) fn delete_in_dir(dir: &Path, name: &str) -> AppResult<()> {
 /// Open a user theme's JSON file in the default editor.
 #[tauri::command(async)]
 pub fn themes_open(name: String) -> AppResult<()> {
-    validate_name(&name)?;
-    let path = theme_path(&themes_dir()?, &name);
+    let path = theme_path(&themes_dir()?, &name)?;
     if !path.exists() {
         return Err(AppError::new(
             "NOT_FOUND",
@@ -313,5 +315,19 @@ mod tests {
         assert!(write_in_dir(&dir, "../evil", &make_theme("../evil", "dark")).is_err());
         assert!(write_in_dir(&dir, "a/b", &make_theme("a/b", "dark")).is_err());
         assert!(write_in_dir(&dir, "  ", &make_theme("  ", "dark")).is_err());
+    }
+
+    #[test]
+    fn read_and_delete_refuse_names_outside_the_themes_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        // A .json file next to the themes directory, not in it.
+        let outside = tmp.path().join("package.json");
+        std::fs::write(&outside, r#"{"name":"x","extends":"dark"}"#).unwrap();
+
+        assert!(read_in_dir(&dir, "../package").is_err());
+        assert!(delete_in_dir(&dir, "../package").is_err());
+        assert!(outside.exists(), "the file outside was left alone");
     }
 }
