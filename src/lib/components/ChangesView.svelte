@@ -502,6 +502,45 @@
     if (i >= 0) void moveRow(side, i);
   }
 
+  // ── Drag files between Changed and Staged ───────────────────────────────────
+  // A row (or the range it's in) dragged onto the other list stages or
+  // unstages it, as Space would.
+  const FILES_TYPE = 'application/x-commitment-files';
+  let dragFrom = $state<Side | null>(null);
+  let dropOver = $state<Side | null>(null);
+
+  function onFilesDragStart(ev: DragEvent, side: Side, i: number, path: string) {
+    if (!ev.dataTransfer) return;
+    const paths = inRange(side, i) ? (rangeFiles(side) ?? [path]) : [path];
+    ev.dataTransfer.setData(FILES_TYPE, JSON.stringify({ side, paths }));
+    ev.dataTransfer.setData('text/plain', paths.join('\n'));
+    ev.dataTransfer.effectAllowed = 'move';
+    dragFrom = side;
+  }
+  function onFilesDragOver(ev: DragEvent, side: Side) {
+    if (!ev.dataTransfer?.types.includes(FILES_TYPE) || dragFrom === side) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'move';
+    dropOver = side;
+  }
+  function onFilesDragLeave(ev: DragEvent, side: Side) {
+    const to = ev.relatedTarget as Node | null;
+    if (to && (ev.currentTarget as Node).contains(to)) return;
+    if (dropOver === side) dropOver = null;
+  }
+  async function onFilesDrop(ev: DragEvent, side: Side) {
+    dropOver = null;
+    dragFrom = null;
+    const raw = ev.dataTransfer?.getData(FILES_TYPE);
+    if (!raw) return;
+    ev.preventDefault();
+    const { side: from, paths } = JSON.parse(raw) as { side: Side; paths: string[] };
+    if (from === side || !paths.length || repo.busy) return;
+    range = null;
+    if (side === 'staged') await repo.stageAll(paths);
+    else await repo.unstageAll(paths);
+  }
+
   // ── Several files at once: ⇧↑ / ⇧↓ grow a range from where it started ─────
   // The range lives in one list; Space (or the header button) stages or
   // unstages every file in it. Any plain move or click ends it.
@@ -1253,15 +1292,25 @@
               onclick={() => repo.stashSave(null, true)}>Stash for later</ActionButton
             >
           {/snippet}
-          {#if changed.length}
-            {@render fileList('changed', 'Changed files')}
-          {:else}
-            <p class="empty">
-              {staged.length
-                ? 'Nothing left to stage. Every change is in Staged.'
-                : 'No changes. Edit a file and it shows up here.'}
-            </p>
-          {/if}
+          <div
+            class="drop-zone"
+            class:drop-over={dropOver === 'changed'}
+            role="group"
+            aria-label="Changed: drop staged files here to unstage them"
+            ondragover={(ev) => onFilesDragOver(ev, 'changed')}
+            ondragleave={(ev) => onFilesDragLeave(ev, 'changed')}
+            ondrop={(ev) => onFilesDrop(ev, 'changed')}
+          >
+            {#if changed.length}
+              {@render fileList('changed', 'Changed files')}
+            {:else}
+              <p class="empty">
+                {staged.length
+                  ? 'Nothing left to stage. Every change is in Staged.'
+                  : 'No changes. Edit a file and it shows up here.'}
+              </p>
+            {/if}
+          </div>
         </SectionCard>
 
         {@render arrow()}
@@ -1293,13 +1342,24 @@
               onclick={() => moveAll('staged')}>Unstage all</ActionButton
             >
           {/snippet}
-          {#if staged.length}
-            {@render fileList('staged', 'Staged files')}
-          {:else}
-            <p class="empty">
-              Nothing staged yet. Pick files in Changed and press Space, or Stage all.
-            </p>
-          {/if}
+          <div
+            class="drop-zone"
+            class:drop-over={dropOver === 'staged'}
+            role="group"
+            aria-label="Staged: drop changed files here to stage them"
+            ondragover={(ev) => onFilesDragOver(ev, 'staged')}
+            ondragleave={(ev) => onFilesDragLeave(ev, 'staged')}
+            ondrop={(ev) => onFilesDrop(ev, 'staged')}
+          >
+            {#if staged.length}
+              {@render fileList('staged', 'Staged files')}
+            {:else}
+              <p class="empty">
+                Nothing staged yet. Pick files in Changed and press Space, Stage all, or drag them
+                here.
+              </p>
+            {/if}
+          </div>
           <CommitComposer
             bind:this={composer}
             {repo}
@@ -1664,6 +1724,9 @@
           <button
             class="row"
             role="option"
+            draggable={!repo.busy && !repo.inConflict}
+            ondragstart={(ev) => onFilesDragStart(ev, side, i, e.path)}
+            ondragend={() => (dropOver = null)}
             aria-selected={isSelected(side, e) || inRange(side, i)}
             data-nav-index={i}
             tabindex={fileTabStop(side, e, i) ? 0 : -1}
@@ -2154,5 +2217,15 @@
 
   .mono {
     font-family: var(--font-family-mono);
+  }
+  .drop-zone {
+    display: contents;
+  }
+  /* The list (or its empty note) lights up as somewhere to drop. */
+  .drop-zone.drop-over > :global(*) {
+    border-radius: var(--radius-sm);
+    outline: 2px dashed var(--color-accent);
+    outline-offset: -2px;
+    background: var(--color-accent-faint);
   }
 </style>

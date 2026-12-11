@@ -21,6 +21,8 @@
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { droppedPath } from '$lib/util/droppedPath';
+  import { displayChord } from '$lib/keybindings/keymap';
   import { heldByOverlay, overlayOpen } from '$lib/keybindings/overlay';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { usePanels, FOCUS_PANELS, type FocusPanel } from '$lib/stores/panels.svelte';
@@ -205,7 +207,38 @@
 
   async function handleOpenRepo() {
     const picked = await openRepoDialog();
-    if (!picked) return;
+    if (picked) await openFolder(picked);
+  }
+
+  // ── Drop a folder on the window to open it ─────────────────────────────────
+  // Only drags from outside the app (files from Finder); the app's own drags
+  // carry their own types. The folder's path comes from the drag's file URL.
+  function isOutsideFileDrag(e: DragEvent): boolean {
+    const types = e.dataTransfer?.types ?? [];
+    return types.includes('Files') && !types.some((t) => t.startsWith('application/x-commitment'));
+  }
+  function onWindowDragOver(e: DragEvent) {
+    if (!isOutsideFileDrag(e)) return;
+    // Never let the webview navigate to a dropped file.
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }
+  async function onWindowDrop(e: DragEvent) {
+    if (!isOutsideFileDrag(e)) return;
+    e.preventDefault();
+    const path = droppedPath(e.dataTransfer);
+    if (path) await openFolder(path);
+    else
+      toast.addToast(
+        `Couldn't tell where that folder is. Use Open Repository (${displayChord(keybindings.chordFor('open-repo') ?? 'Mod+o')}) instead.`,
+        'info',
+        5000,
+      );
+  }
+
+  /** Open `picked` as a repository, offering to init it or open its parent
+   *  repository when it isn't one. */
+  async function openFolder(picked: string) {
     try {
       // Validate + canonicalise via the backend before opening. This is strict:
       // the picked folder must itself be a repository root.
@@ -1303,7 +1336,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} ondragover={onWindowDragOver} ondrop={onWindowDrop} />
 
 <CommandPalette
   bind:open={paletteOpen}

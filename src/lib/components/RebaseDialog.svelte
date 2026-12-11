@@ -158,6 +158,48 @@
     rows = next;
   }
 
+  /** Put the commit at `from` at `to` (the others shift up or down). */
+  function moveTo(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) return;
+    const next = [...rows];
+    const [row] = next.splice(from, 1);
+    next.splice(to, 0, row);
+    rows = next;
+    cursor = to;
+  }
+
+  // ── Drag a commit to reorder ─────────────────────────────────────────────
+  const COMMIT_TYPE = 'application/x-commitment-rebase-row';
+  let dragFrom = $state<number | null>(null);
+  /** Where the dragged commit would land, and on which side of that row. */
+  let dropAt = $state<{ i: number; after: boolean } | null>(null);
+
+  function onRowDragStart(e: DragEvent, i: number) {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData(COMMIT_TYPE, String(i));
+    e.dataTransfer.effectAllowed = 'move';
+    dragFrom = i;
+  }
+  function onRowDragOver(e: DragEvent, i: number) {
+    if (dragFrom === null || !e.dataTransfer?.types.includes(COMMIT_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = { i, after: e.clientY > r.top + r.height / 2 };
+  }
+  function onRowDrop(e: DragEvent) {
+    e.preventDefault();
+    const from = dragFrom;
+    const at = dropAt;
+    dragFrom = null;
+    dropAt = null;
+    if (from === null || !at) return;
+    // The slot before or after row `at.i`, counted once the row is lifted out.
+    let to = at.i + (at.after ? 1 : 0);
+    if (to > from) to -= 1;
+    moveTo(from, to);
+  }
+
   function close() {
     base = null;
     rows = [];
@@ -272,11 +314,19 @@
               data-nav-index={i}
               tabindex={cursorClamped === i ? 0 : -1}
               onfocus={() => (cursor = i)}
+              draggable="true"
+              class:dragging={dragFrom === i}
+              class:drop-before={dropAt?.i === i && !dropAt.after}
+              class:drop-after={dropAt?.i === i && dropAt.after}
+              ondragstart={(e) => onRowDragStart(e, i)}
+              ondragover={(e) => onRowDragOver(e, i)}
+              ondrop={onRowDrop}
+              ondragend={() => ((dragFrom = null), (dropAt = null))}
             >
               <span class="reorder">
                 <button
                   aria-label="Move up"
-                  title="Move up (⌥↑)"
+                  title="Move up (⌥↑), or drag the row"
                   tabindex="-1"
                   disabled={i === 0}
                   onclick={() => move(i, -1)}
@@ -488,5 +538,17 @@
   }
   .mono {
     font-family: var(--font-family-mono);
+  }
+  .todo-row[draggable='true'] {
+    cursor: grab;
+  }
+  .todo-row.dragging {
+    opacity: 0.5;
+  }
+  .todo-row.drop-before {
+    box-shadow: inset 0 2px 0 var(--color-accent);
+  }
+  .todo-row.drop-after {
+    box-shadow: inset 0 -2px 0 var(--color-accent);
   }
 </style>

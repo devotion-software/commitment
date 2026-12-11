@@ -520,6 +520,55 @@
       );
   }
 
+  // ── Drag a branch onto another: merge or rebase ───────────────────────────
+  // Both act on the current branch, so one of the two must be it; the other
+  // is what gets merged in or rebased onto. The drop asks which.
+  const BRANCH_TYPE = 'application/x-commitment-branch';
+  let dragBranch = $state<string | null>(null);
+  let dropTarget = $state<string | null>(null);
+  let dropMenu = $state<{ x: number; y: number; other: string } | null>(null);
+
+  /** The branch a drag of `from` onto `to` would merge in or rebase onto
+   *  (null: neither is the current branch, or it's the same one). */
+  function dropOther(from: string | null, to: string): BranchStats | null {
+    if (!from || from === to || !currentName) return null;
+    const otherName = from === currentName ? to : to === currentName ? from : null;
+    return otherName ? (ordered.find((b) => b.name === otherName) ?? null) : null;
+  }
+  function dropChoices(other: BranchStats) {
+    return { merge: !isMerged(other) && !other.isHead, rebase: canRebaseOnto(other) };
+  }
+  function onBranchDragStart(e: DragEvent, b: BranchStats) {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData(BRANCH_TYPE, b.name);
+    e.dataTransfer.setData('text/plain', b.name);
+    e.dataTransfer.effectAllowed = 'link';
+    dragBranch = b.name;
+  }
+  function onBranchDragOver(e: DragEvent, b: BranchStats) {
+    if (!e.dataTransfer?.types.includes(BRANCH_TYPE)) return;
+    const other = dropOther(dragBranch, b.name);
+    if (!other) return;
+    const c = dropChoices(other);
+    if (!c.merge && !c.rebase) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'link';
+    dropTarget = b.name;
+  }
+  function onBranchDrop(e: DragEvent, b: BranchStats) {
+    const from = e.dataTransfer?.getData(BRANCH_TYPE) || dragBranch;
+    dropTarget = null;
+    dragBranch = null;
+    const other = dropOther(from, b.name);
+    if (!other || repo.busy) return;
+    e.preventDefault();
+    selectedName = b.name;
+    dropMenu = { x: e.clientX, y: e.clientY, other: other.name };
+  }
+  const dropOtherStat = $derived(
+    dropMenu ? (ordered.find((b) => b.name === dropMenu?.other) ?? null) : null,
+  );
+
   // ── Right-click menu on a row ──────────────────────────────────────────────
   let rowMenu = $state<{ x: number; y: number; name: string } | null>(null);
   const menuBranch = $derived(
@@ -1085,6 +1134,31 @@
   />
 {/if}
 
+{#if dropMenu && dropOtherStat && currentName}
+  {@const other = dropOtherStat}
+  {@const c = dropChoices(other)}
+  <ContextMenu x={dropMenu.x} y={dropMenu.y} open minWidth={230} onclose={() => (dropMenu = null)}>
+    {#if c.merge}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          confirmMerge = other.name;
+          dropMenu = null;
+        }}>Merge {display(other)} into {currentName}…</CtxItem
+      >
+    {/if}
+    {#if c.rebase}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          askRebase(other);
+          dropMenu = null;
+        }}>Rebase {currentName} onto {display(other)}…</CtxItem
+      >
+    {/if}
+  </ContextMenu>
+{/if}
+
 <RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
 <TrackBranchDialog {repo} bind:branch={tracking} />
 
@@ -1247,6 +1321,13 @@
         data-nav-index={offset + i}
         data-branch-index={offset + i}
         tabindex={selectedName === b.name || (selectedIndex < 0 && offset + i === 0) ? 0 : -1}
+        class:drop-target={dropTarget === b.name}
+        draggable={!repo.busy && !b.remoteOnly}
+        ondragstart={(e) => onBranchDragStart(e, b)}
+        ondragend={() => ((dragBranch = null), (dropTarget = null))}
+        ondragover={(e) => onBranchDragOver(e, b)}
+        ondragleave={() => dropTarget === b.name && (dropTarget = null)}
+        ondrop={(e) => onBranchDrop(e, b)}
         onclick={() => (selectedName = b.name)}
         ondblclick={() => !b.isHead && switchTo(b)}
         oncontextmenu={(e) => openRowMenu(e, b)}
@@ -1796,5 +1877,10 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
+  }
+  .row.drop-target {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: -2px;
+    background: var(--color-accent-faint);
   }
 </style>
