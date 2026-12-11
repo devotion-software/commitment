@@ -482,17 +482,39 @@ export class RepoStore {
     await this.loadGraph();
   }
 
+  /** What the loaded graph was drawn from: every branch's tip, the limit and
+   *  the filter. A refresh that finds the same skips reloading it. */
+  #graphSig: string | null = null;
+  /** Set by an action of ours (which may add a tag, say), so the next
+   *  refresh reloads the graph whatever the tips. */
+  #graphDirty = false;
+
+  private graphSignature(): string | null {
+    // A detached HEAD can move without any branch moving.
+    if (this.status?.detached) return null;
+    return JSON.stringify([
+      this.graphLimit,
+      this.historyFilter,
+      this.branches.map((b) => [b.name, b.targetOid, b.isHead]),
+      this.stashes.map((s) => s.oid),
+    ]);
+  }
+
   async loadGraph(): Promise<void> {
     // Only the latest request lands (a filter change can overtake a refresh).
     const n = ++this.graphRequest;
     this.graphLoading = true;
+    const sig = this.graphSignature();
     try {
       const graph = await git.getCommitGraph(
         this.path,
         this.graphLimit,
         this.historyFilter === 'branch' ? 'branch' : 'all',
       );
-      if (n === this.graphRequest) this.graph = graph;
+      if (n === this.graphRequest) {
+        this.graph = graph;
+        this.#graphSig = sig;
+      }
     } catch (e) {
       if (n === this.graphRequest) this.fail(e, () => this.loadGraph());
     } finally {
@@ -627,7 +649,14 @@ export class RepoStore {
   private refreshViewData(): Promise<unknown> {
     const jobs: Promise<void>[] = [];
     if (this.graph !== null) {
-      if (this.view === 'history') jobs.push(this.loadGraph());
+      // Nothing moved (a file saved, a fetch that brought nothing): keep the
+      // graph rather than rebuild thousands of rows.
+      const dirty = this.#graphDirty;
+      this.#graphDirty = false;
+      const sig = this.graphSignature();
+      if (!dirty && sig !== null && sig === this.#graphSig) {
+        // Up to date.
+      } else if (this.view === 'history') jobs.push(this.loadGraph());
       else this.stale.graph = true;
     }
     if (this.branchStats !== null) {
@@ -907,6 +936,7 @@ export class RepoStore {
     this.error = null;
     try {
       await fn();
+      this.#graphDirty = true;
       // This refresh covers any background change seen meanwhile.
       this.pendingRefresh = null;
       await this.refresh();

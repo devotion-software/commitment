@@ -186,6 +186,37 @@ describe('HistoryView', () => {
     expect(more).toHaveBeenCalledTimes(2);
   });
 
+  it('with thousands of commits, renders only the rows near view; End reaches the last', async () => {
+    const repo = setup();
+    const many = Array.from({ length: 5000 }, (_, i) => commit(`c${String(i).padStart(7, '0')}`));
+    repo.graph = {
+      commits: many,
+      edges: many.slice(1).map((_, i) => ({
+        fromRow: i,
+        fromColumn: 0,
+        toRow: i + 1,
+        toColumn: 0,
+      })),
+      columns: 1,
+    } as CommitGraph;
+    vi.spyOn(repo, 'selectCommit').mockResolvedValue();
+    await tick();
+    const list = screen.getByRole('listbox', { name: 'Commit history' });
+    const rows = () => within(list).getAllByRole('option');
+    expect(rows().length).toBeLessThan(200);
+    expect(rows()[0]).toHaveAccessibleName(/Commit c000000/);
+    // The rest is spacing, so the scroll height is still every row's.
+    expect(list.style.paddingBottom).toBe(`${(5000 - rows().length) * 34}px`);
+    expect(document.querySelectorAll('svg.graph circle.dot').length).toBe(rows().length);
+
+    await fireEvent.keyDown(list, { key: 'End' });
+    await tick();
+    await tick();
+    expect(rows().length).toBeLessThan(200);
+    const last = within(list).getByRole('option', { name: /Commit c0004999/ });
+    expect(last).toHaveFocus();
+  });
+
   it('rows start just past the graph, however many lanes it has', () => {
     setup(2);
     const list = screen.getByRole('listbox', { name: 'Commit history' });

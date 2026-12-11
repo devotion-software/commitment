@@ -192,6 +192,57 @@
     if (!el) return;
     atTop = el.scrollTop <= 4;
     atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    measureView();
+  }
+
+  // ── Windowing: only the rows near the visible part are in the page ─────────
+  // Up to 20,000 commits load; rendering each (pills, tooltip, graph dots) is
+  // what made History slow. Rows are a fixed height, so spacing above and
+  // below stands in for the rest.
+  /** Below this many rows everything renders (and tests see every row). */
+  const WINDOW_MIN = 150;
+  /** Rows rendered beyond each edge of the visible part. */
+  const OVERSCAN = 40;
+  let rowsEl = $state<HTMLElement>();
+  /** Where the list is scrolled to, from the top of the first commit row. */
+  let view = $state({ top: 0, height: 0 });
+  function measureView() {
+    const card = listCard;
+    if (!card) return;
+    const top = card.scrollTop - (rowsEl?.offsetTop ?? 0);
+    if (top !== view.top || card.clientHeight !== view.height)
+      view = { top, height: card.clientHeight };
+  }
+  const windowRange = $derived.by<[number, number]>(() => {
+    const n = commits.length;
+    if (n < WINDOW_MIN) return [0, n];
+    // Before the card is measured, a screenful from the top.
+    const height = view.height || 1200;
+    const first = Math.floor(Math.max(0, view.top) / ROW_HEIGHT);
+    const last = Math.ceil((Math.max(0, view.top) + height) / ROW_HEIGHT);
+    return [Math.max(0, first - OVERSCAN), Math.min(n, last + OVERSCAN)];
+  });
+  const shown = $derived(commits.slice(windowRange[0], windowRange[1]));
+
+  /** Focus commit row `i`, scrolling it into the window first if it isn't
+   *  rendered yet. */
+  function focusRow(i: number): void {
+    const card = listCard;
+    if (!card || i < 0) return;
+    if (i < windowRange[0] || i >= windowRange[1]) {
+      const offset = rowsEl?.offsetTop ?? 0;
+      const rowTop = offset + i * ROW_HEIGHT;
+      if (rowTop < card.scrollTop) card.scrollTop = rowTop;
+      else if (rowTop + ROW_HEIGHT > card.scrollTop + card.clientHeight)
+        card.scrollTop = rowTop + ROW_HEIGHT - card.clientHeight;
+      measureView();
+      // Not scrollable (jsdom, a collapsed card): centre the window on it.
+      if (i < windowRange[0] || i >= windowRange[1])
+        view = { top: i * ROW_HEIGHT - (view.height || 1200) / 2, height: view.height };
+      void tick().then(() => focusListItem(listEl, i));
+      return;
+    }
+    focusListItem(listEl, i);
   }
   // Re-measure when the rows change (filter, load more, a new graph).
   $effect(() => {
@@ -204,7 +255,7 @@
     if (!commits.length) return;
     const i = end === 'top' ? 0 : commits.length - 1;
     void pick(commits[i].oid);
-    focusListItem(listEl, i);
+    focusRow(i);
     if (end === 'top') listCard?.scrollTo?.({ top: 0 });
     else listCard?.scrollTo?.({ top: listCard.scrollHeight });
   }
@@ -256,7 +307,7 @@
       index: commitIndex,
       select: (i) => {
         void pick(commits[i].oid);
-        focusListItem(listEl, i);
+        focusRow(i);
       },
       // ⏎ opens: the details panel (shown if hidden), focused.
       activate: () => {
@@ -272,7 +323,7 @@
   $effect(() => {
     if (grabFocus && commits.length > 0) {
       grabFocus = false;
-      if (mayGrabFocus()) focusListItem(listEl, commitIndex >= 0 ? commitIndex : 0);
+      if (mayGrabFocus()) focusRow(commitIndex >= 0 ? commitIndex : 0);
     }
   });
 
@@ -520,7 +571,7 @@
     await tick();
     if (moveOn && commits[last + 1]) {
       void pick(commits[last + 1].oid);
-      focusListItem(listEl, last + 1);
+      focusRow(last + 1);
     }
   }
 
@@ -554,7 +605,7 @@
 
   function closeJump(refocus = true) {
     jumpOpen = false;
-    if (refocus) void tick().then(() => focusListItem(listEl, Math.max(0, commitIndex)));
+    if (refocus) void tick().then(() => focusRow(Math.max(0, commitIndex)));
   }
 
   async function goToBranch(name: string, oid: string) {
@@ -573,7 +624,7 @@
     }
     await pick(oid);
     await tick();
-    focusListItem(listEl, i);
+    focusRow(i);
     listEl
       ?.querySelector<HTMLElement>(`[data-nav-index="${i}"]`)
       ?.scrollIntoView?.({ block: 'center' });
@@ -714,7 +765,7 @@
                 : 'No commits yet.'}
           </div>
         {:else}
-          <div class="commit-rows">
+          <div class="commit-rows" bind:this={rowsEl}>
             {#if showGraph && repo.graph}
               <div class="graph-layer">
                 <CommitGraph
@@ -722,6 +773,7 @@
                   rowHeight={ROW_HEIGHT}
                   colWidth={GRAPH_COL_WIDTH}
                   {base}
+                  rows={windowRange}
                 />
               </div>
             {/if}
@@ -735,16 +787,25 @@
               aria-label="Commit history"
               bind:this={listEl}
               onkeydown={onListKeydown}
+              style:padding-top="{windowRange[0] * ROW_HEIGHT}px"
+              style:padding-bottom="{(commits.length - windowRange[1]) * ROW_HEIGHT}px"
             >
-              {#each commits as commit, i (commit.oid)}
-                <li>
+              {#each shown as commit, j (commit.oid)}
+                {@const i = windowRange[0] + j}
+                <li class:first={i === 0} class:last={i === commits.length - 1}>
                   <button
                     class="commit-row"
                     role="option"
                     aria-label={`Commit ${commit.shortOid}: ${commit.summary}, by ${commit.author}`}
                     aria-selected={repo.selectedCommit === commit.oid}
                     data-nav-index={i}
-                    tabindex={(commitIndex < 0 ? i === 0 : commitIndex === i) ? 0 : -1}
+                    tabindex={(
+                      commitIndex >= windowRange[0] && commitIndex < windowRange[1]
+                        ? commitIndex === i
+                        : i === windowRange[0]
+                    )
+                      ? 0
+                      : -1}
                     style:height="{ROW_HEIGHT}px"
                     onclick={() => pick(commit.oid)}
                     oncontextmenu={(e) => {
@@ -1265,11 +1326,11 @@
   /* A row at the card's rounded corner rounds with it, so the selection tint
      and its accent bar (an inset shadow, which follows the radius) curve
      with the corner instead of being cropped by it. */
-  .list-card > .commit-rows:first-child .rows > li:first-child {
+  .list-card > .commit-rows:first-child .rows > li.first {
     border-top-left-radius: calc(var(--radius-xl) - 1px);
     border-top-right-radius: calc(var(--radius-xl) - 1px);
   }
-  .list-card > .commit-rows:last-child .rows > li:last-child {
+  .list-card > .commit-rows:last-child .rows > li.last {
     border-bottom-left-radius: calc(var(--radius-xl) - 1px);
     border-bottom-right-radius: calc(var(--radius-xl) - 1px);
   }

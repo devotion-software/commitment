@@ -426,6 +426,19 @@ describe('RepoStore', () => {
     expect(mocked.discardHunk).toHaveBeenCalledWith('/repo', 'a.txt', 0);
   });
 
+  it('a refresh keeps the History graph when no branch moved, and reloads after our own action', async () => {
+    const store = new RepoStore('/repo');
+    store.view = 'history';
+    mocked.getCommitGraph.mockResolvedValue({ commits: [], edges: [], columns: 0 });
+    await store.refresh();
+    await store.loadGraph();
+    expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
+    await store.refresh();
+    expect(mocked.getCommitGraph).toHaveBeenCalledTimes(1);
+    await store.stage('a.txt');
+    expect(mocked.getCommitGraph).toHaveBeenCalledTimes(2);
+  });
+
   it('commit scans for secrets then creates the commit when clean', async () => {
     const store = new RepoStore('/repo');
     const committed = await store.commit('a message');

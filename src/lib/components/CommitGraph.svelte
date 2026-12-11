@@ -8,12 +8,16 @@
     rowHeight,
     colWidth = 14,
     base = null,
+    rows = null,
   }: {
     graph: CommitGraph;
     rowHeight: number;
     colWidth?: number;
     /** The base branch (main), which claims its line first. */
     base?: string | null;
+    /** The rows on screen, [first, end): only lines and dots that reach them
+     *  are drawn. All of them when null. */
+    rows?: [number, number] | null;
   } = $props();
 
   /** Which branch (chain of first parents) each line and dot is on, and
@@ -44,6 +48,21 @@
       edgePath(e.fromRow, e.fromColumn, e.toRow, e.toColumn, firstParent[i]),
     ),
   );
+  /** The edges that cross the rows on screen, and the commits on them. */
+  const visibleEdges = $derived.by(() => {
+    const all = graph.edges.map((_, i) => i);
+    if (!rows) return all;
+    const [start, end] = rows;
+    return all.filter((i) => {
+      const e = graph.edges[i];
+      return Math.min(e.fromRow, e.toRow) < end && Math.max(e.fromRow, e.toRow) >= start;
+    });
+  });
+  const visibleRows = $derived.by(() => {
+    const [start, end] = rows ?? [0, graph.commits.length];
+    return graph.commits.slice(start, end).map((commit, j) => ({ commit, row: start + j }));
+  });
+
   /** The lane an edge runs down: its child's for a first parent (it joins
    *  the parent's lane only at the end), the parent's for a merge line. */
   const edgeColor = (i: number) =>
@@ -113,7 +132,7 @@
   onpointermove={onPointer}
   onpointerout={onPointerOut}
 >
-  {#each graph.edges as _edge, i (i)}
+  {#each visibleEdges as i (i)}
     <path
       class="line"
       class:faded={hovered !== null && chains.edgeChain[i] !== hovered}
@@ -123,7 +142,7 @@
       stroke-width="1.5"
     />
   {/each}
-  {#each graph.commits as commit, row (commit.oid)}
+  {#each visibleRows as { commit, row } (commit.oid)}
     <circle
       class="dot"
       class:faded={hovered !== null && chains.commitChain.get(commit.oid) !== hovered}
@@ -138,12 +157,12 @@
   <!-- The hovered branch again, on top of everything else. -->
   {#if hovered !== null}
     <g class="front">
-      {#each graph.edges as _edge, i (i)}
+      {#each visibleEdges as i (i)}
         {#if chains.edgeChain[i] === hovered}
           <path d={paths[i]} fill="none" stroke={edgeColor(i)} stroke-width="2.5" />
         {/if}
       {/each}
-      {#each graph.commits as commit, row (commit.oid)}
+      {#each visibleRows as { commit, row } (commit.oid)}
         {#if chains.commitChain.get(commit.oid) === hovered}
           <circle
             cx={x(commit.column)}
@@ -159,12 +178,12 @@
   {/if}
   <!-- Wider invisible copies of the lines: easy to hover, and they name the
        branch. Drawn over the dots so the label wins where they meet. -->
-  {#each paths as d, i (i)}
+  {#each visibleEdges as i (i)}
     {#if chains.edgeChain[i] >= 0}
       <path
         class="hit"
         data-chain={chains.edgeChain[i]}
-        {d}
+        d={paths[i]}
         fill="none"
         stroke="transparent"
         stroke-width="8"
