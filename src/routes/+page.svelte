@@ -651,6 +651,9 @@
     },
     'revert-commit': () => historyAction('revert'),
     'undo-last-commit': () => void undoLastCommit(),
+    'toast-action': () => {
+      if (!toast.runLatestAction()) toast.addToast('No notice with an action is showing.');
+    },
     'copy-to-branch': () => historyAction('copy-to-branch'),
     'copy-sha': () => historyAction('copy-sha'),
     'file-history': () => {

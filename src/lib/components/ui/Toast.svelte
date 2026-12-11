@@ -10,8 +10,13 @@
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
   import InfoCircleIcon from '$lib/components/icons/InfoCircleIcon.svelte';
   import CopyIcon from '$lib/components/icons/CopyIcon.svelte';
+  import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
 
   const toastStore = useToast();
+  const kb = useKeybindings();
+  /** The action's shortcut, for its tooltip. */
+  const actionKey = $derived(kb.chordFor('toast-action'));
 
   /** Toasts whose message was just copied: their copy button shows a tick. */
   let copied = $state<Record<string, boolean>>({});
@@ -33,6 +38,10 @@
       transition:toastMotion
       role={toast.type === 'error' ? 'alert' : 'status'}
       aria-label="{toast.type}: {toast.message}"
+      onpointerenter={() => toastStore.hold(toast.id)}
+      onpointerleave={() => toastStore.release(toast.id)}
+      onfocusin={() => toastStore.hold(toast.id)}
+      onfocusout={() => toastStore.release(toast.id)}
     >
       <span class="toast-icon" aria-hidden="true">
         {#if toast.type === 'success'}
@@ -49,6 +58,7 @@
       {#if toast.action}
         <button
           class="toast-action"
+          title={actionKey ? `${toast.action.label} (${displayChord(actionKey)})` : undefined}
           onclick={() => {
             toast.action?.onClick();
             toastStore.dismiss(toast.id);

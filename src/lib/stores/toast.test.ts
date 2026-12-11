@@ -120,3 +120,41 @@ describe('dismiss()', () => {
     expect(toast.toasts).toHaveLength(0);
   });
 });
+
+// ── hold / release, and the latest action ─────────────────────────────────────
+
+describe('hold() and runLatestAction()', () => {
+  it('a held toast stays past its time and goes after release', () => {
+    vi.useFakeTimers();
+    try {
+      const t = useToast();
+      const id = t.addToast('Pushed', 'info', 4000);
+      vi.advanceTimersByTime(3000);
+      t.hold(id);
+      vi.advanceTimersByTime(10_000);
+      expect(t.toasts).toHaveLength(1);
+      t.release(id);
+      vi.advanceTimersByTime(999);
+      expect(t.toasts).toHaveLength(1);
+      vi.advanceTimersByTime(600);
+      expect(t.toasts).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('runs the newest toast that has an action, and closes it', () => {
+    const t = useToast();
+    const older = vi.fn();
+    const newer = vi.fn();
+    t.addToast('a', 'info', 0, { label: 'A', onClick: older });
+    t.addToast('b', 'info', 0, { label: 'B', onClick: newer });
+    t.addToast('plain', 'info', 0);
+    expect(t.runLatestAction()).toBe(true);
+    expect(newer).toHaveBeenCalledOnce();
+    expect(older).not.toHaveBeenCalled();
+    expect(t.toasts.map((x) => x.message)).toEqual(['a', 'plain']);
+    t.runLatestAction();
+    expect(t.runLatestAction()).toBe(false);
+  });
+});

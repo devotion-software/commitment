@@ -28,6 +28,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+a',
   },
   { id: 'cycle-theme', label: 'Cycle Theme', category: 'General', defaultChord: 'Mod+Shift+t' },
+  {
+    id: 'toast-action',
+    label: 'Do the Latest Notice’s Action (Force push, Back to main…)',
+    category: 'General',
+    defaultChord: 'Mod+Alt+Enter',
+  },
   { id: 'show-changes', label: 'Show Changes', category: 'View', defaultChord: 'c' },
   { id: 'show-history', label: 'Show History', category: 'View', defaultChord: 'h' },
   { id: 'show-branches', label: 'Show Branches', category: 'View', defaultChord: 'b' },
