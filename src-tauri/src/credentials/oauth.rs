@@ -417,41 +417,33 @@ mod tests {
     }
 
     #[test]
-    fn device_code_serializes_camel_case_for_the_frontend() {
-        let r = DeviceCodeResponse {
-            device_code: "d".into(),
+    fn the_page_gets_the_user_code_and_flow_id_never_the_device_code() {
+        let started = DeviceFlowStarted {
+            flow_id: "f1".into(),
             user_code: "U".into(),
             verification_uri: "https://v".into(),
             verification_uri_complete: None,
             expires_in: 900,
             interval: 5,
         };
-        let v = serde_json::to_value(&r).unwrap();
-        assert_eq!(v["deviceCode"], "d");
+        let v = serde_json::to_value(&started).unwrap();
+        assert_eq!(v["flowId"], "f1");
         assert_eq!(v["userCode"], "U");
         assert_eq!(v["verificationUri"], "https://v");
         assert!(v["verificationUriComplete"].is_null());
         assert_eq!(v["expiresIn"], 900);
-        assert!(v.get("device_code").is_none());
+        assert!(v.get("deviceCode").is_none() && v.get("device_code").is_none());
     }
 
     #[test]
-    fn poll_result_serializes_with_a_status_tag() {
-        let v = serde_json::to_value(PollResult::Pending).unwrap();
+    fn poll_status_serializes_with_a_status_tag_and_no_tokens() {
+        let v = serde_json::to_value(PollStatus::Pending).unwrap();
         assert_eq!(v, serde_json::json!({"status": "pending"}));
-        let v = serde_json::to_value(PollResult::SlowDown).unwrap();
+        let v = serde_json::to_value(PollStatus::SlowDown).unwrap();
         assert_eq!(v["status"], "slowDown");
-        let v = serde_json::to_value(PollResult::Authorized {
-            access_token: "a".into(),
-            refresh_token: Some("r".into()),
-            expires_in: Some(7200),
-        })
-        .unwrap();
-        assert_eq!(
-            v,
-            serde_json::json!({"status": "authorized", "accessToken": "a", "refreshToken": "r", "expiresIn": 7200})
-        );
-        let v = serde_json::to_value(PollResult::Failed {
+        let v = serde_json::to_value(PollStatus::Authorized).unwrap();
+        assert_eq!(v, serde_json::json!({"status": "authorized"}));
+        let v = serde_json::to_value(PollStatus::Failed {
             message: "access_denied".into(),
         })
         .unwrap();
