@@ -114,6 +114,11 @@
   // ── The two file lists ─────────────────────────────────────────────────────
 
   type Side = 'changed' | 'staged';
+  /** A file list: one of the two, or One list's (`all`). */
+  type ListKey = Side | 'all';
+  /** Path order, 2 before 10 (one collator: `localeCompare` makes a new one
+   *  per comparison). */
+  const byPath = new Intl.Collator(undefined, { numeric: true });
 
   const changed = $derived(repo.status?.unstaged ?? []);
   const staged = $derived(repo.status?.staged ?? []);
@@ -131,9 +136,7 @@
   // what's staged; Space or the tick stages or unstages the whole file.
 
   const combined = $derived(prefs.current.combineChangeLists);
-  const allFiles = $derived(
-    [...everything].sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })),
-  );
+  const allFiles = $derived([...everything].sort((a, b) => byPath.compare(a.path, b.path)));
   const stageState = (path: string): 'staged' | 'partly' | 'unstaged' =>
     stagedByPath.has(path) ? (changedByPath.has(path) ? 'partly' : 'staged') : 'unstaged';
   /** The list a file's row stands for: where its diff and actions come from. */
@@ -146,10 +149,12 @@
     if (!e) return;
     range = null;
     if (!keepRange) allRange = null;
-    focusListItem(combinedEl(), i);
+    // Only waits when the row has to be scrolled into view first.
+    const scrolled = focusCombined(i);
+    if (scrolled) await scrolled;
     await repo.select(e.path, sideOf(e.path) === 'staged');
     await tick();
-    focusListItem(combinedEl(), i);
+    void focusCombined(i);
   }
 
   // Several files at once, as in the two lists: ⇧↑ / ⇧↓ / ⇧-click grow a
@@ -337,21 +342,22 @@
   const WINDOW_MIN = 150;
   /** Rows rendered beyond each edge of the visible area. */
   const OVERSCAN = 12;
-  let views = $state<Record<Side, { top: number; height: number; row: number }>>({
+  let views = $state<Record<ListKey, { top: number; height: number; row: number }>>({
     changed: { top: 0, height: 400, row: 35 },
     staged: { top: 0, height: 400, row: 35 },
+    all: { top: 0, height: 400, row: 35 },
   });
-  let scrollers = $state<Partial<Record<Side, ScrollRows>>>({});
+  let scrollers = $state<Partial<Record<ListKey, ScrollRows>>>({});
   /** The open inline preview's height (it sits among the rows). */
   let previewHeight = $state(0);
 
-  function setView(side: Side, top: number, height: number, row: number) {
+  function setView(side: ListKey, top: number, height: number, row: number) {
     const v = views[side];
     if (v.top !== top || v.height !== height || v.row !== row) views[side] = { top, height, row };
   }
 
   /** The rows of `side` to render: [start, end). */
-  function windowOf(side: Side, n: number): [number, number] {
+  function windowOf(side: ListKey, n: number): [number, number] {
     if (n < WINDOW_MIN) return [0, n];
     const v = views[side];
     const first = Math.floor(v.top / v.row);
@@ -368,6 +374,16 @@
     }
     scrollers[side]?.scrollToRow(i, views[side].row);
     return tick().then(() => focusListItem(listEl(side), i));
+  }
+
+  /** [`focusRow`] for One list. */
+  function focusCombined(i: number): Promise<void> | undefined {
+    if (combinedEl()?.querySelector(`[data-nav-index="${i}"]`)) {
+      focusListItem(combinedEl(), i);
+      return undefined;
+    }
+    scrollers.all?.scrollToRow(i, views.all.row);
+    return tick().then(() => focusListItem(combinedEl(), i));
   }
 
   // ── Inline preview (SPEC §3.3) ─────────────────────────────────────────────
@@ -741,7 +757,7 @@
   function onRootFocus(e: FocusEvent) {
     if (e.target !== rootEl) return;
     if (combined) {
-      if (combinedIdx >= 0) focusListItem(combinedEl(), combinedIdx);
+      if (combinedIdx >= 0) void focusCombined(combinedIdx);
       return;
     }
     for (const side of ['changed', 'staged'] as Side[]) {
@@ -1446,7 +1462,16 @@
 {/snippet}
 
 {#snippet combinedList()}
-  <ScrollRows noun="file">
+  {@const [start, end] = windowOf('all', allFiles.length)}
+  {@const cur = combinedIdx >= 0 ? allFiles[combinedIdx] : null}
+  {@const previewAt =
+    !panels.details && cur && previewKey === keyOf(sideOf(cur.path), cur) ? combinedIdx : -1}
+  {@const row = views.all.row}
+  <ScrollRows
+    noun="file"
+    bind:this={scrollers.all}
+    onview={(top, height, r) => setView('all', top, height, r)}
+  >
     <ul
       class="rows"
       role="listbox"
@@ -1455,7 +1480,15 @@
       data-file-list="all"
       onkeydown={onCombinedKeydown}
     >
-      {#each allFiles as e, i (e.path)}
+      {#if start > 0}
+        <li
+          class="spacer"
+          aria-hidden="true"
+          style:height="{start * row + (previewAt >= 0 && previewAt < start ? previewHeight : 0)}px"
+        ></li>
+      {/if}
+      {#each allFiles.slice(start, end) as e, k (e.path)}
+        {@const i = start + k}
         {@const side = sideOf(e.path)}
         {@const word = statusWord(e.status)}
         {@const parts = fileParts(e.path)}
@@ -1518,6 +1551,13 @@
           </li>
         {/if}
       {/each}
+      {#if end < allFiles.length}
+        <li
+          class="spacer"
+          aria-hidden="true"
+          style:height="{(allFiles.length - end) * row + (previewAt >= end ? previewHeight : 0)}px"
+        ></li>
+      {/if}
     </ul>
   </ScrollRows>
 {/snippet}

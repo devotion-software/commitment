@@ -179,4 +179,29 @@ describe('One list for changes', () => {
     expect(stage).not.toHaveBeenCalled();
     expect(select).not.toHaveBeenCalled();
   });
+
+  it('with thousands of files, renders only the rows near view, in number order', async () => {
+    usePreferences().current = { ...usePreferences().current, combineChangeLists: true };
+    const repo = new RepoStore('/repo');
+    repo.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      unstaged: Array.from({ length: 3000 }, (_, n) => entry(`f${n}.ts`, false)),
+      staged: [],
+    } as unknown as RepoStatus;
+    repo.remotes = [];
+    render(ChangesView, { props: { repo } });
+    const list = screen.getByRole('listbox', { name: 'Changed files' });
+    const rows = within(list).getAllByRole('option');
+    expect(rows.length).toBeLessThan(200);
+    expect(rows.slice(0, 3).map((r) => r.getAttribute('title'))).toEqual([
+      'f0.ts',
+      'f1.ts',
+      'f2.ts',
+    ]);
+    expect(list.querySelector('.spacer')).not.toBeNull();
+  });
 });
