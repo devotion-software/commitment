@@ -6,6 +6,7 @@
   previews the change and offers the actions in plain words.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { FileDiff, StashInfo } from '$lib/types';
@@ -325,7 +326,7 @@
   <div class="main-col" data-focus-region="sidebar">
     <div class="column">
       <div class="toolbar">
-        <div class="chips" role="radiogroup" aria-label="Show">
+        <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
           {#each [{ id: 'all', label: 'All' }, { id: 'branch', label: 'This branch' }, { id: 'old', label: `Older than ${OLD_DAYS} days` }] as c (c.id)}
             <button
               class="chip"

@@ -40,6 +40,12 @@ export const COMMANDS: CommandDef[] = [
   { id: 'show-stashes', label: 'Show Stashes', category: 'View', defaultChord: 's' },
   { id: 'show-prs', label: 'Show Pull Requests', category: 'View', defaultChord: 'p' },
   {
+    id: 'focus-scope-chips',
+    label: 'Choose What the View Shows (its filter chips; ←/→ to change)',
+    category: 'View',
+    defaultChord: 'v',
+  },
+  {
     id: 'show-checks',
     label: 'Show Checks (CI runs and logs)',
     category: 'View',

@@ -8,6 +8,7 @@
   Merge / Check out / Open on the forge at the foot.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { personName } from '$lib/util/people';
   import { panelSlide } from '$lib/util/motion';
   import Select from '$lib/components/ui/Select.svelte';
@@ -670,7 +671,7 @@
   <div class="main-col" data-focus-region="sidebar">
     <div class="column">
       <div class="toolbar">
-        <div class="chips" role="radiogroup" aria-label="Show">
+        <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
           {#each [{ id: 'open', label: 'Open' }, { id: 'merged', label: 'Merged' }, { id: 'closed', label: 'Closed' }] as c (c.id)}
             {@const list =
               c.id === 'open' ? repo.pullRequests : repo.prOther[c.id as 'merged' | 'closed']}

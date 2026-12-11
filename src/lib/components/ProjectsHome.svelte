@@ -5,6 +5,7 @@
   repository behind the page; Enter or Open shows it.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { fuzzyMatches } from '$lib/util/fuzzy';
   import Select from '$lib/components/ui/Select.svelte';
   import { reveal } from '$lib/util/motion';
@@ -596,7 +597,7 @@
     />
     <div class="sort">
       <span>Group by</span>
-      <div class="segmented" role="radiogroup" aria-label="Group by">
+      <div class="segmented" role="radiogroup" aria-label="Group by" use:radioGroups>
         {#each [{ id: 'groups', label: 'My groups' }, { id: 'folder', label: 'Folder' }, { id: 'none', label: 'None' }] as g (g.id)}
           <button
             role="radio"

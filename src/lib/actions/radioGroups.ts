@@ -19,7 +19,12 @@ function radiosOf(group: Element): HTMLElement[] {
 
 /** One Tab stop per group: the checked radio, else the first. */
 function syncTabStops(root: HTMLElement) {
-  for (const group of root.querySelectorAll('[role="radiogroup"]')) {
+  // The node itself may be the group (a view's chips), or hold several.
+  const groups = [
+    ...(root.matches('[role="radiogroup"]') ? [root] : []),
+    ...root.querySelectorAll('[role="radiogroup"]'),
+  ];
+  for (const group of groups) {
     const radios = radiosOf(group);
     const stop = radios.find((r) => r.getAttribute('aria-checked') === 'true') ?? radios[0];
     for (const r of radios) {

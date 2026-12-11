@@ -7,6 +7,7 @@
   sense for it.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { personName } from '$lib/util/people';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide } from '$lib/util/motion';
@@ -709,7 +710,7 @@
         />
         <Kbd single chord="f" />
       </label>
-      <div class="chips" role="radiogroup" aria-label="Show">
+      <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
         {#each CHIPS as c (c.id)}
           <button
             class="chip"

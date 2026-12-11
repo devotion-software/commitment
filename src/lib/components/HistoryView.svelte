@@ -6,6 +6,7 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { fuzzyFilter } from '$lib/util/fuzzy';
   import { panelSlide, reveal, pop } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -674,7 +675,7 @@
 <div class="history">
   <div class="list-col" data-focus-region="commits">
     <div class="toolbar">
-      <div class="chips" role="radiogroup" aria-label="Show">
+      <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
         {#each FILTERS as f (f.id)}
           <button
             class="chip"

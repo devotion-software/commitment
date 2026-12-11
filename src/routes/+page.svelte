@@ -654,6 +654,14 @@
     },
     'revert-commit': () => historyAction('revert'),
     'undo-last-commit': () => void undoLastCommit(),
+    'focus-scope-chips': () => {
+      // The current view's "Show" chips: focus the chosen one, where ←/→ move.
+      const group = document.querySelector<HTMLElement>('[data-scope-chips]');
+      const radio =
+        group?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+        group?.querySelector<HTMLElement>('[role="radio"]');
+      radio?.focus();
+    },
     'toast-action': () => {
       if (!toast.runLatestAction()) toast.addToast('No notice with an action is showing.');
     },

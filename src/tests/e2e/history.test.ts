@@ -185,6 +185,17 @@ describe('HistoryView', () => {
     expect(reset).toHaveBeenCalledWith('bbbbbbb2', 'hard');
   });
 
+  it('the Show chips are one Tab stop, and ←/→ choose the next', async () => {
+    const repo = setup();
+    const filter = vi.spyOn(repo, 'setHistoryFilter').mockResolvedValue();
+    const radios = within(screen.getByRole('radiogroup', { name: 'Show' })).getAllByRole('radio');
+    const checked = radios.find((r) => r.getAttribute('aria-checked') === 'true')!;
+    expect(radios.filter((r) => r.tabIndex === 0)).toEqual([checked]);
+    checked.focus();
+    await fireEvent.keyDown(checked, { key: 'ArrowRight' });
+    expect(filter).toHaveBeenCalled();
+  });
+
   it('g opens Go to branch; picking one selects its latest commit', async () => {
     const repo = setup();
     repo.branches = [

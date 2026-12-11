@@ -6,6 +6,7 @@
   too, scrolled to its first error.
 -->
 <script lang="ts">
+  import { radioGroups } from '$lib/actions/radioGroups';
   import { onMount, tick, untrack } from 'svelte';
   import { panelSlide } from '$lib/util/motion';
   import type { RepoStore } from '$lib/stores/repo.svelte';
@@ -281,7 +282,7 @@
   <div class="main-col" data-focus-region="checks">
     <div class="column">
       <div class="toolbar">
-        <div class="chips" role="radiogroup" aria-label="Show">
+        <div class="chips" role="radiogroup" aria-label="Show" data-scope-chips use:radioGroups>
           <button
             class="chip"
             class:on={scope === 'branch'}
