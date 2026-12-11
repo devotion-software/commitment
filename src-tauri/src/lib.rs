@@ -36,6 +36,7 @@ pub fn run() {
             app.manage(BisectManager::new());
             app.manage(NotificationManager::new());
             app.manage(credentials::keychain::Keychain::os());
+            app.manage(credentials::flows::DeviceFlows::new());
             // Initialise the config/session store synchronously at startup.
             let config = tauri::async_runtime::block_on(ConfigStore::init())
                 .expect("failed to initialise config database");
@@ -227,6 +228,7 @@ pub fn run() {
             // OAuth
             commands::credentials::oauth_device_flow_start,
             commands::credentials::oauth_device_flow_poll,
+            commands::credentials::oauth_device_flow_end,
             commands::credentials::fetch_account_identity,
             // SSH
             commands::credentials::list_ssh_keys,

@@ -2,7 +2,7 @@ import { invoke } from './invoke';
 import type {
   Account,
   AuthType,
-  DeviceCodeResponse,
+  DeviceFlowStarted,
   Identity,
   PollResult,
   Provider,
@@ -22,25 +22,16 @@ export function linkAccount(input: {
   displayName: string | null;
   email: string | null;
   authType: AuthType;
-  token: string;
-  /** From an OAuth sign-in whose token expires: what renewing it needs. */
-  refreshToken?: string | null;
-  expiresIn?: number | null;
-  clientId?: string | null;
-  baseUrl?: string | null;
+  /** A personal access token you typed… */
+  token?: string;
+  /** …or an approved OAuth sign-in, whose token stays in Rust. */
+  flowId?: string;
 }): Promise<Account> {
   return invoke<Account>('link_account', input);
 }
 
-/** Put a fresh OAuth sign-in's token on an existing account. */
-export function reauthorizeAccount(input: {
-  id: string;
-  token: string;
-  refreshToken?: string | null;
-  expiresIn?: number | null;
-  clientId?: string | null;
-  baseUrl?: string | null;
-}): Promise<void> {
+/** Put a fresh OAuth sign-in's token (by its flow) on an existing account. */
+export function reauthorizeAccount(input: { id: string; flowId: string }): Promise<void> {
   return invoke('reauthorize_account', input);
 }
 
@@ -79,25 +70,24 @@ export function oauthDeviceFlowStart(input: {
   baseUrl: string | null;
   clientId: string;
   scope: string;
-}): Promise<DeviceCodeResponse> {
-  return invoke<DeviceCodeResponse>('oauth_device_flow_start', input);
+}): Promise<DeviceFlowStarted> {
+  return invoke<DeviceFlowStarted>('oauth_device_flow_start', input);
 }
 
-export function oauthDeviceFlowPoll(input: {
-  provider: Provider;
-  baseUrl: string | null;
-  clientId: string;
-  deviceCode: string;
-}): Promise<PollResult> {
-  return invoke<PollResult>('oauth_device_flow_poll', input);
+export function oauthDeviceFlowPoll(flowId: string): Promise<PollResult> {
+  return invoke<PollResult>('oauth_device_flow_poll', { flowId });
 }
 
-/** Fetch the authenticated user's identity from the forge using a token
- *  (called after an OAuth sign-in to populate the account). */
+/** Forget a device flow, and any token it earned that no account took. */
+export function oauthDeviceFlowEnd(flowId: string): Promise<void> {
+  return invoke('oauth_device_flow_end', { flowId });
+}
+
+/** Who signed in with an approved device flow (to fill in the account). */
 export function fetchAccountIdentity(input: {
   provider: Provider;
   host: string;
-  token: string;
+  flowId: string;
 }): Promise<Identity> {
   return invoke<Identity>('fetch_account_identity', input);
 }

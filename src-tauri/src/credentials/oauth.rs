@@ -50,21 +50,15 @@ pub fn endpoints(provider: Provider, base_url: Option<&str>) -> Endpoints {
     }
 }
 
-/// Response to a device-code request, surfaced to the UI so it can show the user
-/// code and verification URL.
-/// Fields deserialize from the provider's snake_case body and serialize to the
-/// frontend as camelCase.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Response to a device-code request. The provider's snake_case body. Kept in Rust (the device code with it):
+/// the page gets a [`DeviceFlowStarted`].
+#[derive(Debug, Clone, Deserialize)]
 pub struct DeviceCodeResponse {
-    #[serde(rename(serialize = "deviceCode"))]
     pub device_code: String,
-    #[serde(rename(serialize = "userCode"))]
     pub user_code: String,
-    #[serde(rename(serialize = "verificationUri"))]
     pub verification_uri: String,
-    #[serde(default, rename(serialize = "verificationUriComplete"))]
+    #[serde(default)]
     pub verification_uri_complete: Option<String>,
-    #[serde(rename(serialize = "expiresIn"))]
     pub expires_in: u64,
     #[serde(default = "default_interval")]
     pub interval: u64,
@@ -86,9 +80,9 @@ struct TokenResponse {
     error_description: Option<String>,
 }
 
-/// Outcome of a single poll of the token endpoint.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "status")]
+/// Outcome of a single poll of the token endpoint. Holds the tokens, so it
+/// stays in Rust: the page gets a [`PollStatus`].
+#[derive(Debug, Clone)]
 pub enum PollResult {
     /// User has not yet approved — keep polling.
     Pending,
@@ -96,15 +90,35 @@ pub enum PollResult {
     SlowDown,
     /// Approved — tokens obtained.
     Authorized {
-        #[serde(rename = "accessToken")]
         access_token: String,
-        #[serde(rename = "refreshToken")]
         refresh_token: Option<String>,
-        #[serde(rename = "expiresIn")]
         expires_in: Option<u64>,
     },
     /// Terminal failure (expired, denied, etc.).
     Failed { message: String },
+}
+
+/// A poll's outcome as the page sees it: never the tokens.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "status")]
+pub enum PollStatus {
+    Pending,
+    SlowDown,
+    Authorized,
+    Failed { message: String },
+}
+
+/// A started device flow as the page sees it: what to show the user, and the
+/// flow's id to poll with — not the device code.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceFlowStarted {
+    pub flow_id: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: Option<String>,
+    pub expires_in: u64,
+    pub interval: u64,
 }
 
 /// Interpret a token endpoint JSON body into a [`PollResult`].

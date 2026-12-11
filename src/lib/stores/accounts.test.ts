@@ -11,6 +11,7 @@ vi.mock('$lib/commands/credentials', () => ({
   oauthDeviceFlowStart: vi.fn(),
   oauthDeviceFlowPoll: vi.fn(),
   fetchAccountIdentity: vi.fn(),
+  oauthDeviceFlowEnd: vi.fn().mockResolvedValue(undefined),
 }));
 
 import * as cred from '$lib/commands/credentials';
@@ -111,18 +112,14 @@ describe('AccountsStore.linkWithOAuth', () => {
   it('runs start → poll → fetch-identity → link and reloads', async () => {
     OAUTH_CLIENT_IDS.github = 'test-client-id';
     mocked.oauthDeviceFlowStart.mockResolvedValue({
-      deviceCode: 'dev',
+      flowId: 'flow-1',
       userCode: 'WXYZ-1234',
       verificationUri: 'https://github.com/login/device',
       verificationUriComplete: 'https://github.com/login/device?user_code=WXYZ-1234',
       expiresIn: 900,
       interval: 5,
     });
-    mocked.oauthDeviceFlowPoll.mockResolvedValue({
-      status: 'authorized',
-      accessToken: 'gho_tok',
-      refreshToken: null,
-    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({ status: 'authorized' });
     mocked.fetchAccountIdentity.mockResolvedValue({
       username: 'octocat',
       displayName: 'The Octocat',
@@ -141,11 +138,13 @@ describe('AccountsStore.linkWithOAuth', () => {
     expect(linked?.id).toBe('a1');
     // The verification page (complete form) is opened for the user.
     expect(opened).toEqual(['https://github.com/login/device?user_code=WXYZ-1234']);
-    // Identity is fetched with the obtained token, then the account is linked as OAuth.
+    // The flow is polled by its id, and who signed in is looked up by it: the
+    // token itself never comes to the page.
+    expect(mocked.oauthDeviceFlowPoll).toHaveBeenCalledWith('flow-1');
     expect(mocked.fetchAccountIdentity).toHaveBeenCalledWith({
       provider: 'github',
       host: 'github.com',
-      token: 'gho_tok',
+      flowId: 'flow-1',
     });
     expect(mocked.linkAccount).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -154,10 +153,13 @@ describe('AccountsStore.linkWithOAuth', () => {
         username: 'octocat',
         email: 'octo@github.com',
         authType: 'oauth',
-        token: 'gho_tok',
+        flowId: 'flow-1',
       }),
     );
+    expect(mocked.linkAccount.mock.calls[0][0]).not.toHaveProperty('token');
     expect(mocked.listAccounts).toHaveBeenCalled();
+    // The flow is ended (whatever the account didn't take is dropped).
+    expect(mocked.oauthDeviceFlowEnd).toHaveBeenCalledWith('flow-1');
     // Device-flow state is cleared once done.
     expect(store.deviceFlow).toBeNull();
     expect(store.busy).toBe(false);
@@ -179,7 +181,7 @@ describe('AccountsStore.linkWithOAuth', () => {
   it('surfaces a poll failure and clears device-flow state', async () => {
     OAUTH_CLIENT_IDS.github = 'test-client-id';
     mocked.oauthDeviceFlowStart.mockResolvedValue({
-      deviceCode: 'dev',
+      flowId: 'flow-1',
       userCode: 'WXYZ-1234',
       verificationUri: 'https://github.com/login/device',
       verificationUriComplete: null,
@@ -198,6 +200,7 @@ describe('AccountsStore.linkWithOAuth', () => {
     expect(store.error).toBe('access_denied');
     expect(store.deviceFlow).toBeNull();
     expect(mocked.linkAccount).not.toHaveBeenCalled();
+    expect(mocked.oauthDeviceFlowEnd).toHaveBeenCalledWith('flow-1');
   });
 });
 
@@ -264,19 +267,14 @@ describe('per-host OAuth client IDs (self-hosted)', () => {
     const store = new AccountsStore();
     store.oauthClientIds = { 'gitlab.example.com': 'selfhosted-id' };
     mocked.oauthDeviceFlowStart.mockResolvedValue({
-      deviceCode: 'dev',
+      flowId: 'flow-1',
       userCode: 'AAAA-1111',
       verificationUri: 'https://gitlab.example.com/-/device',
       verificationUriComplete: null,
       expiresIn: 900,
       interval: 5,
     });
-    mocked.oauthDeviceFlowPoll.mockResolvedValue({
-      status: 'authorized',
-      accessToken: 'gl-oauth',
-      refreshToken: 'gl-refresh',
-      expiresIn: 7200,
-    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({ status: 'authorized' });
     mocked.fetchAccountIdentity.mockResolvedValue({
       username: 'jdoe',
       displayName: 'Jane Doe',
@@ -299,31 +297,20 @@ describe('per-host OAuth client IDs (self-hosted)', () => {
     expect(mocked.linkAccount).toHaveBeenCalledWith(
       expect.objectContaining({ host: 'gitlab.example.com', username: 'jdoe', authType: 'oauth' }),
     );
-    // GitLab's token expires: what renewing it takes is kept with the account.
-    expect(mocked.linkAccount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        token: 'gl-oauth',
-        refreshToken: 'gl-refresh',
-        expiresIn: 7200,
-        clientId: 'selfhosted-id',
-        baseUrl: 'https://gitlab.example.com',
-      }),
-    );
+    // The token (and what renewing it takes) is kept in Rust with the flow.
+    expect(mocked.linkAccount).toHaveBeenCalledWith(expect.objectContaining({ flowId: 'flow-1' }));
   });
 });
 
 describe('pollUntilDone', () => {
   const noSleep = () => Promise.resolve();
 
-  it('returns tokens when authorized', async () => {
-    const results: PollResult[] = [
-      { status: 'pending' },
-      { status: 'authorized', accessToken: 'tok', refreshToken: 'ref', expiresIn: 7200 },
-    ];
+  it('resolves once authorized, with no tokens', async () => {
+    const results: PollResult[] = [{ status: 'pending' }, { status: 'authorized' }];
     let i = 0;
     const poll = vi.fn(() => Promise.resolve(results[i++]));
     const out = await pollUntilDone(poll, 1, { sleep: noSleep });
-    expect(out).toEqual({ accessToken: 'tok', refreshToken: 'ref', expiresIn: 7200 });
+    expect(out).toBeUndefined();
     expect(poll).toHaveBeenCalledTimes(2);
   });
 
@@ -333,10 +320,7 @@ describe('pollUntilDone', () => {
   });
 
   it('backs off on slowDown then succeeds', async () => {
-    const results: PollResult[] = [
-      { status: 'slowDown' },
-      { status: 'authorized', accessToken: 't', refreshToken: null },
-    ];
+    const results: PollResult[] = [{ status: 'slowDown' }, { status: 'authorized' }];
     let i = 0;
     const sleeps: number[] = [];
     const poll = vi.fn(() => Promise.resolve(results[i++]));

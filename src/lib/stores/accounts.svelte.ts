@@ -1,4 +1,4 @@
-import type { Account, DeviceCodeResponse, PollResult, Provider, SshKeyInfo } from '$lib/types';
+import type { Account, DeviceFlowStarted, PollResult, Provider, SshKeyInfo } from '$lib/types';
 import * as cred from '$lib/commands/credentials';
 import { getSetting, setSetting } from '$lib/commands/config';
 
@@ -77,7 +77,7 @@ export class AccountsStore {
   error = $state<string | null>(null);
 
   // Active device-flow state, if any.
-  deviceFlow = $state<DeviceCodeResponse | null>(null);
+  deviceFlow = $state<DeviceFlowStarted | null>(null);
   deviceFlowProvider = $state<Provider | null>(null);
 
   /** User-supplied OAuth client IDs keyed by host, for self-hosted instances
@@ -192,6 +192,7 @@ export class AccountsStore {
 
     this.busy = true;
     this.error = null;
+    let flowId: string | null = null;
     try {
       const device = await cred.oauthDeviceFlowStart({
         provider: input.provider,
@@ -199,37 +200,24 @@ export class AccountsStore {
         clientId,
         scope: scopeFor(input.provider),
       });
+      flowId = device.flowId;
       this.deviceFlow = device;
       this.deviceFlowProvider = input.provider;
       openUrl(device.verificationUriComplete ?? device.verificationUri);
 
-      const { accessToken, refreshToken, expiresIn } = await pollUntilDone(
-        () =>
-          cred.oauthDeviceFlowPoll({
-            provider: input.provider,
-            baseUrl: input.baseUrl,
-            clientId,
-            deviceCode: device.deviceCode,
-          }),
-        device.interval,
-        { sleep },
-      );
+      // The token stays in Rust under the flow id; we only hear it worked.
+      await pollUntilDone(() => cred.oauthDeviceFlowPoll(device.flowId), device.interval, {
+        sleep,
+      });
 
       const identity = await cred.fetchAccountIdentity({
         provider: input.provider,
         host: input.host,
-        token: accessToken,
+        flowId: device.flowId,
       });
       const same = input.replace;
       if (same && same.username.toLowerCase() === identity.username.toLowerCase()) {
-        await cred.reauthorizeAccount({
-          id: same.id,
-          token: accessToken,
-          refreshToken,
-          expiresIn,
-          clientId,
-          baseUrl: input.baseUrl,
-        });
+        await cred.reauthorizeAccount({ id: same.id, flowId: device.flowId });
         await this.load();
         return same;
       }
@@ -240,11 +228,7 @@ export class AccountsStore {
         displayName: identity.displayName,
         email: identity.email,
         authType: 'oauth',
-        token: accessToken,
-        refreshToken,
-        expiresIn,
-        clientId,
-        baseUrl: input.baseUrl,
+        flowId: device.flowId,
       });
       await this.load();
       return account;
@@ -252,6 +236,8 @@ export class AccountsStore {
       this.error = errorMessage(e);
       throw e;
     } finally {
+      // Taken by the account already, or not wanted: either way, gone.
+      if (flowId) void cred.oauthDeviceFlowEnd(flowId)?.catch(() => {});
       this.busy = false;
       this.deviceFlow = null;
       this.deviceFlowProvider = null;
@@ -324,8 +310,8 @@ export class AccountsStore {
 
 /**
  * Run an OAuth device-flow poll loop until it resolves, honouring the server's
- * interval and slow-down. `sleep` is injected so it's testable. Returns the
- * access/refresh tokens on success or throws on failure/timeout.
+ * interval and slow-down. `sleep` is injected so it's testable. Resolves once
+ * authorized (the token stays in Rust) or throws on failure/timeout.
  */
 export async function pollUntilDone(
   poll: () => Promise<PollResult>,
@@ -334,18 +320,14 @@ export async function pollUntilDone(
     sleep: (_ms: number) => Promise<void>;
     maxAttempts?: number;
   },
-): Promise<{ accessToken: string; refreshToken: string | null; expiresIn: number | null }> {
+): Promise<void> {
   let interval = intervalSeconds;
   const maxAttempts = opts.maxAttempts ?? 180;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const result = await poll();
     switch (result.status) {
       case 'authorized':
-        return {
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-          expiresIn: result.expiresIn ?? null,
-        };
+        return;
       case 'failed':
         throw new Error(result.message);
       case 'slowDown':

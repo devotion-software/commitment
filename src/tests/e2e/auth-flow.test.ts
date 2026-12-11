@@ -16,6 +16,7 @@ vi.mock('$lib/commands/credentials', () => ({
   oauthDeviceFlowStart: vi.fn(),
   oauthDeviceFlowPoll: vi.fn(),
   fetchAccountIdentity: vi.fn(),
+  oauthDeviceFlowEnd: vi.fn().mockResolvedValue(undefined),
   reauthorizeAccount: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -114,7 +115,7 @@ describe('E2E: signing in via OAuth', () => {
   it('completes the device flow and shows a success toast', async () => {
     OAUTH_CLIENT_IDS.github = 'test-client-id';
     mocked.oauthDeviceFlowStart.mockResolvedValue({
-      deviceCode: 'dev',
+      flowId: 'flow-1',
       userCode: 'WXYZ-1234',
       verificationUri: 'https://github.com/login/device',
       verificationUriComplete: null,
@@ -122,11 +123,7 @@ describe('E2E: signing in via OAuth', () => {
       interval: 5,
     });
     // First poll authorizes immediately (so no real sleep elapses).
-    mocked.oauthDeviceFlowPoll.mockResolvedValue({
-      status: 'authorized',
-      accessToken: 'gho_tok',
-      refreshToken: null,
-    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({ status: 'authorized' });
     mocked.fetchAccountIdentity.mockResolvedValue({
       username: 'octocat',
       displayName: 'The Octocat',
@@ -172,19 +169,14 @@ describe('E2E: removing or re-signing an OAuth account', () => {
 
   it('Sign in again puts the new sign-in on the same account', async () => {
     mocked.oauthDeviceFlowStart.mockResolvedValue({
-      deviceCode: 'dev',
+      flowId: 'flow-1',
       userCode: 'AAAA-1111',
       verificationUri: 'https://gitlab.example.com/oauth/device',
       verificationUriComplete: null,
       expiresIn: 900,
       interval: 5,
     });
-    mocked.oauthDeviceFlowPoll.mockResolvedValue({
-      status: 'authorized',
-      accessToken: 'new-tok',
-      refreshToken: 'new-ref',
-      expiresIn: 7200,
-    });
+    mocked.oauthDeviceFlowPoll.mockResolvedValue({ status: 'authorized' });
     mocked.fetchAccountIdentity.mockResolvedValue({
       username: 'jdoe',
       displayName: null,
@@ -193,15 +185,8 @@ describe('E2E: removing or re-signing an OAuth account', () => {
     render(AccountsDialog, { props: { open: true } });
     await fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
     await waitFor(() =>
-      expect(mocked.reauthorizeAccount).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'g1',
-          token: 'new-tok',
-          refreshToken: 'new-ref',
-          clientId: 'app-id',
-          baseUrl: 'https://gitlab.example.com',
-        }),
-      ),
+      // By the flow's id: the new token stays in Rust.
+      expect(mocked.reauthorizeAccount).toHaveBeenCalledWith({ id: 'g1', flowId: 'flow-1' }),
     );
     expect(mocked.oauthDeviceFlowStart).toHaveBeenCalledWith(
       expect.objectContaining({ provider: 'gitlab', clientId: 'app-id' }),

@@ -526,8 +526,11 @@ export interface SshKeyInfo {
   fingerprint: string;
 }
 
-export interface DeviceCodeResponse {
-  deviceCode: string;
+/** A started OAuth device flow (mirrors the Rust `DeviceFlowStarted`): the
+ *  code to show the user and the flow's id. The device code and the tokens it
+ *  earns stay in Rust. */
+export interface DeviceFlowStarted {
+  flowId: string;
   userCode: string;
   verificationUri: string;
   verificationUriComplete: string | null;
@@ -543,17 +546,12 @@ export interface Identity {
   email: string | null;
 }
 
-/** Result of a device-flow poll (mirrors the Rust `PollResult` enum). */
+/** Result of a device-flow poll (mirrors the Rust `PollStatus` enum). */
 export type PollResult =
   | { status: 'pending' }
   | { status: 'slowDown' }
-  | {
-      status: 'authorized';
-      accessToken: string;
-      refreshToken: string | null;
-      /** Seconds the access token lasts; absent when it doesn't expire. */
-      expiresIn?: number | null;
-    }
+  /** Approved: the token is kept in Rust for the account, under the flow id. */
+  | { status: 'authorized' }
   | { status: 'failed'; message: string };
 
 // ── Secret detection (M7) ─────────────────────────────────────────────────────
