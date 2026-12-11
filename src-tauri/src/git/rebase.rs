@@ -23,6 +23,9 @@ pub enum RebaseAction {
     Squash,
     Fixup,
     Drop,
+    /// Stop with this commit's changes applied but not yet committed, to
+    /// change them; Continue commits them (with its message) and goes on.
+    Edit,
 }
 
 /// One entry in a rebase todo list.
@@ -120,6 +123,14 @@ pub fn run_rebase(
         _ => {}
     }
 
+    // An Edit stop needs somewhere clean to put the commit's changes.
+    if todos.iter().any(|t| t.action == RebaseAction::Edit) && has_uncommitted_changes(repo) {
+        return Err(CommitmentError::Refused(
+            "Commit or stash your uncommitted changes first: a commit to edit is put back in your files."
+                .into(),
+        ));
+    }
+
     // Capture the branch to move at the end.
     let head = repo.head()?;
     if !head.is_branch() {
@@ -201,7 +212,12 @@ fn replay<'a>(
 ) -> Result<Replayed<'a>, CommitmentError> {
     let mut rewritten = todos[..from]
         .iter()
-        .filter(|t| matches!(t.action, RebaseAction::Pick | RebaseAction::Reword))
+        .filter(|t| {
+            matches!(
+                t.action,
+                RebaseAction::Pick | RebaseAction::Reword | RebaseAction::Edit
+            )
+        })
         .count();
     for (i, todo) in todos.iter().enumerate().skip(from) {
         let oid = git2::Oid::from_str(&todo.oid)?;
@@ -209,6 +225,14 @@ fn replay<'a>(
 
         match todo.action {
             RebaseAction::Drop => continue,
+            // Stop here: `pause` applies it to the files, like a conflict.
+            RebaseAction::Edit => {
+                return Ok(Replayed::Conflict {
+                    tip,
+                    at: i,
+                    rewritten,
+                })
+            }
             RebaseAction::Pick | RebaseAction::Reword => {
                 let mut index = repo.cherrypick_commit(&commit, &tip, mainline(&commit), None)?;
                 if index.has_conflicts() {
@@ -350,6 +374,8 @@ pub struct RebaseProgress {
     pub steps: usize,
     pub commit: String,
     pub summary: String,
+    /// Stopped to edit this commit (an Edit step), not on a conflict.
+    pub editing: bool,
 }
 
 const STATE_FILE: &str = "commitment-rebase.json";
@@ -393,6 +419,8 @@ pub fn progress(
         steps: state.todos.iter().filter(kept).count(),
         commit: commit.id().to_string()[..7].to_string(),
         summary: commit.summary().unwrap_or("").to_string(),
+        editing: state.todos[state.at].action == RebaseAction::Edit
+            && !repo.index().map(|i| i.has_conflicts()).unwrap_or(false),
     })
 }
 
@@ -442,6 +470,13 @@ pub fn continue_rebase(repo: &Repository) -> Result<RebaseResult, CommitmentErro
             "resolve all conflicts before continuing".into(),
         ));
     }
+    // Stopped to edit: what's in the files now is the commit (edited in any
+    // app, staged or not), like `git add -A`.
+    if state.todos[state.at].action == RebaseAction::Edit {
+        index.add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None)?;
+        index.update_all(["*"].iter(), None)?;
+        index.write()?;
+    }
     let sig = committer(repo)?;
     let tree = repo.find_tree(index.write_tree()?)?;
     let head = repo.head()?.peel_to_commit()?;
@@ -452,7 +487,7 @@ pub fn continue_rebase(repo: &Repository) -> Result<RebaseResult, CommitmentErro
     let tip = match todo.action {
         // Resolved to nothing new: like git, the commit is dropped.
         _ if tree.id() == head.tree_id() && todo.action != RebaseAction::Fixup => head,
-        RebaseAction::Pick | RebaseAction::Reword => {
+        RebaseAction::Pick | RebaseAction::Reword | RebaseAction::Edit => {
             let message = pick_message(&todo, &commit);
             let oid = super::signing::write_commit(
                 repo,
@@ -663,6 +698,70 @@ mod tests {
         // Both files present in the single squashed commit.
         assert!(repo.workdir().unwrap().join("b.txt").exists());
         assert!(repo.workdir().unwrap().join("c.txt").exists());
+    }
+
+    #[test]
+    fn edit_stops_with_the_commit_in_the_files_and_continue_keeps_the_change() {
+        let (_tmp, repo, c1, c2, c3) = setup();
+        let todos = vec![
+            RebaseTodo {
+                oid: c2.clone(),
+                action: RebaseAction::Edit,
+                message: None,
+            },
+            RebaseTodo {
+                oid: c3,
+                action: RebaseAction::Pick,
+                message: None,
+            },
+        ];
+        let out = run_rebase(&repo, &c1, &todos).unwrap();
+        let p = out.paused.expect("stopped to edit");
+        assert!(p.editing);
+        assert_eq!(p.step, 1);
+        let dir = repo.workdir().unwrap().to_path_buf();
+        // Its change is in the files, uncommitted; the next isn't there yet.
+        assert!(dir.join("b.txt").exists());
+        assert!(!dir.join("c.txt").exists());
+        // Edited in another app, not staged; and a new file.
+        std::fs::write(dir.join("b.txt"), "edited\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+
+        let done = continue_rebase(&repo).unwrap();
+        assert!(done.paused.is_none());
+        assert_eq!(count_since(&repo, &c1), 2);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("b.txt")).unwrap(),
+            "edited\n"
+        );
+        assert!(dir.join("c.txt").exists());
+        assert!(paused(&repo).is_none());
+        let edited = repo
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .parent(0)
+            .unwrap();
+        let tree = edited.tree().unwrap();
+        assert!(tree.get_name("new.txt").is_some());
+        let blob = repo
+            .find_blob(tree.get_name("b.txt").unwrap().id())
+            .unwrap();
+        assert_eq!(blob.content(), b"edited\n");
+        assert!(repo.statuses(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn edit_is_refused_with_uncommitted_changes() {
+        let (_tmp, repo, c1, c2, _c3) = setup();
+        std::fs::write(repo.workdir().unwrap().join("a.txt"), "dirty\n").unwrap();
+        let todos = vec![RebaseTodo {
+            oid: c2,
+            action: RebaseAction::Edit,
+            message: None,
+        }];
+        assert!(run_rebase(&repo, &c1, &todos).is_err());
     }
 
     #[test]

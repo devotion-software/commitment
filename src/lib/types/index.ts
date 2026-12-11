@@ -435,7 +435,7 @@ export interface BisectState {
   possiblyFirstBad: string[];
 }
 
-export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop';
+export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop' | 'edit';
 
 export interface RebaseTodo {
   oid: string;
@@ -459,9 +459,11 @@ export interface RebaseProgress {
   /** The step that stopped (1-based) of how many. */
   step: number;
   steps: number;
-  /** The conflicting commit: short id and summary. */
+  /** The commit it stopped on: short id and summary. */
   commit: string;
   summary: string;
+  /** Stopped to edit that commit (an Edit step), not on a conflict. */
+  editing?: boolean;
 }
 
 // ── Conflict resolution (M5) ──────────────────────────────────────────────────

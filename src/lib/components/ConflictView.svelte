@@ -26,8 +26,10 @@
     const now = repo.operation.rebase;
     if (was && now)
       toast.addToast(
-        `Rebase paused again on ${now.commit} “${now.summary}” (step ${now.step} of ${now.steps}).`,
-        'warning',
+        now.editing
+          ? `Stopped to edit ${now.commit} “${now.summary}” (step ${now.step} of ${now.steps}): change its files, then Continue.`
+          : `Rebase paused again on ${now.commit} “${now.summary}” (step ${now.step} of ${now.steps}).`,
+        now.editing ? 'info' : 'warning',
         6000,
       );
     else if (was) rebasedToast(toast, repo, `Rebased ${was.branch} onto ${was.onto}.`);
@@ -73,12 +75,21 @@
       {/if}
     </span>
     {#if rebase}
-      <span class="count" title="The commit being replayed when it conflicted">
-        Step {rebase.step} of {rebase.steps}: <span class="mono">{rebase.commit}</span>
+      <span
+        class="count"
+        title={rebase.editing
+          ? 'The commit you stopped to edit: its changes are in your files'
+          : 'The commit being replayed when it conflicted'}
+      >
+        {rebase.editing ? 'Editing' : 'Step'}
+        {rebase.editing ? `step ${rebase.step}` : rebase.step} of {rebase.steps}:
+        <span class="mono">{rebase.commit}</span>
         {rebase.summary}
       </span>
     {/if}
-    {#if allResolved}
+    {#if rebase?.editing && allResolved}
+      <span class="ok">Change its files in any app, then Continue</span>
+    {:else if allResolved}
       <span class="ok">All conflicts resolved</span>
     {:else}
       <span class="count">{conflicted.length} file{conflicted.length === 1 ? '' : 's'} left</span>
@@ -87,7 +98,11 @@
     <button
       class="btn primary"
       disabled={!allResolved || repo.busy}
-      title={rebase ? 'Commit the resolved files and replay the rest' : ''}
+      title={rebase?.editing
+        ? 'Commit the files as they are now (everything changed is included) and replay the rest'
+        : rebase
+          ? 'Commit the resolved files and replay the rest'
+          : ''}
       onclick={continueOp}
     >
       Continue
@@ -132,7 +147,10 @@
         {/key}
       {:else}
         <div class="placeholder">
-          {#if allResolved}
+          {#if rebase?.editing && allResolved}
+            The commit’s changes are in your files. Change them in your editor, then click
+            <em>Continue</em> to commit them and replay the rest.
+          {:else if allResolved}
             All files resolved — click <em>Continue</em> to finish.
           {:else}
             Select a conflicted file to resolve it.

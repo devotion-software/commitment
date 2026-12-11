@@ -3,7 +3,7 @@
  * RebaseDialog component with mocked IPC.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import type { CommitInfo } from '$lib/types';
 
 vi.mock('$lib/commands/advanced', () => ({
@@ -89,7 +89,7 @@ describe('E2E: interactive rebase via the dialog', () => {
     // (a click-driven dropdown: open the trigger, then pick the option).
     const selects = screen.getAllByRole('combobox');
     await fireEvent.click(selects[1]);
-    const squashOption = await screen.findByRole('option', { name: 'squash' });
+    const squashOption = await screen.findByRole('option', { name: /^Merge into previous \(s\)/ });
     await fireEvent.mouseDown(squashOption);
 
     // Start the rebase.
@@ -101,6 +101,36 @@ describe('E2E: interactive rebase via the dialog', () => {
     expect(base).toBe('base000');
     expect(todos[0]).toMatchObject({ oid: 'aaa1111', action: 'pick' });
     expect(todos[1]).toMatchObject({ oid: 'bbb2222', action: 'squash' });
+  });
+
+  it('is keyboard-first: ↓ picks a commit, ⌥↑ moves it, letters set actions, ⌘↩ starts', async () => {
+    mocked.rebaseTodo.mockResolvedValue([
+      commit('aaa1111', 'first'),
+      commit('bbb2222', 'second'),
+      commit('ccc3333', 'third'),
+    ]);
+    const repo = new RepoStore('/repo');
+    render(RebaseDialog, { props: { repo, base: 'base000' } });
+    expect(await screen.findByRole('dialog', { name: 'Interactive rebase' })).toBeInTheDocument();
+    const list = await screen.findByRole('listbox', { name: /Commits to replay/ });
+    const opts = () => within(list).getAllByRole('option');
+    await waitFor(() => expect(opts()[0]).toHaveFocus());
+    await fireEvent.keyDown(opts()[0], { key: 'ArrowDown' });
+    await waitFor(() => expect(opts()[1]).toHaveFocus());
+    await fireEvent.keyDown(opts()[1], { key: 'e' });
+    await fireEvent.keyDown(opts()[1], { key: 'ArrowUp', altKey: true });
+    await waitFor(() => expect(opts()[0]).toHaveFocus());
+    expect(opts()[0]).toHaveAccessibleName(/second: Stop to edit/);
+    await fireEvent.keyDown(opts()[0], { key: 'ArrowDown' });
+    await fireEvent.keyDown(opts()[1], { key: 'ArrowDown' });
+    await fireEvent.keyDown(opts()[2], { key: 'd' });
+    await fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(mocked.runRebase).toHaveBeenCalled());
+    expect(mocked.runRebase.mock.calls[0][2]).toMatchObject([
+      { oid: 'bbb2222', action: 'edit' },
+      { oid: 'aaa1111', action: 'pick' },
+      { oid: 'ccc3333', action: 'drop' },
+    ]);
   });
 
   it('reorders commits before running', async () => {
