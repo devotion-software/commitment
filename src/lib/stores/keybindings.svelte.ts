@@ -57,7 +57,7 @@ export class KeybindingsStore {
   async load(): Promise<void> {
     try {
       const raw = await getSetting(SETTING_KEY);
-      this.overrides = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      this.overrides = renamed(raw ? (JSON.parse(raw) as Record<string, string>) : {});
     } catch {
       this.overrides = {};
     }
@@ -91,6 +91,15 @@ export class KeybindingsStore {
     this.overrides = {};
     await this.persist();
   }
+}
+
+/** Commands whose id changed: a remap saved under the old id carries over. */
+const RENAMED: Record<string, string> = { 'toggle-projects': 'show-repositories' };
+
+function renamed(overrides: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, chord] of Object.entries(overrides)) out[RENAMED[id] ?? id] = chord;
+  return out;
 }
 
 let singleton: KeybindingsStore | null = null;

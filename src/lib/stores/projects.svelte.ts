@@ -19,11 +19,11 @@ export interface ProjectSection {
 }
 
 /**
- * Reactive store for the saved-projects home screen and quick-switch rail.
+ * Reactive store for the Repositories page and the palette's repository switcher.
  *
  * Projects are backed by the `recent_repos` table (every opened repo is
  * recorded automatically), and can be organised into user-defined folders.
- * Shared singleton so the home screen and the rail stay in sync.
+ * Shared singleton so the Repositories page, the palette and the title bar stay in sync.
  */
 export class ProjectsStore {
   projects = $state<RecentRepo[]>([]);

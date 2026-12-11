@@ -160,11 +160,11 @@
     {#if repo}
       <button
         class="btn ghost repo"
-        title={`${repo.path} — all repos${keyHint('toggle-projects')}`}
+        title={`${repo.path} — all repos${keyHint('show-repositories')}`}
         onclick={onRepositories}
       >
         <span class="crumb-text">{repoName}</span>
-        <Kbd single chord={kb.chordFor('toggle-projects')} />
+        <Kbd single chord={kb.chordFor('show-repositories')} />
       </button>
       <span class="sep" aria-hidden="true" data-tauri-drag-region>/</span>
       <button

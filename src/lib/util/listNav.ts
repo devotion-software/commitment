@@ -78,11 +78,27 @@ export function focusListItem(container: HTMLElement | null | undefined, index: 
   el?.focus();
 }
 
-/** True when `el` is a text-entry field, so list auto-focus should stand aside. */
+/** Inputs that take no typing: their keys (Space toggles, arrows step) aren't text. */
+const NON_TEXT_INPUTS = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'image',
+  'file',
+  'range',
+  'color',
+]);
+
+/** True when `el` takes typed keys: a text field, a text area, a select
+ *  (letters pick an option) or editable content. So list auto-focus and
+ *  single-letter keys should stand aside. A checkbox or radio is not. */
 export function isTextEntry(el: Element | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable === true;
+  if (tag === 'INPUT') return !NON_TEXT_INPUTS.has((el as HTMLInputElement).type);
+  return tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable === true;
 }
 
 // ── Horizontal panel navigation ───────────────────────────────────────────────

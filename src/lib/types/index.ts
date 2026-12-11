@@ -21,8 +21,6 @@ export type Theme =
 
 /** A single open repository, rendered as a tab in the workspace. */
 export interface RepoTab {
-  /** Stable per-session id. */
-  id: string;
   /** Absolute path to the repository working directory. */
   path: string;
   /** Display name (usually the directory basename). */

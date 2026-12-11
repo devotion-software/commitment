@@ -16,7 +16,7 @@
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import TitleBar from '$lib/components/header/TitleBar.svelte';
   import SettingsDialog from '$lib/components/SettingsDialog.svelte';
-  import { useTabs } from '$lib/stores/tabs.svelte';
+  import { useActiveRepo } from '$lib/stores/activeRepo.svelte';
   import { useProjects } from '$lib/stores/projects.svelte';
   import { useTheme } from '$lib/stores/theme.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
@@ -55,7 +55,7 @@
   import { provideOpenRepo } from '$lib/stores/openRepoContext';
   import { trackTrayStatus } from '$lib/stores/trayStatus.svelte';
 
-  const tabs = useTabs();
+  const current = useActiveRepo();
   const projects = useProjects();
   const theme = useTheme();
   const keybindings = useKeybindings();
@@ -85,7 +85,7 @@
   // Leaving the window-wide pages (Esc, opening a repo…) starts the next visit
   // on the Repos page.
   $effect(() => {
-    if (!showHome && tabs.active) homePage = 'repos';
+    if (!showHome && current.repo) homePage = 'repos';
   });
   let projectsHome = $state<ReturnType<typeof ProjectsHome>>();
   /** Force push waiting on confirmation: the repo path, branch and remote. */
@@ -117,10 +117,8 @@
   /** Make `canonical` (already opened in the backend, so watched) the open
    *  repository, one at a time. */
   function showOpened(canonical: string) {
-    for (const t of [...tabs.tabs]) {
-      if (t.path !== canonical) handleCloseTab(t.id);
-    }
-    tabs.open(canonical);
+    const previous = current.open(canonical);
+    if (previous) closeShown(previous.path);
   }
 
   /** Make `path` the open repository, staying on the Repositories page if
@@ -158,14 +156,14 @@
   provideOpenRepo(openRepoHere);
 
   // The menu bar shows the open repository's ↑push ↓pull counts.
-  trackTrayStatus(() => tabs.active?.path ?? null);
+  trackTrayStatus(() => current.repo?.path ?? null);
 
   /** R / the repo name: show the Repositories page, or go back from it. */
   function toggleRepositories() {
     if (showHome && homePage === 'prs') homePage = 'repos';
     else {
       homePage = 'repos';
-      showHome = tabs.active ? !showHome : true;
+      showHome = current.repo ? !showHome : true;
     }
   }
 
@@ -173,7 +171,7 @@
   function toggleMyPullRequests() {
     if (showHome && homePage === 'prs') {
       homePage = 'repos';
-      showHome = !tabs.active;
+      showHome = !current.repo;
     } else {
       homePage = 'prs';
       showHome = true;
@@ -183,7 +181,7 @@
   /** Open one of My pull requests in its repository's Pull requests view. */
   async function openMyPullRequest(item: MyPullRequest) {
     let path = item.repoPath;
-    if (tabs.active?.path !== path) {
+    if (current.repo?.path !== path) {
       const canonical = await switchProject(path);
       if (!canonical) return;
       path = canonical;
@@ -198,9 +196,9 @@
 
   /** Switch the open repository to a view (C H B S P, the views sidebar). */
   async function showView(view: ViewMode) {
-    if (!tabs.active) return;
+    if (!current.repo) return;
     showHome = false;
-    const repo = useRepo(tabs.active.path);
+    const repo = useRepo(current.repo.path);
     if (repo.view !== view) await repo.setView(view);
   }
 
@@ -275,19 +273,16 @@
     toast.addToast('Repository cloned.', 'success');
   }
 
-  function handleCloseTab(id: string) {
-    const tab = tabs.tabs.find((t) => t.id === id);
-    tabs.close(id);
-    if (tab) {
-      disposeRepo(tab.path);
-      closeRepo(tab.path).catch(() => {});
-    }
+  /** Let go of a repository no longer shown: its store and its watcher. */
+  function closeShown(path: string) {
+    disposeRepo(path);
+    closeRepo(path).catch(() => {});
   }
 
   function paletteItems() {
-    const active = tabs.active;
+    const active = current.repo;
     return buildItems({
-      tabs,
+      activePath: active?.path ?? null,
       repo: active ? useRepo(active.path) : null,
       onOpenRepo: handleOpenRepo,
       onToggleTheme: () => theme.cycle(),
@@ -336,7 +331,7 @@
   });
 
   async function paletteDynamicSearch(query: string) {
-    const active = tabs.active;
+    const active = current.repo;
     if (!active) return [];
     const repo = useRepo(active.path);
     // The file list doesn't depend on the query: fetch it once per opening.
@@ -388,27 +383,27 @@
       // Load user keybinding overrides before wiring the keymap.
       await keybindings.load();
       // Load app preferences before restoring repos, so per-repo defaults
-      // (view, diff layout) are already in effect as tabs are created.
+      // (view, diff layout) are already in effect when the repository opens.
       await prefs.load();
       // Load user custom themes (best-effort).
       theme.loadCustomThemes();
-      // Load the saved-projects list for the home screen and quick-switch rail.
+      // Load the saved-projects list for the Repositories page and the palette.
       projects.load();
       // Restore the previous session: re-register each repo in the backend
       // (which also starts its file watcher), dropping any that no longer exist.
       if (prefs.current.restoreSession) {
         try {
           const session = await loadSession();
-          const valid: { path: string; name: string }[] = [];
-          for (const t of session.tabs) {
+          // One repository per window: the one that was showing (older
+          // sessions may list several, from when a window had tabs).
+          const path = session.activePath ?? session.tabs[0]?.path;
+          if (path) {
             try {
-              const canonical = await openRepo(t.path);
-              valid.push({ path: canonical, name: t.name });
+              current.open(await openRepo(path));
             } catch {
-              // Repo moved/deleted since last run — skip it.
+              // Repo moved/deleted since last run — start on Repositories.
             }
           }
-          tabs.restore(valid, session.activePath);
         } catch {
           // No session or backend unavailable — start empty.
         }
@@ -426,20 +421,19 @@
       );
       keep(
         await listen<string>('tray-open-repo', (e) => {
-          if (tabs.active?.path === e.payload) showHome = false;
+          if (current.repo?.path === e.payload) showHome = false;
           else void openRepoHere(e.payload);
         }),
       );
       keep(
         await listen<string>('forge-activity', (e) => {
           // Background monitoring saw PR/CI activity — refresh that repo's PRs.
-          const tab = tabs.tabs.find((t) => t.path === e.payload);
-          if (tab) useRepo(tab.path).loadPullRequests();
+          if (current.repo?.path === e.payload) useRepo(e.payload).loadPullRequests();
         }),
       );
       keep(
         await listen<string>('menu', (e) => {
-          const active = tabs.active;
+          const active = current.repo;
           const repo = active ? useRepo(active.path) : null;
           switch (e.payload) {
             // App menu.
@@ -500,7 +494,7 @@
             case 'unstage-all':
             case 'refresh':
             case 'switch-branch':
-            case 'toggle-projects':
+            case 'show-repositories':
             case 'toggle-file-list':
             case 'toggle-details':
             case 'toggle-sidebar':
@@ -534,9 +528,9 @@
   // position (tao only re-applies it on a later redraw). The open repository is
   // shown in the in-app header instead.
 
-  // Persist the session whenever tabs change (after the initial restore).
+  // Persist the session whenever the open repository changes (after the initial restore).
   $effect(() => {
-    const snapshot = tabs.snapshot();
+    const snapshot = current.snapshot();
     if (!restored) return;
     saveSession(snapshot).catch(() => {});
   });
@@ -559,16 +553,16 @@
     'toggle-sidebar': () => {
       if (!prefs.current.hideSidebar) panels.toggleSidebar();
     },
-    refresh: () => tabs.active && useRepo(tabs.active.path).refresh(),
+    refresh: () => current.repo && useRepo(current.repo.path).refresh(),
     'switch-branch': () => {
-      if (!tabs.active || showHome) return;
-      const repo = useRepo(tabs.active.path);
+      if (!current.repo || showHome) return;
+      const repo = useRepo(current.repo.path);
       repo.branchPickerOpen = !repo.branchPickerOpen;
     },
     'switch-to-main': () => void switchToMain(),
     'open-file': () => {
-      if (!tabs.active || showHome) return;
-      const repo = useRepo(tabs.active.path);
+      if (!current.repo || showHome) return;
+      const repo = useRepo(current.repo.path);
       if (repo.view === 'changes' && repo.selection)
         void repo.openInExternalEditor(repo.selection.file);
       // The file open in the Changes page's commit panel.
@@ -576,18 +570,18 @@
         void repo.openInExternalEditor(repo.changesCommitFile);
       else if (repo.view === 'history') historyAction('open-file');
     },
-    'toggle-projects': toggleRepositories,
+    'show-repositories': toggleRepositories,
     'my-pull-requests': toggleMyPullRequests,
     'toggle-file-list': () => panels.toggleCollapsed('changes'),
     'toggle-diff-layout': () => {
-      if (!tabs.active) return;
-      const repo = useRepo(tabs.active.path);
+      if (!current.repo) return;
+      const repo = useRepo(current.repo.path);
       repo.diffView = repo.diffView === 'unified' ? 'split' : 'unified';
     },
     commit: () => void openCommit('staged'),
     'commit-all': () => void openCommit('all'),
     push: () => {
-      if ((showHome && homePage === 'repos') || !tabs.active) {
+      if ((showHome && homePage === 'repos') || !current.repo) {
         projectsHome?.pushSelected();
         return;
       }
@@ -646,7 +640,7 @@
     },
     'force-push': () => void remoteAction('force-push'),
     pull: () => {
-      if ((showHome && homePage === 'repos') || !tabs.active) {
+      if ((showHome && homePage === 'repos') || !current.repo) {
         projectsHome?.pullSelected();
         return;
       }
@@ -654,10 +648,10 @@
     },
     'clone-repo': () => (cloneOpen = true),
     'fetch-all-repos': () => {
-      if (showHome || !tabs.active) projectsHome?.fetchAll();
+      if (showHome || !current.repo) projectsHome?.fetchAll();
     },
     fetch: () => {
-      if ((showHome && homePage === 'repos') || !tabs.active) {
+      if ((showHome && homePage === 'repos') || !current.repo) {
         projectsHome?.fetchSelected();
         return;
       }
@@ -694,10 +688,10 @@
       else historyAction('file-history');
     },
     'new-group': () => {
-      if (showHome || !tabs.active) void projectsHome?.newGroup();
+      if (showHome || !current.repo) void projectsHome?.newGroup();
     },
     'move-to-group': () => {
-      if (showHome || !tabs.active) projectsHome?.moveSelectedToGroup();
+      if (showHome || !current.repo) projectsHome?.moveSelectedToGroup();
     },
     'pick-commit-account': () => {
       const repo = activeRepo();
@@ -753,7 +747,7 @@
 
   /** The repo shown in the workspace (null on the Repositories page). */
   function activeRepo() {
-    return tabs.active && !showHome ? useRepo(tabs.active.path) : null;
+    return current.repo && !showHome ? useRepo(current.repo.path) : null;
   }
 
   // ── Coming back to the window ───────────────────────────────────────────────
@@ -801,13 +795,13 @@
   const POLL_MS = 4000;
   const warnedUnwatched = new Set<string>();
   $effect(() => {
-    const repo = tabs.active ? useRepo(tabs.active.path) : null;
+    const repo = current.repo ? useRepo(current.repo.path) : null;
     const reason = repo?.watchFailure;
     if (!repo || !reason) return;
     if (!warnedUnwatched.has(repo.path)) {
       warnedUnwatched.add(repo.path);
       toast.addToast(
-        `Live updates are off for ${tabs.active?.name ?? 'this repository'}, so Commitment checks for changes every few seconds instead (${reason}).`,
+        `Live updates are off for ${current.repo?.name ?? 'this repository'}, so Commitment checks for changes every few seconds instead (${reason}).`,
         'info',
         10000,
       );
@@ -838,7 +832,7 @@
 
   /** C / H / B / S / P: open a view and put the keyboard in its list. */
   async function showViewByKey(view: ViewMode) {
-    if (!tabs.active) return;
+    if (!current.repo) return;
     await showView(view);
     await focusRegion(VIEW_REGION[view]);
   }
@@ -862,7 +856,7 @@
   /** f / d: the Changes view's file list or diff (revealing the diff if
    *  details are hidden), focused. */
   async function jumpToPanel(panel: FocusPanel) {
-    if (!tabs.active) return;
+    if (!current.repo) return;
     if (panel === 'diff' && !panels.details) panels.setDetails(true);
     if (panel === 'files' && panels.collapsed.changes) panels.setCollapsed('changes', false);
     await showView('changes');
@@ -897,8 +891,8 @@
 
   /** ⌘0: check out the main branch. */
   async function switchToMain() {
-    if (!tabs.active || showHome) return;
-    const repo = useRepo(tabs.active.path);
+    if (!current.repo || showHome) return;
+    const repo = useRepo(current.repo.path);
     if (repo.busy) return;
     const main = repo.mainBranch;
     const result = await repo.switchToMain();
@@ -1042,10 +1036,10 @@
    *  details panel closed: open it, then move into it where it has somewhere
    *  to land. */
   function openDetailsFrom(active: Element): boolean {
-    if (panels.details || !tabs.active || showHome) return false;
+    if (panels.details || !current.repo || showHome) return false;
     const region = active.closest<HTMLElement>('[data-focus-region]')?.dataset.focusRegion;
     if (!region || !LIST_REGIONS.has(region)) return false;
-    const repo = useRepo(tabs.active.path);
+    const repo = useRepo(current.repo.path);
     if (repo.inConflict || (repo.view === 'changes' && repo.nothingToDiff && !repo.changesCommit))
       return false;
     panels.setDetails(true);
@@ -1213,12 +1207,12 @@
       return true;
     }
     // Esc on the Repositories page goes back to the open repository.
-    if (e.key === 'Escape' && showHome && tabs.active) {
+    if (e.key === 'Escape' && showHome && current.repo) {
       e.preventDefault();
       showHome = false;
       return true;
     }
-    if (!tabs.active || showHome) return false;
+    if (!current.repo || showHome) return false;
     const jump = FOCUS_PANELS.find((p) => p.key === e.key);
     if (jump) {
       e.preventDefault();
@@ -1320,8 +1314,8 @@
 
 <div class="app">
   <TitleBar
-    repo={tabs.active && !showHome ? useRepo(tabs.active.path) : null}
-    repoName={tabs.active?.name}
+    repo={current.repo && !showHome ? useRepo(current.repo.path) : null}
+    repoName={current.repo?.name}
     onRepositories={toggleRepositories}
     onPalette={() => (paletteOpen = true)}
   />
@@ -1332,20 +1326,20 @@
     onfocusout={onWorkspaceFocusout}
     class="workspace"
   >
-    {#if (showHome || !tabs.active) && homePage === 'prs'}
+    {#if (showHome || !current.repo) && homePage === 'prs'}
       <MyPullRequestsPage
-        backName={tabs.active ? tabs.active.name : 'Repos'}
+        backName={current.repo ? current.repo.name : 'Repos'}
         onBack={toggleMyPullRequests}
         onOpen={(item) => void openMyPullRequest(item)}
       />
-    {:else if showHome || !tabs.active}
+    {:else if showHome || !current.repo}
       <!-- The Repositories page fills the window. Arrowing onto a card opens
            that repository behind the page; Enter or Open shows it. -->
       <ProjectsHome
         bind:this={projectsHome}
-        backName={tabs.active ? tabs.active.name : null}
-        onBack={tabs.active ? () => (showHome = false) : undefined}
-        activePath={tabs.active?.path ?? null}
+        backName={current.repo ? current.repo.name : null}
+        onBack={current.repo ? () => (showHome = false) : undefined}
+        activePath={current.repo?.path ?? null}
         onOpen={switchProject}
         onAddRepo={handleOpenRepo}
         onNewRepo={handleInitRepo}
@@ -1354,8 +1348,8 @@
         onMyPullRequests={toggleMyPullRequests}
       />
     {/if}
-    {#if tabs.active}
-      {@const repo = useRepo(tabs.active.path)}
+    {#if current.repo}
+      {@const repo = useRepo(current.repo.path)}
       <!-- Kept mounted (just hidden) while the Repositories page shows, so the
            repo's dialogs and list state carry on. -->
       <div class="repo-region motion-rise" class:gone={showHome} inert={showHome}>
@@ -1371,8 +1365,8 @@
           </div>
         {/if}
         <div class="view-area">
-          {#key tabs.active.id}
-            <RepoView tab={tabs.active} onManageAccounts={() => openSettings('accounts')} />
+          {#key current.repo.path}
+            <RepoView tab={current.repo} onManageAccounts={() => openSettings('accounts')} />
           {/key}
         </div>
       </div>

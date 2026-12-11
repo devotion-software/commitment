@@ -265,3 +265,26 @@ describe('forwardSidebarKey', () => {
     expect(seen).toHaveLength(0);
   });
 });
+
+describe('isTextEntry', () => {
+  const make = (html: string) => {
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    return d.firstElementChild!;
+  };
+  it('is true for typing fields, selects and editable content', () => {
+    expect(isTextEntry(make('<input type="text">'))).toBe(true);
+    expect(isTextEntry(make('<input>'))).toBe(true);
+    expect(isTextEntry(make('<input type="search">'))).toBe(true);
+    expect(isTextEntry(make('<textarea></textarea>'))).toBe(true);
+    expect(isTextEntry(make('<select><option>a</option></select>'))).toBe(true);
+  });
+  it('is false for checkboxes, radios, buttons and plain elements', () => {
+    expect(isTextEntry(make('<input type="checkbox">'))).toBe(false);
+    expect(isTextEntry(make('<input type="radio">'))).toBe(false);
+    expect(isTextEntry(make('<input type="range">'))).toBe(false);
+    expect(isTextEntry(make('<button></button>'))).toBe(false);
+    expect(isTextEntry(make('<div></div>'))).toBe(false);
+    expect(isTextEntry(null)).toBe(false);
+  });
+});

@@ -553,7 +553,7 @@
   }}
 />
 
-<div class="repos motion-rise" data-focus-region="rail">
+<div class="repos motion-rise" data-focus-region="repos">
   <header class="head">
     <h1>Repos</h1>
     <span class="count">{projects.projects.length}</span>

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildItems } from './registry';
 import { COMMANDS } from '$lib/keybindings/defaults';
-import { TabsStore } from '$lib/stores/tabs.svelte';
 import type { RepoStore } from '$lib/stores/repo.svelte';
 import type { BranchInfo } from '$lib/types';
 
@@ -28,24 +27,24 @@ function fakeRepo(branches: BranchInfo[], status: unknown = null): RepoStore {
 }
 
 describe('buildItems', () => {
-  let tabs: TabsStore;
+  let activePath: string | null;
   const onOpenRepo = vi.fn();
   const onToggleTheme = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
-    tabs = new TabsStore();
+    activePath = null;
   });
 
   it('always includes global actions', () => {
-    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo: null, onOpenRepo, onToggleTheme });
     const ids = items.map((i) => i.id);
     expect(ids).toContain('action:open-repo');
     expect(ids).toContain('action:cycle-theme');
   });
 
   it('omits repo-specific items when no repo is active', () => {
-    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo: null, onOpenRepo, onToggleTheme });
     expect(items.every((i) => i.group !== 'Branches')).toBe(true);
     expect(items.find((i) => i.id === 'action:pull')).toBeUndefined();
   });
@@ -56,7 +55,7 @@ describe('buildItems', () => {
       branch('dev'),
       branch('origin/main', false, true),
     ]);
-    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
     const ids = items.map((i) => i.id);
     expect(ids).toContain('action:fetch');
     expect(ids).toContain('action:pull');
@@ -77,7 +76,7 @@ describe('buildItems', () => {
       ],
     };
     const repo = fakeRepo([branch('main', true)], status);
-    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
     const files = items.filter((i) => i.group === 'Files');
     expect(files.map((f) => f.title).sort()).toEqual(['staged.ts', 'work.ts']);
 
@@ -89,17 +88,17 @@ describe('buildItems', () => {
 
   it('checkout item invokes repo.checkout with the shorthand', () => {
     const repo = fakeRepo([branch('dev')]);
-    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
     const devItem = items.find((i) => i.id === 'branch:dev')!;
     devItem.run();
     expect(repo.checkout).toHaveBeenCalledWith('dev');
   });
 
   it('lists saved repositories to open, excluding the open one', () => {
-    tabs.open('/repos/beta');
+    activePath = '/repos/beta';
     const onOpenProject = vi.fn();
     const items = buildItems({
-      tabs,
+      activePath,
       repo: null,
       onOpenRepo,
       onToggleTheme,
@@ -119,7 +118,7 @@ describe('buildItems', () => {
   it('offers every view when a repository is open', () => {
     const repo = fakeRepo([]);
     const onShowView = vi.fn();
-    const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme, onShowView });
+    const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme, onShowView });
     const ids = items.map((i) => i.id);
     for (const v of ['changes', 'history', 'branches', 'stashes', 'prs']) {
       expect(ids).toContain(`action:show-${v}`);
@@ -129,7 +128,7 @@ describe('buildItems', () => {
   });
 
   it('adds the optional global actions only when their handlers are given, with chords', () => {
-    const bare = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme }).map((i) => i.id);
+    const bare = buildItems({ activePath, repo: null, onOpenRepo, onToggleTheme }).map((i) => i.id);
     for (const id of [
       'action:open-settings',
       'action:accounts',
@@ -150,7 +149,7 @@ describe('buildItems', () => {
       onMyPullRequests: vi.fn(),
     };
     const items = buildItems({
-      tabs,
+      activePath,
       repo: null,
       onOpenRepo,
       onToggleTheme,
@@ -161,7 +160,7 @@ describe('buildItems', () => {
     expect(byId('action:open-repo').shortcut).toBe('Mod+open-repo');
     expect(byId('action:open-settings').shortcut).toBe('Mod+open-settings');
     expect(byId('action:key-help').shortcut).toBe('?');
-    expect(byId('action:repositories').shortcut).toBe('Mod+toggle-projects');
+    expect(byId('action:repositories').shortcut).toBe('Mod+show-repositories');
     expect(byId('action:keybindings').shortcut).toBeUndefined();
 
     byId('action:open-settings').run();
@@ -178,7 +177,7 @@ describe('buildItems', () => {
   });
 
   it('leaves shortcuts empty without a chord resolver', () => {
-    const items = buildItems({ tabs, repo: null, onOpenRepo, onToggleTheme });
+    const items = buildItems({ activePath, repo: null, onOpenRepo, onToggleTheme });
     expect(items.find((i) => i.id === 'action:open-repo')!.shortcut).toBe('');
   });
 
@@ -202,14 +201,14 @@ describe('buildItems', () => {
 
     it('shows a view through repo.setView when no handler is given', () => {
       const repo = fullRepo();
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:show-checks');
       expect(repo.setView).toHaveBeenCalledWith('checks');
     });
 
     it('adds details, sidebar and file-list toggles only with their handlers', () => {
       const repo = fullRepo();
-      const plain = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).map((i) => i.id);
+      const plain = buildItems({ activePath, repo, onOpenRepo, onToggleTheme }).map((i) => i.id);
       expect(plain).not.toContain('action:toggle-details');
       expect(plain).not.toContain('action:toggle-sidebar');
       expect(plain).not.toContain('action:toggle-file-list');
@@ -218,7 +217,7 @@ describe('buildItems', () => {
       const onToggleSidebar = vi.fn();
       const onTogglePanel = vi.fn();
       const items = buildItems({
-        tabs,
+        activePath,
         repo,
         onOpenRepo,
         onToggleTheme,
@@ -236,13 +235,13 @@ describe('buildItems', () => {
 
     it('flips the diff layout, naming the layout it switches to', () => {
       const repo = fullRepo();
-      let item = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).find(
+      let item = buildItems({ activePath, repo, onOpenRepo, onToggleTheme }).find(
         (i) => i.id === 'action:toggle-diff-layout',
       )!;
       expect(item.title).toBe('Use Split Diff');
       item.run();
       expect(repo.diffView).toBe('split');
-      item = buildItems({ tabs, repo, onOpenRepo, onToggleTheme }).find(
+      item = buildItems({ activePath, repo, onOpenRepo, onToggleTheme }).find(
         (i) => i.id === 'action:toggle-diff-layout',
       )!;
       expect(item.title).toBe('Use Unified Diff');
@@ -252,7 +251,7 @@ describe('buildItems', () => {
 
     it('opens the branch picker, Add Remote, Repository Settings and Bisect', () => {
       const repo = fullRepo();
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:switch-branch');
       run(items, 'action:add-remote');
       run(items, 'action:settings');
@@ -266,14 +265,14 @@ describe('buildItems', () => {
     it('offers Switch to main only when on another branch', () => {
       const onMain = fullRepo({ mainBranch: 'main', status: { branch: 'main' } });
       expect(
-        buildItems({ tabs, repo: onMain, onOpenRepo, onToggleTheme }).map((i) => i.id),
+        buildItems({ activePath, repo: onMain, onOpenRepo, onToggleTheme }).map((i) => i.id),
       ).not.toContain('action:switch-to-main');
       expect(
-        buildItems({ tabs, repo: fullRepo(), onOpenRepo, onToggleTheme }).map((i) => i.id),
+        buildItems({ activePath, repo: fullRepo(), onOpenRepo, onToggleTheme }).map((i) => i.id),
       ).not.toContain('action:switch-to-main');
 
       const elsewhere = fullRepo({ mainBranch: 'main', status: { branch: 'feature' } });
-      const items = buildItems({ tabs, repo: elsewhere, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo: elsewhere, onOpenRepo, onToggleTheme });
       const item = items.find((i) => i.id === 'action:switch-to-main')!;
       expect(item.title).toBe('Switch to main');
       item.run();
@@ -282,7 +281,7 @@ describe('buildItems', () => {
 
     it('runs the sync, refresh and stash actions on the repo', () => {
       const repo = fullRepo();
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:refresh');
       run(items, 'action:fetch');
       run(items, 'action:pull');
@@ -299,7 +298,7 @@ describe('buildItems', () => {
 
     it('offers Pop Latest Stash when there is one', () => {
       const repo = fullRepo({ stashes: [{ index: 0 }] });
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:stash-pop');
       expect(repo.stashPop).toHaveBeenCalledWith(null);
     });
@@ -308,7 +307,7 @@ describe('buildItems', () => {
       const repo = fullRepo({
         status: { staged: [{ path: 's.ts' }], unstaged: [{ path: 'a.ts' }, { path: 'b.ts' }] },
       });
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:stage-all');
       expect(repo.setView).toHaveBeenCalledWith('changes');
       expect(repo.stageAll).toHaveBeenCalledWith(['a.ts', 'b.ts']);
@@ -318,7 +317,7 @@ describe('buildItems', () => {
 
     it('Stage All / Unstage All pass nothing when there is no status', () => {
       const repo = fullRepo();
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       run(items, 'action:stage-all');
       run(items, 'action:unstage-all');
       expect(repo.stageAll).toHaveBeenCalledWith([]);
@@ -333,7 +332,7 @@ describe('buildItems', () => {
           unstaged: [{ path: 'both.ts' }],
         },
       });
-      const items = buildItems({ tabs, repo, onOpenRepo, onToggleTheme });
+      const items = buildItems({ activePath, repo, onOpenRepo, onToggleTheme });
       expect(items.find((i) => i.id === 'branch:main')!.subtitle).toBe('current branch');
       expect(items.find((i) => i.id === 'branch:dev')!.subtitle).toBeUndefined();
       const files = items.filter((i) => i.group === 'Files');
@@ -345,7 +344,7 @@ describe('buildItems', () => {
 
   it('lists no saved repositories without an open handler', () => {
     const items = buildItems({
-      tabs,
+      activePath,
       repo: null,
       onOpenRepo,
       onToggleTheme,
@@ -358,7 +357,7 @@ describe('buildItems', () => {
     const repo = fakeRepo([branch('main', true)]);
     const runCommand = vi.fn();
     const items = buildItems({
-      tabs,
+      activePath,
       repo,
       onOpenRepo,
       onToggleTheme,
@@ -390,7 +389,7 @@ describe('buildItems', () => {
     expect(ids).not.toContain('action:rename-item');
     // Without a repository, only the ones that don't need one.
     const none = buildItems({
-      tabs,
+      activePath,
       repo: null,
       onOpenRepo,
       onToggleTheme,

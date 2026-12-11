@@ -132,7 +132,7 @@ describe('default keymap', () => {
     const chord = (id: string) => COMMANDS.find((c) => c.id === id)?.defaultChord;
     expect(
       [
-        'toggle-projects',
+        'show-repositories',
         'show-changes',
         'show-history',
         'show-branches',

@@ -1,11 +1,11 @@
-import type { TabsStore } from '$lib/stores/tabs.svelte';
 import type { RepoStore, ViewMode } from '$lib/stores/repo.svelte';
 import type { PaletteItem } from './search';
 import type { CommandDef } from '$lib/keybindings/keymap';
 
 /** Context needed to build the palette's actionable items. */
 export interface PaletteContext {
-  tabs: TabsStore;
+  /** The repository open in this window, if any (not offered to switch to). */
+  activePath: string | null;
   repo: RepoStore | null;
   onOpenRepo: () => void;
   onToggleTheme: () => void;
@@ -41,7 +41,7 @@ export interface PaletteContext {
 /** Commands the items above already stand for, under another id. */
 const COVERED_ELSEWHERE: Record<string, string> = {
   'command-palette': '',
-  'toggle-projects': 'action:repositories',
+  'show-repositories': 'action:repositories',
   'manage-accounts': 'action:accounts',
 };
 
@@ -69,7 +69,7 @@ function splitLabel(label: string): { title: string; subtitle?: string } {
  */
 export function buildItems(ctx: PaletteContext): PaletteItem[] {
   const {
-    tabs,
+    activePath,
     repo,
     onOpenRepo,
     onToggleTheme,
@@ -143,7 +143,7 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
       title: 'Repos',
       subtitle: 'All your repos',
       group: 'Actions',
-      shortcut: chord('toggle-projects'),
+      shortcut: chord('show-repositories'),
       keywords: ['projects', 'repositories', 'repos', 'switch', 'open'],
       run: ctx.onRepositories,
     });
@@ -397,9 +397,8 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
 
   if (ctx.projects && ctx.onOpenProject) {
     const open = ctx.onOpenProject;
-    const current = tabs.active?.path;
     for (const p of ctx.projects) {
-      if (p.path === current) continue;
+      if (p.path === activePath) continue;
       items.push({
         id: `repo:${p.path}`,
         title: `Open ${p.name}`,

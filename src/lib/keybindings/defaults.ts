@@ -83,7 +83,7 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+0',
   },
   {
-    id: 'toggle-projects',
+    id: 'show-repositories',
     label: 'Repos',
     category: 'View',
     defaultChord: 'r',

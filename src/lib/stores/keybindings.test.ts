@@ -128,6 +128,15 @@ describe('KeybindingsStore', () => {
     expect(store.is(key('p', { metaKey: true }), 'pin-branch')).toBe(true);
   });
 
+  it('a remap saved under an old command id carries over to the new one', async () => {
+    mockInvoke.mockImplementation(async (cmd) =>
+      cmd === 'get_setting' ? JSON.stringify({ 'toggle-projects': 'Mod+Shift+o' }) : undefined,
+    );
+    const store = new KeybindingsStore();
+    await store.load();
+    expect(store.chordFor('show-repositories')).toBe('Mod+Shift+o');
+  });
+
   it('useKeybindings returns one store until reset', () => {
     const a = useKeybindings();
     expect(useKeybindings()).toBe(a);
