@@ -20,7 +20,11 @@
   import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
-  import { contributors as loadContributors, type CommitAuthor } from '$lib/commands/git';
+  import {
+    contributors as loadContributors,
+    getCommit,
+    type CommitAuthor,
+  } from '$lib/commands/git';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { plural } from '$lib/util/wording';
   import { shortRemote } from '$lib/util/projectFormat';
@@ -52,6 +56,12 @@
   let summary = $state('');
   let description = $state('');
   let descOpen = $state(false);
+  /** Amend: replace the latest commit (see below). */
+  let amending = $state(false);
+  /** The commit being amended. */
+  let amendOid = $state<string | null>(null);
+  /** What the box held before Amend filled it. */
+  let beforeAmend: { summary: string; description: string } | null = null;
   let draftPath: string | null = null;
   let draftVersion = -1;
 
@@ -64,6 +74,11 @@
     const path = repo.path;
     const version = repo.draftVersion;
     if (path === draftPath && version === draftVersion) return;
+    if (path !== draftPath) {
+      amending = false;
+      amendOid = null;
+      beforeAmend = null;
+    }
     draftPath = path;
     draftVersion = version;
     const draft = getCommitDraft(path);
@@ -89,8 +104,66 @@
 
   const staged = $derived(repo.status?.staged ?? []);
 
+  // ── Amend ──────────────────────────────────────────────────────────────────
+  // Replace the latest commit instead of adding one: its message is put in
+  // the box (what was being written comes back when Amend is turned off).
+
+  /** It's already pushed: amending means a force push. */
+  const amendPushed = $derived(
+    amending && amendOid !== null && !repo.unpushed.some((c) => c.oid === amendOid),
+  );
+
+  function fill(text: string) {
+    const nl = text.indexOf('\n');
+    summary = nl < 0 ? text : text.slice(0, nl);
+    description =
+      nl < 0
+        ? ''
+        : text
+            .slice(nl + 1)
+            .replace(/^\n+/, '')
+            .trimEnd();
+    descOpen = description.length > 0;
+  }
+
+  async function setAmending(on: boolean) {
+    if (on === amending) return;
+    if (!on) {
+      amending = false;
+      amendOid = null;
+      if (beforeAmend) ({ summary, description } = beforeAmend);
+      descOpen = description.length > 0;
+      beforeAmend = null;
+      return;
+    }
+    const path = repo.path;
+    try {
+      const head = await getCommit(path, 'HEAD');
+      if (repo.path !== path) return;
+      beforeAmend = { summary, description };
+      amending = true;
+      amendOid = head.oid;
+      fill(head.body.trim() ? `${head.summary}\n\n${head.body}` : head.summary);
+    } catch {
+      repo.fail({ code: 'REFUSED', message: 'There’s no commit to amend yet.' });
+    }
+  }
+
   async function doCommit(force = false, verify = true) {
     if (!canCommit && !force) return;
+    if (amending) {
+      if (await repo.amend(message, author, force)) {
+        amending = false;
+        amendOid = null;
+        beforeAmend = null;
+        summary = '';
+        description = '';
+        descOpen = false;
+        await tick();
+        onBackToFiles?.();
+      }
+      return;
+    }
     const committed = await repo.commit(message, force, author, verify);
     if (committed) {
       summary = '';
@@ -182,7 +255,7 @@
     idName.trim().length > 0 && idEmail.trim().includes('@') && !repo.busy,
   );
   const canCommit = $derived(
-    staged.length > 0 && summary.trim().length > 0 && !repo.busy && !needsIdentity,
+    (staged.length > 0 || amending) && summary.trim().length > 0 && !repo.busy && !needsIdentity,
   );
 
   async function saveIdentity(e?: Event) {
@@ -439,7 +512,13 @@
     {/if}
   </div>
 
-  <!-- Warnings: account mismatch, then secret-scan findings -->
+  <!-- Warnings: amending a pushed commit, account mismatch, then secret-scan findings -->
+  {#if amendPushed}
+    <div class="warn" role="note" transition:reveal>
+      ⚠ This commit is already pushed. Amending rewrites it, so the branch will need a force push,
+      and anyone who has it will see history change.
+    </div>
+  {/if}
   {#if mismatch && chosen}
     <div class="warn" role="note" transition:reveal>
       ⚠ This repo's remote is {repoHost}/{repoOwner}.
@@ -701,8 +780,22 @@
 
     <span class="grow"></span>
 
+    <label class="amend" title="Replace the latest commit instead of adding a new one">
+      <input
+        type="checkbox"
+        checked={amending}
+        disabled={repo.busy}
+        onchange={(e) => void setAmending(e.currentTarget.checked)}
+      />
+      Amend
+    </label>
+
     <button class="commit" disabled={!canCommit} onclick={() => doCommit()}>
-      Commit {plural(staged.length, 'file')}
+      {#if amending}
+        {staged.length ? `Amend with ${plural(staged.length, 'file')}` : 'Amend commit'}
+      {:else}
+        Commit {plural(staged.length, 'file')}
+      {/if}
       <Kbd single chord={kb.chordFor('commit') ?? 'Mod+Enter'} />
     </button>
   </div>
@@ -928,6 +1021,15 @@
   }
   .grow {
     flex: 1;
+  }
+  .amend {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    cursor: pointer;
   }
   .pop-anchor {
     position: relative;

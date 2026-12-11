@@ -17,6 +17,16 @@ vi.mock('$lib/commands/git', async (orig) => ({
     { name: 'Tom Ellis', email: 'tom@acme.com', commits: 12 },
     { name: 'Priya Shah', email: 'priya@acme.com', commits: 30 },
   ]),
+  getCommit: vi.fn().mockResolvedValue({
+    oid: 'c0ffee'.padEnd(40, '0'),
+    shortOid: 'c0ffee0',
+    summary: 'Add address step',
+    body: 'Collect it in one step.',
+    author: 'Priya Shah',
+    authorEmail: 'priya@acme.com',
+    timestamp: 0,
+    parents: [],
+  }),
 }));
 
 import CommitComposer from '$lib/components/changes/CommitComposer.svelte';
@@ -294,5 +304,29 @@ describe('CommitComposer', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Priya Shah/ }));
     await fireEvent.click(screen.getByRole('menuitem', { name: /Manage accounts/ }));
     expect(onManageAccounts).toHaveBeenCalled();
+  });
+
+  it('Amend fills in the last message, warns when it’s pushed, and gives the draft back when turned off', async () => {
+    const { repo, summary } = setup();
+    const amend = vi.spyOn(repo, 'amend').mockResolvedValue(true);
+    await fireEvent.input(summary, { target: { value: 'Half-written' } });
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+    await vi.waitFor(() => expect(summary).toHaveValue('Add address step'));
+    expect(screen.getByRole('textbox', { name: 'Commit description' })).toHaveValue(
+      'Collect it in one step.',
+    );
+    // Not among the unpushed commits: it's been pushed.
+    expect(screen.getByRole('note')).toHaveTextContent(/already pushed/);
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+    expect(summary).toHaveValue('Half-written');
+    expect(screen.queryByText(/already pushed/)).toBeNull();
+
+    repo.unpushed = [{ oid: 'c0ffee'.padEnd(40, '0') } as never];
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+    await vi.waitFor(() => expect(summary).toHaveValue('Add address step'));
+    expect(screen.queryByText(/already pushed/)).toBeNull();
+    const go = screen.getByRole('button', { name: /Amend with 2 files/ });
+    await fireEvent.click(go);
+    expect(amend).toHaveBeenCalledWith('Add address step\n\nCollect it in one step.', null, false);
   });
 });

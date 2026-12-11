@@ -554,8 +554,11 @@ pub fn remote_overview(repo: &Repository) -> Result<RemoteOverview, CommitmentEr
 
 /// Full metadata for a single commit.
 pub fn get_commit(repo: &Repository, oid_str: &str) -> Result<CommitInfo, CommitmentError> {
-    let oid = Oid::from_str(oid_str)?;
-    let commit = repo.find_commit(oid)?;
+    // A full id, or a revision such as HEAD (the commit box's Amend).
+    let commit = match Oid::from_str(oid_str) {
+        Ok(oid) if oid_str.len() == 40 => repo.find_commit(oid)?,
+        _ => repo.revparse_single(oid_str)?.peel_to_commit()?,
+    };
     Ok(commit_info(&commit))
 }
 

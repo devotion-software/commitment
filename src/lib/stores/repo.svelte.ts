@@ -1535,16 +1535,47 @@ export class RepoStore {
     return this.unpushed[0] ?? null;
   }
 
-  /** Undo the branch's latest commit, if it hasn't been pushed, as if it
-   *  hadn't been made: its changes come back staged, and its message back in
-   *  the commit box (unless a message is being written there). False when
-   *  there was nothing to undo or it was refused (the reason in `error`). */
+  /** Replace the latest commit with one made of it plus what's staged, and
+   *  `message` (the commit box's Amend). False when it was refused. */
+  async amend(
+    message: string,
+    author: git.CommitAuthor | null = null,
+    force = false,
+  ): Promise<boolean> {
+    if (!force && (this.status?.staged.length ?? 0) > 0) {
+      try {
+        const findings = await secrets.scanStagedSecrets(this.path);
+        if (findings.length > 0) {
+          this.secretFindings = findings;
+          return false;
+        }
+      } catch (e) {
+        this.fail(e);
+      }
+    }
+    this.secretFindings = [];
+    this.hookFailure = null;
+    this.resetSections();
+    try {
+      await this.mutate(async () => {
+        await git.amendCommit(this.path, message, author);
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Move the branch to commit `oid` (History › Reset branch to here…). */
   resetTo(oid: string, mode: adv.ResetMode): Promise<void> {
     this.resetSections();
     return this.mutate(() => adv.resetToCommit(this.path, oid, mode));
   }
 
+  /** Undo the branch's latest commit, if it hasn't been pushed, as if it
+   *  hadn't been made: its changes come back staged, and its message back in
+   *  the commit box (unless a message is being written there). False when
+   *  there was nothing to undo or it was refused (the reason in `error`). */
   async undoLastCommit(): Promise<boolean> {
     const c = this.undoableCommit;
     if (!c) {
