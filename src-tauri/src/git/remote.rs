@@ -1403,12 +1403,12 @@ mod tests {
 
         let clone_tmp = tempfile::tempdir().unwrap();
         let clone = Repository::clone(&url, clone_tmp.path()).unwrap();
-        // Pulls merge here whatever the machine's own git config says.
-        clone
-            .config()
-            .unwrap()
-            .set_str("pull.rebase", "false")
-            .unwrap();
+        // Pulls merge here whatever the machine's own git config says, and
+        // commit as the test identity (CI machines have none of their own).
+        let mut config = clone.config().unwrap();
+        config.set_str("pull.rebase", "false").unwrap();
+        config.set_str("user.name", "Tester").unwrap();
+        config.set_str("user.email", "tester@example.com").unwrap();
         Server {
             _dirs: vec![seed_tmp, bare_tmp, clone_tmp],
             bare,
