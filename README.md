@@ -108,7 +108,7 @@ Developer ID identity and updater keypair (entirely separate from Rowmance's).
 
 **Auto-update**: the updater public key lives in `src-tauri/tauri.conf.json`
 and the updater manifest is published to
-`github.com/joe-herbert/commitment/releases/latest/download/latest.json`.
+`github.com/devotion-software/commitment/releases/latest/download/latest.json`.
 The "Check for Updates…" menu item checks, prompts, and installs+relaunches.
 
 **Release flow**: push a `vX.Y.Z` tag →
