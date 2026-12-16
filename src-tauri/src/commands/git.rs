@@ -91,6 +91,32 @@ pub async fn clone_repo(
     Ok(canonical)
 }
 
+/// Make `path`, a folder that isn't a repository, a copy of the remote at
+/// `url` while keeping its files as they are (see `remote::link_to_remote`),
+/// and open it.
+#[tauri::command]
+pub async fn link_folder_to_remote(
+    app: AppHandle,
+    registry: State<'_, RepoRegistry>,
+    watcher: State<'_, WatcherManager>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    url: String,
+) -> AppResult<String> {
+    let url = url.trim().to_string();
+    let creds = creds_for_url(&config, &keychain, &url).await;
+    let repo =
+        tokio::task::spawn_blocking(move || remote::link_to_remote(Path::new(&path), &url, creds))
+            .await
+            .map_err(|e| {
+                crate::error::CommitmentError::Io(std::io::Error::other(e.to_string()))
+            })??;
+    let canonical = registry.adopt(repo)?;
+    register_opened(&app, &watcher, &config, &canonical).await;
+    Ok(canonical)
+}
+
 #[tauri::command]
 pub async fn init_repo(
     app: AppHandle,

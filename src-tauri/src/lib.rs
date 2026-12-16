@@ -87,6 +87,7 @@ pub fn run() {
             commands::git::find_parent_repo,
             commands::git::clone_repo,
             commands::git::init_repo,
+            commands::git::link_folder_to_remote,
             commands::git::close_repo,
             commands::git::watch_failure,
             // Status & staging

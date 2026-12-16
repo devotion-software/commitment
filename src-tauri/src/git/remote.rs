@@ -531,6 +531,112 @@ pub fn clone_repo(
         .clone(url, dest)?)
 }
 
+/// Turn `dir`, a folder that isn't a repository yet, into a copy of the
+/// repository at `url` without changing a single file in it: `git init`, add
+/// it as `origin`, fetch, then put the remote's default branch here, tracking
+/// it, with the index filled from its last commit (`git reset
+/// origin/<branch>`). The folder's files then show as changes against the
+/// remote: edited, new, or (for files only the remote has) deleted. An empty
+/// remote leaves an empty repository whose first push publishes the branch.
+/// On any failure the `.git` it made is removed, leaving the folder as it was.
+/// Blocking: run it off the async runtime.
+pub fn link_to_remote(
+    dir: &Path,
+    url: &str,
+    creds: RemoteCreds,
+) -> Result<Repository, CommitmentError> {
+    let url = url.trim();
+    if url.is_empty() {
+        return Err(CommitmentError::Refused(
+            "Enter the remote repository's URL.".into(),
+        ));
+    }
+    if !dir.is_dir() {
+        return Err(CommitmentError::InvalidPath(dir.display().to_string()));
+    }
+    let git_dir = dir.join(".git");
+    if git_dir.exists() {
+        return Err(CommitmentError::Refused(
+            "This folder is already a Git repository.".into(),
+        ));
+    }
+    let linked = (|| {
+        let repo = Repository::init(dir)?;
+        let default = {
+            let mut remote = repo.remote("origin", url)?;
+            let mut opts = FetchOptions::new();
+            opts.remote_callbacks(callbacks(creds));
+            opts.download_tags(AutotagOption::All);
+            remote.fetch::<&str>(&[], Some(&mut opts), None)?;
+            // The remote's HEAD, still known after the fetch disconnected.
+            remote
+                .default_branch()
+                .ok()
+                .and_then(|b| b.as_str().map(str::to_string))
+        };
+        check_out_linked_branch(&repo, default.as_deref())?;
+        Ok(repo)
+    })();
+    if linked.is_err() {
+        // Only the .git made above: it didn't exist when we started.
+        let _ = std::fs::remove_dir_all(&git_dir);
+    }
+    linked
+}
+
+/// After [`link_to_remote`]'s fetch: make `origin`'s default branch (else
+/// main, master, or its only branch) the current branch at the remote's
+/// commit, tracking it, and fill the index from that commit. The working tree
+/// is never touched.
+fn check_out_linked_branch(
+    repo: &Repository,
+    remote_head: Option<&str>,
+) -> Result<(), CommitmentError> {
+    let has = |b: &str| {
+        repo.find_reference(&format!("refs/remotes/origin/{b}"))
+            .is_ok()
+    };
+    let mut remote_branches: Vec<String> = repo
+        .branches(Some(git2::BranchType::Remote))?
+        .flatten()
+        .filter_map(|(b, _)| b.name().ok().flatten().map(str::to_string))
+        .filter_map(|n| n.strip_prefix("origin/").map(str::to_string))
+        .filter(|n| n != "HEAD")
+        .collect();
+    remote_branches.sort();
+    let branch = remote_head
+        .map(|h| h.trim_start_matches("refs/heads/").to_string())
+        .filter(|b| has(b))
+        .or_else(|| {
+            ["main", "master"]
+                .into_iter()
+                .find(|b| has(b))
+                .map(str::to_string)
+        })
+        .or_else(|| remote_branches.first().cloned());
+    // An empty remote: nothing to take, the first push publishes.
+    let Some(branch) = branch else {
+        return Ok(());
+    };
+    let tracking = format!("origin/{branch}");
+    let commit = repo
+        .find_reference(&format!("refs/remotes/{tracking}"))?
+        .peel_to_commit()?;
+    let mut local = repo.branch(&branch, &commit, false)?;
+    local.set_upstream(Some(&tracking))?;
+    repo.set_head(&format!("refs/heads/{branch}"))?;
+    let mut index = repo.index()?;
+    index.read_tree(&commit.tree()?)?;
+    index.write()?;
+    let _ = repo.reference_symbolic(
+        "refs/remotes/origin/HEAD",
+        &format!("refs/remotes/{tracking}"),
+        true,
+        "link: origin's default branch",
+    );
+    Ok(())
+}
+
 /// Push the current branch to `remote_name`. Creates the upstream branch if it
 /// does not yet exist (refs/heads/<branch>:refs/heads/<branch>), and — when the
 /// local branch has no upstream yet — sets `<remote>/<branch>` as its upstream,
@@ -1851,5 +1957,144 @@ mod tests {
             BranchPullOutcome::NoUpstream
         );
         assert!(s.clone.find_branch("side", git2::BranchType::Local).is_ok());
+    }
+
+    // ── link_to_remote ──────────────────────────────────────────────────────
+
+    /// A folder of files that isn't a repository yet.
+    fn link_folder(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        for (rel, contents) in files {
+            crate::git::test_support::write_file(tmp.path(), rel, contents);
+        }
+        tmp
+    }
+
+    fn file_text(dir: &Path, rel: &str) -> String {
+        std::fs::read_to_string(dir.join(rel)).unwrap()
+    }
+
+    fn link_status(repo: &Repository, rel: &str) -> git2::Status {
+        let mut opts = git2::StatusOptions::new();
+        opts.include_untracked(true);
+        repo.statuses(Some(&mut opts))
+            .unwrap()
+            .iter()
+            .find(|e| e.path() == Some(rel))
+            .map(|e| e.status())
+            .unwrap_or(git2::Status::CURRENT)
+    }
+
+    #[test]
+    fn linking_keeps_every_file_and_shows_the_differences_as_changes() {
+        let (_up_tmp, up_path) = init_repo();
+        let up = Repository::open(&up_path).unwrap();
+        commit_file(&up, "same.txt", "same\n", "first");
+        commit_file(&up, "edited.txt", "theirs\n", "second");
+        let tip = commit_file(&up, "remote-only.txt", "remote\n", "third");
+        let main = up.head().unwrap().shorthand().unwrap().to_string();
+
+        let folder = link_folder(&[
+            ("same.txt", "same\n"),
+            ("edited.txt", "mine\n"),
+            ("new.txt", "new\n"),
+        ]);
+        let repo = link_to_remote(folder.path(), &format!("file://{up_path}"), None).unwrap();
+
+        // Not one file changed, and none added.
+        assert_eq!(file_text(folder.path(), "same.txt"), "same\n");
+        assert_eq!(file_text(folder.path(), "edited.txt"), "mine\n");
+        assert_eq!(file_text(folder.path(), "new.txt"), "new\n");
+        assert!(!folder.path().join("remote-only.txt").exists());
+
+        // On the remote's branch, at its commit, tracking it.
+        let head = repo.head().unwrap();
+        assert_eq!(head.shorthand(), Some(main.as_str()));
+        assert_eq!(head.target().unwrap().to_string(), tip);
+        let branch = repo.find_branch(&main, git2::BranchType::Local).unwrap();
+        assert_eq!(
+            branch.upstream().unwrap().name().unwrap(),
+            Some(format!("origin/{main}").as_str())
+        );
+        assert_eq!(
+            repo.find_remote("origin").unwrap().url(),
+            Some(format!("file://{up_path}").as_str())
+        );
+
+        // The differences are unstaged changes.
+        assert_eq!(link_status(&repo, "same.txt"), git2::Status::CURRENT);
+        assert_eq!(link_status(&repo, "edited.txt"), git2::Status::WT_MODIFIED);
+        assert_eq!(link_status(&repo, "new.txt"), git2::Status::WT_NEW);
+        assert_eq!(
+            link_status(&repo, "remote-only.txt"),
+            git2::Status::WT_DELETED
+        );
+    }
+
+    #[test]
+    fn linking_takes_the_remotes_default_branch() {
+        let (_up_tmp, up_path) = init_repo();
+        let up = Repository::open(&up_path).unwrap();
+        commit_file(&up, "a.txt", "one\n", "first");
+        let first = up.head().unwrap().peel_to_commit().unwrap();
+        up.branch("trunk", &first, false).unwrap();
+        up.set_head("refs/heads/trunk").unwrap();
+        let trunk_tip = commit_file(&up, "b.txt", "two\n", "on trunk");
+
+        let folder = link_folder(&[("a.txt", "one\n")]);
+        let repo = link_to_remote(folder.path(), &format!("file://{up_path}"), None).unwrap();
+        assert_eq!(repo.head().unwrap().shorthand(), Some("trunk"));
+        assert_eq!(
+            repo.head().unwrap().target().unwrap().to_string(),
+            trunk_tip
+        );
+    }
+
+    #[test]
+    fn linking_to_an_empty_remote_leaves_an_empty_repository() {
+        let (_up_tmp, up_path) = init_repo();
+        let folder = link_folder(&[("a.txt", "one\n")]);
+        let repo = link_to_remote(folder.path(), &format!("file://{up_path}"), None).unwrap();
+        assert!(repo.head().is_err(), "no commits yet");
+        assert!(repo.find_remote("origin").is_ok());
+        assert_eq!(file_text(folder.path(), "a.txt"), "one\n");
+        assert_eq!(link_status(&repo, "a.txt"), git2::Status::WT_NEW);
+    }
+
+    #[test]
+    fn a_failed_link_leaves_the_folder_as_it_was() {
+        let folder = link_folder(&[("a.txt", "one\n")]);
+        let missing = folder.path().join("no-such-remote");
+        let err = link_to_remote(
+            folder.path(),
+            &format!("file://{}", missing.display()),
+            None,
+        );
+        assert!(err.is_err());
+        assert!(!folder.path().join(".git").exists());
+        assert_eq!(file_text(folder.path(), "a.txt"), "one\n");
+        let names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("a.txt")]);
+    }
+
+    #[test]
+    fn linking_refuses_a_folder_that_is_already_a_repository() {
+        let (_tmp, path) = init_repo();
+        let linked = link_to_remote(Path::new(&path), "https://example.com/x.git", None);
+        assert!(matches!(linked, Err(CommitmentError::Refused(_))));
+        assert!(Path::new(&path).join(".git").exists(), "left alone");
+    }
+
+    #[test]
+    fn linking_needs_a_url() {
+        let folder = link_folder(&[("a.txt", "one\n")]);
+        assert!(matches!(
+            link_to_remote(folder.path(), "  ", None),
+            Err(CommitmentError::Refused(_))
+        ));
+        assert!(!folder.path().join(".git").exists());
     }
 }

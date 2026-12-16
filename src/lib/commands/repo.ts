@@ -31,6 +31,13 @@ export async function initRepo(path: string): Promise<string> {
   return invoke<string>('init_repo', { path });
 }
 
+/** Make `path`, a folder that isn't a repository, a copy of the remote at
+ *  `url` — git init, add origin, fetch, switch to its default branch —
+ *  keeping its files as they are, and register it. */
+export async function linkFolderToRemote(path: string, url: string): Promise<string> {
+  return invoke<string>('link_folder_to_remote', { path, url });
+}
+
 /** Why the open repo at `path` isn't watched for file changes (so the app
  *  checks it itself), or null when it is. */
 export async function watchFailure(path: string): Promise<string | null> {

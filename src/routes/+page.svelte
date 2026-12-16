@@ -42,6 +42,7 @@
     openRepoDialog,
     openRepo,
     initRepo,
+    linkFolderToRemote,
     closeRepo,
     findParentRepo,
   } from '$lib/commands/repo';
@@ -298,6 +299,17 @@
 
   function resolveInit() {
     finishOpen(() => initRepo(resolvePath), 'Initialized empty Git repository.');
+  }
+
+  function resolveLink(url: string) {
+    // "owner/repo" from https://host/owner/repo.git or git@host:owner/repo.git.
+    const name = url
+      .replace(/\/+$/, '')
+      .replace(/\.git$/i, '')
+      .split(/[/:]/)
+      .slice(-2)
+      .join('/');
+    finishOpen(() => linkFolderToRemote(resolvePath, url), `Linked to ${name}.`);
   }
 
   function resolveUseParent() {
@@ -1413,6 +1425,7 @@
   parentRepo={resolveParent}
   busy={resolveBusy}
   onInit={resolveInit}
+  onLink={resolveLink}
   onUseParent={resolveUseParent}
   onCancel={resolveCancel}
 />
