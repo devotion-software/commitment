@@ -8,7 +8,7 @@
 use crate::error::CommitmentError;
 
 /// Keychain service prefix for all of Commitment's secrets.
-const SERVICE: &str = "com.jherbert.commitment";
+const SERVICE: &str = "software.devotion.commitment";
 
 /// Kind of secret being stored for an account.
 #[derive(Debug, Clone, Copy)]

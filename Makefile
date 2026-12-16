@@ -37,7 +37,7 @@ build:
 	TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$$(cat ~/.tauri/commitment.password) \
 	APPLE_TEAM_ID=$$(cat ~/.tauri/commitment.team_id) \
 	APPLE_SIGNING_IDENTITY=$$(cat ~/.tauri/commitment.signing_identity) \
-	KEYCHAIN_ACCESS_GROUP=$$(cat ~/.tauri/commitment.team_id).com.jherbert.commitment \
+	KEYCHAIN_ACCESS_GROUP=$$(cat ~/.tauri/commitment.team_id).software.devotion.commitment \
 	bunx tauri build
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
