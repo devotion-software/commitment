@@ -1123,9 +1123,10 @@
     flex-wrap: wrap;
   }
   .filter {
-    flex: 1 1 120px;
-    min-width: 120px;
-    max-width: 260px;
+    /* Doesn't compete with the toolbar's spacer for free space, and never
+       narrower than its placeholder (plus WebKit's clear button). */
+    flex: 0 1 240px;
+    min-width: 180px;
     height: var(--control-height);
     padding: 0 var(--spacing-3);
     border: 1px solid var(--color-border-strong);

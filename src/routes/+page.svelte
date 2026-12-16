@@ -1138,7 +1138,15 @@
       e.preventDefault();
       return true;
     }
-    if (!moveRegionFocus(workspaceEl, active, dir)) return false;
+    if (!moveRegionFocus(workspaceEl, active, dir)) {
+      // ← from the views sidebar, the leftmost panel: the Repositories page.
+      if (dir === -1 && !showHome && active.closest('[data-focus-region="views"]')) {
+        e.preventDefault();
+        toggleRepositories();
+        return true;
+      }
+      return false;
+    }
     e.preventDefault();
     return true;
   }

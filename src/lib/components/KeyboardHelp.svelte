@@ -40,7 +40,10 @@
       regions: [],
       rows: [
         { keys: ['ArrowUp', 'ArrowDown'], label: 'Move through a list' },
-        { keys: ['ArrowLeft', 'ArrowRight'], label: 'Move between panels' },
+        {
+          keys: ['ArrowLeft', 'ArrowRight'],
+          label: 'Move between panels (← from the views sidebar: Repositories)',
+        },
         { keys: ['Tab', 'Shift+Tab'], label: 'Next / previous panel' },
         { keys: ['Enter'], label: 'Open, check out or apply the selected item' },
         { keys: ['Escape'], label: 'Step back: close, clear a filter, leave the commit box' },
