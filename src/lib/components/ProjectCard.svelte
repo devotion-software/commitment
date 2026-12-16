@@ -7,8 +7,16 @@
   import type { RecentRepo } from '$lib/commands/config';
   import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
   import { relTime, timeTip } from '$lib/util/time';
-  import { compactNumber, shortRemote, tildePath } from '$lib/util/projectFormat';
-  import { forgeFromUrl, plural } from '$lib/util/wording';
+  import {
+    canPullProject,
+    canPushProject,
+    compactNumber,
+    projectPills,
+    publishRemote,
+    shortRemote,
+    tildePath,
+  } from '$lib/util/projectFormat';
+  import { plural } from '$lib/util/wording';
   import { revealPath } from '$lib/util/os';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import WarningIcon from '$lib/components/icons/WarningIcon.svelte';
@@ -61,39 +69,10 @@
   const info = $derived(store.info[project.path]);
   const lines = $derived(store.lines[project.path]);
   const i = $derived(info?.value ?? null);
-  /** Behind its upstream: the card offers Pull in place of Fetch. */
-  const canPull = $derived(!!onPull && !!i?.upstream && i.behind > 0);
-  /** Commits its remote hasn't got (and none to pull first): Push. A branch
-   *  that tracks nothing but has somewhere to go: Publish. */
-  const canPush = $derived(
-    !!onPush && !!i?.branch && !!i.remotes.length && (i.upstream ? i.ahead > 0 && !i.behind : true),
-  );
+  const canPull = $derived(!!onPull && canPullProject(i));
+  const canPush = $derived(!!onPush && canPushProject(i));
   const busy = $derived(fetching || pulling || pushing);
-
-  type Tone = 'warning' | 'accent' | 'info' | 'success' | 'danger' | 'muted';
-  const pills = $derived.by((): { label: string; tone: Tone }[] => {
-    if (!i) return [];
-    const out: { label: string; tone: Tone }[] = [];
-    const uncommitted = i.staged + i.modified + i.untracked;
-    if (i.conflicted)
-      out.push({ label: `${plural(i.conflicted, 'conflicted file')}`, tone: 'danger' });
-    if (uncommitted)
-      out.push({ label: `${plural(uncommitted, 'uncommitted file')}`, tone: 'warning' });
-    if (i.ahead && i.behind) out.push({ label: 'Both sides changed', tone: 'danger' });
-    if (i.ahead) out.push({ label: `↑ ${i.ahead} to push`, tone: 'accent' });
-    if (i.behind) out.push({ label: `↓ ${i.behind} to pull`, tone: 'info' });
-    const forge = i.remotes.length
-      ? (forgeFromUrl(i.remotes[0].url) ?? i.remotes[0].name)
-      : 'the remote';
-    if (i.detached) out.push({ label: 'Not on a branch', tone: 'muted' });
-    else if (i.upstreamGone && i.mergedInto)
-      out.push({ label: `Merged · deleted on ${forge}`, tone: 'success' });
-    else if (i.upstreamGone) out.push({ label: `Branch deleted on ${forge}`, tone: 'warning' });
-    else if (!i.upstream && i.remotes.length)
-      out.push({ label: `Branch not on ${forge} yet`, tone: 'danger' });
-    if (!out.length) out.push({ label: 'Clean · up to date', tone: 'success' });
-    return out;
-  });
+  const pills = $derived(i ? projectPills(i) : []);
 
   // Language bar: shades of the accent, darkest for the biggest language.
   const langs = $derived(lines?.value?.languages ?? []);
@@ -238,7 +217,7 @@
         disabled={busy}
         title={i?.upstream
           ? `Push ${plural(i?.ahead ?? 0, 'commit')} to ${i.upstream}`
-          : `Publish ${i?.branch} to ${i?.remotes.some((r) => r.name === 'origin') ? 'origin' : i?.remotes[0]?.name}`}
+          : `Publish ${i?.branch} to ${i ? publishRemote(i) : ''}`}
         onclick={(e) => (stop(e), onPush())}
       >
         {pushing ? 'Pushing…' : i?.upstream ? `Push ↑${i?.ahead}` : 'Publish'}

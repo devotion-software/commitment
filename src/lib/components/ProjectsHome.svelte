@@ -20,12 +20,14 @@
   import CtxSubmenuItem from '$lib/components/ui/CtxSubmenuItem.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
+  import { displayChord } from '$lib/keybindings/keymap';
   import RepoSettingsDialog from '$lib/components/RepoSettingsDialog.svelte';
   import { copyText, revealPath } from '$lib/util/os';
   import { tildePath } from '$lib/util/projectFormat';
   import { plural } from '$lib/util/wording';
   import ChevronIcon from '$lib/components/icons/ChevronIcon.svelte';
   import ProjectCard from '$lib/components/ProjectCard.svelte';
+  import ProjectRow from '$lib/components/ProjectRow.svelte';
   import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
   import { useProjectInfo, errorText } from '$lib/stores/projectInfo.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
@@ -66,6 +68,8 @@
   // ── Remembered choices ─────────────────────────────────────────────────────
   type GroupBy = 'groups' | 'folder' | 'none';
   type SortBy = 'recent' | 'name' | 'custom';
+  /** Cards (the default), or one line per repository. */
+  type Layout = 'cards' | 'list';
   function remembered<T extends string>(key: string, fallback: T, allowed: T[]): T {
     try {
       const v = localStorage.getItem(key) as T | null;
@@ -85,6 +89,19 @@
     remembered('repos.groupBy', 'groups', ['groups', 'folder', 'none']),
   );
   let sortBy = $state<SortBy>(remembered('repos.sort', 'recent', ['recent', 'name', 'custom']));
+  let layout = $state<Layout>(remembered('repos.layout', 'cards', ['cards', 'list']));
+  function setLayout(to: Layout) {
+    layout = to;
+    remember('repos.layout', layout);
+  }
+  /** ⌘L: cards ↔ list, keeping the keyboard on the same repository. */
+  export async function toggleLayout() {
+    const keep = sectionsEl?.contains(document.activeElement) ? navIndex : -1;
+    setLayout(layout === 'cards' ? 'list' : 'cards');
+    if (keep < 0) return;
+    await tick();
+    focusListItem(sectionsEl, keep);
+  }
   let collapsed = $state<Record<string, boolean>>(
     (() => {
       try {
@@ -646,6 +663,22 @@
         }}
       />
     </div>
+    <div
+      class="segmented"
+      role="radiogroup"
+      aria-label="Show as"
+      title="Cards or a list ({displayChord(kb.chordFor('toggle-repos-layout') ?? '')})"
+      use:radioGroups
+    >
+      {#each [{ id: 'cards', label: 'Cards' }, { id: 'list', label: 'List' }] as l (l.id)}
+        <button
+          role="radio"
+          aria-checked={layout === l.id}
+          class:on={layout === l.id}
+          onclick={() => setLayout(l.id as Layout)}>{l.label}</button
+        >
+      {/each}
+    </div>
     <span class="grow"></span>
     <button
       class="btn"
@@ -778,7 +811,13 @@
         {/if}
 
         {#if open}
-          <div class="grid" transition:reveal role="list" aria-label={section.title || 'Repos'}>
+          <div
+            class="grid"
+            class:list={layout === 'list'}
+            transition:reveal
+            role="list"
+            aria-label={section.title || 'Repos'}
+          >
             {#each section.projects as project (project.path)}
               <div
                 class="card-wrap"
@@ -807,24 +846,45 @@
                 }}
                 ondrop={(e) => onCardDrop(e, project)}
               >
-                <ProjectCard
-                  {project}
-                  active={project.path === activePath}
-                  navIndex={navIndexOf(project.path)}
-                  selected={navIndex === navIndexOf(project.path)}
-                  onOpen={() => activate(project.path)}
-                  onMenu={(e) => openCardMenu(e, project)}
-                  onReadme={() => (readmeFor = project)}
-                  fetching={!!projectInfo.fetching[project.path]}
-                  fetchChord={kb.chordFor('fetch')}
-                  onFetch={() => void fetchPaths([project.path], project.name)}
-                  pulling={!!projectInfo.pulling[project.path]}
-                  pullChord={kb.chordFor('pull')}
-                  onPull={() => void pullProject(project)}
-                  pushing={!!projectInfo.pushing[project.path]}
-                  pushChord={kb.chordFor('push')}
-                  onPush={() => void pushProject(project)}
-                />
+                {#if layout === 'list'}
+                  <ProjectRow
+                    {project}
+                    active={project.path === activePath}
+                    navIndex={navIndexOf(project.path)}
+                    selected={navIndex === navIndexOf(project.path)}
+                    onOpen={() => activate(project.path)}
+                    onMenu={(e) => openCardMenu(e, project)}
+                    onReadme={() => (readmeFor = project)}
+                    fetching={!!projectInfo.fetching[project.path]}
+                    fetchChord={kb.chordFor('fetch')}
+                    onFetch={() => void fetchPaths([project.path], project.name)}
+                    pulling={!!projectInfo.pulling[project.path]}
+                    pullChord={kb.chordFor('pull')}
+                    onPull={() => void pullProject(project)}
+                    pushing={!!projectInfo.pushing[project.path]}
+                    pushChord={kb.chordFor('push')}
+                    onPush={() => void pushProject(project)}
+                  />
+                {:else}
+                  <ProjectCard
+                    {project}
+                    active={project.path === activePath}
+                    navIndex={navIndexOf(project.path)}
+                    selected={navIndex === navIndexOf(project.path)}
+                    onOpen={() => activate(project.path)}
+                    onMenu={(e) => openCardMenu(e, project)}
+                    onReadme={() => (readmeFor = project)}
+                    fetching={!!projectInfo.fetching[project.path]}
+                    fetchChord={kb.chordFor('fetch')}
+                    onFetch={() => void fetchPaths([project.path], project.name)}
+                    pulling={!!projectInfo.pulling[project.path]}
+                    pullChord={kb.chordFor('pull')}
+                    onPull={() => void pullProject(project)}
+                    pushing={!!projectInfo.pushing[project.path]}
+                    pushChord={kb.chordFor('push')}
+                    onPush={() => void pushProject(project)}
+                  />
+                {/if}
               </div>
             {:else}
               <p class="section-empty">
@@ -848,6 +908,7 @@
       <span><Kbd single chord={kb.chordFor('pull')} /> Pull</span>
       <span><Kbd single chord={kb.chordFor('push')} /> Push</span>
       <span><Kbd single chord="Alt+ArrowUp" /> <Kbd single chord="Alt+ArrowDown" /> Groups</span>
+      <span><Kbd single chord={kb.chordFor('toggle-repos-layout')} /> Cards / list</span>
       {#if groupBy === 'groups'}
         <span
           ><Kbd single chord="Alt+ArrowLeft" /> <Kbd single chord="Alt+ArrowRight" /> Reorder</span
@@ -1316,6 +1377,12 @@
   .card-wrap > :global(*) {
     flex: 1;
   }
+  /* The list view: one line per repository, its columns lined up. */
+  .grid.list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    container: repos-list / inline-size;
+  }
   .card-wrap.dragging {
     opacity: 0.4;
   }
@@ -1333,6 +1400,15 @@
     width: 3px;
     border-radius: 2px;
     background: var(--color-accent);
+  }
+  /* In the list, the drop marker runs along the top of the row instead. */
+  .grid.list .card-wrap.drop-before::before {
+    top: -2px;
+    bottom: auto;
+    left: 4px;
+    right: 4px;
+    width: auto;
+    height: 3px;
   }
   .section-empty {
     margin: 0;

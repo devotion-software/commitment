@@ -22,13 +22,30 @@
     repo: RepoStore;
     oid: string;
     onClose: () => void;
+    /** The line over it: what this commit is to the page showing it. */
+    kicker?: string;
+    /** Shown over the commit's message (a tag's own message). */
+    note?: string | null;
+    /** Not the Changes page's commit: load it without making it that page's
+     *  peek (a tag's commit, in Branches). */
+    standalone?: boolean;
   }
-  let { repo, oid, onClose }: Props = $props();
+  let {
+    repo,
+    oid,
+    onClose,
+    kicker = 'Commit, not pushed yet',
+    note = null,
+    standalone = false,
+  }: Props = $props();
 
   // History may have moved on to another commit since: load this one again.
   $effect(() => {
     const want = oid;
-    if (repo.history.selectedCommit !== want) untrack(() => void repo.history.peekCommit(want));
+    if (repo.history.selectedCommit !== want)
+      untrack(
+        () => void (standalone ? repo.history.selectCommit(want) : repo.history.peekCommit(want)),
+      );
   });
 
   const detail = $derived(
@@ -129,7 +146,7 @@
 
 <section class="peek" aria-label="Commit details" bind:this={peekEl}>
   <div class="head">
-    <span class="kicker">Commit, not pushed yet</span>
+    <span class="kicker">{kicker}</span>
     <span class="grow"></span>
     <ActionButton chord="Shift+Enter" onclick={showInHistory}>Show in History</ActionButton>
   </div>
@@ -138,6 +155,7 @@
   {:else}
     <div class="scroll">
       <div class="info selectable">
+        {#if note}<pre class="note">{note}</pre>{/if}
         <h2 class="title">{detail.info.summary}</h2>
         {#if detail.info.body}<pre class="body">{detail.info.body}</pre>{/if}
         <div class="meta">
@@ -223,6 +241,17 @@
 </section>
 
 <style>
+  .note {
+    margin: 0 0 var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3);
+    border-left: 2px solid var(--color-accent);
+    background: var(--color-bg-hover);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-family-ui);
+    font-size: var(--font-size-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .peek {
     display: flex;
     flex-direction: column;

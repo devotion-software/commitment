@@ -301,6 +301,12 @@ export const COMMANDS: CommandDef[] = [
     defaultChord: 'Mod+Shift+g',
   },
   {
+    id: 'toggle-repos-layout',
+    label: 'Show Repositories as Cards or a List',
+    category: 'Repos',
+    defaultChord: 'Mod+l',
+  },
+  {
     id: 'move-to-group',
     label: 'Move Repository to Group',
     category: 'Repos',

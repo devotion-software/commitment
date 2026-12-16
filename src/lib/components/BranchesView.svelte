@@ -30,6 +30,8 @@
   import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import TrackBranchDialog from '$lib/components/TrackBranchDialog.svelte';
   import TagsSection from '$lib/components/TagsSection.svelte';
+  import CommitPeek from '$lib/components/changes/CommitPeek.svelte';
+  import type { TagInfo } from '$lib/commands/git';
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -178,6 +180,22 @@
   let selectedName = $state<string | null>(null);
   const selected = $derived(ordered.find((b) => b.name === selectedName) ?? null);
   const selectedIndex = $derived(ordered.findIndex((b) => b.name === selectedName));
+
+  // ── A tag's commit in the details panel ────────────────────────────────────
+  /** The tag clicked last, until a branch is picked again. */
+  let selectedTag = $state<string | null>(null);
+  const shownTag = $derived(
+    selectedTag ? (repo.tags?.find((t) => t.name === selectedTag) ?? null) : null,
+  );
+  function showTag(t: TagInfo) {
+    selectedTag = t.name;
+    panels.setDetails(true);
+  }
+  // Picking a branch shows its details again.
+  $effect(() => {
+    void selectedName;
+    untrack(() => (selectedTag = null));
+  });
 
   // Keep something selected: the current branch first.
   $effect(() => {
@@ -844,7 +862,7 @@
         {/if}
         <!-- Mounted always (it loads the tags); shown once there are some. -->
         <section class="card extras-card" hidden={!repo.tags?.length}>
-          <TagsSection {repo} />
+          <TagsSection {repo} selected={shownTag?.name ?? null} onselect={showTag} />
         </section>
         <section class="card extras-card">
           <div class="card-head extras-head">
@@ -866,7 +884,24 @@
     </div>
   </div>
 
-  {#if panels.details && selected}
+  {#if panels.details && shownTag}
+    {@const t = shownTag}
+    <aside
+      class="detail tag-detail"
+      transition:panelSlide
+      aria-label="Tag details"
+      data-focus-region="detail"
+    >
+      <CommitPeek
+        {repo}
+        oid={t.target}
+        kicker="Tag {t.name}"
+        note={t.message}
+        standalone
+        onClose={() => (selectedTag = null)}
+      />
+    </aside>
+  {:else if panels.details && selected}
     {@const b = selected}
     {@const remote = vsRemote(b)}
     <aside
@@ -1723,6 +1758,9 @@
     overflow: auto;
     background: var(--color-bg-secondary);
     border-left: 1px solid var(--color-border);
+  }
+  .tag-detail {
+    overflow: hidden;
   }
   .detail-head {
     display: flex;

@@ -1,6 +1,7 @@
 <!--
   TagsSection — the repository's tags, newest first: the commit each marks and
-  an annotated tag's message. Enter (or Check out) looks at the code as
+  an annotated tag's message. Clicking one (or arrowing to it) shows its commit
+  in the details panel. Enter (or Check out) looks at the code as
   tagged; the menu shows it in History, pushes it to the remote or deletes it
   there, and deletes it here (⌘⌫, asking first).
 -->
@@ -18,7 +19,17 @@
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import { useToast } from '$lib/stores/toast.svelte';
 
-  let { repo }: { repo: RepoStore } = $props();
+  let {
+    repo,
+    selected = null,
+    onselect,
+  }: {
+    repo: RepoStore;
+    /** The tag whose commit the details panel shows, if any. */
+    selected?: string | null;
+    /** A tag clicked or arrowed to: show its commit. */
+    onselect?: (_tag: TagInfo) => void;
+  } = $props();
   const toast = useToast();
 
   onMount(() => void repo.loadTags());
@@ -51,6 +62,7 @@
       select: (i) => {
         cursor = i;
         focusListItem(listEl, i);
+        if (tags[i]) onselect?.(tags[i]);
       },
       activate: (i) => void checkout(tags[i]),
     });
@@ -78,6 +90,7 @@
       {#each tags as t, i (t.name)}
         <li
           class="row-item"
+          class:shown={selected === t.name}
           oncontextmenu={(e) => {
             e.preventDefault();
             cursor = i;
@@ -91,7 +104,10 @@
             data-nav-index={i}
             tabindex={cursorClamped === i ? 0 : -1}
             title="{t.name} — Enter to check it out"
-            onclick={() => (cursor = i)}
+            onclick={() => {
+              cursor = i;
+              onselect?.(t);
+            }}
             onkeydown={() => {}}
           >
             <span class="line1">
@@ -185,8 +201,12 @@
     padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) var(--spacing-3);
     min-height: var(--row-height);
   }
+  .row-item.shown {
+    background: var(--color-accent-subtle);
+  }
   .item {
     flex: 1;
+    cursor: default;
     display: flex;
     flex-direction: column;
     gap: 2px;

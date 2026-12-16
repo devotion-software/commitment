@@ -106,6 +106,32 @@ describe('Repositories page', () => {
     expect(localStorage.getItem('repos.groupBy')).toBe('folder');
   });
 
+  it('shows the repositories as a list when asked, one line each, and remembers it', async () => {
+    setup();
+    await fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    expect(localStorage.getItem('repos.layout')).toBe('list');
+    const rows = cards();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveClass('row');
+    expect(within(rows[0]).getByText('main')).toBeInTheDocument();
+    expect(await within(rows[0]).findByText('4 uncommitted files')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('↑ 2 to push')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Open now')).toBeInTheDocument();
+    // Groups stay.
+    expect(screen.getByText('Work')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'Cards' }));
+    expect(cards()[0]).toHaveClass('card');
+    expect(localStorage.getItem('repos.layout')).toBe('cards');
+  });
+
+  it('starts as a list when that was chosen last', () => {
+    localStorage.setItem('repos.layout', 'list');
+    setup();
+    expect(cards()[0]).toHaveClass('row');
+    expect(screen.getByRole('radio', { name: 'List' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('goes back to the open repository with Escape', async () => {
     const { onBack } = setup();
     await fireEvent.click(screen.getByRole('button', { name: /Back to alpha/ }));

@@ -811,6 +811,9 @@
     'new-group': () => {
       if (showHome || !current.repo) void projectsHome?.newGroup();
     },
+    'toggle-repos-layout': () => {
+      if ((showHome && homePage === 'repos') || !current.repo) void projectsHome?.toggleLayout();
+    },
     'move-to-group': () => {
       if (showHome || !current.repo) projectsHome?.moveSelectedToGroup();
     },

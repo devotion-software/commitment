@@ -21,7 +21,7 @@
 </script>
 
 <section class="sb-section">
-  <div class="sb-head">
+  <div class="sb-head" class:collapsed>
     <button class="sb-toggle" aria-expanded={!collapsed} onclick={() => sections.toggle(id)}>
       <ChevronIcon direction={collapsed ? 'right' : 'down'} width={12} height={12} />
       <span class="sb-title">{title}</span>
@@ -45,6 +45,11 @@
     display: flex;
     align-items: center;
     padding: var(--spacing-1) var(--spacing-1) 0 var(--spacing-1);
+  }
+  /* Nothing below it: as much space under the header as over it, so it sits
+     centred in its card. */
+  .sb-head.collapsed {
+    padding-bottom: var(--spacing-1);
   }
 
   .sb-toggle {
