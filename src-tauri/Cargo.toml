@@ -1,6 +1,6 @@
 [package]
 name = "commitment"
-version = "0.1.1"
+version = "0.1.2"
 description = "A native, keyboard-first desktop Git client."
 authors = []
 edition = "2021"
