@@ -9,6 +9,8 @@
   import CtxItem from '$lib/components/ui/CtxItem.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { displayChord } from '$lib/keybindings/keymap';
+  import { usePreferences } from '$lib/stores/preferences.svelte';
+  import { relativeTime, timeTip } from '$lib/util/time';
 
   let { repo }: { repo: RepoStore } = $props();
 
@@ -72,6 +74,28 @@
       }[mode],
   );
 
+  // When the remote was last checked, on the button itself: "Nothing new" is
+  // only as fresh as the last fetch. Ticks every 30 s; turns to a warning
+  // once it's well past the auto-fetch interval (an hour with it off).
+  const prefs = usePreferences();
+  let now = $state(Date.now());
+  $effect(() => {
+    const id = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(id);
+  });
+  const lastFetched = $derived(repo.remoteOverview?.lastFetched ?? null);
+  const showChecked = $derived(mode !== 'link' && mode !== 'publish');
+  const staleAfter = $derived(
+    (prefs.current.autoFetchMinutes > 0 ? prefs.current.autoFetchMinutes * 3 : 60) * 60,
+  );
+  const stale = $derived(lastFetched === null || now / 1000 - lastFetched > staleAfter);
+  const checked = $derived(lastFetched === null ? 'never checked' : relativeTime(lastFetched, now));
+  const checkedTip = $derived(
+    lastFetched === null
+      ? `${remote} hasn't been fetched yet`
+      : `Last checked ${remote} ${relativeTime(lastFetched, now)} (${timeTip(lastFetched)})`,
+  );
+
   function run() {
     switch (mode) {
       case 'link':
@@ -112,7 +136,12 @@
 </script>
 
 <div class="sync" bind:this={groupEl}>
-  <button class="main" title={t ? progressTitle : hint} disabled={repo.busy} onclick={run}>
+  <button
+    class="main"
+    title={t ? progressTitle : showChecked ? `${hint}\n${checkedTip}` : hint}
+    disabled={repo.busy}
+    onclick={run}
+  >
     <span class="icon">
       {#if repo.busy}
         <Spinner size={11} label="Working" />
@@ -132,6 +161,9 @@
         {#if behind > 0}<span>↓{behind}</span>{/if}
         {#if ahead > 0}<span>↑{ahead}</span>{/if}
       </span>
+    {/if}
+    {#if !t && showChecked}
+      <span class="checked" class:stale data-testid="last-checked">{checked}</span>
     {/if}
   </button>
   {#if t}
@@ -228,6 +260,16 @@
   .icon {
     display: inline-flex;
     color: var(--color-text-muted);
+  }
+
+  .checked {
+    color: var(--color-text-faint);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .checked.stale {
+    color: var(--color-warning);
   }
 
   .counts {
