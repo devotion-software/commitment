@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use super::diff::parse_unified_diff;
 use super::{
-    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, PullRequest, PullRequestPage,
-    ReviewComment, PR_PAGE_SIZE,
+    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, MyOpenPull, PullRequest,
+    PullRequestPage, ReviewComment, PR_PAGE_SIZE,
 };
 use crate::error::CommitmentError;
 use crate::git::dto::FileDiff;
@@ -267,6 +267,50 @@ const PULL_FIELDS: &str = "fragment F on PullRequest{number title state isDraft 
 const PULLS_PAGE_QUERY: &str = "query($owner:String!,$repo:String!,$states:[PullRequestState!],$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:$states,first:$n,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{...F}}}}";
 /// One page of a search across all of them.
 const PULLS_SEARCH_QUERY: &str = "query($q:String!,$n:Int!,$after:String){search(query:$q,type:ISSUE,first:$n,after:$after){pageInfo{hasNextPage endCursor} nodes{...F}}}";
+
+/// One page of a search for your pull requests anywhere, with each one's
+/// repository.
+const MY_PULLS_SEARCH_QUERY: &str = "query($q:String!,$n:Int!,$after:String){search(query:$q,type:ISSUE,first:$n,after:$after){pageInfo{hasNextPage endCursor} nodes{...F ... on PullRequest{repository{nameWithOwner}}}}}";
+
+/// The searches behind My pull requests: yours, and those asking for your
+/// review (directly or through a team).
+pub const MY_PULLS_SEARCHES: [(&str, &str); 2] = [
+    (
+        "author",
+        "is:pr is:open archived:false author:@me sort:updated-desc",
+    ),
+    (
+        "reviewer",
+        "is:pr is:open archived:false review-requested:@me sort:updated-desc",
+    ),
+];
+
+/// A page of [`MY_PULLS_SEARCH_QUERY`]: each pull request with its
+/// lowercased `owner/repo`, and the cursor of the next page.
+pub fn parse_my_pulls_page(conn: Option<&Value>) -> (Vec<(String, PullRequest)>, Option<String>) {
+    let Some(conn) = conn else {
+        return (Vec::new(), None);
+    };
+    let items = conn
+        .get("nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|n| n.get("headRefName").is_some())
+        .filter_map(|n| {
+            let repo = n.pointer("/repository/nameWithOwner")?.as_str()?;
+            Some((repo.to_lowercase(), parse_pull_node(n)))
+        })
+        .collect();
+    let next = conn
+        .pointer("/pageInfo/hasNextPage")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        .then(|| conn.pointer("/pageInfo/endCursor").and_then(Value::as_str))
+        .flatten()
+        .map(str::to_string);
+    (items, next)
+}
 
 /// What GitHub's search is asked for: this repository's pull requests in
 /// `state` matching the words typed.
@@ -605,6 +649,37 @@ impl GithubProvider {
         Ok(v)
     }
 
+    /// Both [`MY_PULLS_SEARCHES`], every page; a pull request both yours and
+    /// asking for your review counts as yours.
+    async fn search_my_pulls(&self) -> Result<Vec<MyOpenPull>, CommitmentError> {
+        let mut out: Vec<MyOpenPull> = Vec::new();
+        for (role, q) in MY_PULLS_SEARCHES {
+            let mut after: Option<String> = None;
+            for _ in 0..super::MAX_PR_PAGES {
+                let v = self
+                    .graphql(
+                        &format!("{MY_PULLS_SEARCH_QUERY}{PULL_FIELDS}"),
+                        serde_json::json!({ "q": q, "n": 100, "after": after }),
+                    )
+                    .await?;
+                let (items, next) = parse_my_pulls_page(v.pointer("/data/search"));
+                for (repo, pr) in items {
+                    if !out
+                        .iter()
+                        .any(|m| m.repo == repo && m.pr.number == pr.number)
+                    {
+                        out.push(MyOpenPull { repo, role, pr });
+                    }
+                }
+                match next {
+                    Some(n) => after = Some(n),
+                    None => break,
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The pull request's GraphQL id (for mutations).
     async fn pr_node_id(&self, number: u64) -> Result<String, CommitmentError> {
         let client = http_client()?;
@@ -719,6 +794,10 @@ impl ForgeProvider for GithubProvider {
             url = next;
         }
         Ok(out)
+    }
+
+    async fn my_open_pull_requests(&self) -> Option<Result<Vec<MyOpenPull>, CommitmentError>> {
+        Some(self.search_my_pulls().await)
     }
 
     async fn list_pull_requests_in(
@@ -1420,6 +1499,64 @@ mod tests {
         let prs = gh.list_pull_requests().await.unwrap();
         assert_eq!(prs.len(), 130);
         assert_eq!(prs.last().unwrap().number, 130);
+    }
+
+    fn search_node(n: u64, repo: &str) -> serde_json::Value {
+        serde_json::json!({
+            "number": n, "title": format!("PR {n}"), "state": "OPEN", "isDraft": false,
+            "url": "", "author": { "login": "me" }, "headRefName": format!("b{n}"),
+            "baseRefName": "main", "repository": { "nameWithOwner": repo }
+        })
+    }
+
+    fn search_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> String {
+        serde_json::json!({ "data": { "search": {
+            "pageInfo": { "hasNextPage": next.is_some(), "endCursor": next },
+            "nodes": nodes,
+        } } })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn my_pull_requests_come_from_two_searches_across_every_repository() {
+        let base = serve_pages(vec![
+            // Yours, over two pages, in two repositories.
+            search_page(
+                vec![search_node(1, "Acme/Web"), search_node(2, "acme/api")],
+                Some("c1"),
+            ),
+            search_page(vec![search_node(3, "acme/web")], None),
+            // Asking for your review; #1 again (also yours) counts once, as yours.
+            search_page(
+                vec![
+                    search_node(9, "acme/web"),
+                    search_node(1, "acme/web"),
+                    serde_json::json!({ "number": 5, "title": "An issue" }),
+                ],
+                None,
+            ),
+        ])
+        .await;
+        let gh = GithubProvider {
+            api_base: base,
+            owner: "acme".into(),
+            repo: "web".into(),
+            token: "t".into(),
+        };
+        let found = gh.my_open_pull_requests().await.unwrap().unwrap();
+        let got: Vec<_> = found
+            .iter()
+            .map(|m| (m.repo.as_str(), m.pr.number, m.role))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("acme/web", 1, "author"),
+                ("acme/api", 2, "author"),
+                ("acme/web", 3, "author"),
+                ("acme/web", 9, "reviewer"),
+            ]
+        );
     }
 
     #[tokio::test]

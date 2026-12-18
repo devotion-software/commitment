@@ -439,9 +439,100 @@ fn is_me(login: &str, me: &str) -> bool {
     !me.is_empty() && login.eq_ignore_ascii_case(me)
 }
 
+/// A saved repository My pull requests asks about.
+struct MyPrsRepo {
+    path: String,
+    name: String,
+    /// `owner/repo`, lowercased (how a forge-wide search names it).
+    slug: String,
+    forge: Box<dyn crate::forge::ForgeProvider>,
+    me: String,
+}
+
+impl MyPrsRepo {
+    /// Its pull requests in `found` (role, pull request) as list items, with
+    /// the checks of your own.
+    async fn items(
+        &self,
+        found: impl IntoIterator<Item = (&'static str, PullRequest)>,
+    ) -> Vec<MyPullRequest> {
+        let mut items = Vec::new();
+        for (role, pr) in found {
+            let ci = if role == "author" {
+                let git_ref = pr.head_sha.as_deref().unwrap_or(&pr.source_branch);
+                self.forge.get_ci_status(git_ref).await.ok()
+            } else {
+                None
+            };
+            items.push(MyPullRequest {
+                repo_path: self.path.clone(),
+                repo_name: self.name.clone(),
+                role: role.to_string(),
+                pr,
+                ci,
+            });
+        }
+        items
+    }
+
+    /// Every open pull request in the repository, keeping yours and the ones
+    /// asking for your review.
+    async fn listed(&self) -> Result<Vec<MyPullRequest>, String> {
+        let prs = self
+            .forge
+            .list_pull_requests()
+            .await
+            .map_err(|e| AppError::from(e).message)?;
+        let mine = prs.into_iter().filter_map(|pr| {
+            let role = if is_me(&pr.author, &self.me) {
+                "author"
+            } else if pr.requested_reviewers.iter().any(|x| is_me(x, &self.me)) {
+                "reviewer"
+            } else {
+                return None;
+            };
+            Some((role, pr))
+        });
+        Ok(self.items(mine).await)
+    }
+}
+
+/// What one group of repositories gave: each repository's items, or why not.
+type MyPrsOutcome = Vec<(String, String, Result<Vec<MyPullRequest>, String>)>;
+
+/// One group's pull requests: a forge-wide search when the forge has one
+/// (GitHub: two requests for the whole account), else each repository listed.
+async fn my_prs_for(group: Vec<MyPrsRepo>) -> MyPrsOutcome {
+    let searched = match group.first() {
+        Some(first) => first.forge.my_open_pull_requests().await,
+        None => None,
+    };
+    let mut out = Vec::new();
+    match searched {
+        Some(Ok(all)) => {
+            for r in &group {
+                let found = all
+                    .iter()
+                    .filter(|m| m.repo == r.slug)
+                    .map(|m| (m.role, m.pr.clone()));
+                let items = r.items(found.collect::<Vec<_>>()).await;
+                out.push((r.path.clone(), r.name.clone(), Ok(items)));
+            }
+        }
+        // No search, or it failed (an older GitHub Enterprise): list each.
+        _ => {
+            for r in &group {
+                out.push((r.path.clone(), r.name.clone(), r.listed().await));
+            }
+        }
+    }
+    out
+}
+
 /// Your open pull requests — and ones waiting for your review — across every
 /// saved repository with a forge and a linked account, with the checks of
-/// your own. Repositories sharing a remote are asked once.
+/// your own. Repositories sharing a remote are asked once; on GitHub, one
+/// search per account covers all of them.
 #[tauri::command]
 pub async fn my_pull_requests(
     config: State<'_, ConfigStore>,
@@ -450,11 +541,10 @@ pub async fn my_pull_requests(
     let repos = config.list_recent_repos(500).await?;
     let list = config.list_accounts().await?;
     let mut seen = std::collections::HashSet::new();
-    let mut set = tokio::task::JoinSet::new();
     let mut problems = Vec::new();
-    // A few repositories at a time: hundreds of requests at once trip the
-    // forges' secondary rate limits.
-    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(MY_PRS_AT_ONCE));
+    // GitHub repositories grouped by the account that reads them; every other
+    // repository on its own.
+    let mut groups: Vec<(Option<String>, Vec<MyPrsRepo>)> = Vec::new();
 
     for r in repos {
         let path = r.path.clone();
@@ -475,13 +565,8 @@ pub async fn my_pull_requests(
             continue;
         };
         let host = parse_host(&url).unwrap_or_default();
-        let key = format!(
-            "{}/{}/{}",
-            host.to_lowercase(),
-            slug.owner.to_lowercase(),
-            slug.repo.to_lowercase()
-        );
-        if !seen.insert(key) {
+        let slug_key = format!("{}/{}", slug.owner.to_lowercase(), slug.repo.to_lowercase());
+        if !seen.insert(format!("{}/{slug_key}", host.to_lowercase())) {
             continue;
         }
         let preferred = config.repo_account(&r.path).await;
@@ -514,56 +599,45 @@ pub async fn my_pull_requests(
         }) else {
             continue;
         };
-        let me = account.username.clone();
+        let entry = MyPrsRepo {
+            path: r.path,
+            name: r.name,
+            slug: slug_key,
+            forge,
+            me: account.username.clone(),
+        };
+        let group = (provider == crate::credentials::accounts::Provider::Github)
+            .then(|| account.id.clone());
+        match groups.iter_mut().find(|(g, _)| g.is_some() && *g == group) {
+            Some((_, members)) => members.push(entry),
+            None => groups.push((group, vec![entry])),
+        }
+    }
+
+    // A few at a time: hundreds of requests at once trip the forges'
+    // secondary rate limits.
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(MY_PRS_AT_ONCE));
+    let mut set = tokio::task::JoinSet::new();
+    for (_, members) in groups {
         let gate = gate.clone();
         set.spawn(async move {
             let _turn = gate.acquire_owned().await;
-            let prs = forge.list_pull_requests().await;
-            let out = match prs {
-                Err(e) => Err(AppError::from(e).message),
-                Ok(prs) => {
-                    let mut items = Vec::new();
-                    for pr in prs {
-                        let role = if is_me(&pr.author, &me) {
-                            "author"
-                        } else if pr.requested_reviewers.iter().any(|x| is_me(x, &me)) {
-                            "reviewer"
-                        } else {
-                            continue;
-                        };
-                        let ci = if role == "author" {
-                            let git_ref = pr.head_sha.as_deref().unwrap_or(&pr.source_branch);
-                            forge.get_ci_status(git_ref).await.ok()
-                        } else {
-                            None
-                        };
-                        items.push(MyPullRequest {
-                            repo_path: r.path.clone(),
-                            repo_name: r.name.clone(),
-                            role: role.to_string(),
-                            pr,
-                            ci,
-                        });
-                    }
-                    Ok(items)
-                }
-            };
-            (r.path, r.name, out)
+            my_prs_for(members).await
         });
     }
 
     let mut items = Vec::new();
     while let Some(done) = set.join_next().await {
-        let Ok((repo_path, repo_name, out)) = done else {
-            continue;
-        };
-        match out {
-            Ok(mut found) => items.append(&mut found),
-            Err(message) => problems.push(MyPullRequestsProblem {
-                repo_path,
-                repo_name,
-                message,
-            }),
+        let Ok(outcome) = done else { continue };
+        for (repo_path, repo_name, out) in outcome {
+            match out {
+                Ok(mut found) => items.append(&mut found),
+                Err(message) => problems.push(MyPullRequestsProblem {
+                    repo_path,
+                    repo_name,
+                    message,
+                }),
+            }
         }
     }
     // Most recently updated first.
@@ -574,7 +648,167 @@ pub async fn my_pull_requests(
 
 #[cfg(test)]
 mod my_prs_tests {
-    use super::is_me;
+    use super::{is_me, my_prs_for, MyPrsRepo};
+    use crate::error::CommitmentError;
+    use crate::forge::{
+        CiStatus, ForgeProvider, MergeMethod, MyOpenPull, PullRequest, ReviewComment,
+    };
+    use crate::git::dto::FileDiff;
+    use async_trait::async_trait;
+
+    fn pr(number: u64, author: &str, reviewers: &[&str]) -> PullRequest {
+        PullRequest {
+            number,
+            title: format!("PR {number}"),
+            state: "open".into(),
+            author: author.into(),
+            source_branch: format!("b{number}"),
+            target_branch: "main".into(),
+            web_url: String::new(),
+            draft: false,
+            body: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            labels: vec![],
+            requested_reviewers: reviewers.iter().map(|r| r.to_string()).collect(),
+            comment_count: None,
+            has_conflicts: None,
+            from_fork: None,
+            head_sha: None,
+        }
+    }
+
+    /// A forge whose search finds `search` (None: it has none; Some(None):
+    /// it fails), and whose repository lists `listed`.
+    struct Fake {
+        search: Option<Option<Vec<MyOpenPull>>>,
+        listed: Vec<PullRequest>,
+    }
+
+    #[async_trait]
+    impl ForgeProvider for Fake {
+        async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+            Ok(self.listed.clone())
+        }
+        async fn my_open_pull_requests(&self) -> Option<Result<Vec<MyOpenPull>, CommitmentError>> {
+            self.search
+                .clone()
+                .map(|found| found.ok_or_else(|| CommitmentError::Network("search is off".into())))
+        }
+        async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn get_ci_status(&self, _: &str) -> Result<CiStatus, CommitmentError> {
+            Ok(CiStatus {
+                state: "success".into(),
+                checks: vec![],
+            })
+        }
+        async fn list_comments(&self, _: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn post_comment(&self, _: u64, _: &str) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn merge_pr(&self, _: u64, _: MergeMethod) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn create_pr(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: bool,
+        ) -> Result<PullRequest, CommitmentError> {
+            Err(crate::forge::unsupported("Creating"))
+        }
+    }
+
+    fn repo(slug: &str, forge: Fake) -> MyPrsRepo {
+        MyPrsRepo {
+            path: format!("/code/{slug}"),
+            name: slug.into(),
+            slug: slug.into(),
+            forge: Box::new(forge),
+            me: "me".into(),
+        }
+    }
+
+    fn summary(out: &super::MyPrsOutcome) -> Vec<(String, u64, String, bool)> {
+        out.iter()
+            .flat_map(|(_, _, r)| r.as_ref().unwrap().iter())
+            .map(|i| {
+                (
+                    i.repo_name.clone(),
+                    i.pr.number,
+                    i.role.clone(),
+                    i.ci.is_some(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn one_search_is_shared_out_to_each_saved_repository() {
+        let found = vec![
+            MyOpenPull {
+                repo: "acme/web".into(),
+                role: "author",
+                pr: pr(1, "me", &[]),
+            },
+            MyOpenPull {
+                repo: "acme/api".into(),
+                role: "reviewer",
+                pr: pr(2, "ann", &[]),
+            },
+            // A repository that isn't saved here: left out.
+            MyOpenPull {
+                repo: "acme/other".into(),
+                role: "author",
+                pr: pr(3, "me", &[]),
+            },
+        ];
+        let searching = |listed| Fake {
+            search: Some(Some(found.clone())),
+            listed,
+        };
+        let out = my_prs_for(vec![
+            // Listing would find something else: the search is what's used.
+            repo("acme/web", searching(vec![pr(7, "me", &[])])),
+            repo("acme/api", searching(vec![])),
+        ])
+        .await;
+        assert_eq!(
+            summary(&out),
+            vec![
+                ("acme/web".into(), 1, "author".into(), true),
+                ("acme/api".into(), 2, "reviewer".into(), false),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_search_or_when_it_fails_each_repository_is_listed() {
+        let listed = || vec![pr(4, "Me", &[]), pr(5, "ann", &["me"]), pr(6, "bob", &[])];
+        for search in [None, Some(None)] {
+            let out = my_prs_for(vec![repo(
+                "acme/web",
+                Fake {
+                    search,
+                    listed: listed(),
+                },
+            )])
+            .await;
+            assert_eq!(
+                summary(&out),
+                vec![
+                    ("acme/web".into(), 4, "author".into(), true),
+                    ("acme/web".into(), 5, "reviewer".into(), false),
+                ]
+            );
+        }
+    }
 
     #[test]
     fn matches_your_login_ignoring_case() {

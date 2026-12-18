@@ -343,10 +343,26 @@ impl MergeMethod {
     }
 }
 
+/// One of your open pull requests on a forge, found by its search.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MyOpenPull {
+    /// `owner/repo`, lowercased.
+    pub repo: String,
+    /// "author" (yours) or "reviewer" (waiting for your review).
+    pub role: &'static str,
+    pub pr: PullRequest,
+}
+
 /// The provider-agnostic forge interface.
 #[async_trait]
 pub trait ForgeProvider: Send + Sync {
     async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError>;
+    /// Your open pull requests and the ones waiting for your review, on every
+    /// repository of this forge, from its search (a request or two, not one
+    /// per repository). `None` when the forge has no such search.
+    async fn my_open_pull_requests(&self) -> Option<Result<Vec<MyOpenPull>, CommitmentError>> {
+        None
+    }
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError>;
     async fn get_ci_status(&self, git_ref: &str) -> Result<CiStatus, CommitmentError>;
     async fn list_comments(&self, number: u64) -> Result<Vec<ReviewComment>, CommitmentError>;
