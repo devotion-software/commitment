@@ -818,6 +818,38 @@ mod my_prs_tests {
     }
 }
 
+/// Make a new, empty repository on a linked GitHub account (Publish to
+/// GitHub…); the page then adds it as a remote and pushes.
+#[tauri::command]
+pub async fn create_forge_repo(
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, AppKeychain>,
+    account_id: String,
+    name: String,
+    private: bool,
+    description: Option<String>,
+) -> AppResult<crate::forge::repos::RemoteRepo> {
+    let list = config.list_accounts().await?;
+    let account = list
+        .iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| AppError::new("NO_ACCOUNT", "that account isn't linked any more"))?;
+    if account.provider != crate::credentials::accounts::Provider::Github {
+        return Err(crate::forge::unsupported("Making a repository there").into());
+    }
+    let token = crate::credentials::tokens::access_token(keychain.inner(), account)
+        .await?
+        .ok_or_else(|| AppError::new("NO_TOKEN", "no sign-in stored for this account"))?;
+    Ok(crate::forge::repos::create_github_repo(
+        &account.host,
+        &token,
+        &name,
+        private,
+        description.as_deref(),
+    )
+    .await?)
+}
+
 /// The repositories a linked account can reach on its forge, most recently
 /// active first — for picking one to clone.
 #[tauri::command]

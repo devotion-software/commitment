@@ -2,7 +2,8 @@
   import type { RepoStore } from '$lib/stores/repo.svelte';
 
   /** Pull requests / Checks with no GitHub, GitLab or Bitbucket remote: say
-   *  why, and offer the way on (add a remote, or edit the ones there are). */
+   *  why, and offer the way on (publish it to GitHub or add a remote when it
+   *  has none; else add one, or edit the ones there are). */
   let { repo, what, hosts }: { repo: RepoStore; what: string; hosts: string } = $props();
 </script>
 
@@ -20,8 +21,15 @@
     </p>
   {/if}
   <div class="empty-actions">
-    <button class="empty-btn primary" onclick={() => (repo.addRemoteOpen = true)}
-      >Add remote…</button
+    {#if !repo.remotes.length}
+      <button class="empty-btn primary" onclick={() => (repo.publishOpen = true)}
+        >Publish to GitHub…</button
+      >
+    {/if}
+    <button
+      class="empty-btn"
+      class:primary={repo.remotes.length > 0}
+      onclick={() => (repo.addRemoteOpen = true)}>Add remote…</button
     >
     {#if repo.remotes.length}
       <button class="empty-btn" onclick={() => (repo.settingsOpen = true)}>Edit remotes…</button>

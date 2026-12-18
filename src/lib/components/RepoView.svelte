@@ -17,6 +17,7 @@
   import RepoSettingsDialog from './RepoSettingsDialog.svelte';
   import BisectDialog from './BisectDialog.svelte';
   import AddRemoteDialog from './AddRemoteDialog.svelte';
+  import PublishRepoDialog from './PublishRepoDialog.svelte';
   import NewPullRequestDialog from './NewPullRequestDialog.svelte';
   import BranchCompareDialog from './BranchCompareDialog.svelte';
   import BlameDialog from './BlameDialog.svelte';
@@ -171,6 +172,7 @@
 <RepoSettingsDialog {repo} bind:open={repo.settingsOpen} />
 <BisectDialog {repo} bind:open={repo.bisectDialogOpen} />
 <AddRemoteDialog {repo} bind:open={repo.addRemoteOpen} />
+<PublishRepoDialog {repo} bind:open={repo.publishOpen} {onManageAccounts} />
 <NewPullRequestDialog {repo} />
 <BranchCompareDialog {repo} />
 <BlameDialog {repo} />

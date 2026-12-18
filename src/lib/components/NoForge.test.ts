@@ -4,10 +4,22 @@ import NoForge from './NoForge.svelte';
 import type { RepoStore } from '$lib/stores/repo.svelte';
 
 function fakeRepo(remotes: { name: string; url: string }[]) {
-  return { remotes, addRemoteOpen: false, settingsOpen: false } as unknown as RepoStore;
+  return {
+    remotes,
+    addRemoteOpen: false,
+    settingsOpen: false,
+    publishOpen: false,
+  } as unknown as RepoStore;
 }
 
 describe('NoForge', () => {
+  it('with no remote, offers Publish to GitHub…', async () => {
+    const repo = fakeRepo([]);
+    render(NoForge, { props: { repo, what: 'pull requests', hosts: 'GitHub or GitLab' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Publish to GitHub…' }));
+    expect(repo.publishOpen).toBe(true);
+  });
+
   it('with no remote, says so and offers Add remote…', async () => {
     const repo = fakeRepo([]);
     render(NoForge, { props: { repo, what: 'pull requests', hosts: 'GitHub or GitLab' } });
@@ -21,6 +33,7 @@ describe('NoForge', () => {
     const repo = fakeRepo([{ name: 'origin', url: 'git@example.com:me/x.git' }]);
     render(NoForge, { props: { repo, what: 'checks', hosts: 'GitHub or GitLab' } });
     expect(screen.getByText(/remote isn't on GitHub or GitLab/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish to GitHub…' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Edit remotes…' }));
     expect(repo.settingsOpen).toBe(true);
   });

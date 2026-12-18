@@ -278,6 +278,7 @@ pub fn run() {
             commands::forge::get_ci_status,
             commands::forge::my_pull_requests,
             commands::forge::list_account_repos,
+            commands::forge::create_forge_repo,
             commands::forge::list_ci_runs,
             commands::forge::list_ci_jobs,
             commands::forge::get_ci_job_log,

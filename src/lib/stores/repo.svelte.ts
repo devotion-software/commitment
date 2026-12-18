@@ -141,6 +141,8 @@ export class RepoStore {
   settingsOpen = $state(false);
   bisectDialogOpen = $state(false);
   addRemoteOpen = $state(false);
+  /** The Publish to GitHub… dialog (a repository with no remote). */
+  publishOpen = $state(false);
   /** The header's branch picker popover (also opened by keybinding). */
   branchPickerOpen = $state(false);
   /** Requests to a view from the keymap, palette or menus (commit, stage

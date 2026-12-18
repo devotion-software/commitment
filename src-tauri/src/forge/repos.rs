@@ -112,6 +112,87 @@ pub fn parse_bitbucket(v: &Value) -> RemoteRepo {
     }
 }
 
+/// A repository name GitHub takes: letters, digits, `-`, `_` and `.`, not
+/// `.` or `..` alone, at most 100 characters.
+pub fn valid_github_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Make a new, empty repository `name` for the signed-in GitHub user on
+/// `host` (Publish to GitHub…). Nothing is pushed here.
+pub async fn create_github_repo(
+    host: &str,
+    token: &str,
+    name: &str,
+    private: bool,
+    description: Option<&str>,
+) -> Result<RemoteRepo, CommitmentError> {
+    create_github_repo_at(
+        &super::github::api_base(host),
+        token,
+        name,
+        private,
+        description,
+    )
+    .await
+}
+
+pub(crate) async fn create_github_repo_at(
+    base: &str,
+    token: &str,
+    name: &str,
+    private: bool,
+    description: Option<&str>,
+) -> Result<RemoteRepo, CommitmentError> {
+    let name = name.trim();
+    if !valid_github_name(name) {
+        return Err(CommitmentError::Refused(
+            "A repository name can have letters, numbers, - _ and . only.".into(),
+        ));
+    }
+    let mut body = serde_json::json!({ "name": name, "private": private, "auto_init": false });
+    if let Some(d) = description.map(str::trim).filter(|d| !d.is_empty()) {
+        body["description"] = Value::from(d);
+    }
+    let resp = http_client()?
+        .post(format!("{base}/user/repos"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    let status = resp.status();
+    let v: Value = resp.json().await.unwrap_or(Value::Null);
+    if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+        let taken = v
+            .pointer("/errors")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(|e| s(e, "/message").contains("already exists"));
+        return Err(CommitmentError::Refused(if taken {
+            format!("You already have a repository called {name} on GitHub. Pick another name.")
+        } else {
+            format!("GitHub didn't take that: {}", s(&v, "/message"))
+        }));
+    }
+    if !status.is_success() {
+        return Err(CommitmentError::Network(format!(
+            "GitHub {status}: {}",
+            s(&v, "/message")
+        )));
+    }
+    Ok(parse_github(&v))
+}
+
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError> {
     let resp = req
         .send()
@@ -210,6 +291,78 @@ pub async fn list_repos(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A server answering one request per entry with (status, body), handing
+    /// back what each request said.
+    async fn serve(
+        answers: Vec<(u16, String)>,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            for (status, body) in answers {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap();
+                tx.send(String::from_utf8_lossy(&buf[..n]).to_string())
+                    .unwrap();
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (base, rx)
+    }
+
+    #[test]
+    fn github_names_are_checked() {
+        assert!(valid_github_name("my-app_2.0"));
+        assert!(!valid_github_name("my app"));
+        assert!(!valid_github_name(".."));
+        assert!(!valid_github_name(""));
+    }
+
+    #[tokio::test]
+    async fn publishing_makes_the_repository_or_says_the_name_is_taken() {
+        let made = json!({
+            "name": "app", "full_name": "me/app", "owner": { "login": "me" }, "private": true,
+            "clone_url": "https://github.com/me/app.git", "ssh_url": "git@github.com:me/app.git",
+            "html_url": "https://github.com/me/app"
+        });
+        let taken = json!({
+            "message": "Repository creation failed.",
+            "errors": [{ "resource": "Repository", "field": "name", "message": "name already exists on this account" }]
+        });
+        let (base, mut seen) = serve(vec![(201, made.to_string()), (422, taken.to_string())]).await;
+
+        let repo = create_github_repo_at(&base, "t", " app ", true, Some("A thing"))
+            .await
+            .unwrap();
+        assert_eq!(repo.https_url, "https://github.com/me/app.git");
+        let req = seen.recv().await.unwrap();
+        assert!(req.starts_with("POST /user/repos"));
+        let body: Value = serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({ "name": "app", "private": true, "auto_init": false, "description": "A thing" })
+        );
+
+        let err = create_github_repo_at(&base, "t", "app", false, None)
+            .await
+            .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("already have a repository called app"));
+
+        // A bad name never reaches GitHub.
+        assert!(create_github_repo_at(&base, "t", "my app", false, None)
+            .await
+            .is_err());
+    }
 
     #[test]
     fn github_repo() {

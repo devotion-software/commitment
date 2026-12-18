@@ -180,6 +180,17 @@ export interface RemoteRepo {
 }
 
 /** Every repository the account can reach, most recently active first. */
+/** Make a new, empty repository on a linked GitHub account (Publish to
+ *  GitHub…). */
+export function createForgeRepo(input: {
+  accountId: string;
+  name: string;
+  private: boolean;
+  description: string | null;
+}): Promise<RemoteRepo> {
+  return invoke<RemoteRepo>('create_forge_repo', input);
+}
+
 export function listAccountRepos(accountId: string): Promise<RemoteRepo[]> {
   return invoke<RemoteRepo[]>('list_account_repos', { accountId });
 }
