@@ -63,6 +63,13 @@
   let pendingDiscard = $state<{ files: StatusEntry[]; stagedToo: boolean; all: boolean } | null>(
     null,
   );
+  /** The ▾ beside Stash for later: the other ways to stash (git stash
+   *  --staged / --keep-index), which are also palette commands. */
+  let stashMenu = $state<{ x: number; y: number } | null>(null);
+  function openStashMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    stashMenu = { x: r.left, y: r.bottom + 2 };
+  }
   let fileMenu = $state<{
     x: number;
     y: number;
@@ -1231,6 +1238,12 @@
               title="Put all uncommitted changes aside for later"
               onclick={() => repo.stashSave(null, true)}>Stash for later</ActionButton
             >
+            <ActionButton
+              disabled={!allFiles.length || repo.busy || repo.inConflict}
+              title="More ways to stash: only what's staged, or keeping it staged"
+              aria-label="More ways to stash"
+              onclick={openStashMenu}>▾</ActionButton
+            >
           {/snippet}
           {#if allFiles.length}
             {@render combinedList()}
@@ -1293,6 +1306,12 @@
               disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
               title="Put all uncommitted changes aside for later"
               onclick={() => repo.stashSave(null, true)}>Stash for later</ActionButton
+            >
+            <ActionButton
+              disabled={(!changed.length && !staged.length) || repo.busy || repo.inConflict}
+              title="More ways to stash: only what's staged, or keeping it staged"
+              aria-label="More ways to stash"
+              onclick={openStashMenu}>▾</ActionButton
             >
           {/snippet}
           <div
@@ -1789,6 +1808,34 @@
   </ScrollRows>
 {/snippet}
 
+{#if stashMenu}
+  <ContextMenu x={stashMenu.x} y={stashMenu.y} open onclose={() => (stashMenu = null)}>
+    <CtxItem
+      shortcut={kb.chordFor('stash')}
+      disabled={repo.busy || repo.inConflict}
+      onclick={() => {
+        stashMenu = null;
+        void repo.stashSave(null, true);
+      }}>Stash everything for later</CtxItem
+    >
+    <CtxItem
+      shortcut={kb.chordFor('stash-staged')}
+      disabled={!staged.length || repo.busy || repo.inConflict}
+      onclick={() => {
+        stashMenu = null;
+        void repo.stashSaveWith(null, { stagedOnly: true });
+      }}>Stash only what's staged</CtxItem
+    >
+    <CtxItem
+      shortcut={kb.chordFor('stash-keep-index')}
+      disabled={!staged.length || repo.busy || repo.inConflict}
+      onclick={() => {
+        stashMenu = null;
+        void repo.stashSaveWith(null, { keepIndex: true, includeUntracked: true });
+      }}>Stash everything, keeping what's staged</CtxItem
+    >
+  </ContextMenu>
+{/if}
 {#if fileMenu}
   {@const m = fileMenu}
   <ContextMenu x={m.x} y={m.y} open onclose={() => (fileMenu = null)}>

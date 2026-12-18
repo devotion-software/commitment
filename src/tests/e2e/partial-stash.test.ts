@@ -1,5 +1,6 @@
 /**
- * Partial stash: a file's menu (or a range's) stashes just those files.
+ * Partial stash: a file's menu (or a range's) stashes just those files, and
+ * the ▾ beside Stash for later stashes only what's staged, or keeps it staged.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
@@ -51,5 +52,31 @@ describe('Partial stash', () => {
     await fireEvent.contextMenu(within(list).getAllByRole('option')[0]);
     await fireEvent.click(screen.getByRole('menuitem', { name: /Stash this file for later/ }));
     expect(save).toHaveBeenCalledWith(null, { paths: ['a.ts'], includeUntracked: true });
+  });
+
+  it("the ▾ beside Stash for later stashes only what's staged, or keeps it staged", async () => {
+    const repo = new RepoStore('/repo');
+    repo.status = {
+      branch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      detached: false,
+      unstaged: [entry('a.ts', false)],
+      staged: [entry('b.ts', true)],
+    } as unknown as RepoStatus;
+    repo.remotes = [];
+    const save = vi.spyOn(repo, 'stashSaveWith').mockResolvedValue();
+    render(ChangesView, { props: { repo } });
+
+    await fireEvent.click(screen.getAllByRole('button', { name: 'More ways to stash' })[0]);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Stash only what's staged/ }));
+    expect(save).toHaveBeenLastCalledWith(null, { stagedOnly: true });
+
+    await fireEvent.click(screen.getAllByRole('button', { name: 'More ways to stash' })[0]);
+    await fireEvent.click(
+      screen.getByRole('menuitem', { name: /Stash everything, keeping what's staged/ }),
+    );
+    expect(save).toHaveBeenLastCalledWith(null, { keepIndex: true, includeUntracked: true });
   });
 });
