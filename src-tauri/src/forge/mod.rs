@@ -353,6 +353,17 @@ pub struct MyOpenPull {
     pub pr: PullRequest,
 }
 
+/// An open pull request as the notifier needs it: its checks' overall state
+/// and how many comments others left on it, read along with the list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolledPull {
+    pub pr: PullRequest,
+    /// "success" | "failure" | "pending" | "none".
+    pub ci_state: String,
+    /// Comments by anyone but you.
+    pub others_comments: usize,
+}
+
 /// The provider-agnostic forge interface.
 #[async_trait]
 pub trait ForgeProvider: Send + Sync {
@@ -361,6 +372,12 @@ pub trait ForgeProvider: Send + Sync {
     /// repository of this forge, from its search (a request or two, not one
     /// per repository). `None` when the forge has no such search.
     async fn my_open_pull_requests(&self) -> Option<Result<Vec<MyOpenPull>, CommitmentError>> {
+        None
+    }
+    /// Every open pull request with its checks and others' comment count, in
+    /// one query rather than a list plus calls per pull request (`me` is the
+    /// account's login). `None` when the forge can't.
+    async fn poll_open_pulls(&self, _me: &str) -> Option<Result<Vec<PolledPull>, CommitmentError>> {
         None
     }
     async fn get_pr_diff(&self, number: u64) -> Result<Vec<FileDiff>, CommitmentError>;

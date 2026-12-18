@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use super::diff::parse_unified_diff;
 use super::{
-    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, MyOpenPull, PullRequest,
-    PullRequestPage, ReviewComment, PR_PAGE_SIZE,
+    http_client, CiCheck, CiStatus, ForgeProvider, MergeMethod, MyOpenPull, PolledPull,
+    PullRequest, PullRequestPage, ReviewComment, PR_PAGE_SIZE,
 };
 use crate::error::CommitmentError;
 use crate::git::dto::FileDiff;
@@ -271,6 +271,65 @@ const PULLS_SEARCH_QUERY: &str = "query($q:String!,$n:Int!,$after:String){search
 /// One page of a search for your pull requests anywhere, with each one's
 /// repository.
 const MY_PULLS_SEARCH_QUERY: &str = "query($q:String!,$n:Int!,$after:String){search(query:$q,type:ISSUE,first:$n,after:$after){pageInfo{hasNextPage endCursor} nodes{...F ... on PullRequest{repository{nameWithOwner}}}}}";
+
+/// The notifier's poll: open pull requests with their checks' rollup and
+/// the authors of their latest comments (aliased: the fragment has its own
+/// `comments`).
+const POLL_QUERY: &str = "query($owner:String!,$repo:String!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{...F commits(last:1){nodes{commit{statusCheckRollup{state}}}} recent:comments(last:100){totalCount nodes{author{login}}}}}}}";
+
+/// One page of [`POLL_QUERY`]: each pull request with its checks' state and
+/// how many comments aren't `me`'s (older than the last 100 count as
+/// others': they don't change between polls), and the next page's cursor.
+pub fn parse_poll_page(conn: Option<&Value>, me: &str) -> (Vec<PolledPull>, Option<String>) {
+    let page = parse_pull_page(conn);
+    let nodes: Vec<&Value> = conn
+        .and_then(|c| c.get("nodes"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|n| n.get("headRefName").is_some())
+        .collect();
+    let items = page
+        .items
+        .into_iter()
+        .zip(nodes)
+        .map(|(pr, n)| {
+            let ci_state = match n
+                .pointer("/commits/nodes/0/commit/statusCheckRollup/state")
+                .and_then(Value::as_str)
+            {
+                Some("SUCCESS") => "success",
+                Some("FAILURE" | "ERROR") => "failure",
+                Some("PENDING" | "EXPECTED") => "pending",
+                _ => "none",
+            }
+            .to_string();
+            let recent = n
+                .pointer("/recent/nodes")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let total = n
+                .pointer("/recent/totalCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
+            let mine = recent
+                .iter()
+                .filter(|c| {
+                    c.pointer("/author/login")
+                        .and_then(Value::as_str)
+                        .is_some_and(|l| l.eq_ignore_ascii_case(me))
+                })
+                .count();
+            PolledPull {
+                pr,
+                ci_state,
+                others_comments: total.saturating_sub(mine),
+            }
+        })
+        .collect();
+    (items, page.next)
+}
 
 /// The searches behind My pull requests: yours, and those asking for your
 /// review (directly or through a team).
@@ -736,10 +795,26 @@ async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, CommitmentError
 async fn get_json_page(
     req: reqwest::RequestBuilder,
 ) -> Result<(Value, Option<String>), CommitmentError> {
-    let resp = req
-        .send()
+    let (client, req) = req.build_split();
+    let mut req = req.map_err(|e| CommitmentError::Network(e.to_string()))?;
+    // A GET asked before is asked again conditionally: a 304 (no change)
+    // costs nothing against the rate limit, and the copy kept is used.
+    let key = (req.method() == reqwest::Method::GET).then(|| etag_cache::key(&req));
+    let cached = key.and_then(etag_cache::get);
+    if let Some((etag, _, _)) = &cached {
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(etag) {
+            req.headers_mut().insert(reqwest::header::IF_NONE_MATCH, v);
+        }
+    }
+    let resp = client
+        .execute(req)
         .await
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        if let Some((_, v, next)) = cached {
+            return Ok((v, next));
+        }
+    }
     if let Some(limited) = super::rate_limit(&resp) {
         return Err(limited);
     }
@@ -755,11 +830,73 @@ async fn get_json_page(
             .get(reqwest::header::LINK)
             .and_then(|v| v.to_str().ok()),
     );
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let v = resp
         .json::<Value>()
         .await
         .map_err(|e| CommitmentError::Network(e.to_string()))?;
+    if let (Some(key), Some(etag)) = (key, etag) {
+        etag_cache::put(key, etag, v.clone(), next.clone());
+    }
     Ok((v, next))
+}
+
+/// The last answer to each GitHub GET that came with an ETag, so the next
+/// asking can be conditional. Keyed by the URL and (a hash of) the token, so
+/// one account never sees another's copy; the oldest go past a few hundred.
+mod etag_cache {
+    use serde_json::Value;
+    use std::collections::{HashMap, VecDeque};
+    use std::hash::{Hash, Hasher};
+    use std::sync::Mutex;
+
+    const MAX: usize = 300;
+
+    type Entry = (String, Value, Option<String>);
+
+    #[derive(Default)]
+    struct Cache {
+        entries: HashMap<u64, Entry>,
+        order: VecDeque<u64>,
+    }
+
+    static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+    pub fn key(req: &reqwest::Request) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        req.url().as_str().hash(&mut h);
+        req.headers()
+            .get(reqwest::header::AUTHORIZATION)
+            .map(|v| v.as_bytes())
+            .hash(&mut h);
+        req.headers()
+            .get(reqwest::header::ACCEPT)
+            .map(|v| v.as_bytes())
+            .hash(&mut h);
+        h.finish()
+    }
+
+    /// The ETag, body and next-page link kept for `key`.
+    pub fn get(key: u64) -> Option<Entry> {
+        CACHE.lock().ok()?.as_ref()?.entries.get(&key).cloned()
+    }
+
+    pub fn put(key: u64, etag: String, body: Value, next: Option<String>) {
+        let Ok(mut guard) = CACHE.lock() else { return };
+        let cache = guard.get_or_insert_with(Cache::default);
+        if cache.entries.insert(key, (etag, body, next)).is_none() {
+            cache.order.push_back(key);
+        }
+        while cache.order.len() > MAX {
+            if let Some(old) = cache.order.pop_front() {
+                cache.entries.remove(&old);
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -794,6 +931,30 @@ impl ForgeProvider for GithubProvider {
             url = next;
         }
         Ok(out)
+    }
+
+    async fn poll_open_pulls(&self, me: &str) -> Option<Result<Vec<PolledPull>, CommitmentError>> {
+        let mut out = Vec::new();
+        let mut after: Option<String> = None;
+        for _ in 0..super::MAX_PR_PAGES {
+            let v = match self
+                .graphql(
+                    &format!("{POLL_QUERY}{PULL_FIELDS}"),
+                    serde_json::json!({ "owner": self.owner, "repo": self.repo, "after": after }),
+                )
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            };
+            let (items, next) = parse_poll_page(v.pointer("/data/repository/pullRequests"), me);
+            out.extend(items);
+            match next {
+                Some(n) => after = Some(n),
+                None => break,
+            }
+        }
+        Some(Ok(out))
     }
 
     async fn my_open_pull_requests(&self) -> Option<Result<Vec<MyOpenPull>, CommitmentError>> {
@@ -1556,6 +1717,79 @@ mod tests {
                 ("acme/web", 3, "author"),
                 ("acme/web", 9, "reviewer"),
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_repeated_get_is_conditional_and_a_304_reuses_the_copy() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            let body = serde_json::Value::Array(vec![pr_json(1), pr_json(2)]).to_string();
+            for i in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                tx.send(String::from_utf8_lossy(&buf[..n]).to_lowercase())
+                    .unwrap();
+                let resp = if i == 0 {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+                        .to_string()
+                };
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        let gh = GithubProvider {
+            api_base: base,
+            owner: "o".into(),
+            repo: "etag".into(),
+            token: "t".into(),
+        };
+        let first = gh.list_pull_requests().await.unwrap();
+        assert!(!seen.recv().await.unwrap().contains("if-none-match"));
+        let second = gh.list_pull_requests().await.unwrap();
+        assert!(seen.recv().await.unwrap().contains("if-none-match: \"v1\""));
+        assert_eq!(first, second);
+        assert_eq!(second.len(), 2);
+    }
+
+    #[test]
+    fn a_poll_page_reads_checks_and_counts_others_comments() {
+        let node = |n: u64, rollup: serde_json::Value, total: u64, authors: &[&str]| {
+            let mut v = search_node(n, "o/r");
+            v["commits"] =
+                serde_json::json!({ "nodes": [{ "commit": { "statusCheckRollup": rollup } }] });
+            v["recent"] = serde_json::json!({
+                "totalCount": total,
+                "nodes": authors.iter().map(|a| serde_json::json!({ "author": { "login": a } })).collect::<Vec<_>>(),
+            });
+            v
+        };
+        let conn = serde_json::json!({
+            "pageInfo": { "hasNextPage": true, "endCursor": "c2" },
+            "nodes": [
+                node(1, serde_json::json!({ "state": "FAILURE" }), 3, &["Me", "ana", "bob"]),
+                // 120 in all: the 20 older than the last 100 count as others'.
+                node(2, serde_json::json!({ "state": "PENDING" }), 120, &["me"; 100]),
+                node(3, serde_json::Value::Null, 0, &[]),
+            ],
+        });
+        let (items, next) = parse_poll_page(Some(&conn), "me");
+        assert_eq!(next.as_deref(), Some("c2"));
+        let got: Vec<_> = items
+            .iter()
+            .map(|p| (p.pr.number, p.ci_state.as_str(), p.others_comments))
+            .collect();
+        assert_eq!(
+            got,
+            vec![(1, "failure", 2), (2, "pending", 20), (3, "none", 0)]
         );
     }
 

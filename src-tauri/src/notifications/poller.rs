@@ -77,6 +77,43 @@ async fn provider_for(
     Some((p, username, host))
 }
 
+/// The snapshot from a forge's one-query poll (see `build_snapshot`).
+fn snapshot_from_poll(
+    polled: Vec<crate::forge::PolledPull>,
+    username: &str,
+    branch: Option<&str>,
+    kinds: &NotifyKinds,
+) -> (RepoSnapshot, bool) {
+    let mut snapshot = RepoSnapshot::new();
+    let covers = polled
+        .iter()
+        .any(|p| Some(p.pr.source_branch.as_str()) == branch);
+    for p in polled {
+        let pr = p.pr;
+        let mine =
+            pr.author.eq_ignore_ascii_case(username) || Some(pr.source_branch.as_str()) == branch;
+        snapshot.insert(
+            pr.number,
+            PrState {
+                title: pr.title,
+                state: pr.state,
+                ci_state: if mine && (kinds.ci_failed || kinds.ci_passed) {
+                    p.ci_state
+                } else {
+                    "none".to_string()
+                },
+                comment_count: if mine && kinds.comments {
+                    p.others_comments
+                } else {
+                    0
+                },
+                mine,
+            },
+        );
+    }
+    (snapshot, covers)
+}
+
 /// Build the current snapshot for a repo from live forge data. A pull request
 /// is yours when you opened it or it's for `branch`, the one checked out. The
 /// flag says whether one is for `branch` (its notices then cover the branch).
@@ -91,6 +128,13 @@ async fn build_snapshot(
     kinds: &NotifyKinds,
     previous: Option<&RepoSnapshot>,
 ) -> Result<(RepoSnapshot, bool), CommitmentError> {
+    // One query for the list, checks and comments, where the forge has one;
+    // else the list, then each pull request of yours asked about.
+    match provider.poll_open_pulls(username).await {
+        Some(Ok(polled)) => return Ok(snapshot_from_poll(polled, username, branch, kinds)),
+        Some(Err(e @ CommitmentError::RateLimited(_))) => return Err(e),
+        Some(Err(_)) | None => {}
+    }
     let prs = provider.list_pull_requests().await?;
     let mut snapshot = RepoSnapshot::new();
     let covers = prs.iter().any(|p| Some(p.source_branch.as_str()) == branch);
@@ -513,5 +557,83 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(snap[&1].comment_count, 1);
+    }
+
+    /// A forge with the one-query poll: its other requests all fail, so a
+    /// snapshot that reads them would show it.
+    struct Polled;
+
+    #[async_trait]
+    impl ForgeProvider for Polled {
+        async fn list_pull_requests(&self) -> Result<Vec<PullRequest>, CommitmentError> {
+            Err(CommitmentError::Network("not asked".into()))
+        }
+        async fn poll_open_pulls(
+            &self,
+            _me: &str,
+        ) -> Option<Result<Vec<crate::forge::PolledPull>, CommitmentError>> {
+            let mut prs = Flaky.list_pull_requests().await.unwrap();
+            let mut theirs = prs[0].clone();
+            theirs.number = 2;
+            theirs.author = "ana".into();
+            theirs.source_branch = "other".into();
+            prs.push(theirs);
+            Some(Ok(prs
+                .into_iter()
+                .map(|pr| crate::forge::PolledPull {
+                    pr,
+                    ci_state: "failure".into(),
+                    others_comments: 2,
+                })
+                .collect()))
+        }
+        async fn get_pr_diff(&self, _: u64) -> Result<Vec<FileDiff>, CommitmentError> {
+            Ok(vec![])
+        }
+        async fn get_ci_status(&self, _: &str) -> Result<CiStatus, CommitmentError> {
+            Err(CommitmentError::Network("not asked".into()))
+        }
+        async fn list_comments(&self, _: u64) -> Result<Vec<ReviewComment>, CommitmentError> {
+            Err(CommitmentError::Network("not asked".into()))
+        }
+        async fn post_comment(&self, _: u64, _: &str) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn merge_pr(&self, _: u64, _: MergeMethod) -> Result<(), CommitmentError> {
+            Ok(())
+        }
+        async fn create_pr(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: bool,
+        ) -> Result<PullRequest, CommitmentError> {
+            Err(CommitmentError::Refused("no".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_forge_with_one_query_is_polled_with_it_alone() {
+        let kinds = NotifyKinds {
+            ci_failed: true,
+            comments: true,
+            ..Default::default()
+        };
+        let (snap, covers) = build_snapshot(&Polled, "me", Some("feature"), &kinds, None)
+            .await
+            .unwrap();
+        assert!(covers);
+        assert_eq!(
+            (snap[&1].ci_state.as_str(), snap[&1].comment_count),
+            ("failure", 2)
+        );
+        // Someone else's: kept for new / closed notices, not its checks.
+        assert!(!snap[&2].mine);
+        assert_eq!(
+            (snap[&2].ci_state.as_str(), snap[&2].comment_count),
+            ("none", 0)
+        );
     }
 }
