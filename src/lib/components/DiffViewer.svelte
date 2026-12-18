@@ -384,10 +384,12 @@
   const scrollMode = $derived(prefs.current.diffLongLines === 'scroll');
   let sideScroll = $state({ old: 0, new: 0 });
   // Back to column 0 for another file or layout, not when the same file's
-  // diff is reloaded (a watcher event, staging a line).
+  // diff is reloaded (a watcher event, staging a line). Reading the props in
+  // the effect would re-run it whenever they're passed again (a reload is a
+  // new `diff` object); a $derived string only passes on a real change.
+  const scrollKey = $derived(`${diff?.path ?? ''}\u0000${view}`);
   $effect(() => {
-    void diff?.path;
-    void view;
+    void scrollKey;
     sideScroll = { old: 0, new: 0 };
   });
   /** How far each side's longest drawn line runs past its cell (at no

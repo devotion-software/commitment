@@ -288,6 +288,29 @@ describe('Diff viewer gutter staging', () => {
       expect(viewer).toHaveClass('no-wrap');
       prefs.current.diffLongLines = 'wrap';
     });
+
+    it('keeps the sideways scroll when the same file reloads, not for another file', async () => {
+      const prefs = usePreferences();
+      prefs.current.diffLongLines = 'scroll';
+      // jsdom has no layout: give every line cell 400px of overflow.
+      const sw = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+      const cw = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+      try {
+        const { container, rerender } = render(DiffViewer, { props: { diff: fileDiff() } });
+        const viewer = container.querySelector('.diff-viewer') as HTMLElement;
+        await fireEvent.wheel(viewer, { deltaX: 60, deltaY: 0 });
+        expect(viewer.style.getPropertyValue('--sx-new')).toBe('60px');
+        // A reload (watcher event, staging a line) is a new object for the same path.
+        await rerender({ diff: fileDiff([true, false, false]) });
+        expect(viewer.style.getPropertyValue('--sx-new')).toBe('60px');
+        await rerender({ diff: { ...fileDiff(), path: 'src/other.ts' } });
+        expect(viewer.style.getPropertyValue('--sx-new')).toBe('0px');
+      } finally {
+        sw.mockRestore();
+        cw.mockRestore();
+        prefs.current.diffLongLines = 'wrap';
+      }
+    });
   });
 
   describe('Diff viewer line numbers', () => {
