@@ -799,7 +799,7 @@
       {/if}
     </div>
 
-    <div class="pop-anchor">
+    <div class="pop-anchor fixed">
       <button
         bind:this={coButtonEl}
         class="square"
@@ -1133,8 +1133,11 @@
   /* ── Footer ── */
   .footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--spacing-2);
+    /* Narrow panels (below) drop what can go rather than squash the controls. */
+    container-type: inline-size;
   }
   .grow {
     flex: 1;
@@ -1151,6 +1154,9 @@
   .pop-anchor {
     position: relative;
     min-width: 0;
+  }
+  .pop-anchor.fixed {
+    flex-shrink: 0;
   }
   .chip,
   .square,
@@ -1180,6 +1186,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 0 10px 0 6px;
+    overflow: hidden;
     text-align: left;
   }
   .avatar {
@@ -1392,6 +1399,28 @@
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+  /* Narrow footers, widest first: the name goes (it stays in the chip's
+     tooltip), then the shortcut, then Commit takes a row of its own. Last in
+     the sheet so these win over the rules above. */
+  @container (max-width: 560px) {
+    .who {
+      display: none;
+    }
+    .chip {
+      padding: 0 8px 0 6px;
+    }
+  }
+  @container (max-width: 410px) {
+    .commit :global(kbd) {
+      display: none;
+    }
+  }
+  @container (max-width: 370px) {
+    .commit {
+      flex: 1 0 100%;
+      justify-content: center;
     }
   }
 </style>
