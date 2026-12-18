@@ -768,6 +768,14 @@
     }
   }
 
+  /** The Committed card's right-click menu. */
+  let commitMenu = $state<{ x: number; y: number; oid: string; i: number } | null>(null);
+
+  function pushUpTo(oid: string) {
+    commitMenu = null;
+    void repo.pushToCommit(oid).catch(() => {});
+  }
+
   function openFileMenu(e: MouseEvent, side: Side, i: number, path: string) {
     e.preventDefault();
     fileMenu = {
@@ -1463,6 +1471,10 @@
                     tabindex={(commitCursor ?? commitTabStop) === i ? 0 : -1}
                     title="{c.summary} — see its files (again to close them; ⇧⏎ opens it in History)"
                     onclick={() => clickCommit(i)}
+                    oncontextmenu={(ev) => {
+                      ev.preventDefault();
+                      commitMenu = { x: ev.clientX, y: ev.clientY, oid: c.oid, i };
+                    }}
                   >
                     <span class="summary">{c.summary}</span>
                     <span class="sha mono">{c.shortOid}</span>
@@ -1883,6 +1895,30 @@
       {#each ignoreChoices(m.path) as c (c.pattern)}
         <CtxItem disabled={repo.busy} onclick={() => ignore(c.pattern)}>{c.label}</CtxItem>
       {/each}
+    {/if}
+  </ContextMenu>
+{/if}
+
+{#if commitMenu}
+  {@const m = commitMenu}
+  <ContextMenu x={m.x} y={m.y} open onclose={() => (commitMenu = null)}>
+    <CtxItem
+      onclick={() => {
+        commitMenu = null;
+        openCommit(m.i);
+      }}>See its files</CtxItem
+    >
+    <CtxItem
+      onclick={() => {
+        commitMenu = null;
+        void commitInHistory(m.i);
+      }}>Show in History</CtxItem
+    >
+    {#if repo.canPushToCommit(m.oid)}
+      <CtxSep />
+      <CtxItem disabled={repo.busy} onclick={() => pushUpTo(m.oid)}
+        >Push up to here (keep {plural(m.i, 'newer commit')})</CtxItem
+      >
     {/if}
   </ContextMenu>
 {/if}

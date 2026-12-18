@@ -34,6 +34,7 @@ import { getSetting, setSetting } from '$lib/commands/config';
 import { watchFailure } from '$lib/commands/repo';
 import { listen } from '@tauri-apps/api/event';
 import { getCommitDraft, setCommitDraft } from '$lib/stores/commitDrafts';
+import { newFilesToStage } from '$lib/util/autoStage';
 
 const NO_BISECT: BisectState = {
   inProgress: false,
@@ -388,6 +389,32 @@ export class RepoStore {
 
   private refreshGeneration = 0;
 
+  /** Every new file seen in this repository (see `newFilesToStage`), and the
+   *  ones that appeared while nothing was staged, to stage once the refresh
+   *  that found them is over. */
+  private knownNewFiles: Set<string> | null = null;
+  private toAutoStage: string[] = [];
+
+  private noteStatus(status: RepoStatus): void {
+    const r = newFilesToStage(this.knownNewFiles, status, this.operation.kind === 'clean');
+    this.knownNewFiles = r.known;
+    this.toAutoStage.push(...r.stage);
+  }
+
+  /** Stage the new files `noteStatus` picked, quietly: a failure leaves them
+   *  unstaged, as they'd be anyway. */
+  private async autoStageNewFiles(): Promise<void> {
+    if (this.busy || this.toAutoStage.length === 0) return;
+    const files = [...new Set(this.toAutoStage)];
+    this.toAutoStage = [];
+    try {
+      await git.stageFiles(this.path, files);
+    } catch {
+      return;
+    }
+    await this.refresh('files');
+  }
+
   /**
    * Reload the repository's state. `files` is the cheap kind, for a change to
    * working-tree files or the index only: status, the operation state and the
@@ -410,8 +437,9 @@ export class RepoStore {
           adv.operationState(this.path).catch(() => null),
         ]);
         if (!current()) return;
-        this.status = status;
         if (operation) this.applyOperation(operation);
+        this.noteStatus(status);
+        this.status = status;
         if (this.selection) await this.reloadDiff();
         return;
       }
@@ -420,7 +448,9 @@ export class RepoStore {
         // big repository) are too: the file lists and the menu bar's ↑↓
         // follow it, and a newly opened repository has none until then.
         git.getStatus(this.path).then((status) => {
-          if (current()) this.status = status;
+          if (!current()) return;
+          this.noteStatus(status);
+          this.status = status;
         }),
         git.listBranches(this.path),
         git.listRemotes(this.path),
@@ -449,6 +479,7 @@ export class RepoStore {
         if (!this.loadedOnce) void this.loadWatchFailure();
         this.loadedOnce = true;
         this.runPendingRefresh();
+        void this.autoStageNewFiles();
       }
     }
   }
@@ -777,6 +808,7 @@ export class RepoStore {
     } finally {
       this.busy = false;
       this.runPendingRefresh();
+      void this.autoStageNewFiles();
     }
   }
 
@@ -1320,6 +1352,31 @@ export class RepoStore {
       this.#stopped,
       // A force push asks first; don't repeat it from a toast.
       force ? null : () => this.push(remote),
+    );
+  }
+
+  /** Push the current branch up to commit `oid`, one of its unpushed
+   *  commits; the newer ones stay local. */
+  pushToCommit(oid: string, remote = this.syncRemote): Promise<void> {
+    this.resetSections();
+    return this.mutate(
+      () => this.#transfer('push', () => git.pushToCommit(this.path, remote, oid)),
+      this.#stopped,
+      () => this.pushToCommit(oid, remote),
+    );
+  }
+
+  /** Whether "Push up to here" applies to `oid`: an unpushed commit that
+   *  isn't the newest (pushing that one is a plain Push), on a branch that
+   *  hasn't diverged from its remote. */
+  canPushToCommit(oid: string): boolean {
+    const i = this.unpushed.findIndex((c) => c.oid === oid);
+    return (
+      i > 0 &&
+      !!this.status?.branch &&
+      !this.status.detached &&
+      !this.diverged &&
+      this.remotes.length > 0
     );
   }
 

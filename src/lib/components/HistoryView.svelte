@@ -1133,6 +1133,16 @@
       }}>Copy summary</CtxItem
     >
     <CtxSep />
+    {#if repo.canPushToCommit(m.commit.oid)}
+      <CtxItem
+        disabled={repo.busy}
+        onclick={() => {
+          void repo.pushToCommit(m.commit.oid).catch(() => {});
+          commitMenu = null;
+        }}>Push up to here</CtxItem
+      >
+      <CtxSep />
+    {/if}
     <CtxItem
       disabled={repo.busy}
       onclick={() => {

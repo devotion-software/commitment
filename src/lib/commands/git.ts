@@ -336,6 +336,11 @@ export function push(path: string, remote: string, force = false): Promise<void>
   return invoke('push', { path, remote, force });
 }
 
+/** Push the current branch only up to commit `oid`; newer commits stay local. */
+export function pushToCommit(path: string, remote: string, oid: string): Promise<void> {
+  return invoke('push_to_commit', { path, remote, oid });
+}
+
 // ── History / graph ─────────────────────────────────────────────────────────
 
 /** One step in a reflog: where HEAD or a branch pointed, and why. */

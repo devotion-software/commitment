@@ -810,6 +810,24 @@ pub async fn push(
     .await
 }
 
+/// Push the current branch up to `oid`, keeping the newer commits local.
+#[tauri::command]
+pub async fn push_to_commit(
+    app: AppHandle,
+    registry: State<'_, RepoRegistry>,
+    config: State<'_, ConfigStore>,
+    keychain: State<'_, crate::commands::credentials::AppKeychain>,
+    path: String,
+    remote: String,
+    oid: String,
+) -> AppResult<()> {
+    let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    with_transfer(&app, &registry, &path, "push", move |repo| {
+        remote::push_to_commit(repo, &remote, &oid, creds)
+    })
+    .await
+}
+
 // ── Tags ──────────────────────────────────────────────────────────────────────
 
 #[tauri::command(async)]

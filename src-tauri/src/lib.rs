@@ -153,6 +153,7 @@ pub fn run() {
             commands::git::commit_template,
             commands::git::set_pull_strategy,
             commands::git::push,
+            commands::git::push_to_commit,
             // History / graph
             commands::history::get_commit_graph,
             commands::history::file_history,

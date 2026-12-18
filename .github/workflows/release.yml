@@ -40,9 +40,22 @@ jobs:
             exit 1
           fi
 
+      # The OAuth client IDs are read by Vite at build time (see .env.example):
+      # without the GitHub one, the app's "Sign in with GitHub" can't work.
+      # They aren't secret, so they're repository variables (Settings →
+      # Secrets and variables → Actions → Variables).
+      - name: Check the OAuth client IDs are set
+        run: |
+          if [ -z "${{ vars.OAUTH_GITHUB_CLIENT_ID }}" ]; then
+            echo "::error::The OAUTH_GITHUB_CLIENT_ID repository variable is not set, so this build couldn't sign in with GitHub."
+            exit 1
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_GITHUB_OAUTH_CLIENT_ID: ${{ vars.OAUTH_GITHUB_CLIENT_ID }}
+          VITE_GITLAB_OAUTH_CLIENT_ID: ${{ vars.OAUTH_GITLAB_CLIENT_ID }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

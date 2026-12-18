@@ -659,6 +659,47 @@ pub fn push(
     push_branch(repo, remote_name, &short, creds, force)
 }
 
+/// Push the current branch only up to `oid`, one of its commits, leaving the
+/// newer ones local (`git push <remote> <oid>:<branch>`). Never forced: the
+/// remote takes it only as a fast-forward.
+pub fn push_to_commit(
+    repo: &Repository,
+    remote_name: &str,
+    oid: &str,
+    creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
+    let head = repo.head()?;
+    if !head.is_branch() {
+        return Err(CommitmentError::DetachedHead);
+    }
+    let branch_name = head
+        .shorthand()
+        .ok_or_else(|| CommitmentError::InvalidPath("HEAD has no ref name".into()))?
+        .to_string();
+    let target = repo.revparse_single(oid)?.peel_to_commit()?.id();
+    let tip = head.peel_to_commit()?.id();
+    if target != tip && !repo.graph_descendant_of(tip, target)? {
+        return Err(CommitmentError::Refused(format!(
+            "That commit isn't on {branch_name}, so it can't be pushed as part of it."
+        )));
+    }
+    let dest = push_destination(repo, remote_name, &branch_name);
+    let dest_short = dest.trim_start_matches("refs/heads/").to_string();
+    super::lfs::push_objects(repo, remote_name, &branch_name)?;
+    if let Some(msg) = push_refspec(repo, remote_name, &format!("{target}:{dest}"), creds, None)? {
+        return Err(CommitmentError::Refused(format!(
+            "{remote_name} refused the push to {dest_short}: {msg}"
+        )));
+    }
+    if let Ok(mut branch) = repo.find_branch(&branch_name, git2::BranchType::Local) {
+        if branch.upstream().is_err() {
+            // Best effort, as in `push_branch`.
+            let _ = branch.set_upstream(Some(&format!("{remote_name}/{dest_short}")));
+        }
+    }
+    Ok(())
+}
+
 /// Push local branch `branch` (checked out or not) to `remote_name`, setting
 /// `<remote>/<branch>` as its upstream when it has none — the Branches view's
 /// "Publish to <forge>".
@@ -1582,6 +1623,44 @@ mod tests {
         crate::git::hooks::install(&s.seed, "pre-push", "exit 0");
         push(&s.seed, "origin", None, false).unwrap();
         assert_eq!(s.bare.refname_to_id(&r).unwrap(), new);
+    }
+
+    #[test]
+    fn push_to_commit_pushes_the_older_commits_and_keeps_the_newer_local() {
+        let s = server();
+        let r = format!("refs/heads/{}", s.main);
+        let second = commit_file(&s.seed, "b.txt", "two\n", "second");
+        let third = commit_file(&s.seed, "c.txt", "three\n", "third");
+        commit_file(&s.seed, "d.txt", "four\n", "fourth");
+        push_to_commit(&s.seed, "origin", &third, None).unwrap();
+        assert_eq!(s.bare.refname_to_id(&r).unwrap().to_string(), third);
+        // The remote-tracking ref follows, so one commit is left to push.
+        let tracking = s
+            .seed
+            .refname_to_id(&format!("refs/remotes/origin/{}", s.main))
+            .unwrap();
+        assert_eq!(tracking.to_string(), third);
+        // Going back is not a fast-forward: refused, nothing moves.
+        assert!(push_to_commit(&s.seed, "origin", &second, None).is_err());
+        assert_eq!(s.bare.refname_to_id(&r).unwrap().to_string(), third);
+    }
+
+    #[test]
+    fn push_to_commit_refuses_a_commit_off_the_branch() {
+        let s = server();
+        let tip = s.seed.head().unwrap().peel_to_commit().unwrap();
+        s.seed.branch("side", &tip, false).unwrap();
+        s.seed.set_head("refs/heads/side").unwrap();
+        s.seed.checkout_head(None).unwrap();
+        let off = commit_file(&s.seed, "x.txt", "x\n", "elsewhere");
+        s.seed.set_head(&format!("refs/heads/{}", s.main)).unwrap();
+        s.seed
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        assert!(matches!(
+            push_to_commit(&s.seed, "origin", &off, None),
+            Err(CommitmentError::Refused(_))
+        ));
     }
 
     #[test]
