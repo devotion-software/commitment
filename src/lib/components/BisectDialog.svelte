@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import ErrorMessage from '$lib/components/ErrorMessage.svelte';
@@ -26,7 +27,7 @@
       await repo.bisectStart(good.trim(), bad.trim());
       open = false;
     } catch (e) {
-      error = (e as { message?: string })?.message ?? String(e);
+      error = describeError(e).message;
     }
   }
 </script>

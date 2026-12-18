@@ -51,7 +51,7 @@
         try {
           await theme.persist(themeName);
         } catch (err) {
-          toast.addToast(err instanceof Error ? err.message : String(err), 'error', 0);
+          toast.error(err);
         }
       }, 400),
     );
@@ -67,7 +67,7 @@
       await theme.rename(themeName, trimmed);
     } catch (err) {
       editingName = themeName;
-      toast.addToast(err instanceof Error ? err.message : String(err), 'error', 0);
+      toast.error(err);
     }
   }
 
@@ -76,7 +76,7 @@
       await theme.remove(themeName);
       ondeleted?.();
     } catch (err) {
-      toast.addToast(err instanceof Error ? err.message : String(err), 'error', 0);
+      toast.error(err);
     }
   }
 
@@ -90,7 +90,7 @@
       await theme.export(themeName, filePath);
       toast.addToast('Theme exported.', 'success');
     } catch (err) {
-      toast.addToast(err instanceof Error ? err.message : String(err), 'error', 0);
+      toast.error(err);
     }
   }
 </script>

@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { open as openDirDialog } from '@tauri-apps/plugin-dialog';
   import Modal from '$lib/components/Modal.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
@@ -26,7 +27,6 @@
   import { useAccounts } from '$lib/stores/accounts.svelte';
   import { usePreferences } from '$lib/stores/preferences.svelte';
   import { forgeAccounts as listable, type RemoteRepoItem } from '$lib/stores/remoteRepos.svelte';
-  import type { AppError } from '$lib/types';
 
   let { open = $bindable(), onCloned }: { open: boolean; onCloned: (_path: string) => void } =
     $props();
@@ -133,7 +133,7 @@
       reset();
       open = false;
     } catch (e) {
-      error = (e as AppError)?.message ?? String(e);
+      error = describeError(e).message;
     } finally {
       unlisten();
       cloning = false;

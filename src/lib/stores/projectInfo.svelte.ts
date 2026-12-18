@@ -1,3 +1,4 @@
+import { describeError } from '$lib/errors';
 import {
   fetch as gitFetch,
   pull as gitPull,
@@ -25,10 +26,9 @@ export function upstreamRemote(upstream: string, remotes: string[]): string {
   return match ?? upstream.split('/')[0];
 }
 
+/** A failure said plainly (see describeError). */
 export function errorText(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e)
-    return String((e as { message: unknown }).message);
-  return String(e);
+  return describeError(e).message;
 }
 
 /**

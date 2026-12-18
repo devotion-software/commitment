@@ -84,7 +84,7 @@
       await setNotifyKinds(notifyKinds);
     } catch (e) {
       notifyKinds = before;
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
     }
   }
   async function setNotify(path: string, enabled: boolean) {
@@ -93,7 +93,7 @@
       await setNotificationOptin(path, enabled);
     } catch (e) {
       notifyOptins[path] = !enabled;
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
     }
   }
   const theme = useTheme();

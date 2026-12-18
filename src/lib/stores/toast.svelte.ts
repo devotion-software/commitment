@@ -4,6 +4,8 @@
  * and exposes the reactive toasts array for the Toast component.
  */
 
+import { actionLabel, describeError } from '$lib/errors';
+
 export type ToastType = 'info' | 'success' | 'error' | 'warning';
 
 export interface ToastAction {
@@ -52,7 +54,7 @@ function nextId(): string {
 }
 
 export function useToast() {
-  return {
+  const api = {
     get toasts() {
       return toasts;
     },
@@ -92,6 +94,23 @@ export function useToast() {
       return id;
     },
 
+    /** A failure, said plainly (describeError), kept until dismissed, with the
+     *  original text for Copy. `prefix` names what failed ("Couldn't push
+     *  app"); `retry` adds Try again when the error is one worth retrying. */
+    error(e: unknown, opts: { prefix?: string; retry?: () => unknown } = {}): string {
+      const err = describeError(e);
+      const message = opts.prefix ? `${opts.prefix}: ${err.message}` : err.message;
+      const retry = opts.retry;
+      const action =
+        retry && err.action === 'retry'
+          ? {
+              label: actionLabel('retry'),
+              onClick: () => void Promise.resolve(retry()).catch(() => {}),
+            }
+          : undefined;
+      return api.addToast(message, 'error', 0, action, err.detail);
+    },
+
     dismiss(id: string): void {
       remove(id);
     },
@@ -127,4 +146,5 @@ export function useToast() {
       return true;
     },
   };
+  return api;
 }

@@ -7,12 +7,13 @@
   repository, named after it and the branch; Browse… picks where it goes.
 -->
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { onMount, untrack } from 'svelte';
   import Modal from '$lib/components/Modal.svelte';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { AppError, WorktreeInfo } from '$lib/types';
+  import type { WorktreeInfo } from '$lib/types';
 
   interface Props {
     repo: RepoStore;
@@ -122,7 +123,7 @@
       onadded?.(info);
       onclose();
     } catch (e) {
-      error = (e as AppError)?.message ?? String(e);
+      error = describeError(e).message;
     } finally {
       busy = false;
     }

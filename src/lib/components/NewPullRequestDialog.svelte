@@ -5,12 +5,13 @@
   remote doesn't have yet (or is behind on) is pushed first.
 -->
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/ui/Select.svelte';
   import Checkbox from '$lib/components/ui/Checkbox.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { AppError, CommitInfo } from '$lib/types';
+  import type { CommitInfo } from '$lib/types';
   import { compareBranches } from '$lib/commands/git';
   import { forgeFromUrl, newPullRequestUrl, plural } from '$lib/util/wording';
   import { openExternal } from '$lib/util/os';
@@ -144,7 +145,7 @@
       void repo.prs.loadPullRequests();
       void repo.setView('prs');
     } catch (e) {
-      error = (e as AppError)?.message ?? String(e);
+      error = describeError(e).message;
     } finally {
       creating = false;
     }

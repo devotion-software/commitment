@@ -35,7 +35,7 @@
       });
       return typeof picked === 'string' ? picked : null;
     } catch (e) {
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
       return null;
     }
   }

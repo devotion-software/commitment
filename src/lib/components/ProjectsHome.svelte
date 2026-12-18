@@ -29,7 +29,7 @@
   import ProjectCard from '$lib/components/ProjectCard.svelte';
   import ProjectRow from '$lib/components/ProjectRow.svelte';
   import ReadmeDialog from '$lib/components/ReadmeDialog.svelte';
-  import { useProjectInfo, errorText } from '$lib/stores/projectInfo.svelte';
+  import { useProjectInfo } from '$lib/stores/projectInfo.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import { handleListKeydown, focusListItem } from '$lib/util/listNav';
   import { onMount, tick, untrack } from 'svelte';
@@ -308,7 +308,7 @@
     try {
       await openWindow(path);
     } catch (e) {
-      toast.addToast(`Couldn't open a new window: ${errorText(e)}`, 'error', 6000);
+      toast.error(e, { prefix: "Couldn't open a new window" });
     }
   }
 
@@ -526,7 +526,7 @@
         toast.addToast(message, 'error', 8000, { label: 'Open', onClick: () => activate(p.path) });
       else toast.addToast(message, 'success', 2500);
     } catch (e) {
-      toast.addToast(`Couldn't pull ${p.name}: ${errorText(e)}`, 'error', 6000);
+      toast.error(e, { prefix: `Couldn't pull ${p.name}`, retry: () => pullProject(p) });
     }
   }
   /** Push a repository's current branch (publishing one that tracks
@@ -540,7 +540,7 @@
         2500,
       );
     } catch (e) {
-      toast.addToast(`Couldn't push ${p.name}: ${errorText(e)}`, 'error', 6000);
+      toast.error(e, { prefix: `Couldn't push ${p.name}`, retry: () => pushProject(p) });
     }
   }
   /** Push the selected repository (⌘↑, as in a repository). */

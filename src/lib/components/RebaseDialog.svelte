@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import type { RepoStore } from '$lib/stores/repo.svelte';
   import type { RebaseAction, RebaseTodo } from '$lib/types';
   import { rebaseTodo } from '$lib/commands/advanced';
@@ -140,7 +141,7 @@
         }));
       })
       .catch((e) => {
-        error = e?.message ?? String(e);
+        error = describeError(e).message;
       })
       .finally(async () => {
         loading = false;
@@ -248,7 +249,7 @@
       onrebased?.();
       close();
     } catch (e) {
-      error = (e as { message?: string })?.message ?? String(e);
+      error = describeError(e).message;
     }
   }
 </script>

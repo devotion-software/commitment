@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import Modal from '$lib/components/Modal.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import CloseIcon from '$lib/components/icons/CloseIcon.svelte';
   import type { RepoStore } from '$lib/stores/repo.svelte';
-  import type { AppError } from '$lib/types';
 
   let { repo, open = $bindable(false) }: { repo: RepoStore; open: boolean } = $props();
 
@@ -39,7 +39,7 @@
       reset();
       open = false;
     } catch (e) {
-      error = (e as AppError)?.message ?? String(e);
+      error = describeError(e).message;
     } finally {
       adding = false;
     }

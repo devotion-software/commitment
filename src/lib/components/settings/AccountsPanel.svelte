@@ -4,6 +4,7 @@
   page, so it carries no modal chrome of its own.
 -->
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { open as openShell } from '@tauri-apps/plugin-shell';
   import type { Account, Provider } from '$lib/types';
   import { useAccounts, OAUTH_PROVIDERS, DEFAULT_HOSTS } from '$lib/stores/accounts.svelte';
@@ -128,7 +129,7 @@
         toast.addToast(`Signed in as ${account.username} on ${account.host}`, 'success');
       }
     } catch (e) {
-      oauthError = (e as { message?: string })?.message ?? String(e);
+      oauthError = describeError(e).message;
     }
   }
 
@@ -147,7 +148,7 @@
         toast.addToast(`Signed in again as ${account.username} on ${account.host}`, 'success');
       }
     } catch (e) {
-      oauthError = (e as { message?: string })?.message ?? String(e);
+      oauthError = describeError(e).message;
     }
   }
 
@@ -200,7 +201,7 @@
       email = '';
       token = '';
     } catch (e) {
-      linkError = (e as { message?: string })?.message ?? String(e);
+      linkError = describeError(e).message;
     }
   }
 
@@ -209,7 +210,7 @@
     try {
       await store.generateSshKey(keyName.trim(), keyComment.trim());
     } catch (e) {
-      genError = (e as { message?: string })?.message ?? String(e);
+      genError = describeError(e).message;
     }
   }
 

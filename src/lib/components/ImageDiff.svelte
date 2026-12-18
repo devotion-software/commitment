@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import type { FileDiff } from '$lib/types';
   import { readImage } from '$lib/commands/git';
   import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -107,7 +108,7 @@
         PromiseRejectedResult | undefined;
       if (failed && !before && !after) {
         const e = failed.reason;
-        error = e?.message ?? String(e);
+        error = describeError(e).message;
       }
       loading = false;
     });

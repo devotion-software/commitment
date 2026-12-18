@@ -158,3 +158,35 @@ describe('hold() and runLatestAction()', () => {
     expect(t.runLatestAction()).toBe(false);
   });
 });
+
+// ── error() ───────────────────────────────────────────────────────────────────
+
+describe('error()', () => {
+  it('says a raw git failure plainly, keeps it until dismissed, and keeps the original for Copy', () => {
+    const t = useToast();
+    t.error(
+      { code: 'GIT_ERROR', message: 'failed to resolve address for github.com', detail: null },
+      { prefix: "Couldn't push app" },
+    );
+    const [toast] = t.toasts;
+    expect(toast.type).toBe('error');
+    expect(toast.duration).toBe(0);
+    expect(toast.message).toBe(
+      "Couldn't push app: Couldn’t reach the remote. Check your connection (or VPN) and try again.",
+    );
+    expect(toast.detail).toBe('failed to resolve address for github.com');
+  });
+
+  it('offers Try again only when given a retry and the error is worth one', () => {
+    const t = useToast();
+    const retry = vi.fn();
+    t.error({ code: 'NETWORK_ERROR', message: 'x', detail: null }, { retry });
+    expect(t.toasts[0].action?.label).toBe('Try again');
+    t.runLatestAction();
+    expect(retry).toHaveBeenCalledOnce();
+    t.error({ code: 'REFUSED', message: 'That name is taken.', detail: null }, { retry });
+    expect(t.toasts.at(-1)?.action).toBeUndefined();
+    t.error(new Error('plain'));
+    expect(t.toasts.at(-1)?.message).toBe('plain');
+  });
+});

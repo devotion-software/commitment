@@ -215,7 +215,7 @@
       const customName = await makeOwnCopy();
       await theme.saveVariable(customName, name, value);
     } catch (e) {
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
     }
   }
 
@@ -225,7 +225,7 @@
     try {
       await themesOpen(isCustom ? theme.current : await makeOwnCopy());
     } catch (e) {
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
     }
   }
   async function importTheme() {
@@ -239,7 +239,7 @@
       theme.set(name);
       toast.addToast(`Imported theme “${name}”.`, 'success');
     } catch (e) {
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error', 0);
+      toast.error(e);
     }
   }
   async function exportTheme() {
@@ -252,7 +252,7 @@
       await theme.export(isCustom ? theme.current : await makeOwnCopy(), path);
       toast.addToast('Theme exported.', 'success');
     } catch (e) {
-      toast.addToast(e instanceof Error ? e.message : String(e), 'error');
+      toast.error(e);
     }
   }
   const APPEARANCE_KEYS = [

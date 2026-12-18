@@ -6,6 +6,7 @@
   too, scrolled to its first error.
 -->
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { onMount, tick, untrack } from 'svelte';
   import { panelSlide } from '$lib/util/motion';
@@ -171,7 +172,7 @@
       const j = await listCiJobs(repo.path, run.id);
       if (jobsFor === run.id) jobs = j;
     } catch (e) {
-      if (jobsFor === run.id) jobsError = (e as AppError)?.message ?? String(e);
+      if (jobsFor === run.id) jobsError = describeError(e).message;
     }
   }
 
@@ -195,8 +196,7 @@
     try {
       text = await getCiJobLog(repo.path, job.id);
     } catch (e) {
-      if (log?.job.id === job.id)
-        log = { job, text: null, error: (e as AppError)?.message ?? String(e) };
+      if (log?.job.id === job.id) log = { job, text: null, error: describeError(e).message };
       return;
     }
     if (log?.job.id !== job.id) return;
@@ -233,7 +233,10 @@
       await load(true);
       if (selected) void loadJobs(selected, true);
     } catch (e) {
-      toast.addToast((e as AppError)?.message ?? String(e), 'error');
+      toast.error(e, {
+        prefix: `Couldn't re-run ${label(run)}`,
+        retry: () => rerun(run, failedOnly),
+      });
     } finally {
       rerunning = false;
     }
@@ -325,7 +328,7 @@
           {/if}
         </div>
       {:else if error}
-        <p class="empty" role="alert">{error.message}</p>
+        <p class="empty" role="alert">{describeError(error).message}</p>
       {:else if runs === null}
         <p class="empty">Loading checks…</p>
       {:else if !runs.length}

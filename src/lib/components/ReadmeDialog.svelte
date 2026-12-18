@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeError } from '$lib/errors';
   import { open as openShell } from '@tauri-apps/plugin-shell';
   import { openInExternalEditor } from '$lib/commands/advanced';
   import Spinner from '$lib/components/ui/Spinner.svelte';
@@ -30,7 +31,7 @@
         readme = r;
         if (!r) error = 'This project has no README.';
       })
-      .catch((e) => (error = e?.message ?? String(e)))
+      .catch((e) => (error = describeError(e).message))
       .finally(() => (loading = false));
   });
 

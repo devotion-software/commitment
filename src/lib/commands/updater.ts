@@ -1,3 +1,4 @@
+import { describeError } from '$lib/errors';
 import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 
@@ -25,6 +26,6 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
       },
     };
   } catch (e) {
-    return { status: 'error', message: (e as { message?: string })?.message ?? String(e) };
+    return { status: 'error', message: describeError(e).message };
   }
 }

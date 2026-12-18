@@ -1,3 +1,4 @@
+import { describeError } from '$lib/errors';
 /**
  * The repositories each linked account can reach, for the Clone dialog and
  * for linking a folder to a remote. Kept for the session, so reopening either
@@ -5,7 +6,7 @@
  */
 import { untrack } from 'svelte';
 import { listAccountRepos, type RemoteRepo } from '$lib/commands/forge';
-import type { Account, AppError } from '$lib/types';
+import type { Account } from '$lib/types';
 
 export type AccountRepos = { loading: boolean; error: string | null; repos: RemoteRepo[] };
 
@@ -24,7 +25,7 @@ async function load(a: Account) {
     cache.set(a.id, repos);
     byAccount[a.id] = { loading: false, error: null, repos };
   } catch (e) {
-    byAccount[a.id] = { loading: false, error: (e as AppError)?.message ?? String(e), repos: [] };
+    byAccount[a.id] = { loading: false, error: describeError(e).message, repos: [] };
   } finally {
     inflight.delete(a.id);
   }
