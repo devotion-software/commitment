@@ -404,18 +404,27 @@ pub async fn create_commit(
         .await?)
 }
 
-#[tauri::command(async)]
-pub fn amend_commit(
-    registry: State<RepoRegistry>,
+#[tauri::command]
+pub async fn amend_commit(
+    registry: State<'_, RepoRegistry>,
     path: String,
     message: Option<String>,
     author_name: Option<String>,
     author_email: Option<String>,
+    verify: Option<bool>,
 ) -> AppResult<crate::git::dto::CommitInfo> {
-    let identity = identity_of(author_name.as_deref(), author_email.as_deref());
-    Ok(registry.with_repo(&path, |repo| {
-        commit::amend_commit(repo, message.as_deref(), identity.as_ref())
-    })?)
+    // Off the lock, like create_commit: hooks can take a while.
+    Ok(registry
+        .detached(&path, move |repo| {
+            let identity = identity_of(author_name.as_deref(), author_email.as_deref());
+            commit::amend_with_hooks(
+                repo,
+                message.as_deref(),
+                identity.as_ref(),
+                verify.unwrap_or(true),
+            )
+        })
+        .await?)
 }
 
 // ── Branches ──────────────────────────────────────────────────────────────────
@@ -793,6 +802,7 @@ pub async fn pull_branch(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn push(
     app: AppHandle,
     registry: State<'_, RepoRegistry>,
@@ -801,17 +811,20 @@ pub async fn push(
     path: String,
     remote: String,
     force: Option<bool>,
+    verify: Option<bool>,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
     let force = force.unwrap_or(false);
+    let verify = verify.unwrap_or(true);
     with_transfer(&app, &registry, &path, "push", move |repo| {
-        remote::push(repo, &remote, creds, force)
+        remote::push_with(repo, &remote, creds, force, verify)
     })
     .await
 }
 
 /// Push the current branch up to `oid`, keeping the newer commits local.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn push_to_commit(
     app: AppHandle,
     registry: State<'_, RepoRegistry>,
@@ -820,10 +833,12 @@ pub async fn push_to_commit(
     path: String,
     remote: String,
     oid: String,
+    verify: Option<bool>,
 ) -> AppResult<()> {
     let creds = resolve_creds(&registry, &config, &keychain, &path, &remote).await;
+    let verify = verify.unwrap_or(true);
     with_transfer(&app, &registry, &path, "push", move |repo| {
-        remote::push_to_commit(repo, &remote, &oid, creds)
+        remote::push_to_commit_with(repo, &remote, &oid, creds, verify)
     })
     .await
 }

@@ -330,7 +330,41 @@ describe('CommitComposer', () => {
     expect(screen.queryByText(/already pushed/)).toBeNull();
     const go = screen.getByRole('button', { name: /Amend with 2 files/ });
     await fireEvent.click(go);
-    expect(amend).toHaveBeenCalledWith('Add address step\n\nCollect it in one step.', null, false);
+    expect(amend).toHaveBeenCalledWith(
+      'Add address step\n\nCollect it in one step.',
+      null,
+      false,
+      true,
+    );
+  });
+
+  it('a hook that stops an amend can be skipped with Amend anyway', async () => {
+    const { repo } = setup();
+    repo.unpushed = [{ oid: 'c0ffee'.padEnd(40, '0') } as never];
+    const amend = vi.spyOn(repo, 'amend').mockResolvedValue(false);
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Commit summary' })).toHaveValue(
+        'Add address step',
+      ),
+    );
+    repo.hookFailure = {
+      hook: 'commit-msg',
+      message: 'The commit-msg hook stopped it.',
+      output: 'subject must be lower-case',
+    };
+    await tick();
+    const box = screen.getByRole('alert');
+    expect(box).toHaveTextContent('The last commit was left as it was.');
+    await fireEvent.click(
+      within(box).getByRole('button', { name: /Amend anyway, skipping hooks/ }),
+    );
+    expect(amend).toHaveBeenLastCalledWith(
+      'Add address step\n\nCollect it in one step.',
+      null,
+      true,
+      false,
+    );
   });
 
   it('an empty box starts from commit.template; left as it is, it cannot be committed', async () => {

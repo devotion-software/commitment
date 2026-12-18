@@ -150,13 +150,30 @@ pub fn commit_with_hooks(
     identity: Option<&Identity>,
     verify: bool,
 ) -> Result<CommitInfo, CommitmentError> {
-    use super::hooks;
     if message.trim().is_empty() {
         return Err(CommitmentError::InvalidPath(
             "commit message must not be empty".into(),
         ));
     }
-    // Hooks run as git, so they commit as whoever the commit will be by.
+    let message = run_pre_commit_hooks(repo, message, verify, &["message"])?;
+    let info = create_commit(repo, &message, identity)?;
+    // Too late to stop the commit: like git, ignore how it ends.
+    let _ = super::hooks::run(repo, "post-commit", &[], None);
+    Ok(info)
+}
+
+/// The hooks git runs before writing a commit, in its order: pre-commit (then
+/// the index is re-read, for lint-staged's restaging), prepare-commit-msg with
+/// `source` (`message`, or `commit HEAD` for an amend), commit-msg. Returns
+/// the message as the hooks left it. `verify: false` skips pre-commit and
+/// commit-msg, like `--no-verify`.
+fn run_pre_commit_hooks(
+    repo: &Repository,
+    message: &str,
+    verify: bool,
+    source: &[&str],
+) -> Result<String, CommitmentError> {
+    use super::hooks;
     if verify {
         hooks::run(repo, "pre-commit", &[], None)?;
         // Pick up anything the hook staged.
@@ -165,7 +182,9 @@ pub fn commit_with_hooks(
     let msg_file = repo.path().join("COMMIT_EDITMSG");
     std::fs::write(&msg_file, message)?;
     let file = msg_file.to_string_lossy().into_owned();
-    hooks::run(repo, "prepare-commit-msg", &[&file, "message"], None)?;
+    let mut args = vec![file.as_str()];
+    args.extend_from_slice(source);
+    hooks::run(repo, "prepare-commit-msg", &args, None)?;
     if verify {
         hooks::run(repo, "commit-msg", &[&file], None)?;
     }
@@ -176,9 +195,29 @@ pub fn commit_with_hooks(
             "A hook left the commit message empty, so nothing was committed.".into(),
         ));
     }
-    let info = create_commit(repo, message, identity)?;
-    // Too late to stop the commit: like git, ignore how it ends.
-    let _ = hooks::run(repo, "post-commit", &[], None);
+    Ok(message.to_string())
+}
+
+/// Amend as `git commit --amend` does, hooks included: pre-commit,
+/// prepare-commit-msg (`commit HEAD`), commit-msg, then post-commit and
+/// post-rewrite (`amend`, with `old new` on stdin). `verify: false` skips
+/// pre-commit and commit-msg, like `--no-verify`.
+pub fn amend_with_hooks(
+    repo: &Repository,
+    message: Option<&str>,
+    identity: Option<&Identity>,
+    verify: bool,
+) -> Result<CommitInfo, CommitmentError> {
+    let old = repo.head()?.peel_to_commit()?;
+    let message = match message {
+        Some(m) => m.to_string(),
+        None => old.message().unwrap_or_default().to_string(),
+    };
+    let message = run_pre_commit_hooks(repo, &message, verify, &["commit", "HEAD"])?;
+    let info = amend_commit(repo, Some(&message), identity)?;
+    let _ = super::hooks::run(repo, "post-commit", &[], None);
+    let rewritten = format!("{} {}\n", old.id(), info.oid);
+    let _ = super::hooks::run(repo, "post-rewrite", &["amend"], Some(&rewritten));
     Ok(info)
 }
 
@@ -305,6 +344,55 @@ mod tests {
             .id();
         assert_eq!(repo.find_blob(blob).unwrap().content(), b"fixed\n");
         assert!(repo.workdir().unwrap().join("post-commit-ran").exists());
+    }
+
+    #[test]
+    fn amend_runs_the_same_hooks_and_post_rewrite() {
+        use crate::git::hooks::install;
+        let (_tmp, path) = init_repo();
+        let repo = Repository::open(&path).unwrap();
+        stage(&repo, "a.txt", "1");
+        let first = commit_with_hooks(&repo, "add a", None, true).unwrap();
+
+        // A failing pre-commit stops the amend; HEAD stays.
+        install(&repo, "pre-commit", "echo 'lint failed'; exit 1");
+        stage(&repo, "a.txt", "2");
+        let err = amend_with_hooks(&repo, Some("add a, twice"), None, true).unwrap_err();
+        assert!(
+            matches!(err, CommitmentError::HookFailed { ref output, .. } if output == "lint failed")
+        );
+        assert_eq!(
+            repo.head().unwrap().target().unwrap().to_string(),
+            first.oid
+        );
+
+        // --no-verify skips it. prepare-commit-msg is told it's an amend
+        // (`commit HEAD`), and post-rewrite gets `old new` on stdin.
+        install(
+            &repo,
+            "prepare-commit-msg",
+            "echo \"$(cat \"$1\") ($2 $3)\" > \"$1\"",
+        );
+        install(&repo, "post-rewrite", "cat > rewritten-$1");
+        let info = amend_with_hooks(&repo, Some("add a, twice"), None, false).unwrap();
+        let commit = repo
+            .find_commit(git2::Oid::from_str(&info.oid).unwrap())
+            .unwrap();
+        assert_eq!(commit.message(), Some("add a, twice (commit HEAD)"));
+        assert_eq!(commit.parent_count(), 0, "replaced, not added on top");
+        let rewritten =
+            std::fs::read_to_string(repo.workdir().unwrap().join("rewritten-amend")).unwrap();
+        assert_eq!(rewritten, format!("{} {}\n", first.oid, info.oid));
+
+        // With verify and a passing commit-msg that rewords it.
+        std::fs::remove_file(repo.path().join("hooks/pre-commit")).unwrap();
+        std::fs::remove_file(repo.path().join("hooks/prepare-commit-msg")).unwrap();
+        install(&repo, "commit-msg", "echo 'reworded' > \"$1\"");
+        let info = amend_with_hooks(&repo, None, None, true).unwrap();
+        let commit = repo
+            .find_commit(git2::Oid::from_str(&info.oid).unwrap())
+            .unwrap();
+        assert_eq!(commit.message(), Some("reworded"));
     }
 
     #[test]

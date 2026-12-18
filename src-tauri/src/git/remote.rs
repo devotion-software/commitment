@@ -642,11 +642,23 @@ fn check_out_linked_branch(
 /// local branch has no upstream yet — sets `<remote>/<branch>` as its upstream,
 /// so a freshly published branch reports ahead/behind like any other.
 /// `force` overwrites the remote branch even when it isn't a fast-forward.
+#[cfg(test)] // The app pushes through the `_with` forms.
 pub fn push(
     repo: &Repository,
     remote_name: &str,
     creds: RemoteCreds,
     force: bool,
+) -> Result<(), CommitmentError> {
+    push_with(repo, remote_name, creds, force, true)
+}
+
+/// [`push`], with `verify: false` skipping the pre-push hook (`--no-verify`).
+pub fn push_with(
+    repo: &Repository,
+    remote_name: &str,
+    creds: RemoteCreds,
+    force: bool,
+    verify: bool,
 ) -> Result<(), CommitmentError> {
     let head = repo.head()?;
     if !head.is_branch() {
@@ -656,17 +668,29 @@ pub fn push(
         .shorthand()
         .ok_or_else(|| CommitmentError::InvalidPath("HEAD has no ref name".into()))?
         .to_string();
-    push_branch(repo, remote_name, &short, creds, force)
+    push_branch_with(repo, remote_name, &short, creds, force, verify)
 }
 
 /// Push the current branch only up to `oid`, one of its commits, leaving the
 /// newer ones local (`git push <remote> <oid>:<branch>`). Never forced: the
 /// remote takes it only as a fast-forward.
+#[cfg(test)] // The app pushes through the `_with` forms.
 pub fn push_to_commit(
     repo: &Repository,
     remote_name: &str,
     oid: &str,
     creds: RemoteCreds,
+) -> Result<(), CommitmentError> {
+    push_to_commit_with(repo, remote_name, oid, creds, true)
+}
+
+/// [`push_to_commit`], with `verify: false` skipping the pre-push hook.
+pub fn push_to_commit_with(
+    repo: &Repository,
+    remote_name: &str,
+    oid: &str,
+    creds: RemoteCreds,
+    verify: bool,
 ) -> Result<(), CommitmentError> {
     let head = repo.head()?;
     if !head.is_branch() {
@@ -686,7 +710,14 @@ pub fn push_to_commit(
     let dest = push_destination(repo, remote_name, &branch_name);
     let dest_short = dest.trim_start_matches("refs/heads/").to_string();
     super::lfs::push_objects(repo, remote_name, &branch_name)?;
-    if let Some(msg) = push_refspec(repo, remote_name, &format!("{target}:{dest}"), creds, None)? {
+    if let Some(msg) = push_refspec(
+        repo,
+        remote_name,
+        &format!("{target}:{dest}"),
+        creds,
+        None,
+        verify,
+    )? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused the push to {dest_short}: {msg}"
         )));
@@ -710,6 +741,18 @@ pub fn push_branch(
     creds: RemoteCreds,
     force: bool,
 ) -> Result<(), CommitmentError> {
+    push_branch_with(repo, remote_name, branch_name, creds, force, true)
+}
+
+/// [`push_branch`], with `verify: false` skipping the pre-push hook.
+pub fn push_branch_with(
+    repo: &Repository,
+    remote_name: &str,
+    branch_name: &str,
+    creds: RemoteCreds,
+    force: bool,
+    verify: bool,
+) -> Result<(), CommitmentError> {
     let ref_name = format!("refs/heads/{branch_name}");
     repo.find_reference(&ref_name)?;
     // Where it goes: the branch it tracks on that remote, even under another
@@ -731,7 +774,7 @@ pub fn push_branch(
     // libgit2 runs no pre-push hook: upload the branch's LFS files first.
     super::lfs::push_objects(repo, remote_name, branch_name)?;
 
-    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, lease)? {
+    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, lease, verify)? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused the push to {dest_short}: {msg}"
         )));
@@ -777,6 +820,7 @@ pub fn push_tag(
         &format!("{ref_name}:{ref_name}"),
         creds,
         None,
+        true,
     )? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused the tag {name}: {msg}"
@@ -798,6 +842,7 @@ pub fn delete_remote_tag(
         &format!(":refs/tags/{name}"),
         creds,
         None,
+        true,
     )? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused to delete the tag {name}: {msg}"
@@ -827,12 +872,16 @@ fn push_refspec(
     refspec: &str,
     creds: RemoteCreds,
     lease: Option<Lease>,
+    verify: bool,
 ) -> Result<Option<String>, CommitmentError> {
     let mut remote = repo.find_remote(remote_name)?;
     let mut cb = callbacks(creds);
     let stale = std::rc::Rc::new(std::cell::Cell::new(false));
-    // pre-push runs where git runs it: once the remote's refs are known.
-    let hook = super::hooks::hook_path(repo, "pre-push");
+    // pre-push runs where git runs it: once the remote's refs are known
+    // (unless skipped, `--no-verify`).
+    let hook = verify
+        .then(|| super::hooks::hook_path(repo, "pre-push"))
+        .flatten();
     let hook_failed = std::rc::Rc::new(std::cell::RefCell::new(None::<CommitmentError>));
     // Always: it's also where a cancelled push stops, before sending.
     {
@@ -913,7 +962,7 @@ pub fn delete_remote_branch(
     creds: RemoteCreds,
 ) -> Result<(), CommitmentError> {
     let refspec = format!(":refs/heads/{branch_name}");
-    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, None)? {
+    if let Some(msg) = push_refspec(repo, remote_name, &refspec, creds, None, true)? {
         return Err(CommitmentError::Refused(format!(
             "{remote_name} refused to delete {branch_name}: {msg}"
         )));
@@ -1620,6 +1669,14 @@ mod tests {
         assert_eq!(seen, format!("origin\n{r} {new} {r} {before}\n"));
         assert_eq!(s.bare.refname_to_id(&r).unwrap(), before, "nothing pushed");
 
+        // Push anyway (`--no-verify`) skips the hook.
+        std::fs::remove_file(&log).unwrap();
+        push_with(&s.seed, "origin", None, false, false).unwrap();
+        assert_eq!(s.bare.refname_to_id(&r).unwrap(), new);
+        assert!(!log.exists(), "the hook didn't run");
+
+        commit_file(&s.seed, "c.txt", "three\n", "third");
+        let new = s.seed.head().unwrap().target().unwrap();
         crate::git::hooks::install(&s.seed, "pre-push", "exit 0");
         push(&s.seed, "origin", None, false).unwrap();
         assert_eq!(s.bare.refname_to_id(&r).unwrap(), new);

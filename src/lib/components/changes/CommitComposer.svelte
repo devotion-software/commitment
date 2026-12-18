@@ -185,7 +185,7 @@
   async function doCommit(force = false, verify = true) {
     if (!canCommit && !force) return;
     if (amending) {
-      if (await repo.amend(message, author, force)) {
+      if (await repo.amend(message, author, force, verify)) {
         amending = false;
         amendOid = null;
         beforeAmend = null;
@@ -611,7 +611,10 @@
     {@const failure = repo.hookFailure}
     <div class="warn hook" role="alert" transition:reveal>
       <div class="warn-head">
-        <strong>{failure.message} Nothing was committed.</strong>
+        <strong
+          >{failure.message}
+          {amending ? 'The last commit was left as it was.' : 'Nothing was committed.'}</strong
+        >
         <button class="link" onclick={() => (repo.hookFailure = null)}>Dismiss</button>
       </div>
       {#if failure.output}
@@ -626,8 +629,11 @@
         <button
           class="small-btn danger"
           disabled={repo.busy}
-          title="Commit without running the pre-commit and commit-msg hooks (--no-verify)"
-          onclick={() => doCommit(true, false)}>Commit anyway, skipping hooks</button
+          title="{amending
+            ? 'Amend'
+            : 'Commit'} without running the pre-commit and commit-msg hooks (--no-verify)"
+          onclick={() => doCommit(true, false)}
+          >{amending ? 'Amend' : 'Commit'} anyway, skipping hooks</button
         >
       </div>
     </div>

@@ -8,7 +8,7 @@
 import type { AppError } from '$lib/types';
 
 /** What a button next to the error does. */
-export type ErrorAction = 'link-account' | 'pull' | 'retry';
+export type ErrorAction = 'link-account' | 'pull' | 'retry' | 'skip-hooks';
 
 export interface FriendlyError {
   code: string;
@@ -22,6 +22,7 @@ const ACTION_LABEL: Record<ErrorAction, string> = {
   'link-account': 'Link account…',
   pull: 'Pull first',
   retry: 'Try again',
+  'skip-hooks': 'Push anyway, skipping hooks',
 };
 
 export function actionLabel(action: ErrorAction): string {
@@ -97,12 +98,13 @@ export function describeError(e: unknown): FriendlyError {
     case 'NETWORK_ERROR':
       return keep('Couldn’t reach the server. Check your connection and try again.', 'retry');
     case 'HOOK_FAILED':
-      // The hook's own words are the useful part.
+      // The hook's own words are the useful part. A pre-push refusal can be
+      // pushed past (`--no-verify`); a commit hook's shows in the commit box.
       return {
         code: err.code,
         message: err.detail ? `${raw}\n${err.detail}` : raw,
         detail: null,
-        action: null,
+        action: /\bpre-push\b/.test(raw) ? 'skip-hooks' : null,
       };
     case 'GIT_ERROR':
     case 'IO_ERROR':

@@ -17,7 +17,7 @@
     const ev = repo.errorEvent;
     if (!ev || ev.n === shown) return;
     shown = ev.n;
-    const run = actionFor(ev.error.action, ev.retry);
+    const run = actionFor(ev.error.action, ev.retry, ev.skipHooks ?? null);
     toast.addToast(
       ev.error.message,
       'error',
@@ -27,7 +27,11 @@
     );
   });
 
-  function actionFor(action: ErrorAction | null, retry: (() => unknown) | null) {
+  function actionFor(
+    action: ErrorAction | null,
+    retry: (() => unknown) | null,
+    skipHooks: (() => unknown) | null,
+  ) {
     // A failure is shown by the store again; nothing more to catch here.
     const quietly = (p: unknown) => Promise.resolve(p).catch(() => {});
     switch (action) {
@@ -37,6 +41,8 @@
         return () => quietly(repo.pull());
       case 'retry':
         return retry ? () => quietly(retry()) : null;
+      case 'skip-hooks':
+        return skipHooks ? () => quietly(skipHooks()) : null;
       default:
         return null;
     }

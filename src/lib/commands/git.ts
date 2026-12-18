@@ -163,16 +163,20 @@ export function createCommit(
   });
 }
 
+/** Amend HEAD, running the commit hooks as `git commit --amend` does;
+ *  `verify: false` skips pre-commit and commit-msg (`--no-verify`). */
 export function amendCommit(
   path: string,
   message: string | null,
   author: CommitAuthor | null = null,
+  verify = true,
 ): Promise<CommitInfo> {
   return invoke<CommitInfo>('amend_commit', {
     path,
     message,
     authorName: author?.name ?? null,
     authorEmail: author?.email ?? null,
+    verify,
   });
 }
 
@@ -332,13 +336,19 @@ export function pull(path: string, remote: string): Promise<PullOutcome> {
   return invoke<PullOutcome>('pull', { path, remote });
 }
 
-export function push(path: string, remote: string, force = false): Promise<void> {
-  return invoke('push', { path, remote, force });
+/** `verify: false` skips the pre-push hook (`--no-verify`). */
+export function push(path: string, remote: string, force = false, verify = true): Promise<void> {
+  return invoke('push', { path, remote, force, verify });
 }
 
 /** Push the current branch only up to commit `oid`; newer commits stay local. */
-export function pushToCommit(path: string, remote: string, oid: string): Promise<void> {
-  return invoke('push_to_commit', { path, remote, oid });
+export function pushToCommit(
+  path: string,
+  remote: string,
+  oid: string,
+  verify = true,
+): Promise<void> {
+  return invoke('push_to_commit', { path, remote, oid, verify });
 }
 
 // ── History / graph ─────────────────────────────────────────────────────────

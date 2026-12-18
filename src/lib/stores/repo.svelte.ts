@@ -164,15 +164,23 @@ export class RepoStore {
    * error twice still shows twice. `retry` repeats what failed, when that's
    * safe to offer.
    */
-  errorEvent = $state<{ n: number; error: FriendlyError; retry: (() => unknown) | null } | null>(
-    null,
-  );
+  errorEvent = $state<{
+    n: number;
+    error: FriendlyError;
+    retry: (() => unknown) | null;
+    /** For a hook's refusal: do it again without the hooks (`--no-verify`). */
+    skipHooks?: (() => unknown) | null;
+  } | null>(null);
   #errorSeq = 0;
 
   /** Record a failure: `error` for code that reads it, and an event to show. */
-  fail(e: unknown, retry: (() => unknown) | null = null): void {
+  fail(
+    e: unknown,
+    retry: (() => unknown) | null = null,
+    skipHooks: (() => unknown) | null = null,
+  ): void {
     this.error = errorMessage(e);
-    this.errorEvent = { n: ++this.#errorSeq, error: describeError(e), retry };
+    this.errorEvent = { n: ++this.#errorSeq, error: describeError(e), retry, skipHooks };
   }
 
   /** A git hook that stopped the last commit, and what it printed. */
@@ -792,6 +800,7 @@ export class RepoStore {
     fn: () => Promise<void>,
     handled: (e: unknown) => boolean = () => false,
     retry: (() => unknown) | null = null,
+    skipHooks: (() => unknown) | null = null,
   ): Promise<void> {
     this.busy = true;
     this.error = null;
@@ -803,7 +812,7 @@ export class RepoStore {
       await this.refresh();
     } catch (e) {
       // The caller shows this one itself.
-      if (!handled(e)) this.fail(e, retry);
+      if (!handled(e)) this.fail(e, retry, skipHooks);
       throw e;
     } finally {
       this.busy = false;
@@ -1345,24 +1354,27 @@ export class RepoStore {
   }
 
   /** Push the current branch; `force` overwrites a diverged remote branch. */
-  push(remote = 'origin', force = false): Promise<void> {
+  push(remote = 'origin', force = false, verify = true): Promise<void> {
     this.resetSections();
     return this.mutate(
-      () => this.#transfer('push', () => git.push(this.path, remote, force)),
+      () => this.#transfer('push', () => git.push(this.path, remote, force, verify)),
       this.#stopped,
       // A force push asks first; don't repeat it from a toast.
       force ? null : () => this.push(remote),
+      // The pre-push hook said no: Push anyway skips it.
+      () => this.push(remote, force, false),
     );
   }
 
   /** Push the current branch up to commit `oid`, one of its unpushed
    *  commits; the newer ones stay local. */
-  pushToCommit(oid: string, remote = this.syncRemote): Promise<void> {
+  pushToCommit(oid: string, remote = this.syncRemote, verify = true): Promise<void> {
     this.resetSections();
     return this.mutate(
-      () => this.#transfer('push', () => git.pushToCommit(this.path, remote, oid)),
+      () => this.#transfer('push', () => git.pushToCommit(this.path, remote, oid, verify)),
       this.#stopped,
       () => this.pushToCommit(oid, remote),
+      () => this.pushToCommit(oid, remote, false),
     );
   }
 
@@ -1517,6 +1529,7 @@ export class RepoStore {
     message: string,
     author: git.CommitAuthor | null = null,
     force = false,
+    verify = true,
   ): Promise<boolean> {
     if (!force && (this.status?.staged.length ?? 0) > 0) {
       try {
@@ -1533,11 +1546,22 @@ export class RepoStore {
     this.hookFailure = null;
     this.resetSections();
     try {
-      await this.mutate(async () => {
-        await git.amendCommit(this.path, message, author);
-      });
+      // A hook's refusal is shown in the commit box, as for a commit.
+      await this.mutate(
+        async () => {
+          await git.amendCommit(this.path, message, author, verify);
+        },
+        (e) => (e as AppError | null)?.code === 'HOOK_FAILED',
+      );
       return true;
-    } catch {
+    } catch (e) {
+      const err = e as AppError | null;
+      if (err?.code === 'HOOK_FAILED')
+        this.hookFailure = {
+          hook: err.message.match(/The (\S+) hook/)?.[1] ?? 'commit',
+          message: err.message,
+          output: err.detail ?? '',
+        };
       return false;
     }
   }

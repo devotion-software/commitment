@@ -36,6 +36,33 @@ describe('StatusBar', () => {
     expect(toast.toasts).toHaveLength(1);
   });
 
+  it('a pre-push hook that says no offers Push anyway, skipping hooks', async () => {
+    const repo = new RepoStore('/repo');
+    render(StatusBar, { props: { repo } });
+    const push = vi.spyOn(repo, 'push').mockResolvedValue();
+    const hookErr = {
+      code: 'HOOK_FAILED',
+      message: 'The pre-push hook stopped it.',
+      detail: 'tests failed',
+    };
+    repo.fail(
+      hookErr,
+      () => repo.push('origin'),
+      () => repo.push('origin', false, false),
+    );
+    await tick();
+    const t = toast.toasts.at(-1)!;
+    expect(t.message).toBe('The pre-push hook stopped it.\ntests failed');
+    expect(t.action?.label).toBe('Push anyway, skipping hooks');
+    t.action?.onClick();
+    expect(push).toHaveBeenCalledWith('origin', false, false);
+
+    // A commit hook's failure shows in the commit box instead: no button here.
+    repo.fail({ ...hookErr, message: 'The pre-commit hook stopped it.' });
+    await tick();
+    expect(toast.toasts.at(-1)?.action).toBeUndefined();
+  });
+
   it('offers the fix: Link account, Pull first, Try again', async () => {
     const repo = new RepoStore('/repo');
     const onManageAccounts = vi.fn();
