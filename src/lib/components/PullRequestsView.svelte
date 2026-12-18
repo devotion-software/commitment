@@ -8,6 +8,8 @@
   Merge / Check out / Open on the forge at the foot.
 -->
 <script lang="ts">
+  import ObjectActionsMenu from '$lib/components/ui/ObjectActionsMenu.svelte';
+  import { actionList, type ObjectAction } from '$lib/util/objectActions';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { personName } from '$lib/util/people';
   import { panelSlide } from '$lib/util/motion';
@@ -31,9 +33,6 @@
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
-  import CtxItem from '$lib/components/ui/CtxItem.svelte';
-  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Markdown from '$lib/components/ui/Markdown.svelte';
   import { useKeybindings } from '$lib/stores/keybindings.svelte';
   import { handleListKeydown, mayGrabFocus } from '$lib/util/listNav';
@@ -528,6 +527,82 @@
 
   // The right-click menu: the panel's actions for that pull request.
   let menu = $state<{ x: number; y: number; pr: PullRequest } | null>(null);
+
+  /** What can be done with a pull request: its context menu, and the
+   *  palette's items for the selected one. Merging, reviewing and closing
+   *  act on the selected one (its details are loaded). */
+  function prActions(pr: PullRequest): ObjectAction[] {
+    const open = pr.state !== 'merged' && pr.state !== 'closed';
+    const isSelected = selected?.number === pr.number;
+    return actionList([
+      open && {
+        id: 'check-out',
+        label: `Check out ${pr.sourceBranch}`,
+        disabled: repo.busy,
+        shortcut: 'Enter',
+        run: () => checkOut(pr),
+      },
+      open && {
+        id: 'merge',
+        label: 'Merge…',
+        disabled: repo.busy || !mergeable || !isSelected,
+        shortcut: kb.chordFor('merge-pr'),
+        run: merge,
+      },
+      open && {
+        id: 'rebase',
+        label: `Rebase onto ${pr.targetBranch}…`,
+        disabled: repo.busy || preparingRebase,
+        run: () => rebasePr(pr),
+      },
+      open &&
+        isSelected && {
+          id: 'approve',
+          label: 'Approve',
+          disabled: repo.busy,
+          run: () => review('approve'),
+        },
+      open &&
+        isSelected &&
+        pr.draft && {
+          id: 'ready',
+          label: 'Ready for review',
+          disabled: repo.busy,
+          run: markReady,
+        },
+      open &&
+        isSelected && {
+          id: 'close',
+          label: 'Close without merging…',
+          disabled: repo.busy,
+          run: () => (confirmingClose = pr),
+        },
+      {
+        id: 'open-on-forge',
+        label: `Open on ${forge}`,
+        sep: open,
+        run: () => openExternal(pr.webUrl),
+      },
+      { id: 'copy-link', label: 'Copy link', run: () => copyText(pr.webUrl, 'Link copied') },
+      {
+        id: 'copy-branch',
+        label: 'Copy branch name',
+        run: () => copyText(pr.sourceBranch, 'Branch name copied'),
+      },
+    ]);
+  }
+
+  // The selected pull request's actions, for the palette.
+  $effect(() => {
+    const pr = selected;
+    const sel = pr
+      ? { kind: 'Pull request', name: `#${pr.number} ${pr.title}`, actions: prActions(pr) }
+      : null;
+    repo.selectedActions = sel;
+    return () => {
+      if (repo.selectedActions === sel) repo.selectedActions = null;
+    };
+  });
 
   async function checkOut(pr: PullRequest | null) {
     if (!pr) return;
@@ -1337,43 +1412,12 @@
 <RebaseDialog {repo} bind:base={rebaseRef} onto={rebaseName} />
 
 {#if menu}
-  {@const pr = menu.pr}
-  {@const open = pr.state !== 'merged' && pr.state !== 'closed'}
-  {@const run = (fn: () => unknown) => {
-    // Started before the menu closes: the item is read from the menu.
-    void fn();
-    menu = null;
-  }}
-  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
-    {#if open}
-      <CtxItem disabled={repo.busy} shortcut="Enter" onclick={() => run(() => checkOut(pr))}
-        >Check out {pr.sourceBranch}</CtxItem
-      >
-      <CtxItem
-        disabled={repo.busy || !mergeable || selected?.number !== pr.number}
-        shortcut={kb.chordFor('merge-pr')}
-        onclick={() => run(merge)}>Merge…</CtxItem
-      >
-      <CtxItem disabled={repo.busy || preparingRebase} onclick={() => run(() => rebasePr(pr))}
-        >Rebase onto {pr.targetBranch}…</CtxItem
-      >
-      {#if selected?.number === pr.number}
-        <CtxItem disabled={repo.busy} onclick={() => run(() => review('approve'))}>Approve</CtxItem>
-        {#if pr.draft}
-          <CtxItem disabled={repo.busy} onclick={() => run(markReady)}>Ready for review</CtxItem>
-        {/if}
-        <CtxItem disabled={repo.busy} onclick={() => run(() => (confirmingClose = pr))}
-          >Close without merging…</CtxItem
-        >
-      {/if}
-      <CtxSep />
-    {/if}
-    <CtxItem onclick={() => run(() => openExternal(pr.webUrl))}>Open on {forge}</CtxItem>
-    <CtxItem onclick={() => run(() => copyText(pr.webUrl, 'Link copied'))}>Copy link</CtxItem>
-    <CtxItem onclick={() => run(() => copyText(pr.sourceBranch, 'Branch name copied'))}
-      >Copy branch name</CtxItem
-    >
-  </ContextMenu>
+  <ObjectActionsMenu
+    x={menu.x}
+    y={menu.y}
+    actions={prActions(menu.pr)}
+    onclose={() => (menu = null)}
+  />
 {/if}
 
 {#if confirmingClose}

@@ -36,6 +36,29 @@ describe('buildItems', () => {
     activePath = null;
   });
 
+  it("puts the selected object's actions first, leaving out ones it can't do now", () => {
+    const run = vi.fn();
+    const repo = fakeRepo([]);
+    (repo as { selectedActions: unknown }).selectedActions = {
+      kind: 'Stash',
+      name: 'Try the header',
+      actions: [
+        { id: 'restore-delete', label: 'Restore and delete stash', shortcut: 'Mod+Enter', run },
+        { id: 'delete', label: 'Delete stash…', disabled: true, run },
+      ],
+    };
+    const items = buildItems({ activePath: '/r', repo, onOpenRepo, onToggleTheme });
+    expect(items[0]).toMatchObject({
+      id: 'selected:Stash:restore-delete',
+      title: 'Restore and delete stash',
+      subtitle: 'Stash: Try the header',
+      group: 'Selected',
+    });
+    expect(items.find((i) => i.id === 'selected:Stash:delete')).toBeUndefined();
+    items[0].run();
+    expect(run).toHaveBeenCalled();
+  });
+
   it('always includes global actions', () => {
     const items = buildItems({ activePath, repo: null, onOpenRepo, onToggleTheme });
     const ids = items.map((i) => i.id);

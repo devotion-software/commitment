@@ -141,6 +141,10 @@ export class RepoStore {
   settingsOpen = $state(false);
   bisectDialogOpen = $state(false);
   addRemoteOpen = $state(false);
+  /** What the open view has selected and can do with it (a stash, a pull
+   *  request, a commit), for the command palette. Set by that view. */
+  // Raw: a view compares what it set (a proxy wouldn't be the same object).
+  selectedActions = $state.raw<import('$lib/util/objectActions').SelectionActions | null>(null);
   /** The Publish to GitHub… dialog (a repository with no remote). */
   publishOpen = $state(false);
   /** The header's branch picker popover (also opened by keybinding). */

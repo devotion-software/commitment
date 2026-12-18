@@ -384,6 +384,26 @@ export function buildItems(ctx: PaletteContext): PaletteItem[] {
     }
   }
 
+  // What can be done with what's selected in the open view: the same set its
+  // context menu shows, first in the list.
+  const selection = repo?.selectedActions;
+  if (selection) {
+    const selected: PaletteItem[] = [];
+    for (const a of selection.actions) {
+      if (a.disabled) continue;
+      selected.push({
+        id: `selected:${selection.kind}:${a.id}`,
+        title: a.label,
+        subtitle: `${selection.kind}: ${selection.name}`,
+        group: 'Selected',
+        shortcut: a.shortcut ?? undefined,
+        keywords: [selection.kind.toLowerCase(), selection.name],
+        run: () => void a.run(),
+      });
+    }
+    items.unshift(...selected);
+  }
+
   if (ctx.commands && ctx.runCommand) {
     const run = ctx.runCommand;
     const have = new Set(items.map((i) => i.id));

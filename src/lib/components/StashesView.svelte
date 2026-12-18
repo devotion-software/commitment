@@ -6,6 +6,8 @@
   previews the change and offers the actions in plain words.
 -->
 <script lang="ts">
+  import ObjectActionsMenu from '$lib/components/ui/ObjectActionsMenu.svelte';
+  import { actionList, type ObjectAction } from '$lib/util/objectActions';
   import { undoAction, UNDO_MS } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
   import { panelSlide } from '$lib/util/motion';
@@ -18,9 +20,6 @@
   import { stashFileDiff } from '$lib/commands/advanced';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
-  import CtxItem from '$lib/components/ui/CtxItem.svelte';
-  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import { copyText } from '$lib/util/os';
   import InlinePreview from '$lib/components/changes/InlinePreview.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
@@ -315,6 +314,76 @@
 
   // The right-click menu: the details panel's actions for that stash.
   let menu = $state<{ x: number; y: number; stash: StashInfo } | null>(null);
+
+  /** What can be done with a stash: its context menu, and the palette's
+   *  items for the selected one. */
+  function stashActions(s: StashInfo): ObjectAction[] {
+    const elsewhere = canSwitch(s) || branchGone(s);
+    return actionList([
+      canSwitch(s) && {
+        id: 'switch-restore',
+        label: `Switch to ${s.branch} and restore`,
+        disabled: repo.busy,
+        shortcut: 'Enter',
+        run: () => switchAndRestore(s),
+      },
+      !canSwitch(s) &&
+        branchGone(s) && {
+          id: 'recreate-restore',
+          label: `Make ${s.branch} again and restore`,
+          disabled: repo.busy,
+          shortcut: 'Enter',
+          run: () => recreate(s),
+        },
+      {
+        id: 'restore-keep',
+        label: 'Restore, keep stash',
+        disabled: repo.busy,
+        shortcut: elsewhere ? null : 'Enter',
+        run: () => restore(s, false),
+      },
+      {
+        id: 'restore-delete',
+        label: 'Restore and delete stash',
+        disabled: repo.busy,
+        shortcut: 'Mod+Enter',
+        run: () => restore(s, true),
+      },
+      {
+        id: 'new-branch',
+        label: 'Make a new branch from it…',
+        disabled: repo.busy,
+        shortcut: kb.chordFor('stash-to-branch'),
+        sep: true,
+        run: () => inPanel(s, startBranch),
+      },
+      { id: 'rename', label: 'Rename…', shortcut: 'F2', run: () => inPanel(s, startRename) },
+      {
+        id: 'copy-message',
+        label: 'Copy message',
+        run: () => copyText(s.summary, 'Stash message copied'),
+      },
+      {
+        id: 'delete',
+        label: 'Delete stash…',
+        danger: true,
+        disabled: repo.busy,
+        shortcut: 'Mod+Backspace',
+        sep: true,
+        run: () => (confirmDrop = s),
+      },
+    ]);
+  }
+
+  // The selected stash's actions, for the palette.
+  $effect(() => {
+    const s = selected;
+    const sel = s ? { kind: 'Stash', name: s.summary, actions: stashActions(s) } : null;
+    repo.selectedActions = sel;
+    return () => {
+      if (repo.selectedActions === sel) repo.selectedActions = null;
+    };
+  });
   /** Select `s` with its panel open, for the actions that edit in it. */
   async function inPanel(s: StashInfo, start: (_s: StashInfo) => Promise<void>) {
     menu = null;
@@ -596,48 +665,12 @@
 </div>
 
 {#if menu}
-  {@const s = menu.stash}
-  {@const run = (fn: () => unknown) => {
-    // Started before the menu closes: the item is read from the menu.
-    void fn();
-    menu = null;
-  }}
-  <ContextMenu x={menu.x} y={menu.y} open onclose={() => (menu = null)}>
-    {#if canSwitch(s)}
-      <CtxItem disabled={repo.busy} onclick={() => run(() => switchAndRestore(s))}
-        >Switch to {s.branch} and restore</CtxItem
-      >
-    {:else if branchGone(s)}
-      <CtxItem disabled={repo.busy} onclick={() => run(() => recreate(s))}
-        >Make {s.branch} again and restore</CtxItem
-      >
-    {/if}
-    <CtxItem
-      disabled={repo.busy}
-      shortcut={canSwitch(s) || branchGone(s) ? null : 'Enter'}
-      onclick={() => run(() => restore(s, false))}>Restore, keep stash</CtxItem
-    >
-    <CtxItem disabled={repo.busy} shortcut="Mod+Enter" onclick={() => run(() => restore(s, true))}
-      >Restore and delete stash</CtxItem
-    >
-    <CtxSep />
-    <CtxItem
-      disabled={repo.busy}
-      shortcut={kb.chordFor('stash-to-branch')}
-      onclick={() => void inPanel(s, startBranch)}>Make a new branch from it…</CtxItem
-    >
-    <CtxItem shortcut="F2" onclick={() => void inPanel(s, startRename)}>Rename…</CtxItem>
-    <CtxItem onclick={() => run(() => copyText(s.summary, 'Stash message copied'))}
-      >Copy message</CtxItem
-    >
-    <CtxSep />
-    <CtxItem
-      danger
-      disabled={repo.busy}
-      shortcut="Mod+Backspace"
-      onclick={() => run(() => (confirmDrop = s))}>Delete stash…</CtxItem
-    >
-  </ContextMenu>
+  <ObjectActionsMenu
+    x={menu.x}
+    y={menu.y}
+    actions={stashActions(menu.stash)}
+    onclose={() => (menu = null)}
+  />
 {/if}
 
 {#if confirmDrop}

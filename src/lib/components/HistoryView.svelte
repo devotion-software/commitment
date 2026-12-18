@@ -6,6 +6,8 @@
   file as a collapsible row with its diff, and a 2×2 grid of actions.
 -->
 <script lang="ts">
+  import ObjectActionsMenu from '$lib/components/ui/ObjectActionsMenu.svelte';
+  import { actionList, type ObjectAction } from '$lib/util/objectActions';
   import { undoLastCommitWithNotice } from '$lib/util/undoNotice';
   import { radioGroups } from '$lib/actions/radioGroups';
   import BranchPicker from './BranchPicker.svelte';
@@ -22,13 +24,10 @@
   import { useOpenWith } from '$lib/stores/openWith.svelte';
   import { useToast } from '$lib/stores/toast.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
-  import ContextMenu from '$lib/components/ui/ContextMenu.svelte';
   import NewBranchHereDialog from '$lib/components/NewBranchHereDialog.svelte';
   import ResetDialog from '$lib/components/ResetDialog.svelte';
   import NewTagDialog from '$lib/components/NewTagDialog.svelte';
   import HistorySearch from '$lib/components/HistorySearch.svelte';
-  import CtxItem from '$lib/components/ui/CtxItem.svelte';
-  import CtxSep from '$lib/components/ui/CtxSep.svelte';
   import Kbd from '$lib/components/ui/Kbd.svelte';
   import ActionButton from '$lib/components/ui/ActionButton.svelte';
   import KeyIcon from '$lib/components/icons/KeyIcon.svelte';
@@ -642,6 +641,96 @@
   let tagAt = $state<{ oid: string; summary: string } | null>(null);
   let commitMenu = $state<{ x: number; y: number; commit: GraphCommit } | null>(null);
 
+  /** What can be done with a commit: its context menu, and the palette's
+   *  items for the selected one. */
+  function commitActions(c: GraphCommit): ObjectAction[] {
+    const at = { oid: c.oid, summary: c.summary };
+    return actionList([
+      {
+        id: 'check-out',
+        label: 'Check out (look at it)',
+        disabled: repo.busy || repo.inConflict,
+        shortcut: 'Enter',
+        run: () => checkOut(c),
+      },
+      repo.undoableCommit?.oid === c.oid && {
+        id: 'undo',
+        label: 'Undo commit',
+        disabled: repo.busy,
+        run: () => undoLastCommitWithNotice(toast, repo, c.summary),
+      },
+      {
+        id: 'revert',
+        label: 'Revert commit',
+        disabled: repo.busy || repo.inConflict,
+        shortcut: kb.chordFor('revert-commit'),
+        run: () => revert(c),
+      },
+      {
+        id: 'copy-to-branch',
+        label: 'Copy to branch…',
+        disabled: repo.busy,
+        shortcut: kb.chordFor('copy-to-branch'),
+        run: () => {
+          void pick(c.oid);
+          if (!panels.details) panels.setDetails(true);
+          branchPicker = true;
+        },
+      },
+      {
+        id: 'copy-sha',
+        label: 'Copy SHA',
+        shortcut: kb.chordFor('copy-sha'),
+        sep: true,
+        run: () => copyText(c.oid, 'Commit SHA copied'),
+      },
+      {
+        id: 'copy-summary',
+        label: 'Copy summary',
+        run: () => copyText(c.summary, 'Summary copied'),
+      },
+      repo.canPushToCommit(c.oid) && {
+        id: 'push-to-here',
+        label: 'Push up to here',
+        disabled: repo.busy,
+        sep: true,
+        run: () => repo.pushToCommit(c.oid).catch(() => {}),
+      },
+      {
+        id: 'new-branch',
+        label: 'New branch here…',
+        disabled: repo.busy,
+        sep: true,
+        run: () => (branchAt = at),
+      },
+      {
+        id: 'reset',
+        label: 'Reset branch to here…',
+        disabled: repo.busy || repo.inConflict,
+        run: () => (resetAt = at),
+      },
+      { id: 'new-tag', label: 'New tag…', disabled: repo.busy, run: () => (tagAt = at) },
+      {
+        id: 'rebase-children',
+        label: 'Rebase children…',
+        disabled: repo.busy,
+        run: () => (rebaseBase = c.oid),
+      },
+    ]);
+  }
+
+  // The selected commit's actions, for the palette.
+  $effect(() => {
+    const c = commits.find((x) => x.oid === repo.history.selectedCommit);
+    const sel = c
+      ? { kind: 'Commit', name: `${c.summary} (${c.oid.slice(0, 7)})`, actions: commitActions(c) }
+      : null;
+    repo.selectedActions = sel;
+    return () => {
+      if (repo.selectedActions === sel) repo.selectedActions = null;
+    };
+  });
+
   /** History's search is in use: its results show instead of the list. */
   let searching = $state(false);
 </script>
@@ -1080,98 +1169,12 @@
 {/if}
 
 {#if commitMenu}
-  {@const m = commitMenu}
-  {@const undoable = repo.undoableCommit?.oid === m.commit.oid}
-  <ContextMenu x={m.x} y={m.y} open onclose={() => (commitMenu = null)}>
-    <CtxItem
-      disabled={repo.busy || repo.inConflict}
-      shortcut="Enter"
-      onclick={() => {
-        void checkOut(m.commit);
-        commitMenu = null;
-      }}>Check out (look at it)</CtxItem
-    >
-    {#if undoable}
-      <CtxItem
-        disabled={repo.busy}
-        onclick={() => {
-          void undoLastCommitWithNotice(toast, repo, m.commit.summary);
-          commitMenu = null;
-        }}>Undo commit</CtxItem
-      >
-    {/if}
-    <CtxItem
-      disabled={repo.busy || repo.inConflict}
-      shortcut={kb.chordFor('revert-commit')}
-      onclick={() => {
-        void revert(m.commit);
-        commitMenu = null;
-      }}>Revert commit</CtxItem
-    >
-    <CtxItem
-      disabled={repo.busy}
-      shortcut={kb.chordFor('copy-to-branch')}
-      onclick={() => {
-        void pick(m.commit.oid);
-        if (!panels.details) panels.setDetails(true);
-        branchPicker = true;
-        commitMenu = null;
-      }}>Copy to branch…</CtxItem
-    >
-    <CtxSep />
-    <CtxItem
-      shortcut={kb.chordFor('copy-sha')}
-      onclick={() => {
-        copyText(m.commit.oid, 'Commit SHA copied');
-        commitMenu = null;
-      }}>Copy SHA</CtxItem
-    >
-    <CtxItem
-      onclick={() => {
-        copyText(m.commit.summary, 'Summary copied');
-        commitMenu = null;
-      }}>Copy summary</CtxItem
-    >
-    <CtxSep />
-    {#if repo.canPushToCommit(m.commit.oid)}
-      <CtxItem
-        disabled={repo.busy}
-        onclick={() => {
-          void repo.pushToCommit(m.commit.oid).catch(() => {});
-          commitMenu = null;
-        }}>Push up to here</CtxItem
-      >
-      <CtxSep />
-    {/if}
-    <CtxItem
-      disabled={repo.busy}
-      onclick={() => {
-        branchAt = { oid: m.commit.oid, summary: m.commit.summary };
-        commitMenu = null;
-      }}>New branch here…</CtxItem
-    >
-    <CtxItem
-      disabled={repo.busy || repo.inConflict}
-      onclick={() => {
-        resetAt = { oid: m.commit.oid, summary: m.commit.summary };
-        commitMenu = null;
-      }}>Reset branch to here…</CtxItem
-    >
-    <CtxItem
-      disabled={repo.busy}
-      onclick={() => {
-        tagAt = { oid: m.commit.oid, summary: m.commit.summary };
-        commitMenu = null;
-      }}>New tag…</CtxItem
-    >
-    <CtxItem
-      disabled={repo.busy}
-      onclick={() => {
-        rebaseBase = m.commit.oid;
-        commitMenu = null;
-      }}>Rebase children…</CtxItem
-    >
-  </ContextMenu>
+  <ObjectActionsMenu
+    x={commitMenu.x}
+    y={commitMenu.y}
+    actions={commitActions(commitMenu.commit)}
+    onclose={() => (commitMenu = null)}
+  />
 {/if}
 
 <RebaseDialog {repo} bind:base={rebaseBase} />

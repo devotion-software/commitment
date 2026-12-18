@@ -90,6 +90,17 @@ describe('StashesView', () => {
     __resetPanelsStore();
   });
 
+  it("gives the palette the selected stash's actions, the same as its context menu", async () => {
+    const repo = setup();
+    await fireEvent.click(rows()[0]);
+    expect(repo.selectedActions?.kind).toBe('Stash');
+    expect(repo.selectedActions?.name).toBe('Try the new header');
+    const labels = repo.selectedActions!.actions.map((a) => a.label);
+    await fireEvent.contextMenu(rows()[0]);
+    const menu = screen.getAllByRole('menuitem').map((m) => m.textContent?.trim());
+    for (const l of labels) expect(menu.some((m) => m?.startsWith(l))).toBe(true);
+  });
+
   it('rows say where a stash was made and whether it restores cleanly', () => {
     setup();
     const [first, second] = rows();
